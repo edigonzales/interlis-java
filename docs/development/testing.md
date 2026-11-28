@@ -646,6 +646,9 @@ entfallenden Linkende.
 Bei anonymen Links mit drei Rollen vergleicht der Mischlauf die Zieltripel
 und ihre Attributwerte im XTF und nach dem Reimport. Der eigene DB-Test
 prüft den atomaren Abbruch, wenn das dritte Ziel bei der Projektion entfällt.
+Für lokale n:m-Links mit eigener OID vergleicht der Mischlauf UUID,
+Text-OID, Endpunkte und Attribute im XTF und im reimportierten Basisschema.
+Ein eigener DB-Fall prüft den Dateierhalt bei einem entfallenden Ziel.
 
 `--tests '*TopicRefinementInteropTest'` vergleicht Enum-,
 Text-, Ganzzahl- und Festkommaverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.

@@ -2,6 +2,7 @@ INTERLIS 2.3;
 
 MODEL RoleBase23 AT "https://example.org/interlis/db" VERSION "1" =
   TOPIC Data =
+    DOMAIN WorkPermitId = OID TEXT*40;
     CLASS Marker (ABSTRACT) = END Marker;
     CLASS FixedMarker EXTENDS Marker = END FixedMarker;
     CLASS Survey = Memo : TEXT*30; END Survey;
@@ -64,5 +65,18 @@ MODEL RoleBase23 AT "https://example.org/interlis/db" VERSION "1" =
       AssignedMarker -- {0..*} DispatchMarker;
       Shift : TEXT*20;
     END WorkDispatch;
+    CLASS ProofArchive EXTENDS Archive = END ProofArchive;
+    ASSOCIATION WorkProof (OID) =
+      OID AS INTERLIS.UUIDOID;
+      ProofSurvey -- {0..*} Survey;
+      ProofRecord -- {0..*} Archive;
+      Note : TEXT*20;
+    END WorkProof;
+    ASSOCIATION WorkPermit =
+      OID AS WorkPermitId;
+      PermitDocument -- {0..*} Document;
+      PermitLocation -- {0..*} Location;
+      Note : TEXT*20;
+    END WorkPermit;
   END Data;
 END RoleBase23.

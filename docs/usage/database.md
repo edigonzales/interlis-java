@@ -467,6 +467,8 @@ behalten beide Zielverweise und ihre skalaren Attribute. Der Export erhält
 gespeicherte `ORDERED`-Positionen in 1:n-Rollen und an n:m-Enden.
 Anonyme Assoziationen des Basismodells mit drei lokalen, ungeordneten
 `--`-Rollen behalten alle drei Zielverweise und ihre skalaren Attribute.
+Lokale n:m-Assoziationen des Basismodells mit `UUIDOID` oder `OID TEXT`
+behalten ihre eigene Kennung. Bei Text-OIDs bleibt die Schreibweise erhalten.
 ili2db 5.5.2 lässt Positionswerte im XTF-Austausch weg. Fehlt ein Ziel, bleibt
 die bestehende Exportdatei erhalten. Klassen ohne übertragbare Basisklasse
 entfallen.

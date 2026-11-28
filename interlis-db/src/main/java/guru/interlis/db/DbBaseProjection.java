@@ -64,7 +64,7 @@ final class DbBaseProjection {
         }
         for (var table : mapping.tables()) {
             var association = table.object();
-            if (association.kind() != SymbolKind.ASSOCIATION || table.carriesObjectId()
+            if (association.kind() != SymbolKind.ASSOCIATION
                     || mapping.isEmbeddedLink(table) || association.baseType().isPresent()
                     || association.topic().filter(declared -> belongsTo(plan, declared, topic)).isEmpty()) {
                 continue;

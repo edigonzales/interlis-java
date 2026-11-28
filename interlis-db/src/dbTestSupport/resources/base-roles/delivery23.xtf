@@ -52,6 +52,13 @@
       </RoleBase23.Data.WorkDispatch>
       <RoleBase23.Data.EastMarker TID="dispatch-east"/>
       <RoleBase23.Data.WestMarker TID="dispatch-west"/>
+      <RoleBase23.Data.WorkProof TID="abed6e30-3cd1-4e17-afe2-816a4023cd23">
+        <ProofSurvey REF="survey"/><ProofRecord REF="proof-archive"/><Note>signed</Note>
+      </RoleBase23.Data.WorkProof>
+      <RoleBase23.Data.WorkPermit TID="Permit-01">
+        <PermitDocument REF="detailed"/><PermitLocation REF="public-site"/><Note>issued</Note>
+      </RoleBase23.Data.WorkPermit>
+      <RoleBase23.Data.ProofArchive TID="proof-archive"/>
     </RoleExtension23.Work>
   </DATASECTION>
 </TRANSFER>

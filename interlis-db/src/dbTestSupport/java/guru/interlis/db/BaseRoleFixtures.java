@@ -26,6 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class BaseRoleFixtures {
+    private static final String PROOF_OID = "abed6e30-3cd1-4e17-afe2-816a4023cd23";
+    private static final String PERMIT_OID = "Permit-01";
+
     private final Path work;
     private final int version;
     final String base;
@@ -67,7 +70,8 @@ final class BaseRoleFixtures {
     Path deliveryWithDerivedLandmarks() throws Exception {
         String input = replaceClass(Files.readString(delivery), "Landmark", "LocalLandmark");
         input = replaceClass(input, "LinkLandmark", "LocalLinkLandmark");
-        return Files.writeString(work.resolve("subtypes.xtf"), input.replace("\"work\"", "\"subtypes\""));
+        return Files.writeString(work.resolve("subtypes.xtf"), input.replace("\"work\"", "\"subtypes\"")
+                .replace(PROOF_OID, "abcd6e30-3cd1-4e17-afe2-816a4023cd23").replace(PERMIT_OID, "Permit-02"));
     }
 
     private String replaceClass(String input, String baseType, String subtype) {
@@ -168,6 +172,20 @@ final class BaseRoleFixtures {
         assertAlternativeOwners(projected, true);
         assertAlternativeLinks(projected);
         assertDispatches(projected);
+        assertIdentifiedLinks(projected);
+    }
+
+    private void assertIdentifiedLinks(Element projected) {
+        object(projected, "ProofArchive", "proof-archive");
+        var proof = object(projected, "WorkProof", PROOF_OID);
+        assertLocalReference(proof, "ProofSurvey", version, "survey");
+        assertLocalReference(proof, "ProofRecord", version, "proof-archive");
+        assertEquals("signed", child(proof, "Note").getTextContent());
+
+        var permit = object(projected, "WorkPermit", PERMIT_OID);
+        assertLocalReference(permit, "PermitDocument", version, "detailed");
+        assertLocalReference(permit, "PermitLocation", version, "public-site");
+        assertEquals("issued", child(permit, "Note").getTextContent());
     }
 
     private void assertDispatches(Element projected) {
@@ -255,6 +273,21 @@ final class BaseRoleFixtures {
                             + " JOIN " + db.table("survey") + " s ON w.dispatchsurvey=s.t_id AND w.t_basket=s.t_basket"
                             + " JOIN " + db.table("location") + " l ON w.dispatchsite=l.t_id AND w.t_basket=l.t_basket"
                             + " JOIN " + db.table("dispatchmarker") + " m ON w.assignedmarker=m.t_id AND w.t_basket=m.t_basket"));
+        }
+    }
+
+    void assertStoredIdentifiedLinks(Target db) throws Exception {
+        try (var sql = db.connect()) {
+            assertEquals(PROOF_OID + ":survey:proof-archive:signed",
+                    scalar(sql, "SELECT p.t_ili_tid || ':' || s.t_ili_tid || ':' || a.t_ili_tid || ':' || p.note"
+                            + " FROM " + db.table("workproof") + " p"
+                            + " JOIN " + db.table("survey") + " s ON p.proofsurvey=s.t_id AND p.t_basket=s.t_basket"
+                            + " JOIN " + db.table("archive") + " a ON p.proofrecord=a.t_id AND p.t_basket=a.t_basket"));
+            assertEquals(PERMIT_OID + ":detailed:public-site:issued",
+                    scalar(sql, "SELECT p.t_ili_tid || ':' || d.t_ili_tid || ':' || l.t_ili_tid || ':' || p.note"
+                            + " FROM " + db.table("workpermit") + " p"
+                            + " JOIN " + db.table("document") + " d ON p.permitdocument=d.t_id AND p.t_basket=d.t_basket"
+                            + " JOIN " + db.table("location") + " l ON p.permitlocation=l.t_id AND p.t_basket=l.t_basket"));
         }
     }
 

@@ -52,6 +52,13 @@
       </b:WorkDispatch>
       <b:EastMarker i:tid="dispatch-east"/>
       <b:WestMarker i:tid="dispatch-west"/>
+      <b:WorkProof i:tid="abed6e30-3cd1-4e17-afe2-816a4023cd23">
+        <b:ProofSurvey i:ref="survey"/><b:ProofRecord i:ref="proof-archive"/><b:Note>signed</b:Note>
+      </b:WorkProof>
+      <b:WorkPermit i:tid="Permit-01">
+        <b:PermitDocument i:ref="detailed"/><b:PermitLocation i:ref="public-site"/><b:Note>issued</b:Note>
+      </b:WorkPermit>
+      <b:ProofArchive i:tid="proof-archive"/>
     </e:Work>
   </i:datasection>
 </i:transfer>

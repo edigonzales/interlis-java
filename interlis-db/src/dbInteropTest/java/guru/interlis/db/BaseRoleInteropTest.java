@@ -69,6 +69,8 @@ final class BaseRoleInteropTest {
         fixture.assertStoredAlternativeLinks(nativeTarget, "work");
         fixture.assertStoredDispatches(referenceTarget);
         fixture.assertStoredDispatches(nativeTarget);
+        fixture.assertStoredIdentifiedLinks(referenceTarget);
+        fixture.assertStoredIdentifiedLinks(nativeTarget);
 
         // The reference importer handles the subtype even though its exporter looks up the first branch.
         importDataset(reference, legacy, "subtypes", fixture.deliveryWithDerivedLandmarks());
