@@ -1170,6 +1170,10 @@ bei SQL `NULL` angelegt. ili2db 5.5.2 kann eine am Untertyp deklarierte
 `POLYLINE` im aufgeteilten Layout importieren und exportieren. Beim Import
 derselben Linie im Layout mit mehreren Geometrien pro Tabelle bricht
 die Referenz bei `AttributeDef.getDomain()` ab.
+Bei einer abstrakten Smart1-Strukturbasis ohne physische Tabelle liegt
+der Rückverweis auf den Tabellen der konkreten Zweige. Jeder Wert
+belegt seine konkrete Strukturtabelle. Beim Export bestimmt `T_Seq`
+die Listenreihenfolge über alle Zweige desselben Elternattributs.
 Topic-lokale Strukturen können optionale `REFERENCE TO`-Attribute auf eine
 Klasse desselben Topics und Baskets enthalten. Vorwärtsreferenzen werden
 am Basketende aufgelöst.
@@ -1177,7 +1181,7 @@ Bei `REFERENCE TO … RESTRICTION` bestimmt die deklarierte Basisklasse
 die Fremdschlüsselabbildung. Smart2 behält die Zielspalten aller
 physischen Tabellen dieses Basistyps. Die fachliche Einschränkung prüft
 der Validator.
-Jeder Strukturtyp hat eine Tabelle.
+Im `newClass`-Profil hat jeder Strukturtyp eine Tabelle.
 Die gespeicherte `ATTRNAME`-Zuordnung benennt je Elternattribut eine
 Rückverweisspalte in dieser Tabelle. Die Strukturzeilen erhalten eigene
 SQL-IDs und den Basket des Wurzelobjekts. Der Rückverweis speichert die

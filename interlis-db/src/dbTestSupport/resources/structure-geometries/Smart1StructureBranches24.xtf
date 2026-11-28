@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns="http://www.interlis.ch/xtf/2.4/Smart1StructureBranches24"
+            xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns:g="http://www.interlis.ch/geometry/1.0">
+  <i:headersection><i:models><i:model>Smart1StructureBranches24</i:model></i:models></i:headersection>
+  <i:datasection>
+    <Data i:bid="branches-basket">
+      <Survey i:tid="survey">
+        <Items><Note>
+          <Caption>first</Caption>
+          <Center><g:coord><g:c1>2600100</g:c1><g:c2>1200200</g:c2></g:coord></Center>
+          <Code>N1</Code>
+        </Note></Items>
+        <Items><Spotted>
+          <Caption>middle</Caption>
+          <Center><g:coord><g:c1>2600300</g:c1><g:c2>1200400</g:c2></g:coord></Center>
+          <Pin><g:coord><g:c1>2600700</g:c1><g:c2>1200800</g:c2></g:coord></Pin>
+        </Spotted></Items>
+        <Items><Note>
+          <Caption>last</Caption>
+          <Center><g:coord><g:c1>2600500</g:c1><g:c2>1200600</g:c2></g:coord></Center>
+          <Code>N2</Code>
+        </Note></Items>
+      </Survey>
+    </Data>
+  </i:datasection>
+</i:transfer>

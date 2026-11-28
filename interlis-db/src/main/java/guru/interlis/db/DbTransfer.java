@@ -2,6 +2,7 @@ package guru.interlis.db;
 
 import guru.interlis.db.DbMapping.Column;
 import guru.interlis.db.DbMapping.Composition;
+import guru.interlis.db.DbMapping.CompositionColumn;
 import guru.interlis.db.DbMapping.EmbeddedAssociation;
 import guru.interlis.db.DbMapping.SecondaryGeometry;
 import guru.interlis.db.DbMapping.Table;
@@ -56,6 +57,7 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -1010,13 +1012,14 @@ final class DbTransfer {
             }
         }
         // Nested lookups cannot reach orphans. Check the actual SQL owner, including inherited fields.
-        for (var composition : mapping.compositions()) {
+        for (var column : mapping.compositionColumns()) {
+            var composition = column.composition();
             var parent = mapping.table(composition.parent());
             if (mapping.hasBasketColumn() && mapping.profile() == DbInheritance.Profile.NEW_CLASS && parent.object().kind() != SymbolKind.STRUCTURE
                     && !parent.hasDiscriminator() && !parent.subtype()) continue;
             token.throwIfCancellationRequested();
-            var child = mapping.table(composition.childRoot());
-            String owner = "child." + quote(composition.ownerColumn());
+            var child = mapping.table(column.childRoot());
+            String owner = "child." + quote(column.ownerColumn());
             String basket = db.technicalTable(BASKET);
             boolean withBasket = mapping.hasBasketColumn();
             String basketJoins = withBasket ? " LEFT JOIN " + basket + " cb ON cb." + db.rowId() + " = child." + T_BASKET
@@ -1052,9 +1055,11 @@ final class DbTransfer {
         private final SymbolRef topic;
         private final CancellationToken token;
         private final List<PreparedStatement> statements = new ArrayList<>();
-        private final List<StructureCursor> cursors = new ArrayList<>();
-        private final Map<Composition, PreparedStatement> nestedStatements = new HashMap<>();
+        private final Map<Composition, List<StructureCursor>> cursors = new LinkedHashMap<>();
+        private final Map<CompositionColumn, PreparedStatement> nestedStatements = new HashMap<>();
         private final Map<Table, PreparedStatement> subtypeStatements = new HashMap<>();
+
+        private record PositionedStructure(long sequence, Structured value) { }
 
         StructureRows(Database db, DbMapping mapping, ExportIds ids, long basketId, SymbolRef topic,
                       CancellationToken token) {
@@ -1067,16 +1072,20 @@ final class DbTransfer {
         }
 
         void open(Composition composition) throws SQLException {
-            token.throwIfCancellationRequested();
-            var statement = prepare(composition, true);
-            statement.setLong(1, basketId);
-            statement.setLong(2, basketId);
-            cursors.add(new StructureCursor(composition, statement.executeQuery()));
+            var sources = new ArrayList<StructureCursor>();
+            for (var column : mapping.compositionColumns(composition)) {
+                token.throwIfCancellationRequested();
+                var statement = prepare(column, true);
+                statement.setLong(1, basketId);
+                statement.setLong(2, basketId);
+                sources.add(new StructureCursor(column, statement.executeQuery()));
+            }
+            cursors.put(composition, sources);
         }
 
-        private PreparedStatement prepare(Composition composition, boolean streaming) throws SQLException {
-            var child = mapping.table(composition.childRoot());
-            String owner = "child." + quote(composition.ownerColumn());
+        private PreparedStatement prepare(CompositionColumn column, boolean streaming) throws SQLException {
+            var child = mapping.table(column.childRoot());
+            String owner = "child." + quote(column.ownerColumn());
             String sequence = "child." + T_SEQ;
             String basket = basketField(mapping, "child");
             String id = "child." + db.rowId();
@@ -1085,7 +1094,7 @@ final class DbTransfer {
             var from = new StringBuilder(db.table(child.name())).append(" child");
             String where;
             if (streaming) {
-                var parent = mapping.table(composition.parent());
+                var parent = mapping.table(column.composition().parent());
                 from.append(" LEFT JOIN ").append(db.table(parent.name())).append(" parent ON parent.")
                         .append(db.rowId()).append(" = ").append(owner);
                 where = owner + " IS NOT NULL AND (" + basket + " = ? OR " + basketField(mapping, "parent") + " = ?)";
@@ -1102,36 +1111,55 @@ final class DbTransfer {
         }
 
         void readFor(long parentId, String parentTid, Map<SymbolRef, TransferValue> values, SymbolRef actual) throws SQLException {
-            for (var cursor : cursors) {
-                if (cursor.available && cursor.ownerId == parentId && !mapping.applies(cursor.composition, actual)) {
-                    throw cursor.problem("Structure field does not apply to object " + parentTid);
+            for (var entry : cursors.entrySet()) {
+                var items = new ArrayList<PositionedStructure>();
+                for (var cursor : entry.getValue()) {
+                    cursor.readFor(actual, parentId, parentTid, 1, items);
                 }
-                read(cursor, actual, parentId, parentTid, 1, values);
+                putValue(entry.getKey(), items, parentTid, values);
             }
         }
 
         private void readNested(SymbolRef parent, long parentId, String parentTid, int depth,
                                 Map<SymbolRef, TransferValue> values) throws SQLException {
             for (var composition : mapping.compositionsForObject(parent)) {
-                token.throwIfCancellationRequested();
-                var statement = nestedStatements.get(composition);
-                if (statement == null) {
-                    statement = prepare(composition, false);
-                    nestedStatements.put(composition, statement);
+                var items = new ArrayList<PositionedStructure>();
+                for (var column : mapping.compositionColumns(composition)) {
+                    token.throwIfCancellationRequested();
+                    var statement = nestedStatements.get(column);
+                    if (statement == null) {
+                        statement = prepare(column, false);
+                        nestedStatements.put(column, statement);
+                    }
+                    statement.setLong(1, parentId);
+                    statement.setLong(2, basketId);
+                    try (var rows = statement.executeQuery()) {
+                        new StructureCursor(column, rows).readFor(parent, parentId, parentTid, depth, items);
+                    }
                 }
-                statement.setLong(1, parentId);
-                statement.setLong(2, basketId);
-                try (var rows = statement.executeQuery()) {
-                    read(new StructureCursor(composition, rows), parent, parentId, parentTid, depth, values);
-                }
+                putValue(composition, items, parentTid, values);
             }
         }
 
-        private void read(StructureCursor cursor, SymbolRef parent, long parentId, String parentTid, int depth,
-                          Map<SymbolRef, TransferValue> values) throws SQLException {
-            var value = cursor.readFor(parent, parentId, parentTid, depth);
-            if (value != null && values.putIfAbsent(cursor.composition.slot().symbol(), value) != null) {
-                throw cursor.problem("Multiple stored structure values for object " + parentTid);
+        private void putValue(Composition composition, List<PositionedStructure> items, String parentTid,
+                              Map<SymbolRef, TransferValue> values) {
+            if (items.isEmpty()) return;
+            TransferValue value = items.getFirst().value();
+            if (composition.collectionKind().isPresent()) {
+                items.sort(Comparator.comparingLong(PositionedStructure::sequence));
+                var ordered = new ArrayList<TransferValue>(items.size());
+                Long previous = null;
+                for (var item : items) {
+                    if (previous != null && item.sequence() == previous) {
+                        throw problem(composition, "Duplicate or out-of-order T_Seq");
+                    }
+                    previous = item.sequence();
+                    ordered.add(item.value());
+                }
+                value = new Repeated(composition.collectionKind().orElseThrow(), ordered);
+            }
+            if (values.putIfAbsent(composition.slot().symbol(), value) != null) {
+                throw problem(composition, "Multiple stored structure values for object " + parentTid);
             }
         }
 
@@ -1159,11 +1187,15 @@ final class DbTransfer {
         }
 
         void requireExhausted() {
-            for (var cursor : cursors) {
-                if (cursor.available) {
-                    throw cursor.problem("Orphan structure row");
+            for (var entry : cursors.entrySet()) {
+                for (var cursor : entry.getValue()) {
+                    if (cursor.available) throw problem(entry.getKey(), "Orphan structure row");
                 }
             }
+        }
+
+        private static DbException problem(Composition composition, String message) {
+            return new DbException(message + " at " + composition.slot().name().declared());
         }
 
         @Override
@@ -1178,16 +1210,17 @@ final class DbTransfer {
             private boolean available;
             private long ownerId;
 
-            StructureCursor(Composition composition, ResultSet rows) throws SQLException {
-                this.child = mapping.table(composition.childRoot());
-                this.composition = composition;
+            StructureCursor(CompositionColumn column, ResultSet rows) throws SQLException {
+                this.child = mapping.table(column.childRoot());
+                this.composition = column.composition();
                 this.rows = rows;
                 advance();
             }
 
-            TransferValue readFor(SymbolRef parent, long parentId, String parentTid, int depth) throws SQLException {
+            void readFor(SymbolRef parent, long parentId, String parentTid, int depth,
+                         List<PositionedStructure> items) throws SQLException {
                 if (!available || ownerId > parentId) {
-                    return null;
+                    return;
                 }
                 if (ownerId < parentId) {
                     throw problem("Orphan structure row");
@@ -1195,26 +1228,18 @@ final class DbTransfer {
                 if (depth > MAX_STRUCTURE_DEPTH) {
                     throw problem("Structure exceeds the supported XTF depth");
                 }
+                if (!mapping.applies(composition, parent)) {
+                    throw problem("Structure field does not apply to object " + parentTid);
+                }
                 var binding = mapping.compositionValue(composition, parent);
-                var collectionKind = composition.collectionKind();
-                if (collectionKind.isEmpty()) {
-                    var value = readChild(binding, parentTid, depth);
-                    if (available && ownerId == parentId) {
+                boolean single = composition.collectionKind().isEmpty();
+                do {
+                    if (single && !items.isEmpty()) {
                         throw problem("Multiple rows for a single structure value");
                     }
-                    return value;
-                }
-                var items = new ArrayList<TransferValue>();
-                Long previous = null;
-                do {
-                    long sequence = integer(2, "T_Seq");
-                    if (previous != null && sequence <= previous) {
-                        throw problem("Duplicate or out-of-order T_Seq");
-                    }
-                    items.add(readChild(binding, parentTid, depth));
-                    previous = sequence;
+                    long sequence = single ? 0 : integer(2, "T_Seq");
+                    items.add(new PositionedStructure(sequence, readChild(binding, parentTid, depth)));
                 } while (available && ownerId == parentId);
-                return new Repeated(collectionKind.orElseThrow(), items);
             }
 
             private Structured readChild(DbMapping.CompositionValue binding, String parentTid, int depth) throws SQLException {
@@ -1256,7 +1281,7 @@ final class DbTransfer {
             }
 
             private DbException problem(String message) {
-                return new DbException(message + " at " + composition.slot().name().declared());
+                return StructureRows.problem(composition, message);
             }
         }
     }
@@ -1721,7 +1746,7 @@ final class DbTransfer {
         private final boolean updating;
         private final Map<String, PreparedStatement> inserts = new HashMap<>();
         private final Map<String, PreparedStatement> objectUpdates = new HashMap<>();
-        private final Map<Composition, PreparedStatement> structureInserts = new HashMap<>();
+        private final Map<CompositionColumn, PreparedStatement> structureInserts = new HashMap<>();
         private final Map<ReferenceColumn, PreparedStatement> updates = new HashMap<>();
         private final Set<SymbolRef> referenceTargets;
         private final Set<SymbolRef> externalTargets;
@@ -2166,10 +2191,14 @@ final class DbTransfer {
                         + binding.slot().name().declared());
             }
             var table = actual.root();
-            var statement = structureInserts.get(composition);
+            var column = mapping.compositionColumns(composition).stream()
+                    .filter(candidate -> candidate.childRoot().equals(table.object().symbol())).findFirst()
+                    .orElseThrow(() -> new DbException("Missing structure owner column in " + table.name() + " for "
+                            + binding.slot().name().declared()));
+            var statement = structureInserts.get(column);
             if (statement == null) {
-                statement = prepareWrite(table, composition, false);
-                structureInserts.put(composition, statement);
+                statement = prepareWrite(table, column, false);
+                structureInserts.put(column, statement);
             }
             long id = db.nextId();
             statement.setLong(1, id);
@@ -2262,7 +2291,7 @@ final class DbTransfer {
             return columns;
         }
 
-        private PreparedStatement prepareWrite(Table table, Composition composition, boolean update) throws SQLException {
+        private PreparedStatement prepareWrite(Table table, CompositionColumn composition, boolean update) throws SQLException {
             var names = new ArrayList<String>();
             var values = new ArrayList<String>();
             if (!update) {

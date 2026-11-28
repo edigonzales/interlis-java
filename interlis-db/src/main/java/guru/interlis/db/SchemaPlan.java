@@ -61,7 +61,7 @@ import static guru.interlis.db.DbMapping.metaText;
 record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                   List<DbMapping.Table> addedTables, List<DbInheritance.Declaration> addedVirtualClasses,
                   List<DbMapping.EmbeddedAssociation> addedAssociations,
-                  List<DbMapping.Composition> addedCompositions,
+                  List<DbMapping.CompositionColumn> addedCompositionColumns,
                   List<ColumnProperty> columnProperties, Map<String, List<GeometryColumn>> geometryColumns,
                   boolean splitGeometries, int defaultEpsg, boolean multiSrs, boolean strokeArcs, DbEnumOptions enumOptions,
                   Set<AttributeTransformation> transformations, List<DbEnumLookup> enumLookups,
@@ -93,7 +93,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
         addedTables = List.copyOf(addedTables);
         addedVirtualClasses = List.copyOf(addedVirtualClasses);
         addedAssociations = List.copyOf(addedAssociations);
-        addedCompositions = List.copyOf(addedCompositions);
+        addedCompositionColumns = List.copyOf(addedCompositionColumns);
         columnProperties = List.copyOf(columnProperties);
         transformations = Set.copyOf(transformations);
         enumLookups = List.copyOf(enumLookups);
@@ -150,9 +150,9 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                         && !names.hasClass(declaration.object().name().declared().toString())).toList();
         var addedAssociations = mapping.associations().stream().filter(association -> !association.linkTable()
                 && !names.hasClass(association.object().name().declared().toString())).toList();
-        var addedCompositions = mapping.compositions().stream()
-                .filter(composition -> names.storedReference(composition.slot().name().declared().toString(),
-                        mapping.table(composition.childRoot()).name(), mapping.table(composition.parent()).name(), gpkg) == null)
+        var addedCompositionColumns = mapping.compositionColumns().stream()
+                .filter(column -> names.storedReference(column.composition().slot().name().declared().toString(),
+                        mapping.table(column.childRoot()).name(), mapping.table(column.composition().parent()).name(), gpkg) == null)
                 .toList();
         var enumLookups = DbEnumLookup.plan(mapping, names, enumOptions, compiled.syntax(), token);
         var enumTables = enumOptions.lookup() == DbEnumOptions.Lookup.WITH_ID && !enumOptions.itfCodes()
@@ -194,14 +194,14 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                     : List.<ReferenceCheck>of();
             columnChecks.put(table.name(), columnChecks(table.columns(), gpkg, schemaOptions, mandatory));
         }
-        for (var composition : addedCompositions) {
+        for (var composition : addedCompositionColumns) {
             token.throwIfCancellationRequested();
             var child = mapping.table(composition.childRoot());
-            var parent = mapping.table(composition.parent());
+            var parent = mapping.table(composition.composition().parent());
             properties.add(new ColumnProperty(child.name(), null, composition.ownerColumn(),
                     Ili2dbLayout.PREFIX + "foreignKey", parent.name()));
         }
-        return new SchemaPlan(mapping, modelFiles, addedTables, addedVirtualClasses, addedAssociations, addedCompositions, properties, geometries,
+        return new SchemaPlan(mapping, modelFiles, addedTables, addedVirtualClasses, addedAssociations, addedCompositionColumns, properties, geometries,
                 splitGeometries, defaultEpsg, multiSrs, strokeArcs, enumOptions, transformations,
                 enumLookups, Map.copyOf(uniqueKeys), Map.copyOf(columnChecks),
                 schemaOptions.contains(SchemaOption.META_INFO) ? DbMetaInfo.plan(mapping, token) : List.of(),
@@ -433,9 +433,9 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                 }
             }
         }
-        for (var composition : addedCompositions) {
+        for (var composition : addedCompositionColumns) {
             keys.add(new ForeignKey(mapping.table(composition.childRoot()).name(), composition.ownerColumn(),
-                    mapping.table(composition.parent()).name()));
+                    mapping.table(composition.composition().parent()).name()));
         }
         if (enumOptions.lookup() == DbEnumOptions.Lookup.WITH_ID) {
             var enumTables = enumLookups.stream().map(DbEnumLookup::table).collect(Collectors.toSet());
@@ -459,7 +459,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
     }
 
     SchemaPlan withModelFiles(List<ModelFile> files) {
-        return new SchemaPlan(mapping, files, addedTables, addedVirtualClasses, addedAssociations, addedCompositions, columnProperties,
+        return new SchemaPlan(mapping, files, addedTables, addedVirtualClasses, addedAssociations, addedCompositionColumns, columnProperties,
                 geometryColumns, splitGeometries, defaultEpsg, multiSrs, strokeArcs, enumOptions, transformations, enumLookups,
                 uniqueKeys, columnChecks, metaInformation, sqlNotNull, requiredColumns);
     }

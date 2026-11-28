@@ -1,0 +1,21 @@
+INTERLIS 2.4;
+
+MODEL Smart1StructureBranches24 (en) AT "https://example.org/structures" VERSION "1" =
+  DOMAIN
+    Grid = COORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000;
+  TOPIC Data =
+    STRUCTURE ItemBase (ABSTRACT) =
+      Caption : TEXT*30;
+      Center : Grid;
+    END ItemBase;
+    STRUCTURE Note EXTENDS ItemBase =
+      Code : TEXT*4;
+    END Note;
+    STRUCTURE Spotted EXTENDS ItemBase =
+      Pin : Grid;
+    END Spotted;
+    CLASS Survey =
+      Items : LIST {0..*} OF ItemBase;
+    END Survey;
+  END Data;
+END Smart1StructureBranches24.

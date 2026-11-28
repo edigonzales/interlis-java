@@ -46,6 +46,7 @@ final class DbInheritance {
     private final Profile profile;
     private final List<Relation> relations;
     private final Map<SymbolRef, SymbolRef> owners;
+    private final Map<SymbolRef, SymbolRef> roots;
     private final Map<SymbolRef, Strategy> strategies;
     private final Map<SymbolRef, List<SymbolRef>> children;
 
@@ -81,14 +82,18 @@ final class DbInheritance {
                 bases.put(declaration.object().symbol(), nearestTable(plan, declaration.object(), strategies, false));
             }
         }
+        var physicalRoots = new LinkedHashMap<SymbolRef, SymbolRef>();
         var typesByRoot = new LinkedHashMap<SymbolRef, List<ObjectDescriptor>>();
         for (var declaration : declarations) {
             var object = declaration.object();
             var owner = owners.get(object.symbol());
             if (owner == null) continue;
-            while (bases.get(owner).isPresent()) owner = bases.get(owner).orElseThrow();
-            typesByRoot.computeIfAbsent(owner, unused -> new ArrayList<>()).add(object);
+            var root = owner;
+            while (bases.get(root).isPresent()) root = bases.get(root).orElseThrow();
+            physicalRoots.put(owner, root);
+            typesByRoot.computeIfAbsent(root, unused -> new ArrayList<>()).add(object);
         }
+        roots = Map.copyOf(physicalRoots);
         var relations = new ArrayList<Relation>();
         for (var declaration : declarations) {
             if (!declaration.strategy().createsTable()) continue;
@@ -201,6 +206,10 @@ final class DbInheritance {
             if (strategy.copiesFields()) pending.addAll(children.getOrDefault(candidate, List.of()));
         }
         return List.copyOf(tables);
+    }
+
+    List<SymbolRef> compositionRoots(SymbolRef declared) {
+        return referenceTables(declared).stream().map(roots::get).distinct().toList();
     }
 
     List<DbMapping.StorageAlias> aliases() {

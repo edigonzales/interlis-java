@@ -193,7 +193,7 @@ final class SchemaSql {
                 column.positionColumn().ifPresent(position -> columns.add(quote(position) + " " + dialect.idType()));
             }
             columns.addAll(auditColumns);
-            for (var composition : plan.addedCompositions()) {
+            for (var composition : plan.addedCompositionColumns()) {
                 if (composition.childRoot().equals(table.object().symbol())) {
                     columns.add(quote(composition.ownerColumn()) + " " + dialect.idType());
                 }
@@ -405,11 +405,11 @@ final class SchemaSql {
                     writeAttributeTransformation(transformations, transformedAttributes, column);
                 }
             }
-            for (var composition : plan.addedCompositions()) {
+            for (var composition : plan.addedCompositionColumns()) {
                 token.throwIfCancellationRequested();
-                String parent = plan.mapping().table(composition.parent()).name();
+                String parent = plan.mapping().table(composition.composition().parent()).name();
                 String child = plan.mapping().table(composition.childRoot()).name();
-                row(attributes, composition.slot().name().declared().toString(), composition.ownerColumn(), child, parent);
+                row(attributes, composition.composition().slot().name().declared().toString(), composition.ownerColumn(), child, parent);
             }
             for (var association : plan.addedAssociations()) {
                 token.throwIfCancellationRequested();

@@ -260,11 +260,10 @@ final class DbMapping {
         }
     }
 
-    /** A structure-valued field whose declared child type is stored in a physical hierarchy root.
-     * An empty collection kind denotes a single structure value.
-     */
-    record Composition(AttributeSlot slot, SymbolRef parent, SymbolRef child, SymbolRef childRoot,
-                       String ownerColumn, Optional<CollectionKind> collectionKind) { }
+    /** A structure-valued field on a physical parent table. An empty collection kind denotes a single value. */
+    record Composition(AttributeSlot slot, SymbolRef parent, SymbolRef child, Optional<CollectionKind> collectionKind) { }
+
+    record CompositionColumn(Composition composition, SymbolRef childRoot, String ownerColumn) { }
 
     record CompositionValue(AttributeSlot slot, SymbolRef child) { }
 
@@ -366,12 +365,14 @@ final class DbMapping {
     private final Map<SymbolRef, Map<String, String>> extendedEnumLabels;
     private final List<Composition> compositions;
     private final Map<SymbolRef, List<Composition>> byParent;
-    private final Map<SymbolRef, List<Composition>> byChild;
+    private final List<CompositionColumn> compositionColumns;
+    private final Map<Composition, List<CompositionColumn>> columnsByComposition;
+    private final Map<SymbolRef, List<CompositionColumn>> byChild;
     private final List<EmbeddedAssociation> associations;
     private final Map<SymbolRef, SymbolRef> roleOwners;
     private final Map<String, Set<String>> earlyReferences;
 
-    DbMapping(TransferPlan plan, LanguageVersion version, List<Table> tables, List<Composition> compositions,
+    DbMapping(TransferPlan plan, LanguageVersion version, List<Table> tables, List<CompositionColumn> compositionColumns,
               List<EmbeddedAssociation> associations, Optional<DbCrsPair> crsPair, List<SymbolRef> selectedModels,
               DbInheritance inheritance, Set<Ili2dbLayout.SchemaOption> schemaOptions, Map<String, Set<String>> requiredReferences) {
         this.plan = plan;
@@ -435,9 +436,11 @@ final class DbMapping {
         }
         extendedFields = Map.copyOf(extensions);
         extendedEnumLabels = Map.copyOf(labels);
-        this.compositions = List.copyOf(compositions);
+        this.compositionColumns = List.copyOf(compositionColumns);
+        compositions = this.compositionColumns.stream().map(CompositionColumn::composition).distinct().toList();
         byParent = indexCompositions(this.compositions, Composition::parent);
-        byChild = indexCompositions(this.compositions, Composition::childRoot);
+        columnsByComposition = indexCompositions(this.compositionColumns, CompositionColumn::composition);
+        byChild = indexCompositions(this.compositionColumns, CompositionColumn::childRoot);
         checkCompositionCycles();
         this.associations = List.copyOf(associations);
         roleOwners = associations.stream().filter(association -> !association.linkTable() && association.owners().size() == 1)
@@ -455,8 +458,7 @@ final class DbMapping {
         earlyReferences = Map.copyOf(early);
     }
 
-    private static Map<SymbolRef, List<Composition>> indexCompositions(List<Composition> compositions,
-                                                                       Function<Composition, SymbolRef> key) {
+    private static <K, V> Map<K, List<V>> indexCompositions(List<V> compositions, Function<V, K> key) {
         return Map.copyOf(compositions.stream().collect(Collectors.groupingBy(key,
                 Collectors.collectingAndThen(Collectors.toList(), List::copyOf))));
     }
@@ -583,7 +585,8 @@ final class DbMapping {
         }
         return names;
     }
-    List<Composition> compositions() { return compositions; }
+    List<CompositionColumn> compositionColumns() { return compositionColumns; }
+    List<CompositionColumn> compositionColumns(Composition composition) { return columnsByComposition.get(composition); }
     List<Composition> compositionsForParent(SymbolRef parent) { return byParent.getOrDefault(parent, List.of()); }
     List<Composition> compositionsForObject(SymbolRef type) {
         return tableChain(type).stream().flatMap(table -> compositionsForParent(table.object().symbol()).stream())
@@ -607,7 +610,7 @@ final class DbMapping {
                 && actual.topic().filter(declared -> !includesTopic(topic, declared)).isEmpty();
     }
 
-    List<Composition> compositionsForChild(SymbolRef child) { return byChild.getOrDefault(child, List.of()); }
+    List<CompositionColumn> compositionsForChild(SymbolRef child) { return byChild.getOrDefault(child, List.of()); }
     List<EmbeddedAssociation> associations() { return associations; }
     ObjectStorage storage(SymbolRef type) {
         var binding = storage.get(type);
@@ -847,7 +850,7 @@ final class DbMapping {
         var discriminated = inheritance.relations().stream().filter(DbInheritance.Relation::discriminator)
                 .map(relation -> relation.object().symbol()).collect(Collectors.toSet());
         var tables = new ArrayList<Table>();
-        var compositions = new ArrayList<Composition>();
+        var compositions = new ArrayList<CompositionColumn>();
         for (var relation : inheritance.relations()) {
             token.throwIfCancellationRequested();
             var object = relation.object();
@@ -912,15 +915,17 @@ final class DbMapping {
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attribute.symbol());
-                    var composition = wrapped == null ? describeComposition(plan, object, attribute, child -> {
-                        String childName = names.get(child);
-                        if (childName == null) throw unsupported("structure storage at " + attribute.name().declared());
-                        return allocator.reverseColumn(childName, name, attributeName);
-                    }) : Optional.<Composition>empty();
+                    var composition = wrapped == null ? describeComposition(plan, object, attribute)
+                            : Optional.<Composition>empty();
                     if (composition.isPresent()) {
                         var edge = composition.orElseThrow();
-                        checkColumnName(attribute, edge.ownerColumn(), true, discriminated.contains(edge.childRoot()), gpkg);
-                        compositions.add(edge);
+                        for (var root : compositionRoots(plan, inheritance, edge)) {
+                            String childName = names.get(root);
+                            if (childName == null) throw unsupported("structure storage at " + attribute.name().declared());
+                            String ownerColumn = allocator.reverseColumn(childName, name, attributeName);
+                            checkColumnName(attribute, ownerColumn, true, discriminated.contains(root), gpkg);
+                            compositions.add(new CompositionColumn(edge, root, ownerColumn));
+                        }
                         continue;
                     }
                     var declaration = attribute.member().overridden() ? object : contributor;
@@ -1481,11 +1486,6 @@ final class DbMapping {
                 Optional.empty(), 0, Optional.empty());
     }
 
-    static Optional<Composition> describeComposition(TransferPlan plan, ObjectDescriptor parent, AttributeSlot slot,
-                                                     String ownerColumn) {
-        return describeComposition(plan, parent, slot, child -> ownerColumn);
-    }
-
     static Column catalogueColumn(TransferPlan plan, ObjectDescriptor object, AttributeSlot outer,
                                   DbCatalogueReference binding) {
         var target = referenceTarget(plan, object, outer, binding.reference());
@@ -1569,8 +1569,7 @@ final class DbMapping {
                 .orElseGet(() -> describeColumns(plan, object, field, defaults, allowInheritedStructureGeometry));
     }
 
-    private static Optional<Composition> describeComposition(TransferPlan plan, ObjectDescriptor parent,
-                                                             AttributeSlot slot, Function<SymbolRef, String> ownerColumn) {
+    static Optional<Composition> describeComposition(TransferPlan plan, ObjectDescriptor parent, AttributeSlot slot) {
         String path = slot.name().declared().toString();
         var type = plan.type(slot.effectiveType()).known().orElseThrow(() -> unsupported(path));
         if (!(type instanceof StructureValueType) && !(type instanceof CollectionType)) {
@@ -1598,11 +1597,18 @@ final class DbMapping {
                 && (object.topic().isEmpty() || object.topic().equals(parent.topic()))).isEmpty()) {
             throw unsupported("structure outside the supported topic at " + path);
         }
-        var root = plan.object(child).orElseThrow();
+        return Optional.of(new Composition(slot, parent.symbol(), child, collectionKind));
+    }
+
+    static List<SymbolRef> compositionRoots(TransferPlan plan, DbInheritance inheritance, Composition composition) {
+        if (inheritance.profile() == DbInheritance.Profile.SMART1) {
+            var roots = inheritance.compositionRoots(composition.child());
+            if (roots.isEmpty()) throw unsupported("structure storage at " + composition.slot().name().declared());
+            return roots;
+        }
+        var root = plan.object(composition.child()).orElseThrow();
         while (root.baseType().isPresent()) root = plan.object(root.baseType().orElseThrow()).orElseThrow();
-        var childRoot = root.symbol();
-        return Optional.of(new Composition(slot, parent.symbol(), child, childRoot, ownerColumn.apply(childRoot),
-                collectionKind));
+        return List.of(root.symbol());
     }
 
     static List<Column> describeColumns(TransferPlan plan, ObjectDescriptor object, AttributeSlot attr, CrsDefaults defaults) {

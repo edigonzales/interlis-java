@@ -278,6 +278,9 @@ und den Rollback nach bereits geschriebenen Hilfszeilen.
 `Smart1StructureGeometryStorageTest` prüft beim Typwechsel die stabile
 Eltern-ID, die typspezifischen Hilfszeilen und die bereinigten
 räumlichen Indexeinträge.
+`Smart1StructureBranchesStorageTest` prüft die Listenpositionen über
+mehrere Strukturtabellen und den Erhalt der Exportdatei bei doppelter
+Position.
 
 `CrsDefaultsStorageTest` prüft die Schema-Standards EPSG:21781 und 4326,
 fehlende oder widersprüchliche CRS-Metadaten und statische generische
@@ -539,6 +542,8 @@ Referenzexportfehler `max one POLYLINE value allowed` mit ili2db 5.5.2.
 `--tests '*Smart1StructureGeometryInteropTest'` prüft Smart1-Punkte in
 der gemeinsamen Strukturtabelle sowie Punkte und Linien im aufgeteilten
 Layout mit dem Werkzeugwechsel in beide Richtungen.
+`--tests '*Smart1StructureBranchesInteropTest'` prüft die Rückverweise
+und die Reihenfolge einer Liste mit zwei konkreten Strukturzweigen.
 `--tests '*StructureCollectionInteropTest'` prüft den Katalog und den
 Werkzeugwechsel für XTF-2.4-Sammlungen in Strukturen. Bei `MULTICOORD`
 prüft er Punktfolge, Duplikat, XYZ-Höhen, SQL-`NULL` und Rückverweise.

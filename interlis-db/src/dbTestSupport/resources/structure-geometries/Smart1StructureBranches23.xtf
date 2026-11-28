@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
+  <HEADERSECTION VERSION="2.3" SENDER="test"><MODELS>
+    <MODEL NAME="Smart1StructureBranches23" VERSION="1" URI="https://example.org/structures"/>
+  </MODELS></HEADERSECTION>
+  <DATASECTION>
+    <Smart1StructureBranches23.Data BID="branches-basket">
+      <Smart1StructureBranches23.Data.Survey TID="survey">
+        <Items>
+          <Smart1StructureBranches23.Data.Note>
+            <Caption>first</Caption>
+            <Center><COORD><C1>2600100</C1><C2>1200200</C2></COORD></Center>
+            <Code>N1</Code>
+          </Smart1StructureBranches23.Data.Note>
+          <Smart1StructureBranches23.Data.Spotted>
+            <Caption>middle</Caption>
+            <Center><COORD><C1>2600300</C1><C2>1200400</C2></COORD></Center>
+            <Pin><COORD><C1>2600700</C1><C2>1200800</C2></COORD></Pin>
+          </Smart1StructureBranches23.Data.Spotted>
+          <Smart1StructureBranches23.Data.Note>
+            <Caption>last</Caption>
+            <Center><COORD><C1>2600500</C1><C2>1200600</C2></COORD></Center>
+            <Code>N2</Code>
+          </Smart1StructureBranches23.Data.Note>
+        </Items>
+      </Smart1StructureBranches23.Data.Survey>
+    </Smart1StructureBranches23.Data>
+  </DATASECTION>
+</TRANSFER>

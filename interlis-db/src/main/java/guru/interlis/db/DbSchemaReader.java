@@ -4,6 +4,7 @@ import guru.interlis.compiler.AnalysisBudget;
 import guru.interlis.db.DbMapping.AssociationRole;
 import guru.interlis.db.DbMapping.Column;
 import guru.interlis.db.DbMapping.Composition;
+import guru.interlis.db.DbMapping.CompositionColumn;
 import guru.interlis.db.DbMapping.CrsDefaults;
 import guru.interlis.db.DbMapping.EmbeddedAssociation;
 import guru.interlis.db.DbMapping.Kind;
@@ -253,7 +254,7 @@ final class DbSchemaReader {
         }
         var catalog = readCatalog(db, plan, layout.relations(), settings, token);
         var tables = new ArrayList<Table>();
-        var compositions = new ArrayList<Composition>();
+        var compositions = new ArrayList<CompositionColumn>();
         for (var relation : layout.relations()) {
             token.throwIfCancellationRequested();
             var object = relation.object();
@@ -346,17 +347,18 @@ final class DbSchemaReader {
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attr.symbol());
-                    var composition = wrapped == null ? DbMapping.describeComposition(plan, object, attr, path)
+                    var composition = wrapped == null ? DbMapping.describeComposition(plan, object, attr)
                             : Optional.<Composition>empty();
                     if (composition.isPresent()) {
                         var binding = composition.orElseThrow();
-                        var child = catalog.get(binding.childRoot());
-                        if (child == null) throw unsupported("structure storage at " + path);
-                        var mapping = attrNames.take(path, child.name(), parent.name());
-                        useColumn(db, child, mapping, path);
-                        requireColumns(db, child.name(), child.columns(), Map.of(mapping.name(), Kind.REFERENCE));
-                        compositions.add(new Composition(attr, binding.parent(), binding.child(), binding.childRoot(),
-                                mapping.name(), binding.collectionKind()));
+                        for (var root : DbMapping.compositionRoots(plan, layout, binding)) {
+                            var child = catalog.get(root);
+                            if (child == null) throw unsupported("structure storage at " + path);
+                            var mapping = attrNames.take(path, child.name(), parent.name());
+                            useColumn(db, child, mapping, path);
+                            requireColumns(db, child.name(), child.columns(), Map.of(mapping.name(), Kind.REFERENCE));
+                            compositions.add(new CompositionColumn(binding, root, mapping.name()));
+                        }
                         continue;
                     }
                     var declaration = attr.member().overridden() ? object : contributor;
@@ -842,12 +844,12 @@ final class DbSchemaReader {
         var newTables = extension.addedTables().stream().map(table -> table.object().symbol())
                 .collect(Collectors.toSet());
         var existingColumns = new HashMap<String, PhysicalColumns>();
-        for (var composition : mapping.compositions()) {
+        for (var composition : mapping.compositionColumns()) {
             token.throwIfCancellationRequested();
             if (newTables.contains(composition.childRoot())) continue;
-            String path = composition.slot().name().declared().toString();
+            String path = composition.composition().slot().name().declared().toString();
             String child = mapping.table(composition.childRoot()).name();
-            String parent = mapping.table(composition.parent()).name();
+            String parent = mapping.table(composition.composition().parent()).name();
             String column = names.storedReference(path, child, parent, db.gpkg());
             if (column == null) {
                 throw extensionChange(child, path, "a structure owner column for " + parent);
