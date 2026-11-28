@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns="http://www.interlis.ch/xtf/2.4/StructureGeometryHierarchy24"
+            xmlns:g="http://www.interlis.ch/geometry/1.0"
+            xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS">
+  <i:headersection>
+    <i:models><i:model>StructureGeometryHierarchy24</i:model></i:models>
+  </i:headersection>
+  <i:datasection>
+    <Data i:bid="hierarchy-basket">
+      <Survey i:tid="survey">
+        <Marks>
+          <Measured>
+            <Anchor><g:coord><g:c1>2600100</g:c1><g:c2>1200100</g:c2></g:coord></Anchor>
+            <Amount>4</Amount>
+          </Measured>
+        </Marks>
+        <Marks>
+          <Tagged>
+            <Anchor><g:coord><g:c1>2600200</g:c1><g:c2>1200200</g:c2></g:coord></Anchor>
+            <Route><g:polyline>
+              <g:coord><g:c1>2600500</g:c1><g:c2>1200500</g:c2></g:coord>
+              <g:coord><g:c1>2600550</g:c1><g:c2>1200570</g:c2></g:coord>
+            </g:polyline></Route>
+          </Tagged>
+        </Marks>
+        <Marks>
+          <Tagged>
+            <Anchor><g:coord><g:c1>2600300</g:c1><g:c2>1200300</g:c2></g:coord></Anchor>
+          </Tagged>
+        </Marks>
+      </Survey>
+    </Data>
+  </i:datasection>
+</i:transfer>

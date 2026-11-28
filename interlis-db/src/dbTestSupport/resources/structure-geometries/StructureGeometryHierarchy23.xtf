@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
+  <HEADERSECTION VERSION="2.3" SENDER="interlis-db">
+    <MODELS><MODEL NAME="StructureGeometryHierarchy23" VERSION="1" URI="https://example.org"/></MODELS>
+  </HEADERSECTION>
+  <DATASECTION>
+    <StructureGeometryHierarchy23.Data BID="hierarchy-basket">
+      <StructureGeometryHierarchy23.Data.Survey TID="survey">
+        <Marks>
+          <StructureGeometryHierarchy23.Data.Measured>
+            <Anchor><COORD><C1>2600100</C1><C2>1200100</C2></COORD></Anchor>
+            <Amount>4</Amount>
+          </StructureGeometryHierarchy23.Data.Measured>
+          <StructureGeometryHierarchy23.Data.Tagged>
+            <Anchor><COORD><C1>2600200</C1><C2>1200200</C2></COORD></Anchor>
+            <Route><POLYLINE>
+              <COORD><C1>2600500</C1><C2>1200500</C2></COORD>
+              <COORD><C1>2600550</C1><C2>1200570</C2></COORD>
+            </POLYLINE></Route>
+          </StructureGeometryHierarchy23.Data.Tagged>
+          <StructureGeometryHierarchy23.Data.Tagged>
+            <Anchor><COORD><C1>2600300</C1><C2>1200300</C2></COORD></Anchor>
+          </StructureGeometryHierarchy23.Data.Tagged>
+        </Marks>
+      </StructureGeometryHierarchy23.Data.Survey>
+    </StructureGeometryHierarchy23.Data>
+  </DATASECTION>
+</TRANSFER>

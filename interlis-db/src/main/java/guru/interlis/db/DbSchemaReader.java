@@ -367,7 +367,8 @@ final class DbSchemaReader {
                         usedAttributeTransformations.add(path);
                     }
                     for (var described : DbMapping.storageColumns(plan, declaration, attr, columnCrs, crsPair, wrapped,
-                            geometryComponents.contains(attr.symbol()))) {
+                            geometryComponents.contains(attr.symbol()),
+                            settings.sqlEnableNull() && settings.inheritance() == DbInheritance.Profile.NEW_CLASS)) {
                         if (described.kind() == Kind.REFERENCE) {
                             columns.addAll(bindReferences(db, parent, attrNames, layout, names, described, false, settings));
                             continue;

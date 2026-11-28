@@ -270,6 +270,9 @@ die Zuordnung der Hilfszeilen, räumliche Treffer, Rollback und den
 Erhalt der Exportdatei bei einer basketfremden Hilfszeile.
 `StructureSurfaceStorageTest` prüft die gespeicherten Ringe und räumlichen
 Treffer nach dem Ersetzen eines Strukturwerts und einem späten Rollback.
+`StructureGeometryHierarchyStorageTest` prüft den Wechsel des konkreten
+Strukturtyps beim Update, die stabile Eltern-ID und das Entfernen alter
+Tabellenfragmente und räumlicher Treffer.
 
 `CrsDefaultsStorageTest` prüft die Schema-Standards EPSG:21781 und 4326,
 fehlende oder widersprüchliche CRS-Metadaten und statische generische
@@ -521,6 +524,9 @@ Geometriespalten im PostGIS-Standardlayout und in GeoPackage mit
 `--gpkg-multi-geom-per-table`. Derselbe Datensatz prüft in beiden
 Werkzeugrichtungen das aufgeteilte Layout mit GeoPackage-Standardoptionen
 und mit PostGIS `--one-geom-per-table`.
+`--tests '*StructureGeometryHierarchyInteropTest'` prüft in beiden
+Werkzeugrichtungen einen geerbten Punkt in der Strukturbasistabelle und
+eine im Untertyp deklarierte Linie in der zugehörigen Kindtabelle.
 `--tests '*StructureCollectionInteropTest'` prüft den Katalog und den
 Werkzeugwechsel für XTF-2.4-Sammlungen in Strukturen. Bei `MULTICOORD`
 prüft er Punktfolge, Duplikat, XYZ-Höhen, SQL-`NULL` und Rückverweise.

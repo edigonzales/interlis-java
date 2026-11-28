@@ -1152,6 +1152,10 @@ Rückverweise bleiben auf jeder Ebene nullable.
 Bei `LIST OF` und `BAG OF` mit `RESTRICTION` verwendet das
 `newClass`-Profil den Rückverweis der deklarierten Strukturhierarchie.
 `T_Type` bezeichnet den konkreten Strukturtyp der gespeicherten Zeile.
+Im nullable `newClass`-Profil können Strukturen desselben Topics auch
+Geometrien mit festem CRS erben oder im Untertyp deklarieren. Jedes
+Tabellenfragment speichert seine eigenen Geometrieattribute. Die
+Fragmente eines Strukturwerts teilen `T_Id` und `T_Basket`.
 Topic-lokale Strukturen können optionale `REFERENCE TO`-Attribute auf eine
 Klasse desselben Topics und Baskets enthalten. Vorwärtsreferenzen werden
 am Basketende aufgelöst.

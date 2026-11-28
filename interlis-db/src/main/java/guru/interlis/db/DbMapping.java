@@ -933,7 +933,8 @@ final class DbMapping {
                     }
                     var declaration = attribute.member().overridden() ? object : contributor;
                     for (var binding : storageColumns(plan, declaration, attribute, crs, crsPair, wrapped,
-                            geometryComponents.contains(attribute.symbol()))) {
+                            geometryComponents.contains(attribute.symbol()),
+                            !sqlNotNull && profile == DbInheritance.Profile.NEW_CLASS)) {
                         if (binding.kind() == Kind.REFERENCE) {
                             var references = planReferences(allocator, names, inheritance, name, discriminator, gpkg,
                                     binding, false, schemaOptions);
@@ -1569,10 +1570,12 @@ final class DbMapping {
     }
 
     static List<Column> storageColumns(TransferPlan plan, ObjectDescriptor object, AttributeSlot field, CrsDefaults defaults,
-                                       Optional<DbCrsPair> crsPair, DbWrappedGeometry wrapped, boolean component) {
+                                       Optional<DbCrsPair> crsPair, DbWrappedGeometry wrapped, boolean component,
+                                       boolean allowInheritedStructureGeometry) {
         if (wrapped != null) return List.of(wrappedGeometryColumn(plan, field, wrapped, defaults));
         if (component) return List.of(describeColumn(plan, object, field, defaults, Optional.empty(), true));
-        return describeColumns(plan, object, field, defaults, crsPair);
+        return crsPair.map(pair -> pair.columns(field.symbol()))
+                .orElseGet(() -> describeColumns(plan, object, field, defaults, allowInheritedStructureGeometry));
     }
 
     private static Optional<Composition> describeComposition(TransferPlan plan, ObjectDescriptor parent,
@@ -1611,16 +1614,16 @@ final class DbMapping {
                 collectionKind));
     }
 
-    static List<Column> describeColumns(TransferPlan plan, ObjectDescriptor object, AttributeSlot attr,
-                                        CrsDefaults defaults, Optional<DbCrsPair> crsPair) {
-        return crsPair.map(pair -> pair.columns(attr.symbol())).orElseGet(() -> describeColumns(plan, object, attr, defaults));
+    static List<Column> describeColumns(TransferPlan plan, ObjectDescriptor object, AttributeSlot attr, CrsDefaults defaults) {
+        return describeColumns(plan, object, attr, defaults, false);
     }
 
-    static List<Column> describeColumns(TransferPlan plan, ObjectDescriptor object, AttributeSlot attr, CrsDefaults defaults) {
+    private static List<Column> describeColumns(TransferPlan plan, ObjectDescriptor object, AttributeSlot attr,
+                                                CrsDefaults defaults, boolean allowInheritedStructureGeometry) {
         var generic = DbDomains.geometryBinding(plan, object, attr);
         if (generic.isEmpty()) {
             boolean structureGeometry = object.kind() == SymbolKind.STRUCTURE
-                    && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
+                    && (allowInheritedStructureGeometry || (object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())))
                     && switch (plan.type(attr.effectiveType()).known().orElseThrow()) {
                         case CoordinateType coordinate -> storageDimensions(coordinate);
                         case GeometryType geometry -> switch (geometry.geometryKind()) {
