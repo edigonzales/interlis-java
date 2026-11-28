@@ -12,6 +12,7 @@ import guru.interlis.model.TextKind;
 import guru.interlis.model.TextType;
 import guru.interlis.model.TypeId;
 import guru.interlis.transfer.AttributeSlot;
+import guru.interlis.transfer.ObjectDescriptor;
 import guru.interlis.transfer.TopicDescriptor;
 import guru.interlis.transfer.TransferIdentity.BasketId;
 import guru.interlis.transfer.TransferObject;
@@ -221,7 +222,25 @@ final class DbBaseProjection {
                 && DbMapping.scalarKind(targetType) == DbMapping.Kind.INTEGER) {
             return object.value(source.symbol());
         }
+        var structure = DbMapping.refinedStructure(plan, target);
+        if (structure.isPresent()) {
+            return object.value(source.symbol()).map(value -> projectStructure(value, structure.orElseThrow(), target));
+        }
         return projectEnum(source, target, object);
+    }
+
+    private Structured projectStructure(TransferValue value, ObjectDescriptor target, AttributeSlot field) {
+        if (!(value instanceof Structured structure) || !outputModels.contains(target.model())
+                || !mapping.isAssignableTo(structure.type(), target.symbol())) {
+            throw DbMapping.unsupported("base-model export of structure at " + field.name().declared());
+        }
+        var values = new LinkedHashMap<SymbolRef, TransferValue>();
+        for (var attribute : target.slots()) {
+            if (attribute instanceof AttributeSlot component && !component.attribute().transientAttribute()) {
+                structure.value(component.symbol()).ifPresent(part -> values.put(component.symbol(), part));
+            }
+        }
+        return new Structured(target.symbol(), values);
     }
 
     private Optional<TransferValue> projectEnum(AttributeSlot source, AttributeSlot target, TransferObject object) {

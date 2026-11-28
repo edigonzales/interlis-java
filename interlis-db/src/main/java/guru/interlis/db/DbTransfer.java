@@ -375,7 +375,7 @@ final class DbTransfer {
         appendEmbeddedLinks(db, mapping, ids, links, "obj", projections, from);
         String sql = "SELECT " + projections + " FROM " + from
                 + " WHERE " + basketField + " = ? ORDER BY obj." + db.rowId();
-        try (var structures = new StructureRows(db, mapping, ids, basketId, token);
+        try (var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
              var statement = db.connection().prepareStatement(sql)) {
             for (var composition : mapping.compositionsForParent(table.object().symbol())) {
                 structures.open(composition);
@@ -456,7 +456,7 @@ final class DbTransfer {
         String sql = "SELECT " + fields + " FROM " + from + " WHERE " + basketField(mapping, "obj")
                 + " = ? ORDER BY obj." + db.rowId();
         try (var fragments = new HierarchyRows(db, mapping, ids, basketId, token);
-             var structures = new StructureRows(db, mapping, ids, basketId, token);
+             var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
              var statement = db.connection().prepareStatement(sql)) {
             fragments.open(root, true);
             for (var part : mapping.hierarchy(root)) {
@@ -1049,17 +1049,20 @@ final class DbTransfer {
         private final DbMapping mapping;
         private final ExportIds ids;
         private final long basketId;
+        private final SymbolRef topic;
         private final CancellationToken token;
         private final List<PreparedStatement> statements = new ArrayList<>();
         private final List<StructureCursor> cursors = new ArrayList<>();
         private final Map<Composition, PreparedStatement> nestedStatements = new HashMap<>();
         private final Map<Table, PreparedStatement> subtypeStatements = new HashMap<>();
 
-        StructureRows(Database db, DbMapping mapping, ExportIds ids, long basketId, CancellationToken token) {
+        StructureRows(Database db, DbMapping mapping, ExportIds ids, long basketId, SymbolRef topic,
+                      CancellationToken token) {
             this.db = db;
             this.mapping = mapping;
             this.ids = ids;
             this.basketId = basketId;
+            this.topic = topic;
             this.token = token;
         }
 
@@ -1103,7 +1106,7 @@ final class DbTransfer {
                 if (cursor.available && cursor.ownerId == parentId && !mapping.applies(cursor.composition, actual)) {
                     throw cursor.problem("Structure field does not apply to object " + parentTid);
                 }
-                read(cursor, parentId, parentTid, 1, values);
+                read(cursor, actual, parentId, parentTid, 1, values);
             }
         }
 
@@ -1119,14 +1122,14 @@ final class DbTransfer {
                 statement.setLong(1, parentId);
                 statement.setLong(2, basketId);
                 try (var rows = statement.executeQuery()) {
-                    read(new StructureCursor(composition, rows), parentId, parentTid, depth, values);
+                    read(new StructureCursor(composition, rows), parent, parentId, parentTid, depth, values);
                 }
             }
         }
 
-        private void read(StructureCursor cursor, long parentId, String parentTid, int depth,
+        private void read(StructureCursor cursor, SymbolRef parent, long parentId, String parentTid, int depth,
                           Map<SymbolRef, TransferValue> values) throws SQLException {
-            var value = cursor.readFor(parentId, parentTid, depth);
+            var value = cursor.readFor(parent, parentId, parentTid, depth);
             if (value != null && values.putIfAbsent(cursor.composition.slot().symbol(), value) != null) {
                 throw cursor.problem("Multiple stored structure values for object " + parentTid);
             }
@@ -1182,7 +1185,7 @@ final class DbTransfer {
                 advance();
             }
 
-            TransferValue readFor(long parentId, String parentTid, int depth) throws SQLException {
+            TransferValue readFor(SymbolRef parent, long parentId, String parentTid, int depth) throws SQLException {
                 if (!available || ownerId > parentId) {
                     return null;
                 }
@@ -1192,9 +1195,10 @@ final class DbTransfer {
                 if (depth > MAX_STRUCTURE_DEPTH) {
                     throw problem("Structure exceeds the supported XTF depth");
                 }
+                var binding = mapping.compositionValue(composition, parent);
                 var collectionKind = composition.collectionKind();
                 if (collectionKind.isEmpty()) {
-                    var value = readChild(parentTid, depth);
+                    var value = readChild(binding, parentTid, depth);
                     if (available && ownerId == parentId) {
                         throw problem("Multiple rows for a single structure value");
                     }
@@ -1207,18 +1211,19 @@ final class DbTransfer {
                     if (previous != null && sequence <= previous) {
                         throw problem("Duplicate or out-of-order T_Seq");
                     }
-                    items.add(readChild(parentTid, depth));
+                    items.add(readChild(binding, parentTid, depth));
                     previous = sequence;
                 } while (available && ownerId == parentId);
                 return new Repeated(collectionKind.orElseThrow(), items);
             }
 
-            private Structured readChild(String parentTid, int depth) throws SQLException {
+            private Structured readChild(DbMapping.CompositionValue binding, String parentTid, int depth) throws SQLException {
                 long id = integer(4, db.rowIdColumn());
                 var actual = child.hasDiscriminator() ? mapping.concreteType(child, rows.getString(5), id)
                         : mapping.storage(child.object().symbol());
-                if (!mapping.isAssignableTo(actual.object().symbol(), composition.child())) {
-                    throw problem("Unexpected structure type " + actual.discriminator());
+                if (!mapping.acceptsStructure(binding, actual.object(), topic)) {
+                    throw new DbException("Unexpected structure type " + actual.discriminator() + " at "
+                            + binding.slot().name().declared() + " of object " + parentTid);
                 }
                 var values = readFields(db, mapping, ids, rows, child.hasDiscriminator() ? 6 : 5, child, parentTid,
                         ALL_GEOMETRIES, actual.object().symbol());
@@ -1741,6 +1746,7 @@ final class DbTransfer {
         private long basketObjectCount;
         private final boolean rawScalarText;
         private final AuditStamp audit;
+        private SymbolRef basketTopic;
         private GeometrySelection basketGeometry = new GeometrySelection(List.of(), Map.of());
 
         Import(Database db, DbMapping mapping, String dataset, boolean updating, boolean rawScalarText, boolean multipleFiles,
@@ -1842,6 +1848,7 @@ final class DbTransfer {
                     || !start.stableOid().equals(basketOid(mapping, topic, start.id()))) {
                 throw new DbException("Unsupported basket metadata for " + start.id().value());
             }
+            basketTopic = topic.symbol();
             var domainsForBasket = DbDomains.resolve(mapping.plan(), topic, start.domainBindings(), start.id().value());
             basketGeometry = new GeometrySelection(domainsForBasket,
                     mapping.crsPair().map(pair -> pair.epsgCodes(topic.symbol())).orElse(Map.of()));
@@ -1954,7 +1961,7 @@ final class DbTransfer {
             }
             var compositions = mapping.compositionsForObject(object.type());
             for (var composition : compositions) {
-                if (object.value(composition.slot().symbol()).isPresent()) {
+                if (object.value(mapping.compositionValue(composition, object.type()).slot().symbol()).isPresent()) {
                     found++;
                 }
             }
@@ -2114,42 +2121,43 @@ final class DbTransfer {
         private void insertCompositions(Structured parent, List<Composition> compositions, long ownerId,
                                         String ownerTid, BasketId basket) throws SQLException {
             for (var composition : compositions) {
-                var value = parent.value(composition.slot().symbol()).orElse(null);
+                var binding = mapping.compositionValue(composition, parent.type());
+                var value = parent.value(binding.slot().symbol()).orElse(null);
                 if (value != null && value != Undefined.INSTANCE) {
-                    insertStructures(composition, ownerId, ownerTid, basket, value);
+                    insertStructures(composition, binding, ownerId, ownerTid, basket, value);
                 }
             }
         }
 
-        private void insertStructures(Composition composition, long ownerId, String ownerTid, BasketId basket,
-                                      TransferValue value) throws SQLException {
+        private void insertStructures(Composition composition, DbMapping.CompositionValue binding, long ownerId,
+                                      String ownerTid, BasketId basket, TransferValue value) throws SQLException {
             var collectionKind = composition.collectionKind();
             if (collectionKind.isPresent()) {
                 var kind = collectionKind.orElseThrow();
                 if (!(value instanceof Repeated collection) || collection.kind() != kind) {
-                    throw new DbException("Expected a structure " + kind + " at " + composition.slot().name().declared());
+                    throw new DbException("Expected a structure " + kind + " at " + binding.slot().name().declared());
                 }
                 int sequence = 0;
                 for (var child : collection.values()) {
-                    insertStructure(composition, ownerId, ownerTid, basket, sequence++, child);
+                    insertStructure(composition, binding, ownerId, ownerTid, basket, sequence++, child);
                 }
             } else {
-                insertStructure(composition, ownerId, ownerTid, basket, 0, value);
+                insertStructure(composition, binding, ownerId, ownerTid, basket, 0, value);
             }
         }
 
-        private void insertStructure(Composition composition, long ownerId, String ownerTid, BasketId basket,
-                                     int sequence, TransferValue value) throws SQLException {
+        private void insertStructure(Composition composition, DbMapping.CompositionValue binding, long ownerId,
+                                     String ownerTid, BasketId basket, int sequence, TransferValue value) throws SQLException {
             token.throwIfCancellationRequested();
             if (!(value instanceof Structured structure)) {
-                throw new DbException("Cannot encode structure type at " + composition.slot().name().declared());
+                throw new DbException("Cannot encode structure type at " + binding.slot().name().declared());
             }
             var actual = mapping.storage(structure.type());
             var chain = actual.rows();
             if (actual.object().modifiers().contains(Modifier.ABSTRACT)
-                    || !mapping.isAssignableTo(actual.object().symbol(), composition.child())) {
+                    || !mapping.acceptsStructure(binding, actual.object(), basketTopic)) {
                 throw new DbException("Cannot encode structure type " + actual.discriminator() + " at "
-                        + composition.slot().name().declared());
+                        + binding.slot().name().declared());
             }
             var table = actual.root();
             var statement = structureInserts.get(composition);

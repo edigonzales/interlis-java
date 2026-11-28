@@ -23,6 +23,7 @@ final class TopicRefinementFixtures {
     final String derived;
     final Path baseSource;
     final Path derivedSource;
+    final TopicStructureRefinementFixtures structures;
     private final Path work;
     private final int version;
 
@@ -31,31 +32,37 @@ final class TopicRefinementFixtures {
         this.version = version;
         base = "RefinementBase" + version;
         derived = "RefinementDerived" + version;
+        structures = new TopicStructureRefinementFixtures(version, base, derived);
         baseSource = Files.writeString(work.resolve(base + ".ili"), """
                 INTERLIS 2.%d;
                 MODEL %s AT "https://example.org/enum" VERSION "1" =
                   TOPIC Core =
+                    %s
                     CLASS Station =
                       State : (open, closed);
                       Label : TEXT*30;
                       Size : 0..100;
+                      %s
                     END Station;
                   END Core;
                 END %s.
-                """.formatted(version % 10, base, base));
+                """.formatted(version % 10, base, structures.baseStructures(), structures.baseAttributes(), base));
         derivedSource = Files.writeString(work.resolve(derived + ".ili"), """
                 INTERLIS 2.%d;
                 MODEL %s AT "https://example.org/enum" VERSION "1" =
                   IMPORTS %s;
                   TOPIC Region EXTENDS %s.Core =
+                    %s
                     CLASS LocalStation EXTENDS %s.Core.Station =
                       State (EXTENDED) : (open (daily, weekend));
                       Label (EXTENDED) : TEXT*20;
                       Size (EXTENDED) : 0..10;
+                      %s
                     END LocalStation;
                   END Region;
                 END %s.
-                """.formatted(version % 10, derived, base, base, base, derived));
+                """.formatted(version % 10, derived, base, base, structures.derivedStructures(), base,
+                        structures.derivedAttributes(), derived));
     }
 
     Path delivery(String name, String openValue, int size) throws Exception {
@@ -66,22 +73,22 @@ final class TopicRefinementFixtures {
                     <MODEL NAME="%1$s" VERSION="1" URI="https://example.org/enum"/>
                   </MODELS></HEADERSECTION>
                   <DATASECTION><%1$s.Region BID="region">
-                    <%1$s.Region.LocalStation TID="one"><State>%2$s</State><Label>Nord</Label><Size>%3$d</Size></%1$s.Region.LocalStation>
+                    <%1$s.Region.LocalStation TID="one"><State>%2$s</State><Label>Nord</Label><Size>%3$d</Size>%4$s</%1$s.Region.LocalStation>
                     <%1$s.Region.LocalStation TID="two"><State>closed</State><Label>Süd</Label><Size>10</Size></%1$s.Region.LocalStation>
                     <%1$s.Region.LocalStation TID="three"/>
                   </%1$s.Region></DATASECTION>
                 </TRANSFER>
-                """.formatted(derived, openValue, size) : """
+                """.formatted(derived, openValue, size, structures.details()) : """
                 <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
                       xmlns:d="http://www.interlis.ch/xtf/2.4/%1$s" xmlns:b="http://www.interlis.ch/xtf/2.4/%2$s">
                   <i:headersection><i:models><i:model>%1$s</i:model></i:models><i:sender>test</i:sender></i:headersection>
                   <i:datasection><d:Region i:bid="region">
-                    <d:LocalStation i:tid="one"><b:State>%3$s</b:State><b:Label>Nord</b:Label><b:Size>%4$d</b:Size></d:LocalStation>
+                    <d:LocalStation i:tid="one"><b:State>%3$s</b:State><b:Label>Nord</b:Label><b:Size>%4$d</b:Size>%5$s</d:LocalStation>
                     <d:LocalStation i:tid="two"><b:State>closed</b:State><b:Label>Süd</b:Label><b:Size>10</b:Size></d:LocalStation>
                     <d:LocalStation i:tid="three"/>
                   </d:Region></i:datasection>
                 </i:transfer>
-                """.formatted(derived, base, openValue, size);
+                """.formatted(derived, base, openValue, size, structures.details());
         return Files.writeString(work.resolve(name + ".xtf"), contents);
     }
 
@@ -118,6 +125,7 @@ final class TopicRefinementFixtures {
                 assertEquals(Integer.toString(tid.equals("one") ? firstSize : 10), size.getTextContent());
                 assertEquals(tid.equals("one") ? openValue : "closed", state.getTextContent());
             }
+            structures.assertValues(object, model.equals(base));
         }
         assertEquals(Set.of("one", "two", "three"), Set.copyOf(objects.stream()
                 .map(object -> id(object, version, "tid")).toList()));
@@ -129,6 +137,7 @@ final class TopicRefinementFixtures {
                        || ':' || COALESCE(CAST(s.asize AS TEXT), 'NULL')
                 FROM %s s JOIN %s l ON l.t_id=s.t_id AND l.t_basket=s.t_basket
                 """.formatted(db.table("station"), db.table("localstation"))));
+        structures.assertStored(db, sql, false);
     }
 
     void assertMapping(DbTestSupport.Target db, Connection sql) throws Exception {
@@ -145,6 +154,7 @@ final class TopicRefinementFixtures {
             assertEquals("TEXT(30)", scalar(sql, "SELECT upper(type) FROM pragma_table_info('station') WHERE name='label'"));
             assertEquals("INTEGER", scalar(sql, "SELECT upper(type) FROM pragma_table_info('station') WHERE name='asize'"));
         }
+        structures.assertMapping(db, sql);
     }
 
     void assertBaseStored(DbTestSupport.Target db) throws Exception {
@@ -154,6 +164,7 @@ final class TopicRefinementFixtures {
                            || ':' || COALESCE(CAST(asize AS TEXT), 'NULL')
                     FROM %s
                     """.formatted(db.table("station"))));
+            structures.assertStored(db, sql, true);
         }
     }
 }

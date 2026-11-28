@@ -130,7 +130,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
         var inputModels = srsModels.map(DbCrsPair.Models::names).orElse(models);
         var compiled = DbModelSources.compile(inputModels, sources.values(), "model files", token);
         var mapping = DbMapping.planNew(compiled.plan(), gpkg, splitGeometries, defaultEpsg, multiSrs,
-                srsModels, names, inheritance, transformations, strokeArcs, enumOptions, schemaOptions, mandatoryChecks, token);
+                srsModels, names, inheritance, transformations, strokeArcs, enumOptions, schemaOptions, sqlNotNull, token);
         var declarations = mapping.plan().models().stream()
                 .map(model -> (ModelSymbol) symbol(mapping, model.symbol()))
                 .collect(Collectors.groupingBy(model -> origin(model).range().source()));

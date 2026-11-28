@@ -71,4 +71,24 @@ final class TopicRefinementStorageTest {
                 "--export-model", fixture.base);
         assertArrayEquals(published, Files.readAllBytes(output));
     }
+
+    @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
+    @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
+    void rejectsBaseStructureInRefinedAttributeWithoutReplacingExport(int version, Backend backend) throws Exception {
+        var fixture = new TopicRefinementFixtures(work, version);
+        var db = POSTGIS.target(work.resolve("refined-structure.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());
+        assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend", 0));
+        var output = work.resolve("reduced.xtf");
+        assertCliSuccess(db, "export", fixture.derived, "input", output, "--export-model", fixture.base);
+        fixture.assertProjected(output);
+        var published = Files.readAllBytes(output);
+
+        try (var sql = db.connect()) {
+            fixture.structures.makeStoredTypeInvalid(db, sql);
+        }
+        assertCliFailure(db, "export", fixture.derived, "input", output, "Unexpected structure type entry",
+                "--export-model", fixture.base);
+        assertArrayEquals(published, Files.readAllBytes(output));
+    }
 }

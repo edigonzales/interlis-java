@@ -633,8 +633,11 @@ Text- und 32-Bit-Ganzzahlverfeinerungen im abgeleiteten Topic in beiden Werkzeug
 Update der Enum- und Ganzzahlwerte sowie die Textbreite der Basisspalte.
 Der anschliessende Basismodell-Export reduziert unterteilte Enum-Blätter.
 Die Mischläufe importieren die Ausgabe des jeweils anderen Werkzeugs ins
-Basisschema. Der eigene Test prüft die unveränderte Zieldatei bei einem Code
-ohne Basiswert.
+Basisschema. Der Mischlauf prüft für einen verfeinerten optionalen
+Strukturwert auch Rückverweis, gemeinsames `T_Id` und `T_Basket` sowie den
+Strukturtyp im normalen und im projizierten Export. Der eigene Test prüft
+die unveränderte Zieldatei bei einem Code ohne Basiswert und bei einer
+Strukturzeile ausserhalb des verfeinerten Typzweigs.
 
 `--tests '*DatasetMutationInteropTest'` prüft in beiden Schematypen den
 Werkzeugwechsel über `update`, `replace` und `delete`. SQL und XTF belegen

@@ -265,6 +265,8 @@ final class DbMapping {
     record Composition(AttributeSlot slot, SymbolRef parent, SymbolRef child, SymbolRef childRoot,
                        String ownerColumn, Optional<CollectionKind> collectionKind) { }
 
+    record CompositionValue(AttributeSlot slot, SymbolRef child) { }
+
     /** An association transferred as a field on an object at the owner end. */
     record EmbeddedAssociation(ObjectDescriptor object, String name, AssociationRole ownerRole,
                                AssociationRole targetRole, boolean linkTable) {
@@ -586,6 +588,24 @@ final class DbMapping {
         return tableChain(type).stream().flatMap(table -> compositionsForParent(table.object().symbol()).stream())
                 .filter(composition -> applies(composition, type)).toList();
     }
+    CompositionValue compositionValue(Composition composition, SymbolRef owner) {
+        var override = extendedFields(owner).get(composition.slot().symbol());
+        if (override != null) {
+            var object = plan.object(owner).orElseThrow();
+            if (object.kind() == SymbolKind.CLASS) {
+                var slot = object.slots().stream().filter(candidate -> candidate.symbol().equals(override))
+                        .map(AttributeSlot.class::cast).findFirst().orElseThrow();
+                return new CompositionValue(slot, refinedStructure(plan, slot).orElseThrow().symbol());
+            }
+        }
+        return new CompositionValue(composition.slot(), composition.child());
+    }
+
+    boolean acceptsStructure(CompositionValue value, ObjectDescriptor actual, SymbolRef topic) {
+        return isAssignableTo(actual.symbol(), value.child())
+                && actual.topic().filter(declared -> !includesTopic(topic, declared)).isEmpty();
+    }
+
     List<Composition> compositionsForChild(SymbolRef child) { return byChild.getOrDefault(child, List.of()); }
     List<EmbeddedAssociation> associations() { return associations; }
     ObjectStorage storage(SymbolRef type) {
@@ -788,13 +808,14 @@ final class DbMapping {
                              int defaultEpsg, boolean multiSrs, Optional<DbCrsPair.Models> srsModels,
                              SqlNames allocator, DbInheritance.Profile profile, Set<AttributeTransformation> transformations,
                              boolean strokeArcs, DbEnumOptions enumOptions, Set<Ili2dbLayout.SchemaOption> schemaOptions,
-                             boolean mandatoryChecks, CancellationToken token) {
+                             boolean sqlNotNull, CancellationToken token) {
+        boolean mandatoryChecks = sqlNotNull && schemaOptions.contains(Ili2dbLayout.SchemaOption.MANDATORY_CHECKS);
         var crs = new CrsDefaults(defaultEpsg, 0);
         var crsPair = srsModels.map(pair -> new DbCrsPair(plan, pair, crs, crs));
         var roots = storageRoots(plan, crsPair);
         var objects = storageObjects(plan, roots, token);
         checkBasketLayout(plan, objects, schemaOptions);
-        checkLayout(plan, objects, profile, enumOptions);
+        checkLayout(plan, objects, profile, enumOptions, !sqlNotNull);
         var wrappedGeometries = DbWrappedGeometry.plan(plan, objects, transformations);
         var geometryComponents = wrappedGeometries.values().stream().map(binding -> binding.component().symbol())
                 .collect(Collectors.toSet());
@@ -1027,7 +1048,7 @@ final class DbMapping {
     }
 
     static void checkLayout(TransferPlan plan, List<ObjectDescriptor> objects, DbInheritance.Profile profile,
-                            DbEnumOptions enumOptions) {
+                            DbEnumOptions enumOptions, boolean sqlEnableNull) {
         if (objects.stream().noneMatch(object -> object.kind() == SymbolKind.CLASS && object.topic().isPresent())) {
             throw unsupported("expected a selected model containing classes in topics");
         }
@@ -1070,7 +1091,7 @@ final class DbMapping {
                 throw unsupported("class layout or identity rules for " + object.name().declared());
             }
         }
-        if (!hierarchy.isEmpty()) checkInheritance(plan, objects, hierarchy, profile, enumOptions);
+        if (!hierarchy.isEmpty()) checkInheritance(plan, objects, hierarchy, profile, enumOptions, sqlEnableNull);
     }
 
     static void checkBasketLayout(TransferPlan plan, List<ObjectDescriptor> objects,
@@ -1150,14 +1171,17 @@ final class DbMapping {
     }
 
     private static void checkInheritance(TransferPlan plan, List<ObjectDescriptor> objects, Set<SymbolRef> hierarchy,
-                                         DbInheritance.Profile profile, DbEnumOptions enumOptions) {
+                                         DbInheritance.Profile profile, DbEnumOptions enumOptions, boolean sqlEnableNull) {
+        boolean refinedCompositions = sqlEnableNull && profile == DbInheritance.Profile.NEW_CLASS;
         for (var object : objects) {
             if (!hierarchy.contains(object.symbol())) continue;
             boolean catalogueWrapper = object.kind() == SymbolKind.STRUCTURE && DbCatalogueReference.isWrapper(plan, object);
             if (object.baseType().isPresent()
                     && plan.object(object.baseType().orElseThrow()).filter(base -> base.kind() == object.kind()
-                    && (catalogueWrapper || base.topic().equals(object.topic()) || (object.kind() == SymbolKind.CLASS
-                    && localTopic(plan, object, base)))).isEmpty()) {
+                    && (catalogueWrapper || base.topic().equals(object.topic())
+                    || (object.kind() == SymbolKind.CLASS || refinedCompositions
+                        && flatScalarStructure(plan, object) && flatScalarStructure(plan, base))
+                    && localTopic(plan, object, base))).isEmpty()) {
                 throw unsupported("base type outside the current topic or of a different kind at " + object.name().declared());
             }
             for (var slot : object.slots()) {
@@ -1165,7 +1189,8 @@ final class DbMapping {
                 boolean multilingual = DbTextExpansion.isInheritedCollection(plan, object, attribute);
                 if (attribute.member().overridden() && !multilingual
                         && !(catalogueWrapper && DbCatalogueReference.isReferenceField(attribute))
-                        && !supportsExtendedClassAttribute(plan, object, attribute, profile, enumOptions)) {
+                        && !supportsExtendedClassAttribute(plan, object, attribute, profile, enumOptions)
+                        && !(refinedCompositions && supportsRefinedComposition(plan, object, attribute))) {
                     throw unsupported("extended attribute in inheritance at " + attribute.name().declared());
                 }
                 if (object.kind() != SymbolKind.STRUCTURE || attribute.attribute().transientAttribute()) continue;
@@ -1175,6 +1200,32 @@ final class DbMapping {
                 }
             }
         }
+    }
+
+    private static boolean supportsRefinedComposition(TransferPlan plan, ObjectDescriptor object, AttributeSlot slot) {
+        if (object.kind() != SymbolKind.CLASS || slot.attribute().transientAttribute()) return false;
+        var refined = refinedStructure(plan, slot).orElse(null);
+        if (refined == null) return false;
+        var base = baseAttribute(plan, slot.attribute());
+        var owner = plan.object(new SymbolRef(plan.snapshotId(), base.header().owner().orElseThrow())).orElseThrow();
+        if (base.transientAttribute() || owner.topic().equals(object.topic()) || !localTopic(plan, object, owner)) return false;
+        return owner.slots().stream().filter(AttributeSlot.class::isInstance).map(AttributeSlot.class::cast)
+                .filter(attribute -> attribute.attribute().id().equals(base.id()))
+                .map(attribute -> refinedStructure(plan, attribute)).flatMap(Optional::stream)
+                .anyMatch(original -> isAssignableTo(plan, refined.symbol(), original.symbol()));
+    }
+
+    static Optional<ObjectDescriptor> refinedStructure(TransferPlan plan, AttributeSlot slot) {
+        if (slot.cardinality().lower().signum() != 0 || !CardinalityUpper.finite(1).equals(slot.cardinality().upper())) {
+            return Optional.empty();
+        }
+        return DbStructureShape.target(plan, DbStructureShape.type(plan, slot)).filter(type -> flatScalarStructure(plan, type));
+    }
+
+    private static boolean flatScalarStructure(TransferPlan plan, ObjectDescriptor object) {
+        return object.kind() == SymbolKind.STRUCTURE && !object.modifiers().contains(Modifier.ABSTRACT)
+                && object.slots().stream().allMatch(slot -> slot instanceof AttributeSlot attribute
+                && (attribute.attribute().transientAttribute() || scalarKind(DbStructureShape.type(plan, attribute)) != null));
     }
 
     private static boolean supportsExtendedClassAttribute(TransferPlan plan, ObjectDescriptor object,
