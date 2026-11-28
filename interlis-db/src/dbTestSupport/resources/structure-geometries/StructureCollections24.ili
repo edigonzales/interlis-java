@@ -20,11 +20,21 @@ MODEL StructureCollections24 (en) AT "https://example.org/interlis/db" VERSION "
       Label : TEXT*20;
       Shape : MULTIPOLYLINE WITH (STRAIGHTS, ARCS) VERTEX HeightGrid;
     END ElevatedTrace;
+    STRUCTURE MultiGroundTile =
+      Label : TEXT*20;
+      Face : MULTISURFACE WITH (STRAIGHTS, ARCS) VERTEX LocalGrid WITHOUT OVERLAPS > 0.001;
+    END MultiGroundTile;
+    STRUCTURE MultiElevatedTile =
+      Label : TEXT*20;
+      Face : MULTISURFACE WITH (STRAIGHTS, ARCS) VERTEX HeightGrid WITHOUT OVERLAPS > 0.001;
+    END MultiElevatedTile;
     CLASS Survey =
       Groups : LIST OF PointSet;
       Elevation : HeightSet;
       Tracks : LIST OF CurveTrace;
       ElevatedTrack : ElevatedTrace;
+      MultiFootprint : MultiGroundTile;
+      MultiElevations : LIST OF MultiElevatedTile;
     END Survey;
   END Data;
 END StructureCollections24.

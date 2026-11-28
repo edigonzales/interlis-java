@@ -51,6 +51,7 @@ final class StrokeMultiGeometryInteropTest {
             assertGeometryColumn(own, "routegroup", "shape", "MULTILINESTRING", 2056);
             assertGeometryColumn(own, "linetrace", "shape", "MULTILINESTRING", 2056);
             assertGeometryColumn(own, "parcelgroup", "shape", "MULTIPOLYGON", 2056);
+            assertGeometryColumn(own, "parcelcoverage", "shape", "MULTIPOLYGON", 2056);
             assertGeometryColumn(own, "districtgroup", "shape", "MULTIPOLYGON", 2056);
         }
 

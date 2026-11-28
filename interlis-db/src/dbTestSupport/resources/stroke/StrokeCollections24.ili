@@ -13,8 +13,13 @@ MODEL StrokeCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Trace : LineTrace;
     END RouteGroup;
 
+    STRUCTURE ParcelCoverage =
+      Shape : MULTISURFACE WITH (STRAIGHTS, ARCS) VERTEX Vertex WITHOUT OVERLAPS > 0.001;
+    END ParcelCoverage;
+
     CLASS ParcelGroup =
       Shape : MULTISURFACE WITH (STRAIGHTS, ARCS) VERTEX Vertex WITHOUT OVERLAPS > 0.001;
+      Coverage : ParcelCoverage;
     END ParcelGroup;
 
     CLASS DistrictGroup =

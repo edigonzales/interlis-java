@@ -35,7 +35,9 @@ final class StructureCollectionInteropTest {
             var catalog = DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema());
             if (!baseline.postgis()) {
                 catalog = catalog.expectGeoPackageGeometryExtension("curvetrace", "shape", "MULTICURVE")
-                        .expectGeoPackageGeometryExtension("elevatedtrace", "shape", "MULTICURVE");
+                        .expectGeoPackageGeometryExtension("elevatedtrace", "shape", "MULTICURVE")
+                        .expectGeoPackageGeometryExtension("multigroundtile", "face", "MULTISURFACE")
+                        .expectGeoPackageGeometryExtension("multielevatedtile", "face", "MULTISURFACE");
             }
             catalog.assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
         }
@@ -56,5 +58,7 @@ final class StructureCollectionInteropTest {
         StructureCollectionFixtures.assertPointRows(db, OUTER_X);
         StructureMultiLineFixtures.assertDelivery(output);
         StructureMultiLineFixtures.assertRows(db);
+        StructureMultiSurfaceFixtures.assertTransfer(output, 0);
+        StructureMultiSurfaceFixtures.assertRows(db, 0);
     }
 }

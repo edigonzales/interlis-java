@@ -116,7 +116,9 @@ final class StrokeMultiGeometryFixtures {
                 lineFields + "<Trace><LineTrace><Label>measured</Label>" + lineFields + "</LineTrace></Trace>")
                 + xml.object(DIRECT, "RouteGroup", "fixture-direct-line-null", "<Trace><LineTrace><Label>missing geometry</Label></LineTrace></Trace>");
         return routes
-                + directObjects("ParcelGroup", "surface", multiSurface)
+                + xml.object(DIRECT, "ParcelGroup", "fixture-direct-surface-value", "<Shape>" + multiSurface + "</Shape>"
+                        + "<Coverage><ParcelCoverage><Shape>" + multiSurface + "</Shape></ParcelCoverage></Coverage>")
+                + xml.object(DIRECT, "ParcelGroup", "fixture-direct-surface-null", "")
                 + directObjects("DistrictGroup", "area", multiSurface);
     }
 
@@ -139,6 +141,11 @@ final class StrokeMultiGeometryFixtures {
             assertEquals(6, direct.size());
             assertMultiLine(direct, directPrefix + "-line");
             assertMultiSurface(direct, directPrefix + "-surface");
+            assertNull(child(direct.get(directPrefix + "-surface-null"), "Coverage"));
+            var coverage = children(child(direct.get(directPrefix + "-surface-value"), "Coverage"));
+            assertEquals(1, coverage.size());
+            assertEquals("ParcelCoverage", coverage.getFirst().getLocalName());
+            assertMultiSurface(child(coverage.getFirst(), "Shape"));
             assertMultiSurface(direct, directPrefix + "-area");
         }
     }
@@ -202,7 +209,11 @@ final class StrokeMultiGeometryFixtures {
 
     private void assertMultiSurface(Map<String, Element> objects, String prefix) {
         assertNull(child(objects.get(prefix + "-null"), "Shape"));
-        var parts = children(children(child(objects.get(prefix + "-value"), "Shape")).getFirst());
+        assertMultiSurface(child(objects.get(prefix + "-value"), "Shape"));
+    }
+
+    private void assertMultiSurface(Element shape) {
+        var parts = children(children(shape).getFirst());
         assertEquals(2, parts.size());
         var first = xml.surfaceRings(parts.getFirst());
         assertEquals(2, first.size());

@@ -260,6 +260,8 @@ und die räumlichen Treffer nach einem Update und nach einem Rollback.
 nach einem Update und einem späten Rollback.
 `StructureMultiLineStorageTest` prüft nach einem Update die Listenfolge
 und räumliche Treffer des zweiten Linienteils sowie den Rollback.
+`StructureMultiSurfaceStorageTest` prüft nach einem Replace und einem
+späten Rollback die Flächenteile, Innenringe und räumlichen Treffer.
 `StructureLineStorageTest` prüft die Reihenfolge und räumlichen Treffer nach
 einem Linienupdate und einem Rollback. Es prüft auch den Abbruch vor der
 Schemaerzeugung bei zwei direkten Geometrien in derselben Struktur.
@@ -515,8 +517,10 @@ prüft die segmentierte XY-Linie und XY-Fläche in Strukturtabellen.
 Werkzeugwechsel für XTF-2.4-Sammlungen in Strukturen. Bei `MULTICOORD`
 prüft er Punktfolge, Duplikat, XYZ-Höhen, SQL-`NULL` und Rückverweise.
 Bei `MULTIPOLYLINE` prüft er die Reihenfolge der Linienteile, Bogenstützpunkte
-und XYZ-Endpunkte. Der XTF-2.4-Fall in `StrokeMultiGeometryInteropTest`
-prüft die segmentierte XY-Liniensammlung in der Strukturtabelle.
+und XYZ-Endpunkte. Bei `MULTISURFACE` prüft er mehrere Flächenteile mit
+Bogen und Innenring sowie die Besitzerzuordnung. Der XTF-2.4-Fall in
+`StrokeMultiGeometryInteropTest` prüft die segmentierten XY-Linien- und
+Flächensammlungen in den Strukturtabellen.
 
 <a id="ili2db-json-export-reproduzieren"></a>
 

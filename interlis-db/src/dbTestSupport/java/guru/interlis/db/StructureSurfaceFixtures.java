@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class StructureSurfaceFixtures {
-    private record Boundary(List<List<Double>> ends, List<List<Double>> arcSupports) { }
+    record Boundary(List<List<Double>> ends, List<List<Double>> arcSupports) { }
     private record Tile(String label, List<Boundary> boundaries) { }
 
     private static final int SRID = 2056;
@@ -110,36 +110,36 @@ final class StructureSurfaceFixtures {
             var face = child(value, "Face");
             List<Boundary> boundaries = List.of();
             if (face != null) {
-                var surface = child(face, name("surface"));
+                var surface = child(face, name("surface", version));
                 var rings = children(surface);
                 for (int i = 0; i < rings.size(); i++) {
                     assertEquals(version == 23 ? "BOUNDARY" : i == 0 ? "exterior" : "interior", rings.get(i).getLocalName());
                 }
-                boundaries = rings.stream().map(this::xmlBoundary).toList();
+                boundaries = rings.stream().map(ring -> xmlBoundary(ring, version)).toList();
             }
             return new Tile(child(value, "Label").getTextContent(), boundaries);
         }).toList();
     }
 
-    private Boundary xmlBoundary(Element ring) {
+    static Boundary xmlBoundary(Element ring, int version) {
         var positions = new ArrayList<List<Double>>();
         var supports = new ArrayList<List<Double>>();
-        var line = child(ring, name("polyline"));
+        var line = child(ring, name("polyline", version));
         assertEquals(List.of(line), children(ring));
         for (var component : children(line)) {
-            var z = child(component, name("c3"));
-            positions.add(position(axis(component, "c1"), axis(component, "c2"),
+            var z = child(component, name("c3", version));
+            positions.add(position(axis(component, "c1", version), axis(component, "c2", version),
                     z == null ? null : Double.valueOf(z.getTextContent())));
-            if (name("arc").equals(component.getLocalName())) {
-                supports.add(position(axis(component, "a1"), axis(component, "a2"), null));
+            if (name("arc", version).equals(component.getLocalName())) {
+                supports.add(position(axis(component, "a1", version), axis(component, "a2", version), null));
             } else {
-                assertEquals(name("coord"), component.getLocalName());
+                assertEquals(name("coord", version), component.getLocalName());
             }
         }
         return new Boundary(positions, supports);
     }
 
-    private static Boundary sqlBoundary(Ring ring) {
+    static Boundary sqlBoundary(Ring ring) {
         assertEquals(1, ring.lines().size());
         var parts = ring.lines().getFirst().parts();
         assertEquals(1, parts.size());
@@ -158,11 +158,11 @@ final class StructureSurfaceFixtures {
         return coordinate.ordinates().stream().map(ordinate -> ordinate.exactValue().doubleValue()).toList();
     }
 
-    private double axis(Element component, String localName) {
-        return Double.parseDouble(child(component, name(localName)).getTextContent());
+    private static double axis(Element component, String localName, int version) {
+        return Double.parseDouble(child(component, name(localName, version)).getTextContent());
     }
 
-    private String name(String localName) {
+    private static String name(String localName, int version) {
         return version == 23 ? localName.toUpperCase(Locale.ROOT) : localName;
     }
 
@@ -172,7 +172,7 @@ final class StructureSurfaceFixtures {
                 new Tile("missing", List.of()));
     }
 
-    private static List<Boundary> boundaries(int x, int y, Double z, boolean curved) {
+    static List<Boundary> boundaries(int x, int y, Double z, boolean curved) {
         List<Double> start = position(x, y, z);
         var shell = new Boundary(List.of(start, position(x + 20, y, height(z, 10)),
                 position(x + 20, y + 20, height(z, 20)), position(x, y + 20, height(z, 30)), start),

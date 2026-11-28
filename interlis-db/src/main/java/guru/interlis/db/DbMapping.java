@@ -1627,7 +1627,7 @@ final class DbMapping {
                     && switch (plan.type(attr.effectiveType()).known().orElseThrow()) {
                         case CoordinateType coordinate -> storageDimensions(coordinate);
                         case GeometryType geometry -> switch (geometry.geometryKind()) {
-                            case POLYLINE, MULTIPOLYLINE, SURFACE -> true;
+                            case POLYLINE, MULTIPOLYLINE, SURFACE, MULTISURFACE -> true;
                             default -> false;
                         };
                         default -> false;
