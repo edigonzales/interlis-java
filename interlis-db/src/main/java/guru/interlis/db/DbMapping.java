@@ -1627,7 +1627,8 @@ final class DbMapping {
                     && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
                     && switch (plan.type(attr.effectiveType()).known().orElseThrow()) {
                         case CoordinateType coordinate -> !coordinate.multiCoordinate() && storageDimensions(coordinate);
-                        case GeometryType geometry -> geometry.geometryKind() == GeometryKind.POLYLINE;
+                        case GeometryType geometry -> geometry.geometryKind() == GeometryKind.POLYLINE
+                                || geometry.geometryKind() == GeometryKind.SURFACE;
                         default -> false;
                     };
             return List.of(describeColumn(plan, object, attr, defaults, Optional.empty(), structureGeometry));

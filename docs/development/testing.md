@@ -259,6 +259,8 @@ und die räumlichen Treffer nach einem Update und nach einem Rollback.
 `StructureLineStorageTest` prüft die Reihenfolge und räumlichen Treffer nach
 einem Linienupdate und einem Rollback. Es prüft auch den Abbruch vor der
 Schemaerzeugung bei zwei direkten Geometrien in derselben Struktur.
+`StructureSurfaceStorageTest` prüft die gespeicherten Ringe und räumlichen
+Treffer nach dem Ersetzen eines Strukturwerts und einem späten Rollback.
 
 `CrsDefaultsStorageTest` prüft die Schema-Standards EPSG:21781 und 4326,
 fehlende oder widersprüchliche CRS-Metadaten und statische generische
@@ -502,8 +504,9 @@ XYZ-Punkte in regulären Strukturtabellen. Die Mischläufe prüfen Dimension,
 SRID, Koordinaten, SQL-`NULL`, Rückverweise und Listenpositionen in beiden
 Werkzeugrichtungen.
 `--tests '*StructureLineInteropTest'` prüft entsprechend gerade Linien
-und Kreisbögen in XY und XYZ. `StrokeGeometryInteropTest` prüft eine
-segmentierte XY-Linie in einer Strukturtabelle.
+und Kreisbögen in XY und XYZ. `StructureSurfaceInteropTest` prüft Flächen
+mit und ohne Innenring und eine fehlende Geometrie. `StrokeGeometryInteropTest`
+prüft die segmentierte XY-Linie und XY-Fläche in Strukturtabellen.
 
 <a id="ili2db-json-export-reproduzieren"></a>
 

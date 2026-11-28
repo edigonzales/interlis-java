@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
+  <HEADERSECTION SENDER="test" VERSION="2.3"><MODELS>
+    <MODEL NAME="StructureSurface23" VERSION="1" URI="https://example.org/interlis/db"/>
+  </MODELS></HEADERSECTION>
+  <DATASECTION>
+    <StructureSurface23.Data BID="surface-b">
+      <StructureSurface23.Data.Survey TID="surface-owner">
+        <Footprint>
+          <StructureSurface23.Data.GroundTile>
+            <Label>ground</Label>
+            <Face><SURFACE><BOUNDARY><POLYLINE><COORD><C1>2600120</C1><C2>1200120</C2></COORD><ARC><C1>2600140</C1><C2>1200120</C2><A1>2600130</A1><A2>1200115</A2></ARC><COORD><C1>2600140</C1><C2>1200140</C2></COORD><COORD><C1>2600120</C1><C2>1200140</C2></COORD><COORD><C1>2600120</C1><C2>1200120</C2></COORD></POLYLINE></BOUNDARY><BOUNDARY><POLYLINE><COORD><C1>2600124</C1><C2>1200124</C2></COORD><COORD><C1>2600124</C1><C2>1200130</C2></COORD><COORD><C1>2600130</C1><C2>1200130</C2></COORD><COORD><C1>2600130</C1><C2>1200124</C2></COORD><COORD><C1>2600124</C1><C2>1200124</C2></COORD></POLYLINE></BOUNDARY></SURFACE></Face>
+          </StructureSurface23.Data.GroundTile>
+        </Footprint>
+        <Elevations>
+          <StructureSurface23.Data.ElevatedTile>
+            <Label>arc</Label>
+            <Face><SURFACE><BOUNDARY><POLYLINE><COORD><C1>2601000</C1><C2>1201000</C2><C3>60</C3></COORD><ARC><C1>2601020</C1><C2>1201000</C2><C3>70</C3><A1>2601010</A1><A2>1200995</A2></ARC><COORD><C1>2601020</C1><C2>1201020</C2><C3>80</C3></COORD><COORD><C1>2601000</C1><C2>1201020</C2><C3>90</C3></COORD><COORD><C1>2601000</C1><C2>1201000</C2><C3>60</C3></COORD></POLYLINE></BOUNDARY><BOUNDARY><POLYLINE><COORD><C1>2601004</C1><C2>1201004</C2><C3>64</C3></COORD><COORD><C1>2601004</C1><C2>1201010</C2><C3>65</C3></COORD><COORD><C1>2601010</C1><C2>1201010</C2><C3>66</C3></COORD><COORD><C1>2601010</C1><C2>1201004</C2><C3>65</C3></COORD><COORD><C1>2601004</C1><C2>1201004</C2><C3>64</C3></COORD></POLYLINE></BOUNDARY></SURFACE></Face>
+          </StructureSurface23.Data.ElevatedTile>
+          <StructureSurface23.Data.ElevatedTile>
+            <Label>straight</Label>
+            <Face><SURFACE><BOUNDARY><POLYLINE><COORD><C1>2602000</C1><C2>1202000</C2><C3>100</C3></COORD><COORD><C1>2602020</C1><C2>1202000</C2><C3>110</C3></COORD><COORD><C1>2602020</C1><C2>1202020</C2><C3>120</C3></COORD><COORD><C1>2602000</C1><C2>1202020</C2><C3>130</C3></COORD><COORD><C1>2602000</C1><C2>1202000</C2><C3>100</C3></COORD></POLYLINE></BOUNDARY></SURFACE></Face>
+          </StructureSurface23.Data.ElevatedTile>
+          <StructureSurface23.Data.ElevatedTile>
+            <Label>missing</Label>
+          </StructureSurface23.Data.ElevatedTile>
+        </Elevations>
+      </StructureSurface23.Data.Survey>
+    </StructureSurface23.Data>
+  </DATASECTION>
+</TRANSFER>

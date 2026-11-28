@@ -51,6 +51,7 @@ final class StrokeGeometryInteropTest {
         assertGeometryColumn(own, "route", "shape", "LINESTRING", 2056);
         assertGeometryColumn(own, "routetrace", "shape", "LINESTRING", 2056);
         assertGeometryColumn(own, "parcel", "shape", "POLYGON", 2056);
+        assertGeometryColumn(own, "parcelfootprint", "shape", "POLYGON", 2056);
         assertGeometryColumn(own, "district", "shape", "POLYGON", 2056);
         assertGeometryColumn(own, "marker", "anchor", "POINT", 2056);
         try (var sql = own.connect()) {
@@ -101,7 +102,7 @@ final class StrokeGeometryInteropTest {
         var ring = xml.rings(objects.get("appended-value")).getFirst();
         assertEquals(83, ring.size());
         assertEquals(List.of(600005.0, 199995.0), ring.get(40));
-        assertSharedIds(own, 40, "straight", "route", "routetrace", "parcel", "district", "marker", table);
+        assertSharedIds(own, 43, "straight", "route", "routetrace", "parcel", "parcelfootprint", "district", "marker", table);
     }
 
     private static void assertPositions(List<List<Double>> expected, List<List<Double>> actual, double tolerance) {

@@ -35,8 +35,12 @@ final class StrokeGeometryFixtures {
                       Shape : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX Vertex;
                       Survey : RouteTrace;
                     END Route;
+                    STRUCTURE ParcelFootprint =
+                      Shape : SURFACE WITH (STRAIGHTS, ARCS) VERTEX Vertex WITHOUT OVERLAPS > 0.001;
+                    END ParcelFootprint;
                     CLASS Parcel =
                       Shape : SURFACE WITH (STRAIGHTS, ARCS) VERTEX Vertex WITHOUT OVERLAPS > 0.001;
+                      Coverage : ParcelFootprint;
                     END Parcel;
                     CLASS District =
                       Shape : AREA WITH (STRAIGHTS, ARCS) VERTEX Vertex WITHOUT OVERLAPS > 0.001;
@@ -65,12 +69,16 @@ final class StrokeGeometryFixtures {
         String trace = xml.version == 23 ? model + ".Data.RouteTrace" : "RouteTrace";
         String surveyedRoute = xml.object(model, "Route", prefix + "-arc", "<Shape>" + arc + "</Shape>"
                 + "<Survey><" + trace + "><Shape>" + arc + "</Shape></" + trace + "></Survey>");
+        String footprint = xml.version == 23 ? model + ".Data.ParcelFootprint" : "ParcelFootprint";
+        String surface = xml.surfaceValue(outer, hole);
+        String parcel = xml.object(model, "Parcel", prefix + "-parcel", "<Shape>" + surface + "</Shape>"
+                + "<Coverage><" + footprint + "><Shape>" + surface + "</Shape></" + footprint + "></Coverage>");
         return xml.transfer(model, prefix, shaped("Straight", prefix + "-straight",
                 xml.polyline(start + end + xml.coord(600020, 200010)))
                 + xml.object(model, "Straight", prefix + "-straight-null", "")
                 + surveyedRoute
                 + xml.object(model, "Route", prefix + "-arc-null", "")
-                + shaped("Parcel", prefix + "-parcel", xml.surfaceValue(outer, hole))
+                + parcel
                 + xml.object(model, "Parcel", prefix + "-parcel-null", "")
                 + shaped("District", prefix + "-top", xml.surfaceValue(upper))
                 + shaped("District", prefix + "-bottom", xml.surfaceValue(xml.polyline(bottom)))
@@ -116,8 +124,15 @@ final class StrokeGeometryFixtures {
     }
 
     private void assertPolygon(Map<String, Element> objects, String prefix) {
-        assertNull(child(objects.get(prefix + "-parcel-null"), "Shape"));
-        var rings = xml.rings(objects.get(prefix + "-parcel"));
+        var absent = objects.get(prefix + "-parcel-null");
+        assertNull(child(absent, "Shape"));
+        assertNull(child(absent, "Coverage"));
+        var parcel = objects.get(prefix + "-parcel");
+        var rings = xml.rings(parcel);
+        var coverage = children(child(parcel, "Coverage"));
+        assertEquals(1, coverage.size());
+        ModelFixtures.assertName(coverage.getFirst(), xml.version, model + ".Data.ParcelFootprint");
+        assertEquals(rings, xml.rings(coverage.getFirst()));
         assertEquals(2, rings.size());
         assertEquals(84, rings.getFirst().size());
         assertEquals(List.of(600000.0, 200000.0), rings.getFirst().getFirst());

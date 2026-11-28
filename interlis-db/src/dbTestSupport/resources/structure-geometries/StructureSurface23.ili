@@ -1,0 +1,20 @@
+INTERLIS 2.3;
+MODEL StructureSurface23 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  DOMAIN
+    Grid = COORD 2480000.000 .. 2840000.000, 1070000.000 .. 1300000.000;
+    HeightGrid = COORD 2480000.000 .. 2840000.000, 1070000.000 .. 1300000.000, -99.125 .. 888.875;
+  TOPIC Data =
+    STRUCTURE GroundTile =
+      Label : TEXT*20;
+      Face : SURFACE WITH (STRAIGHTS, ARCS) VERTEX Grid WITHOUT OVERLAPS > 0.001;
+    END GroundTile;
+    STRUCTURE ElevatedTile =
+      Label : TEXT*20;
+      Face : SURFACE WITH (STRAIGHTS, ARCS) VERTEX HeightGrid WITHOUT OVERLAPS > 0.001;
+    END ElevatedTile;
+    CLASS Survey =
+      Footprint : GroundTile;
+      Elevations : LIST OF ElevatedTile;
+    END Survey;
+  END Data;
+END StructureSurface23.
