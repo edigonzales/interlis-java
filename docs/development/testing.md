@@ -256,6 +256,9 @@ die stabilen IDs beim Update und das Freigeben belegter Spalten.
 
 `StructurePointStorageTest` prüft XY- und XYZ-Punkte in Einzel- und Listenstrukturen
 und die räumlichen Treffer nach einem Update und nach einem Rollback.
+`StructureLineStorageTest` prüft die Reihenfolge und räumlichen Treffer nach
+einem Linienupdate und einem Rollback. Es prüft auch den Abbruch vor der
+Schemaerzeugung bei zwei direkten Geometrien in derselben Struktur.
 
 `CrsDefaultsStorageTest` prüft die Schema-Standards EPSG:21781 und 4326,
 fehlende oder widersprüchliche CRS-Metadaten und statische generische
@@ -498,6 +501,9 @@ unterscheidet SQL `NULL` vom leeren Objekt. Die Schemafälle prüfen
 XYZ-Punkte in regulären Strukturtabellen. Die Mischläufe prüfen Dimension,
 SRID, Koordinaten, SQL-`NULL`, Rückverweise und Listenpositionen in beiden
 Werkzeugrichtungen.
+`--tests '*StructureLineInteropTest'` prüft entsprechend gerade Linien
+und Kreisbögen in XY und XYZ. `StrokeGeometryInteropTest` prüft eine
+segmentierte XY-Linie in einer Strukturtabelle.
 
 <a id="ili2db-json-export-reproduzieren"></a>
 

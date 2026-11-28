@@ -16,6 +16,7 @@ import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.EnumerationType;
 import guru.interlis.model.FormattedType;
+import guru.interlis.model.GeometryKind;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.Modifier;
@@ -61,6 +62,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static guru.interlis.db.Ili2dbLayout.SEQ_COLUMN;
 import static guru.interlis.db.Ili2dbLayout.TECHNICAL_COLUMNS;
@@ -218,6 +220,8 @@ final class DbMapping {
         GeometryEncoding geometryEncoding() { return strokeTolerance > 0 ? GeometryEncoding.LINEAR : GeometryEncoding.STANDARD; }
 
         String geometryType() { return geometryEncoding().sqlType(kind); }
+
+        boolean directGeometry() { return kind.geometry() && wrappedGeometry.isEmpty(); }
 
         boolean scalarText(Set<Ili2dbLayout.SchemaOption> options) {
             return options.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT) && simpleScalar();
@@ -710,11 +714,12 @@ final class DbMapping {
         }
     }
 
-    static void checkStructurePoint(ObjectDescriptor object, List<Column> columns, Column next) {
+    static void checkStructureGeometry(ObjectDescriptor object, List<Column> columns, List<SecondaryGeometry> secondary,
+                                       Column next) {
         if (object.kind() == SymbolKind.STRUCTURE && next.kind().geometry()
-                && columns.stream().anyMatch(previous -> previous.kind().geometry()
-                && (previous.kind() == Kind.POINT || next.kind() == Kind.POINT))) {
-            throw unsupported("multiple geometries in a structure with a point at " + object.name().declared());
+                && Stream.concat(columns.stream(), secondary.stream().map(SecondaryGeometry::column))
+                        .anyMatch(previous -> previous.kind().geometry() && (previous.directGeometry() || next.directGeometry()))) {
+            throw unsupported("multiple geometries in a structure with a direct geometry at " + object.name().declared());
         }
     }
 
@@ -945,7 +950,7 @@ final class DbMapping {
                             continue;
                         }
                         String storageName = multiSrs && binding.kind().geometry() ? attributeName + "_" + binding.epsgCode() : attributeName;
-                        checkStructurePoint(object, columns, binding);
+                        checkStructureGeometry(object, columns, secondary, binding);
                         boolean split = splitGeometries && geometrySeen && binding.kind().geometry();
                         String owner = split ? allocator.geometryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
                                 object.topic().flatMap(plan::topic).orElseThrow().name().declared().last(),
@@ -1618,11 +1623,14 @@ final class DbMapping {
     static List<Column> describeColumns(TransferPlan plan, ObjectDescriptor object, AttributeSlot attr, CrsDefaults defaults) {
         var generic = DbDomains.geometryBinding(plan, object, attr);
         if (generic.isEmpty()) {
-            boolean structurePoint = object.kind() == SymbolKind.STRUCTURE
+            boolean structureGeometry = object.kind() == SymbolKind.STRUCTURE
                     && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
-                    && plan.type(attr.effectiveType()).known().orElseThrow() instanceof CoordinateType coordinate
-                    && !coordinate.multiCoordinate() && storageDimensions(coordinate);
-            return List.of(describeColumn(plan, object, attr, defaults, Optional.empty(), structurePoint));
+                    && switch (plan.type(attr.effectiveType()).known().orElseThrow()) {
+                        case CoordinateType coordinate -> !coordinate.multiCoordinate() && storageDimensions(coordinate);
+                        case GeometryType geometry -> geometry.geometryKind() == GeometryKind.POLYLINE;
+                        default -> false;
+                    };
+            return List.of(describeColumn(plan, object, attr, defaults, Optional.empty(), structureGeometry));
         }
         var binding = generic.orElseThrow();
         var columns = new ArrayList<Column>();

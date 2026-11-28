@@ -1126,9 +1126,12 @@ In XTF 2.3 und 2.4 FULL können Klassen und Strukturen optionale und
 obligatorische Strukturwerte sowie `LIST OF`- und `BAG OF`-Attribute mit einem Strukturtyp aus dem
 Modell oder dem eigenen Topic enthalten. Verschachtelungen sind azyklisch.
 Strukturelemente verwenden die unterstützten skalaren Attributtypen.
-Eine Struktur ohne Vererbung kann zusätzlich einen XY- oder XYZ-Punkt mit festem CRS
-enthalten. Bei einem Einzelwert und bei `LIST OF` wird der Punkt direkt in der
-Strukturtabelle neben dem Rückverweis und `T_Seq` gespeichert.
+Eine Struktur ohne Vererbung kann einen XY- oder XYZ-Punkt oder eine
+`POLYLINE` mit festem CRS enthalten. Bei einem Einzelwert und bei `LIST OF`
+liegt die Geometrie als einzige Geometriespalte direkt in der
+Strukturtabelle neben dem Rückverweis, `T_Basket` und `T_Seq`.
+`POLYLINE` verwendet `COMPOUNDCURVE`. Mit `--stroke-arcs` speichert eine
+XY-Linie ihre segmentierten Koordinaten als `LINESTRING`.
 Im strikten `newClass`-Schema gilt `NOT NULL` für direkt gespeicherte
 skalare Pflichtfelder auch in verschachtelten Strukturtabellen. Die
 Rückverweise bleiben auf jeder Ebene nullable.

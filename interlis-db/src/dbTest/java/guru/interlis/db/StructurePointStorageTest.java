@@ -78,7 +78,7 @@ final class StructurePointStorageTest {
                 CLASS Item = Marker : Tag; END Item;
                 """);
         var db = POSTGIS.target(work.resolve("multiple-points.gpkg"), backend);
-        assertCliFailure(db, "schemaimport", model, null, source, "multiple geometries in a structure with a point");
+        assertCliFailure(db, "schemaimport", model, null, source, "multiple geometries in a structure with a direct geometry");
         if (db.postgis()) {
             try (var sql = db.connect()) {
                 assertEquals("0", scalar(sql, "SELECT count(*) FROM information_schema.schemata WHERE schema_name = '"

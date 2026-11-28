@@ -1,0 +1,19 @@
+INTERLIS 2.3;
+MODEL StructureLine23 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  DOMAIN
+    LocalGrid = COORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000;
+    LocalGrid3 = COORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000, -999.000 .. 999.000;
+  TOPIC Data =
+    STRUCTURE Trace =
+      Label : TEXT*20;
+      Shape : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX LocalGrid;
+    END Trace;
+    STRUCTURE TrackElevation =
+      Shape : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX LocalGrid3;
+    END TrackElevation;
+    CLASS Route =
+      Traces : LIST OF Trace;
+      Elevation : TrackElevation;
+    END Route;
+  END Data;
+END StructureLine23.

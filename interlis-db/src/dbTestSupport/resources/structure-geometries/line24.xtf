@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+            xmlns:g="http://www.interlis.ch/geometry/1.0"
+            xmlns="http://www.interlis.ch/xtf/2.4/StructureLine24">
+  <i:headersection><i:models><i:model>StructureLine24</i:model></i:models></i:headersection>
+  <i:datasection>
+    <Data i:bid="delivery-basket">
+      <Route i:tid="route">
+        <Traces>
+          <Trace><Label>straight</Label><Shape><g:polyline><g:coord><g:c1>2600000</g:c1><g:c2>1200000</g:c2></g:coord><g:coord><g:c1>2600010</g:c1><g:c2>1200010</g:c2></g:coord></g:polyline></Shape></Trace>
+          <Trace><Label>curve</Label><Shape><g:polyline><g:coord><g:c1>2600100</g:c1><g:c2>1200100</g:c2></g:coord><g:arc><g:a1>2600120</g:a1><g:a2>1200110</g:a2><g:c1>2600140</g:c1><g:c2>1200100</g:c2></g:arc><g:coord><g:c1>2600150</g:c1><g:c2>1200120</g:c2></g:coord></g:polyline></Shape></Trace>
+          <Trace><Label>absent</Label></Trace>
+        </Traces>
+        <Elevation><TrackElevation><Shape><g:polyline><g:coord><g:c1>2600300</g:c1><g:c2>1200300</g:c2><g:c3>5.25</g:c3></g:coord><g:arc><g:a1>2600310</g:a1><g:a2>1200304</g:a2><g:c1>2600320</g:c1><g:c2>1200300</g:c2><g:c3>-9.375</g:c3></g:arc><g:coord><g:c1>2600330</g:c1><g:c2>1200320</g:c2><g:c3>3.25</g:c3></g:coord></g:polyline></Shape></TrackElevation></Elevation>
+      </Route>
+    </Data>
+  </i:datasection>
+</i:transfer>

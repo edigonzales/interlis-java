@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
+  <HEADERSECTION SENDER="test" VERSION="2.3">
+    <MODELS><MODEL NAME="StructureLine23" VERSION="1" URI="https://example.org/interlis/db"/></MODELS>
+  </HEADERSECTION>
+  <DATASECTION>
+    <StructureLine23.Data BID="delivery-basket">
+      <StructureLine23.Data.Route TID="route">
+        <Traces>
+          <StructureLine23.Data.Trace><Label>straight</Label><Shape><POLYLINE><COORD><C1>2600000</C1><C2>1200000</C2></COORD><COORD><C1>2600010</C1><C2>1200010</C2></COORD></POLYLINE></Shape></StructureLine23.Data.Trace>
+          <StructureLine23.Data.Trace><Label>curve</Label><Shape><POLYLINE><COORD><C1>2600100</C1><C2>1200100</C2></COORD><ARC><C1>2600140</C1><C2>1200100</C2><A1>2600120</A1><A2>1200110</A2></ARC><COORD><C1>2600150</C1><C2>1200120</C2></COORD></POLYLINE></Shape></StructureLine23.Data.Trace>
+          <StructureLine23.Data.Trace><Label>absent</Label></StructureLine23.Data.Trace>
+        </Traces>
+        <Elevation><StructureLine23.Data.TrackElevation><Shape><POLYLINE><COORD><C1>2600300</C1><C2>1200300</C2><C3>5.25</C3></COORD><ARC><C1>2600320</C1><C2>1200300</C2><C3>-9.375</C3><A1>2600310</A1><A2>1200304</A2></ARC><COORD><C1>2600330</C1><C2>1200320</C2><C3>3.25</C3></COORD></POLYLINE></Shape></StructureLine23.Data.TrackElevation></Elevation>
+      </StructureLine23.Data.Route>
+    </StructureLine23.Data>
+  </DATASECTION>
+</TRANSFER>

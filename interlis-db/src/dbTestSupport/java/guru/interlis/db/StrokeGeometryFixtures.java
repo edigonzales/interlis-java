@@ -28,8 +28,12 @@ final class StrokeGeometryFixtures {
                     CLASS Straight =
                       Shape : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX Vertex;
                     END Straight;
+                    STRUCTURE RouteTrace =
+                      Shape : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX Vertex;
+                    END RouteTrace;
                     CLASS Route =
                       Shape : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX Vertex;
+                      Survey : RouteTrace;
                     END Route;
                     CLASS Parcel =
                       Shape : SURFACE WITH (STRAIGHTS, ARCS) VERTEX Vertex WITHOUT OVERLAPS > 0.001;
@@ -57,10 +61,14 @@ final class StrokeGeometryFixtures {
         var bottom = end + xml.arc(600005, 200005, 600000, 200000)
                 + xml.coord(600000, 199990) + xml.coord(600010, 199990) + end;
         var upper = xml.version == 23 ? xml.polyline(top) + xml.polyline(end + topClosure) : xml.polyline(top + topClosure);
+        var arc = ordinaryArc(xml);
+        String trace = xml.version == 23 ? model + ".Data.RouteTrace" : "RouteTrace";
+        String surveyedRoute = xml.object(model, "Route", prefix + "-arc", "<Shape>" + arc + "</Shape>"
+                + "<Survey><" + trace + "><Shape>" + arc + "</Shape></" + trace + "></Survey>");
         return xml.transfer(model, prefix, shaped("Straight", prefix + "-straight",
                 xml.polyline(start + end + xml.coord(600020, 200010)))
                 + xml.object(model, "Straight", prefix + "-straight-null", "")
-                + shaped("Route", prefix + "-arc", ordinaryArc(xml))
+                + surveyedRoute
                 + xml.object(model, "Route", prefix + "-arc-null", "")
                 + shaped("Parcel", prefix + "-parcel", xml.surfaceValue(outer, hole))
                 + xml.object(model, "Parcel", prefix + "-parcel-null", "")
@@ -82,7 +90,13 @@ final class StrokeGeometryFixtures {
         assertEquals(9, objects.size());
         assertStraight(objects, prefix);
         assertNull(child(objects.get(prefix + "-arc-null"), "Shape"));
-        var arc = xml.linePositions(objects.get(prefix + "-arc"));
+        var route = objects.get(prefix + "-arc");
+        var arc = xml.linePositions(route);
+        var survey = children(child(route, "Survey"));
+        assertEquals(1, survey.size());
+        ModelFixtures.assertName(survey.getFirst(), xml.version, model + ".Data.RouteTrace");
+        assertEquals(arc, xml.linePositions(survey.getFirst()));
+        assertNull(child(objects.get(prefix + "-arc-null"), "Survey"));
         assertEquals(82, arc.size());
         assertEquals(List.of(600000.0, 200000.0), arc.getFirst());
         assertEquals(List.of(600005.0, 200005.0), arc.get(40));
