@@ -641,10 +641,12 @@ Basisschema. Der Mischlauf prüft für einen verfeinerten optionalen
 Strukturwert auch Rückverweis, gemeinsames `T_Id` und `T_Basket` sowie den
 Strukturtyp im normalen und im projizierten Export. Der eigene Test prüft
 die unveränderte Zieldatei bei einem Code ohne Basiswert und bei einer
-Strukturzeile ausserhalb des verfeinerten Typzweigs. Bei einer verfeinerten
-Liste prüft der Mischlauf Positionen und Duplikate im Basisschema. Der
-eigene Test prüft das Kürzen und Umsortieren der Liste mit stabiler
-Eltern-ID und den Rollback bei einem späteren Objekt mit falschem Strukturtyp.
+Strukturzeile ausserhalb des verfeinerten Typzweigs. Für verfeinerte Listen
+und BAGs prüft der Mischlauf die SQL-Positionen und Duplikate im Basisschema.
+XTF-Listen werden in Reihenfolge geprüft, BAGs nach Elementhäufigkeit.
+Der eigene Test kürzt und sortiert die Liste um und leert das BAG bei
+stabiler Eltern-ID. Für beide Sammlungsarten prüft ein falscher Elementtyp
+in einem späteren Objekt den Rollback.
 Ein weiterer DB-Fall prüft, dass der Export auf ein Zwischenmodell dessen
 geerbten Strukturtyp für Einzelwert und Liste erhält.
 

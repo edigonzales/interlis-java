@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.w3c.dom.Element;
@@ -26,6 +27,8 @@ final class TopicStructureRefinementFixtures {
     private static final Entry SECOND = new Entry("alpha", "ridge");
     private static final List<Entry> ORIGINAL_HISTORY = List.of(FIRST, SECOND, new Entry("zulu", "spillway"));
     private static final List<Entry> UPDATED_HISTORY = List.of(SECOND, FIRST);
+    private static final List<Entry> OBSERVATIONS = List.of(
+            new Entry("alpha", "harbour"), new Entry("beta", "citadel"), new Entry("alpha", "bridge"));
 
     private final int version;
     private final String base;
@@ -46,11 +49,11 @@ final class TopicStructureRefinementFixtures {
     }
 
     String baseAttributes() {
-        return "Detail : Entry; History : LIST {0..*} OF Entry;";
+        return "Detail : Entry; History : LIST {0..*} OF Entry; Observations : BAG {0..*} OF Entry;";
     }
 
     String derivedAttributes() {
-        return "Detail (EXTENDED) : ExtraEntry; History (EXTENDED) : LIST {0..*} OF ExtraEntry;";
+        return "Detail (EXTENDED) : ExtraEntry; History (EXTENDED) : LIST {0..*} OF ExtraEntry; Observations (EXTENDED) : BAG {0..*} OF ExtraEntry;";
     }
 
     String fields() {
@@ -64,12 +67,16 @@ final class TopicStructureRefinementFixtures {
     private String fields(boolean changed) {
         var detail = detailValue(changed);
         var history = historyValues(changed);
-        return field("Detail", entry(detail)) + field("History",
-                history.stream().map(this::entry).collect(Collectors.joining()));
+        String values = field("Detail", entry(detail)) + collection("History", history);
+        return changed ? values : values + collection("Observations", OBSERVATIONS);
     }
 
-    String invalidHistory() {
-        return field("History", entry(FIRST) + baseEntry());
+    String invalidCollection(String name) {
+        return field(name, entry(FIRST) + baseEntry());
+    }
+
+    private String collection(String name, List<Entry> entries) {
+        return field(name, entries.stream().map(this::entry).collect(Collectors.joining()));
     }
 
     private String baseEntry() {
@@ -102,15 +109,18 @@ final class TopicStructureRefinementFixtures {
     void assertValues(Element object, boolean projected, boolean changed) {
         var detail = child(object, "Detail");
         var history = children(object).stream().filter(element -> element.getLocalName().equals("History")).toList();
+        var bag = children(object).stream().filter(element -> element.getLocalName().equals("Observations")).toList();
         if (!id(object, version, "tid").equals("one")) {
             assertNull(detail);
             assertEquals(List.of(), history);
+            assertEquals(List.of(), bag);
             return;
         }
         assertNotNull(detail);
         if (version == 24) {
             assertName(detail, version, base + ".Detail");
             for (var wrapper : history) assertName(wrapper, version, base + ".History");
+            for (var wrapper : bag) assertName(wrapper, version, base + ".Observations");
         }
         assertEquals(1, children(detail).size());
         var expectedDetail = detailValue(changed);
@@ -123,48 +133,61 @@ final class TopicStructureRefinementFixtures {
             var expected = expectedHistory.get(index);
             assertEntry(actualHistory.get(index), projected, expected.note(), expected.origin());
         }
+        if (changed) assertEquals(List.of(), bag);
+        var actualBag = bag.stream().flatMap(wrapper -> children(wrapper).stream()).map(entry -> readEntry(entry, projected))
+                .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+        var expectedBag = (changed ? List.<Entry>of() : OBSERVATIONS).stream()
+                .map(entry -> projected ? new Entry(entry.note(), null) : entry)
+                .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+        assertEquals(expectedBag, actualBag);
     }
 
     private void assertEntry(Element entry, boolean projected, String note, String origin) {
+        assertEquals(new Entry(note, projected ? null : origin), readEntry(entry, projected));
+    }
+
+    private Entry readEntry(Element entry, boolean projected) {
         assertName(entry, version, projected ? base + ".Core.Entry" : derived + ".Region.ExtraEntry");
         var noteField = child(entry, "Note");
         assertNotNull(noteField);
         if (version == 24) assertName(noteField, version, base + ".Note");
-        assertEquals(note, noteField.getTextContent());
         var originField = child(entry, "Origin");
         if (projected) {
             assertNull(originField);
-        } else {
-            assertNotNull(originField);
-            if (version == 24) assertName(originField, version, derived + ".Origin");
-            assertEquals(origin, originField.getTextContent());
+            return new Entry(noteField.getTextContent(), null);
         }
+        assertNotNull(originField);
+        if (version == 24) assertName(originField, version, derived + ".Origin");
+        return new Entry(noteField.getTextContent(), originField.getTextContent());
     }
 
     void assertMapping(DbTestSupport.Target db, Connection sql) throws Exception {
         assertEquals(Set.of(base + ".Core.Station.Detail:entry:station_detail:station",
-                base + ".Core.Station.History:entry:station_history:station"), catalogKeys(sql,
+                base + ".Core.Station.History:entry:station_history:station",
+                base + ".Core.Station.Observations:entry:station_observations:station"), catalogKeys(sql,
                 "SELECT iliname || ':' || LOWER(colowner) || ':' || LOWER(sqlname) || ':' || LOWER(target) FROM "
-                        + db.table("t_ili2db_attrname") + " WHERE iliname LIKE '%.Detail' OR iliname LIKE '%.History'"));
+                        + db.table("t_ili2db_attrname") + " WHERE iliname LIKE '%.Detail' OR iliname LIKE '%.History' OR iliname LIKE '%.Observations'"));
         var nullable = db.postgis() ? """
                 SELECT column_name || ':' || is_nullable FROM information_schema.columns
-                WHERE table_schema = '%s' AND table_name = 'entry' AND column_name IN ('station_detail', 'station_history')
+                WHERE table_schema = '%s' AND table_name = 'entry' AND column_name IN ('station_detail', 'station_history', 'station_observations')
                 """.formatted(db.schema()) : """
                 SELECT LOWER(name) || ':' || CASE "notnull" WHEN 0 THEN 'YES' ELSE 'NO' END
-                FROM pragma_table_info('entry') WHERE LOWER(name) IN ('station_detail', 'station_history')
+                FROM pragma_table_info('entry') WHERE LOWER(name) IN ('station_detail', 'station_history', 'station_observations')
                 """;
-        assertEquals(Set.of("station_detail:YES", "station_history:YES"), catalogKeys(sql, nullable));
+        assertEquals(Set.of("station_detail:YES", "station_history:YES", "station_observations:YES"), catalogKeys(sql, nullable));
     }
 
     void assertStored(DbTestSupport.Target db, Connection sql, boolean projected, boolean changed) throws Exception {
         var detail = List.of(detailValue(changed));
         var history = historyValues(changed);
-        String count = Integer.toString(detail.size() + history.size());
+        var bag = changed ? List.<Entry>of() : OBSERVATIONS;
+        String count = Integer.toString(detail.size() + history.size() + bag.size());
         assertEquals(count, scalar(sql, "SELECT COUNT(*) FROM " + db.table("entry")));
         if (!projected) assertEquals(count, scalar(sql, "SELECT COUNT(*) FROM " + db.table("extraentry")));
 
         assertRows(db, sql, "station_detail", detail, projected);
         assertRows(db, sql, "station_history", history, projected);
+        assertRows(db, sql, "station_observations", bag, projected);
     }
 
     private static void assertRows(DbTestSupport.Target db, Connection sql, String owner, List<Entry> items,

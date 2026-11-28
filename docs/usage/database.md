@@ -451,8 +451,9 @@ Basket liegt und dem deklarierten Zieltyp entspricht. Die Abbildung gilt
 für einen einzelnen Zieltyp ohne `RESTRICTION`.
 Im nullable `newClass`-Profil mit Basket- und TID-Spalten kann ein optionaler
 Struktureinzelwert im abgeleiteten Topic mit `EXTENDED` einen konkreten
-Strukturuntertyp deklarieren. `LIST OF` kann den Elementtyp entsprechend
-verfeinern und behält Reihenfolge und Duplikate. Bei flachen Strukturen mit
+Strukturuntertyp deklarieren. `LIST OF` und `BAG OF` können den
+Elementtyp entsprechend verfeinern. Listen behalten ihre Reihenfolge.
+Beide Sammlungsarten erhalten Duplikate. Bei flachen Strukturen mit
 skalaren Feldern hält die Strukturbasistabelle den Rückverweis und das
 Kindfragment seine zusätzlichen Felder unter derselben `T_Id` und
 `T_Basket`. Der Basismodellexport gibt den Strukturtyp des Zielattributs

@@ -1,7 +1,6 @@
 package guru.interlis.db;
 
 import guru.interlis.execution.CancellationToken;
-import guru.interlis.model.CollectionKind;
 import guru.interlis.model.EnumerationType;
 import guru.interlis.model.EnumerationValue;
 import guru.interlis.model.OidRule;
@@ -232,9 +231,9 @@ final class DbBaseProjection {
     }
 
     private TransferValue projectStructureValue(TransferValue value, ObjectDescriptor target, AttributeSlot field) {
-        if (value instanceof Repeated elements && elements.kind() == CollectionKind.LIST) {
+        if (value instanceof Repeated elements) {
             var items = elements.values().stream().<TransferValue>map(part -> projectStructure(part, target, field)).toList();
-            return new Repeated(CollectionKind.LIST, items);
+            return new Repeated(elements.kind(), items);
         }
         return projectStructure(value, target, field);
     }

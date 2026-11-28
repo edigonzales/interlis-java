@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.Collections;
+import java.util.List;
 
 import static guru.interlis.db.DbTestSupport.assertCliFailure;
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
@@ -148,7 +149,7 @@ final class TopicRefinementStorageTest {
 
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
     @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
-    void reordersRefinedListAndRollsBackLateTypeError(int version, Backend backend) throws Exception {
+    void updatesRefinedCollectionsAndRollsBackLateTypeErrors(int version, Backend backend) throws Exception {
         var fixture = new TopicRefinementFixtures(work, version);
         var db = POSTGIS.target(work.resolve("refined-list.gpkg"), backend);
         assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());
@@ -169,15 +170,17 @@ final class TopicRefinementStorageTest {
             assertEquals(ownerId, scalar(sql, owner));
             fixture.assertStored(db, sql, "open.daily", 7, true);
 
-            var invalid = fixture.delivery("invalid", "open.weekend", 9, fixture.structures.fields(),
-                    fixture.structures.invalidHistory());
-            String diagnostic = version == 23
-                    ? "Unexpected concrete XTF structure " + fixture.base + ".Core.Entry"
-                    : "Cannot encode structure type entry at " + fixture.derived + ".Region.LocalStation.History";
-            assertCliFailure(db, "update", fixture.derived, "input", invalid, diagnostic);
-            assertEquals(ownerId, scalar(sql, owner));
-            assertEquals(updated, catalogKeys(sql, ids));
-            fixture.assertStored(db, sql, "open.daily", 7, true);
+            for (String field : List.of("History", "Observations")) {
+                var invalid = fixture.delivery("invalid-" + field, "open.weekend", 9, fixture.structures.fields(),
+                        fixture.structures.invalidCollection(field));
+                String diagnostic = version == 23
+                        ? "Unexpected concrete XTF structure " + fixture.base + ".Core.Entry"
+                        : "Cannot encode structure type entry at " + fixture.derived + ".Region.LocalStation." + field;
+                assertCliFailure(db, "update", fixture.derived, "input", invalid, diagnostic);
+                assertEquals(ownerId, scalar(sql, owner));
+                assertEquals(updated, catalogKeys(sql, ids));
+                fixture.assertStored(db, sql, "open.daily", 7, true);
+            }
         }
 
         var output = work.resolve("updated.xtf");
