@@ -221,8 +221,9 @@ final class DbBaseProjection {
                 && targetType instanceof TextType targetText && targetText.textKind() == TextKind.TEXT) {
             return object.value(source.symbol());
         }
-        if (DbMapping.scalarKind(sourceType) == DbMapping.Kind.INTEGER
-                && DbMapping.scalarKind(targetType) == DbMapping.Kind.INTEGER) {
+        var sourceKind = DbMapping.scalarKind(sourceType);
+        if ((sourceKind == DbMapping.Kind.INTEGER || sourceKind == DbMapping.Kind.BIGINT)
+                && sourceKind == DbMapping.scalarKind(targetType)) {
             return object.value(source.symbol());
         }
         var structure = DbMapping.refinedStructure(plan, target);

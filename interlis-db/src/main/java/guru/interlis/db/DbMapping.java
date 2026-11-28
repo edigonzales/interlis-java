@@ -1251,7 +1251,8 @@ final class DbMapping {
         var owner = plan.object(new SymbolRef(plan.snapshotId(), base.header().owner().orElseThrow())).orElseThrow();
         boolean supportedTopic = owner.topic().equals(object.topic())
                 || (profile == DbInheritance.Profile.NEW_CLASS && localTopic(plan, object, owner)
-                    && (kind == Kind.INTEGER || kind == Kind.ENUMERATION && enumOptions.equals(DbEnumOptions.DEFAULT)));
+                    && (kind == Kind.INTEGER || kind == Kind.BIGINT
+                        || kind == Kind.ENUMERATION && enumOptions.equals(DbEnumOptions.DEFAULT)));
         return !base.transientAttribute() && supportedTopic && owner.slots().stream()
                 .anyMatch(slot -> {
                     if (!(slot instanceof AttributeSlot original) || !original.attribute().id().equals(base.id())) return false;

@@ -51,6 +51,31 @@ final class TopicRefinementStorageTest {
         fixture.assertValues(output, "open.daily", 7);
     }
 
+    @ParameterizedTest(name = "{displayName} [XTF {0}, PostGIS]")
+    @CsvSource({"23", "24"})
+    void updatesRefinedBigintWithNumericChecks(int version) throws Exception {
+        var fixture = new TopicRefinementFixtures(work, version);
+        Files.writeString(fixture.baseSource, Files.readString(fixture.baseSource).replace("9007199254741099", "9999999999"));
+        Files.writeString(fixture.derivedSource, Files.readString(fixture.derivedSource).replace("9007199254740999", "3999999999"));
+        var db = POSTGIS.target(work.resolve("checked-bigint.gpkg"), Backend.POSTGIS);
+        assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource,
+                "--model-file", fixture.baseSource.toString(), "--create-num-checks");
+        String xtf = Files.readString(fixture.delivery("source", "open.weekend", 0));
+        var input = Files.writeString(work.resolve("ten-digits.xtf"), xtf.replace("9007199254740993", "2147483648"));
+        assertCliSuccess(db, "import", fixture.derived, "input", input);
+        String row = " FROM " + db.table("station") + " WHERE t_ili_tid='one'";
+        try (var sql = db.connect()) {
+            fixture.assertMapping(db, sql);
+            String id = scalar(sql, "SELECT t_id" + row);
+            assertNotNull(id);
+            assertEquals("2147483648", scalar(sql, "SELECT widesize" + row));
+            var updated = Files.writeString(work.resolve("updated.xtf"), xtf.replace("9007199254740993", "3000000000"));
+            assertCliSuccess(db, "update", fixture.derived, "input", updated);
+            assertEquals(id, scalar(sql, "SELECT t_id" + row));
+            assertEquals("3000000000", scalar(sql, "SELECT widesize" + row));
+        }
+    }
+
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
     @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
     void projectsBaseLeavesAndPreservesExportForUnmappableCode(int version, Backend backend) throws Exception {
