@@ -465,6 +465,8 @@ Zielverweis, wenn beide Endobjekte im projizierten Basket liegen. Lokale
 Klasse keine Untertypen hat. Lokale anonyme n:m-Links des Basismodells
 behalten beide Zielverweise und ihre skalaren Attribute. Der Export erhält
 gespeicherte `ORDERED`-Positionen in 1:n-Rollen und an n:m-Enden.
+Anonyme Assoziationen des Basismodells mit drei lokalen, ungeordneten
+`--`-Rollen behalten alle drei Zielverweise und ihre skalaren Attribute.
 ili2db 5.5.2 lässt Positionswerte im XTF-Austausch weg. Fehlt ein Ziel, bleibt
 die bestehende Exportdatei erhalten. Klassen ohne übertragbare Basisklasse
 entfallen.

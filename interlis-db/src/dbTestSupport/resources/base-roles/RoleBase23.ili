@@ -55,5 +55,14 @@ MODEL RoleBase23 AT "https://example.org/interlis/db" VERSION "1" =
       Tickets -- {0..*} ServiceTicket;
       Candidate -- {0..1} Station OR Landmark;
     END TicketLocation;
+    CLASS DispatchMarker (ABSTRACT) = END DispatchMarker;
+    CLASS EastMarker EXTENDS DispatchMarker = END EastMarker;
+    CLASS WestMarker EXTENDS DispatchMarker = END WestMarker;
+    ASSOCIATION WorkDispatch =
+      DispatchSurvey -- {0..*} Survey;
+      DispatchSite -- {0..*} Location;
+      AssignedMarker -- {0..*} DispatchMarker;
+      Shift : TEXT*20;
+    END WorkDispatch;
   END Data;
 END RoleBase23.

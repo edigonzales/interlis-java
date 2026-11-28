@@ -70,7 +70,7 @@ final class DbBaseProjection {
                 continue;
             }
             var ends = DbMapping.describeRoles(plan, association);
-            if (ends.size() == 2 && ends.stream().allMatch(end -> !end.single() && !end.external()
+            if (ends.stream().allMatch(end -> !end.single() && !end.external()
                     && end.slot().role().aggregation() == RoleAggregation.NONE)) {
                 links.put(association.symbol(), ends);
             }

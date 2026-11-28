@@ -167,6 +167,26 @@ final class BaseRoleFixtures {
         assertAlternativeTargets(projected);
         assertAlternativeOwners(projected, true);
         assertAlternativeLinks(projected);
+        assertDispatches(projected);
+    }
+
+    private void assertDispatches(Element projected) {
+        object(projected, "EastMarker", "dispatch-east");
+        object(projected, "WestMarker", "dispatch-west");
+        String type = base + ".Data.WorkDispatch";
+        String tag = version == 23 ? type : "WorkDispatch";
+        var links = children(projected).stream().filter(element -> tag.equals(element.getLocalName()))
+                .collect(Collectors.toMap(element -> id(child(element, "AssignedMarker"), version, "ref"), Function.identity()));
+        assertEquals(Set.of("dispatch-east", "dispatch-west"), links.keySet());
+        links.forEach((marker, link) -> {
+            assertName(link, version, type);
+            assertEquals("", id(link, version, "tid"));
+            assertLocalReference(link, "DispatchSurvey", version, "survey");
+            assertLocalReference(link, "DispatchSite", version, "public-site");
+            assertLocalReference(link, "AssignedMarker", version, marker);
+        });
+        assertEquals("morning", child(links.get("dispatch-east"), "Shift").getTextContent());
+        assertEquals("evening", child(links.get("dispatch-west"), "Shift").getTextContent());
     }
 
     private Element object(Element basket, String type, String tid) {
@@ -224,6 +244,17 @@ final class BaseRoleFixtures {
                             + " p JOIN " + location + " l ON p.site=l.t_id AND p.t_basket=l.t_basket"));
             assertEquals(Set.of("permit-empty"),
                     catalogKeys(sql, "SELECT t_ili_tid FROM " + db.table("permit") + " WHERE site IS NULL"));
+        }
+    }
+
+    void assertStoredDispatches(Target db) throws Exception {
+        try (var sql = db.connect()) {
+            assertEquals(Set.of("survey:public-site:dispatch-east:morning", "survey:public-site:dispatch-west:evening"),
+                    catalogKeys(sql, "SELECT s.t_ili_tid || ':' || l.t_ili_tid || ':' || m.t_ili_tid || ':' || w.shift"
+                            + " FROM " + db.table("workdispatch") + " w"
+                            + " JOIN " + db.table("survey") + " s ON w.dispatchsurvey=s.t_id AND w.t_basket=s.t_basket"
+                            + " JOIN " + db.table("location") + " l ON w.dispatchsite=l.t_id AND w.t_basket=l.t_basket"
+                            + " JOIN " + db.table("dispatchmarker") + " m ON w.assignedmarker=m.t_id AND w.t_basket=m.t_basket"));
         }
     }
 

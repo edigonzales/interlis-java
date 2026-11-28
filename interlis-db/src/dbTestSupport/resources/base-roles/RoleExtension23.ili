@@ -19,5 +19,6 @@ MODEL RoleExtension23 AT "https://example.org/interlis/db" VERSION "1" =
     CLASS LocalStation EXTENDS RoleBase23.Data.Station = END LocalStation;
     CLASS LocalLandmark EXTENDS RoleBase23.Data.Landmark = END LocalLandmark;
     CLASS FieldLandmark EXTENDS RoleBase23.Data.RemoteLandmark = END FieldLandmark;
+    CLASS FieldDispatchMarker EXTENDS RoleBase23.Data.DispatchMarker = END FieldDispatchMarker;
   END Work;
 END RoleExtension23.

@@ -44,6 +44,14 @@
       <e:LocalServiceTicket i:tid="ticket-unassigned"/>
       <e:LocalStation i:tid="station"/>
       <b:Landmark i:tid="landmark"/>
+      <b:WorkDispatch>
+        <b:DispatchSurvey i:ref="survey"/><b:DispatchSite i:ref="public-site"/><b:AssignedMarker i:ref="dispatch-east"/><b:Shift>morning</b:Shift>
+      </b:WorkDispatch>
+      <b:WorkDispatch>
+        <b:DispatchSurvey i:ref="survey"/><b:DispatchSite i:ref="public-site"/><b:AssignedMarker i:ref="dispatch-west"/><b:Shift>evening</b:Shift>
+      </b:WorkDispatch>
+      <b:EastMarker i:tid="dispatch-east"/>
+      <b:WestMarker i:tid="dispatch-west"/>
     </e:Work>
   </i:datasection>
 </i:transfer>

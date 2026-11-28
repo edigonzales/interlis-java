@@ -643,6 +643,9 @@ Der kombinierte Reimport enthält Untertypen der zweiten Alternative
 sowohl für die eingebettete Rolle als auch für den n:m-Link.
 `BaseRoleStorageTest` prüft auch den atomaren Abbruch bei einem
 entfallenden Linkende.
+Bei anonymen Links mit drei Rollen vergleicht der Mischlauf die Zieltripel
+und ihre Attributwerte im XTF und nach dem Reimport. Der eigene DB-Test
+prüft den atomaren Abbruch, wenn das dritte Ziel bei der Projektion entfällt.
 
 `--tests '*TopicRefinementInteropTest'` vergleicht Enum-,
 Text-, Ganzzahl- und Festkommaverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.

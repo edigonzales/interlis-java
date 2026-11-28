@@ -44,6 +44,14 @@
       <RoleExtension23.Work.LocalServiceTicket TID="ticket-unassigned"/>
       <RoleExtension23.Work.LocalStation TID="station"/>
       <RoleBase23.Data.Landmark TID="landmark"/>
+      <RoleBase23.Data.WorkDispatch>
+        <DispatchSurvey REF="survey"/><DispatchSite REF="public-site"/><AssignedMarker REF="dispatch-east"/><Shift>morning</Shift>
+      </RoleBase23.Data.WorkDispatch>
+      <RoleBase23.Data.WorkDispatch>
+        <DispatchSurvey REF="survey"/><DispatchSite REF="public-site"/><AssignedMarker REF="dispatch-west"/><Shift>evening</Shift>
+      </RoleBase23.Data.WorkDispatch>
+      <RoleBase23.Data.EastMarker TID="dispatch-east"/>
+      <RoleBase23.Data.WestMarker TID="dispatch-west"/>
     </RoleExtension23.Work>
   </DATASECTION>
 </TRANSFER>
