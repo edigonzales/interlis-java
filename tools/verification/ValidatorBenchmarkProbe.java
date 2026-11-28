@@ -1,0 +1,229 @@
+import com.sun.management.ThreadMXBean;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import guru.interlis.compiler.CompilationOutcome;
+import guru.interlis.compiler.CompilationRequest;
+import guru.interlis.compiler.CompilerEngines;
+import guru.interlis.compiler.CompilerOptions;
+import guru.interlis.compiler.ModelSelector;
+import guru.interlis.compiler.SourceSet;
+import guru.interlis.execution.CancellationToken;
+import guru.interlis.source.SourceId;
+import guru.interlis.source.SourceRevision;
+import guru.interlis.source.SourceText;
+import guru.interlis.transfer.TransferPlanner;
+import guru.interlis.transfer.TransferPlanningResult;
+import guru.interlis.validation.LocalValidator;
+import guru.interlis.validation.ValidationOptions;
+import guru.interlis.validation.ValidationPlanner;
+import guru.interlis.validation.ValidationPlanningResult;
+import guru.interlis.validation.ValidationReport;
+import guru.interlis.xtf23.Xtf23Reader;
+import guru.interlis.xtf24.Xtf24Reader;
+import jdk.jfr.consumer.RecordingFile;
+
+import java.lang.management.ManagementFactory;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+
+class ValidatorBenchmarkProbe {
+    public static void main(String[] args) throws Exception {
+        if (args[0].equals("jfr")) {
+            for (int i = 1; i < args.length; i++) summarize(Path.of(args[i]));
+            return;
+        }
+        if (args[0].equals("reports")) {
+            if (!verifyReports(Path.of(args[1]))) System.exit(1);
+            return;
+        }
+        if (args[0].equals("controls")) {
+            verifyControls(Path.of(args[1]));
+            return;
+        }
+        var token = CancellationToken.none();
+        var xtf = Path.of(args[1]);
+        var model = "Scalar" + args[0];
+        var ili = xtf.resolveSibling("models").resolve(model + ".ili");
+        var id = new SourceId(ili.toUri().toString());
+        var source = new SourceText(id, new SourceRevision(1), Files.readString(ili));
+        var selector = new ModelSelector.ByName(model, Optional.empty(), Optional.empty());
+        var request = new CompilationRequest(List.of(selector), SourceSet.of(Map.of(id, source)),
+                CompilerOptions.defaults());
+        var compilation = CompilerEngines.create().compile(request, token);
+        if (!(compilation instanceof CompilationOutcome.Succeeded succeeded)) {
+            throw new IllegalStateException(compilation.toString());
+        }
+        var transfer = ((TransferPlanningResult.Ready) TransferPlanner.plan(succeeded.schema())).plan();
+        var validation = ((ValidationPlanningResult.Ready) ValidationPlanner.plan(transfer)).plan();
+        var allocations = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        if (!allocations.isThreadAllocatedMemoryEnabled()) allocations.setThreadAllocatedMemoryEnabled(true);
+        var options = ValidationOptions.defaults();
+        ValidationReport report;
+        long before = allocations.getCurrentThreadAllocatedBytes();
+        long start = System.nanoTime();
+        try (var file = Files.newInputStream(xtf);
+             var reader = args[0].equals("23") ? new Xtf23Reader(transfer, file) : new Xtf24Reader(transfer, file)) {
+            report = LocalValidator.validate(validation, reader, options, token);
+        }
+        long elapsed = System.nanoTime() - start;
+        long allocated = allocations.getCurrentThreadAllocatedBytes() - before;
+        if (report.inspectedObjects() != 60_036 || report.inspectedBaskets() != 3
+                || report.detectedViolations() != 0 || !report.coverage().unsupportedValues().isEmpty()
+                || !report.coverage().missingRuntimeContext().isEmpty()
+                || !report.coverage().incompleteContext().isEmpty()) {
+            throw new IllegalStateException(report.toString());
+        }
+        long checked = report.coverage().checked().stream().mapToLong(rule -> rule.occurrences()).sum();
+        System.out.printf("%s\t%d\t%d\t%d\t%d\t%d%n",
+                args[0], elapsed, allocated, report.inspectedObjects(), report.detectedViolations(), checked);
+    }
+
+    private static void verifyControls(Path directory) throws Exception {
+        for (var kind : List.of("scalar-23", "scalar-24", "area", "surface")) {
+            var baseline = readReport(directory.resolve(kind + "-B.json"));
+            var candidate = readReport(directory.resolve(kind + "-C.json"));
+            for (var key : List.of("completed", "objects", "violations", "diagnostics", "unchecked")) {
+                if (!baseline.get(key).equals(candidate.get(key))) {
+                    throw new IllegalStateException(kind + " B/C reports differ in " + key);
+                }
+            }
+            var diagnostics = baseline.getAsJsonArray("diagnostics");
+            var codes = diagnostics.asList().stream()
+                    .map(value -> value.getAsJsonObject().get("code").getAsString()).toList();
+            long objects = kind.startsWith("scalar") ? 60_036 : 2;
+            var expected = switch (kind) {
+                case "scalar-23", "scalar-24" -> List.of("REFERENCE_TARGET_MISSING", "DATASET_UNIQUE_DUPLICATE");
+                case "area" -> java.util.Collections.nCopies(4, "GEOMETRY_AREA_OVERLAP");
+                case "surface" -> List.of("SET_CONSTRAINT_FALSE");
+                default -> throw new IllegalStateException(kind);
+            };
+            if (!baseline.get("completed").getAsBoolean() || baseline.get("objects").getAsLong() != objects
+                    || baseline.get("violations").getAsLong() != expected.size() || !expected.equals(codes)
+                    || kind.equals("surface") && !diagnostics.get(0).getAsJsonObject().getAsJsonObject("geometryEvidence")
+                            .get("code").getAsString().equals("GEOMETRY_AREA_OVERLAP")) {
+                throw new IllegalStateException(kind + " unexpected report: " + baseline);
+            }
+            System.out.println(kind + " " + codes);
+        }
+    }
+
+    private static boolean verifyReports(Path directory) throws Exception {
+        System.out.println("workload\tbackend\tpair\tlane\tcommit\tseconds\trss_bytes\texit\tobjects"
+                + "\tviolations\tcompleted\tvalid\tobjects_per_second");
+        boolean allValid = true;
+        for (var row : Files.readAllLines(directory.resolve("timing.tsv")).stream().skip(1).toList()) {
+            var fields = row.split("\t", -1);
+            var path = directory.resolve(fields[0] + "-" + fields[1])
+                    .resolve(fields[2] + "-" + fields[3]).resolve("report.json");
+            long objects = 0;
+            long violations = 0;
+            boolean completed = false;
+            double seconds = 0;
+            boolean valid;
+            try {
+                var report = readReport(path);
+                completed = report.get("completed").getAsBoolean();
+                objects = report.get("objects").getAsLong();
+                violations = report.get("violations").getAsLong();
+                seconds = Double.parseDouble(fields[5]);
+                valid = completed && seconds > 0 && Long.parseLong(fields[6]) > 0
+                        && Boolean.parseBoolean(fields[8]) && fields[7].equals(fields[9])
+                        && fields[9].equals(report.get("exitCode").getAsString())
+                        && Long.parseLong(fields[10]) == objects && Long.parseLong(fields[11]) == violations
+                        && examplesMatch(report, fields[12]);
+            } catch (RuntimeException exception) {
+                System.err.println(path + ": " + exception);
+                valid = false;
+            }
+            if (!valid) System.err.println("Unexpected run at " + path);
+            allValid &= valid;
+            System.out.printf(Locale.ROOT, "%s\t%d\t%d\t%b\t%b\t%.2f%n",
+                    String.join("\t", List.of(fields).subList(0, 8)), objects, violations, completed, valid,
+                    seconds > 0 ? objects / seconds : 0);
+        }
+        return allValid;
+    }
+
+    private static JsonObject readReport(Path path) throws java.io.IOException {
+        return JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+    }
+
+    private static boolean examplesMatch(JsonObject report, String variant) {
+        var diagnostics = report.getAsJsonArray("diagnostics");
+        var unchecked = report.getAsJsonArray("unchecked");
+        boolean truncated = report.get("diagnosticsTruncated").getAsBoolean();
+        switch (variant) {
+            case "":
+                return diagnostics.isEmpty() && unchecked.isEmpty() && !truncated;
+            case "mixed":
+                return diagnostics.size() == 3 && !truncated
+                        && malformed(diagnostics.get(0).getAsJsonObject(), "basket-1", "item-1", "/sample", "abc", 18, "mixed.xtf", 0)
+                        && malformed(diagnostics.get(1).getAsJsonObject(), "basket-2", "item-20001", "/enabled", "maybe", 20032, "mixed.xtf", 0)
+                        && malformed(diagnostics.get(2).getAsJsonObject(), "basket-3", "item-59999", "/choice", "dark..red", 60044, "mixed.xtf", 0);
+            case "frequent":
+                if (diagnostics.size() != 16 || !truncated) return false;
+                for (int i = 0; i < diagnostics.size(); i++) {
+                    int item = 2 * (i + 1);
+                    if (!malformed(diagnostics.get(i).getAsJsonObject(), "basket-1", "item-" + item,
+                            "/sample", "abc", item + 17, "frequent.xtf", 0)) return false;
+                }
+                return true;
+            case "area-damaged":
+                return diagnostics.size() == 2 && !truncated
+                        && malformed(diagnostics.get(0).getAsJsonObject(), "b", "1", "/shape/RING[1]/LINE[1]", "false", 16, "area-damaged.xtf", 1)
+                        && malformed(diagnostics.get(1).getAsJsonObject(), "b", "1", "/shape/RING[1]/LINE[1]", "abc", 23, "area-damaged.xtf", 2)
+                        && unchecked.asList().stream().anyMatch(gap -> gap.getAsString().startsWith("UNDETERMINED "));
+            default:
+                throw new IllegalArgumentException("Unknown damaged input " + variant);
+        }
+    }
+
+    private static boolean malformed(JsonObject diagnostic, String basket, String object, String path,
+                                     String lexeme, int line, String input, int axis) {
+        var location = diagnostic.getAsJsonObject("location");
+        var actualPath = location.get("path").getAsString();
+        boolean pathMatches = axis == 0 ? path.equals(actualPath)
+                : actualPath.startsWith(path) && actualPath.endsWith("/AXIS[" + axis + "]");
+        return diagnostic.get("code").getAsString().equals("MALFORMED_TRANSFER_VALUE")
+                && diagnostic.getAsJsonArray("arguments").contains(new JsonPrimitive(lexeme))
+                && location.get("bid").getAsString().equals(basket)
+                && location.get("tid").getAsString().equals(object)
+                && pathMatches && location.get("input").getAsString().endsWith("/" + input)
+                && location.get("line").getAsInt() == line && location.get("column").getAsInt() > 0;
+    }
+
+    private static void summarize(Path file) throws Exception {
+        long allocated = 0;
+        long heap = 0;
+        long collections = 0;
+        long pauseNanos = 0;
+        long gcCpuNanos = 0;
+        long exceptions = 0;
+        try (var recording = new RecordingFile(file)) {
+            while (recording.hasMoreEvents()) {
+                var event = recording.readEvent();
+                switch (event.getEventType().getName()) {
+                    case "jdk.ObjectAllocationSample" -> allocated += event.getLong("weight");
+                    case "jdk.GCHeapSummary" -> heap = Math.max(heap, event.getLong("heapUsed"));
+                    case "jdk.GarbageCollection" -> {
+                        collections++;
+                        pauseNanos += event.getDuration("sumOfPauses").toNanos();
+                    }
+                    case "jdk.GCCPUTime" -> gcCpuNanos += event.getDuration("userTime").toNanos()
+                            + event.getDuration("systemTime").toNanos();
+                    case "jdk.ExceptionStatistics" -> exceptions = Math.max(exceptions, event.getLong("throwables"));
+                    default -> { }
+                }
+            }
+        }
+        long objects = readReport(file.resolveSibling("report.json")).get("objects").getAsLong();
+        System.out.printf(Locale.ROOT, "%s/%s\t%d\t%d\t%.2f\t%d\t%d\t%d\t%d\t%d%n",
+                file.getParent().getParent().getFileName(), file.getParent().getFileName(), objects, allocated,
+                (double) allocated / objects, heap, collections, pauseNanos, gcCpuNanos, exceptions);
+    }
+}

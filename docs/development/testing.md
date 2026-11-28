@@ -75,6 +75,29 @@ JUnit-XML und Prozesslogs liegen in den Buildausgaben. Halte für eine Prüfung
 Toolchain, Plattform, relevante Eingaben, Commit, Befehle, Exits und Skips fest.
 Die [Freigabeprüfung](release.md) beschreibt die Auslieferungsprüfungen.
 
+## Validator-Laufzeitvergleich
+
+Baue die Vergleichsbasis und den Kandidaten in getrennten Worktrees mit
+`./gradlew :interlis-validator-cli:installDist` und demselben Java-25-JDK.
+Bereite die Eingaben im Worktree mit dem Benchmark-Runner einmal vor.
+
+```sh
+tools/prepare-validator-benchmark.sh
+tools/benchmark-validator.sh prepare
+tools/benchmark-validator.sh probe /path/to/baseline /path/to/baseline baseline-probe
+tools/benchmark-validator.sh main /path/to/baseline /path/to/candidate comparison
+```
+
+Der Runner misst vollständige Offline-Validierungen mit frischen JVMs und
+Stores. Je Messzelle folgen auf zwei ungewertete Paare 20 gewertete Paare
+mit abwechselnder Reihenfolge. Er schreibt die Einzelzeiten, Peak-RSS und
+CLI-Ergebnisse unter `build/validator-benchmark/`. Die Auswertung verwendet
+den geometrischen Mittelwert der Paarquotienten und ein zweiseitiges
+95-%-t-Intervall gepaarter Logquotienten. Ein oberes Intervallende über 1
+belegt keine Nichtverlangsamung. Während der CLI-Messungen bleiben andere
+Builds, Reviews und Messungen pausiert. `profile`, `singlepass` und `damaged`
+liefern getrennte Diagnosemessungen.
+
 ## swisstopo-Validator-Konformität
 
 Die Klasse `GebaeudeRegister` darf den Namen ihres Topics tragen.
