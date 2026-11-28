@@ -46,9 +46,9 @@ verengte Ganzzahlbereiche mit gleichem Speichertyp (`INTEGER` oder `BIGINT`)
 und verengte Festkommaattribute mit gleicher Skala ebenfalls die Spalte
 und den `ATTRNAME`-Eintrag der Basisdeklaration. Auf PostGIS bestimmt die
 Basisdeklaration auch die SQL-Präzision der Festkommaspalte. Bei beidseitigem
-`INTEGER` oder beidseitigem `BIGINT` gilt die gemeinsame Basisspalte auch
-über die Topic-Vererbung. Der Basismodellexport übernimmt den gespeicherten
-Ganzzahlwert.
+`INTEGER`, beidseitigem `BIGINT` oder gleicher Festkommaskala gilt die
+gemeinsame Basisspalte auch über die Topic-Vererbung. Der Basismodellexport
+übernimmt den gespeicherten Ganzzahl- oder Festkommawert.
 `--create-num-checks` verwendet für diese Spalten den Basisbereich.
 Ohne `--createNumChecks` kann ili2pg 5.5.2 für zehnstellige Ganzzahlgrenzen
 eine `integer`-Spalte anlegen, auch wenn der Modellbereich darüber hinausgeht.

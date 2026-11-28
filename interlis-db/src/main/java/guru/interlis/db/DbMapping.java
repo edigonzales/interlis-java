@@ -1251,16 +1251,22 @@ final class DbMapping {
         var owner = plan.object(new SymbolRef(plan.snapshotId(), base.header().owner().orElseThrow())).orElseThrow();
         boolean supportedTopic = owner.topic().equals(object.topic())
                 || (profile == DbInheritance.Profile.NEW_CLASS && localTopic(plan, object, owner)
-                    && (kind == Kind.INTEGER || kind == Kind.BIGINT
+                    && (kind == Kind.INTEGER || kind == Kind.BIGINT || kind == Kind.DECIMAL
                         || kind == Kind.ENUMERATION && enumOptions.equals(DbEnumOptions.DEFAULT)));
         return !base.transientAttribute() && supportedTopic && owner.slots().stream()
                 .anyMatch(slot -> {
                     if (!(slot instanceof AttributeSlot original) || !original.attribute().id().equals(base.id())) return false;
                     if (kind == Kind.ENUMERATION) return inlineEnumeration(plan, original);
                     var originalType = plan.type(original.effectiveType()).known().orElseThrow();
-                    return scalarKind(originalType) == kind && (kind != Kind.DECIMAL
-                            || DbDecimal.describe((NumericType) originalType).scale() == DbDecimal.describe((NumericType) type).scale());
+                    return sameNumericStorage(originalType, type);
                 });
+    }
+
+    static boolean sameNumericStorage(TypeDescriptor base, TypeDescriptor refined) {
+        var kind = scalarKind(base);
+        return kind == scalarKind(refined) && (kind == Kind.INTEGER || kind == Kind.BIGINT
+                || kind == Kind.DECIMAL && DbDecimal.describe((NumericType) base).scale()
+                        == DbDecimal.describe((NumericType) refined).scale());
     }
 
     static boolean inlineEnumeration(TransferPlan plan, AttributeSlot slot) {

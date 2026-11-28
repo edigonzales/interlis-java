@@ -8,16 +8,19 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.Collections;
 
 import static guru.interlis.db.DbTestSupport.assertCliFailure;
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
 import static guru.interlis.db.DbTestSupport.catalogKeys;
+import static guru.interlis.db.DbTestSupport.execute;
 import static guru.interlis.db.DbTestSupport.scalar;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class TopicRefinementStorageTest {
@@ -73,6 +76,29 @@ final class TopicRefinementStorageTest {
             assertCliSuccess(db, "update", fixture.derived, "input", updated);
             assertEquals(id, scalar(sql, "SELECT t_id" + row));
             assertEquals("3000000000", scalar(sql, "SELECT widesize" + row));
+        }
+    }
+
+    @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
+    @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
+    void checksRefinedDecimalAgainstBaseRange(int version, Backend backend) throws Exception {
+        var fixture = new TopicRefinementFixtures(work, version);
+        var db = POSTGIS.target(work.resolve("checked-decimal.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource,
+                "--model-file", fixture.baseSource.toString(), "--create-num-checks");
+        assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend", 0));
+        String table = db.table("station");
+        String row = " WHERE t_ili_tid='one'";
+        try (var sql = db.connect()) {
+            execute(sql, "UPDATE " + table + " SET measure=50.25" + row);
+            assertEquals("50.25", scalar(sql, "SELECT measure FROM " + table + row));
+            var rejection = assertThrows(SQLException.class, () -> execute(sql, "UPDATE " + table + " SET measure=123.46" + row));
+            if (db.postgis()) {
+                assertEquals("23514", rejection.getSQLState());
+            } else {
+                assertTrue(rejection.getMessage().contains("SQLITE_CONSTRAINT_CHECK"), rejection::getMessage);
+            }
+            assertEquals("50.25", scalar(sql, "SELECT measure FROM " + table + row));
         }
     }
 

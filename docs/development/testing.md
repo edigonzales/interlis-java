@@ -628,11 +628,13 @@ die unveränderte Zieldatei bei doppeltem `T_Seq`, einem unerreichbaren Basistop
 bei der Projektion entfallenden Rollenziel.
 
 `--tests '*TopicRefinementInteropTest'` vergleicht Enum-,
-Text- sowie 32- und 64-Bit-Ganzzahlverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.
+Text-, Ganzzahl- und Festkommaverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.
 `TopicRefinementStorageTest` prüft die unveränderte SQL-Identität beim
 Update der Enum- und Ganzzahlwerte sowie die Textbreite der Basisspalte.
 Die Mischläufe prüfen einen exakten Ganzzahlwert oberhalb von 2^53. Ein
 PostGIS-Fall prüft zehnstellige Modellgrenzen mit numerischen SQL-Prüfungen.
+Beim verfeinerten Festkommawert vergleichen die Mischläufe den Zahlenwert
+und die SQL-Abbildung. Der eigene DB-Test prüft die SQL-Basisgrenzen.
 Der anschliessende Basismodell-Export reduziert unterteilte Enum-Blätter.
 Die Mischläufe importieren die Ausgabe des jeweils anderen Werkzeugs ins
 Basisschema. Der Mischlauf prüft für einen verfeinerten optionalen
