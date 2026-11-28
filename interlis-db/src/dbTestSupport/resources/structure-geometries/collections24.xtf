@@ -18,6 +18,17 @@
           <g:coord><g:c1>2600100</g:c1><g:c2>1200200</g:c2><g:c3>-8.25</g:c3></g:coord>
           <g:coord><g:c1>2600130</g:c1><g:c2>1200240</g:c2><g:c3>0</g:c3></g:coord>
         </g:multicoord></Points></HeightSet></Elevation>
+        <Tracks>
+          <CurveTrace><Label>mixed</Label><Shape><g:multipolyline>
+            <g:polyline><g:coord><g:c1>2600700</g:c1><g:c2>1200700</g:c2></g:coord><g:arc><g:a1>2600720</g:a1><g:a2>1200710</g:a2><g:c1>2600740</g:c1><g:c2>1200700</g:c2></g:arc><g:coord><g:c1>2600750</g:c1><g:c2>1200720</g:c2></g:coord></g:polyline>
+            <g:polyline><g:coord><g:c1>2600900</g:c1><g:c2>1200900</g:c2></g:coord><g:coord><g:c1>2600960</g:c1><g:c2>1200970</g:c2></g:coord></g:polyline>
+          </g:multipolyline></Shape></CurveTrace>
+          <CurveTrace><Label>absent</Label></CurveTrace>
+        </Tracks>
+        <ElevatedTrack><ElevatedTrace><Label>elevated</Label><Shape><g:multipolyline>
+          <g:polyline><g:coord><g:c1>2601100</g:c1><g:c2>1201100</g:c2><g:c3>-9.375</g:c3></g:coord><g:arc><g:a1>2601120</g:a1><g:a2>1201110</g:a2><g:c1>2601140</g:c1><g:c2>1201100</g:c2><g:c3>0</g:c3></g:arc><g:coord><g:c1>2601150</g:c1><g:c2>1201120</g:c2><g:c3>3.25</g:c3></g:coord></g:polyline>
+          <g:polyline><g:coord><g:c1>2601300</g:c1><g:c2>1201300</g:c2><g:c3>20</g:c3></g:coord><g:coord><g:c1>2601360</g:c1><g:c2>1201370</g:c2><g:c3>25</g:c3></g:coord></g:polyline>
+        </g:multipolyline></Shape></ElevatedTrace></ElevatedTrack>
       </Survey>
     </Data>
   </i:datasection>

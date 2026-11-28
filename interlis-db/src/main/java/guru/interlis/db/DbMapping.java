@@ -16,7 +16,6 @@ import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.EnumerationType;
 import guru.interlis.model.FormattedType;
-import guru.interlis.model.GeometryKind;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.Modifier;
@@ -1627,8 +1626,10 @@ final class DbMapping {
                     && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
                     && switch (plan.type(attr.effectiveType()).known().orElseThrow()) {
                         case CoordinateType coordinate -> storageDimensions(coordinate);
-                        case GeometryType geometry -> geometry.geometryKind() == GeometryKind.POLYLINE
-                                || geometry.geometryKind() == GeometryKind.SURFACE;
+                        case GeometryType geometry -> switch (geometry.geometryKind()) {
+                            case POLYLINE, MULTIPOLYLINE, SURFACE -> true;
+                            default -> false;
+                        };
                         default -> false;
                     };
             return List.of(describeColumn(plan, object, attr, defaults, Optional.empty(), structureGeometry));

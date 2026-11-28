@@ -4,8 +4,13 @@ MODEL StrokeCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
   DOMAIN Vertex = COORD 400000.000 .. 900000.000, 0.000 .. 400000.000;
 
   TOPIC Data =
+    STRUCTURE LineTrace =
+      Label : TEXT*20;
+      Shape : MULTIPOLYLINE WITH (STRAIGHTS, ARCS) VERTEX Vertex;
+    END LineTrace;
     CLASS RouteGroup =
       Shape : MULTIPOLYLINE WITH (STRAIGHTS, ARCS) VERTEX Vertex;
+      Trace : LineTrace;
     END RouteGroup;
 
     CLASS ParcelGroup =

@@ -33,6 +33,10 @@ final class StructureCollectionInteropTest {
         fixture.schema(own);
         try (var expected = baseline.connect(); var actual = own.connect()) {
             var catalog = DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema());
+            if (!baseline.postgis()) {
+                catalog = catalog.expectGeoPackageGeometryExtension("curvetrace", "shape", "MULTICURVE")
+                        .expectGeoPackageGeometryExtension("elevatedtrace", "shape", "MULTICURVE");
+            }
             catalog.assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
         }
 
@@ -50,5 +54,7 @@ final class StructureCollectionInteropTest {
     private static void assertTransfer(TestDatabase db, Path output) throws Exception {
         StructureCollectionFixtures.assertPoints(output, OUTER_X);
         StructureCollectionFixtures.assertPointRows(db, OUTER_X);
+        StructureMultiLineFixtures.assertDelivery(output);
+        StructureMultiLineFixtures.assertRows(db);
     }
 }

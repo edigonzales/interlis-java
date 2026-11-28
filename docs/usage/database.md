@@ -1132,6 +1132,8 @@ oder eine `SURFACE` mit festem CRS enthalten. Bei einem Einzelwert und bei
 Strukturtabelle neben dem Rückverweis, `T_Basket` und `T_Seq`.
 In XTF 2.4 kann eine solche Spalte `MULTICOORD` in XY oder XYZ als
 `MULTIPOINT` speichern. Alle Punkte des Werts liegen in derselben Spalte.
+`MULTIPOLYLINE` speichert alle Linienteile als `MULTICURVE` und mit
+`--stroke-arcs` die segmentierten XY-Teile als `MULTILINESTRING`.
 Linien und Flächen verwenden `COMPOUNDCURVE` beziehungsweise `CURVEPOLYGON`.
 Mit `--stroke-arcs` speichern XY-Linien und XY-Flächen die segmentierten
 Koordinaten als `LINESTRING` beziehungsweise `POLYGON`. Flächen behalten

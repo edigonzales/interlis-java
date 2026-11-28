@@ -111,7 +111,11 @@ final class StrokeMultiGeometryFixtures {
         var second = xml.surfaceValue(xml.polyline(xml.coord(600020, 200020) + xml.coord(600030, 200020)
                 + xml.coord(600030, 200030) + xml.coord(600020, 200020)));
         var multiSurface = xml.geometry("multisurface", first + second);
-        return directObjects("RouteGroup", "line", multiLine)
+        var lineFields = "<Shape>" + multiLine + "</Shape>";
+        var routes = xml.object(DIRECT, "RouteGroup", "fixture-direct-line-value",
+                lineFields + "<Trace><LineTrace><Label>measured</Label>" + lineFields + "</LineTrace></Trace>")
+                + xml.object(DIRECT, "RouteGroup", "fixture-direct-line-null", "<Trace><LineTrace><Label>missing geometry</Label></LineTrace></Trace>");
+        return routes
                 + directObjects("ParcelGroup", "surface", multiSurface)
                 + directObjects("DistrictGroup", "area", multiSurface);
     }
@@ -140,8 +144,20 @@ final class StrokeMultiGeometryFixtures {
     }
 
     private void assertMultiLine(Map<String, Element> objects, String prefix) {
-        assertNull(child(objects.get(prefix + "-null"), "Shape"));
-        var geometry = children(child(objects.get(prefix + "-value"), "Shape")).getFirst();
+        var absent = objects.get(prefix + "-null");
+        assertNull(child(absent, "Shape"));
+        var missing = child(child(absent, "Trace"), "LineTrace");
+        assertEquals("missing geometry", child(missing, "Label").getTextContent());
+        assertNull(child(missing, "Shape"));
+        var present = objects.get(prefix + "-value");
+        assertLinearCollection(child(present, "Shape"));
+        var trace = child(child(present, "Trace"), "LineTrace");
+        assertEquals("measured", child(trace, "Label").getTextContent());
+        assertLinearCollection(child(trace, "Shape"));
+    }
+
+    private void assertLinearCollection(Element shape) {
+        var geometry = children(shape).getFirst();
         assertEquals("multipolyline", geometry.getLocalName());
         var lines = children(geometry).stream().map(xml::positions).toList();
         assertEquals(2, lines.size());
