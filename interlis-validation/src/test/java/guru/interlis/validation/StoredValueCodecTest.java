@@ -39,6 +39,22 @@ class StoredValueCodecTest {
     }
 
     @Test
+    void preservesEveryUtf16CodeUnitAndRejectsTruncatedText() {
+        var codec = new StoredValueCodec(new SnapshotId("test"), 20_000);
+        for (var text : List.of("", "A\0Z", "café ÿ", "漢字€", "\uD83D\uDE80", "\uD800x", "x\uDC00")) {
+            var value = new Text(text);
+            assertEquals(value, codec.decode(codec.encode(value)));
+        }
+
+        byte[] encoded = {1, 0, 0, 0, 2, 0, (byte) 0xe9, 0x6f, 0x22};
+        assertArrayEquals(encoded, codec.encode(new Text("é漢")));
+        assertEquals(new Text("é漢"), codec.decode(encoded));
+        var failure = assertThrows(UncheckedIOException.class,
+                () -> codec.decode(Arrays.copyOf(encoded, encoded.length - 1)));
+        assertEquals("Truncated stored text", failure.getCause().getMessage());
+    }
+
+    @Test
     void readsTheObjectHeaderIndependentlyOfItsValues() {
         var snapshot = new SnapshotId("test");
         var codec = new StoredValueCodec(snapshot, 20_000);

@@ -292,9 +292,9 @@ final class GeometryRules {
             if (range.minimum().isEmpty() || range.maximum().isEmpty()) {
                 fullyChecked = false;
             }
-            var axisPath = at(path, AXIS, i);
+            int axis = i;
             ScalarRules.checkNumber(range, value.ordinates().get(i).exactValue(),
-                    (code, arguments) -> findings.report(code, axisPath, arguments));
+                    (code, arguments) -> findings.report(code, at(path, AXIS, axis), arguments));
         }
     }
 

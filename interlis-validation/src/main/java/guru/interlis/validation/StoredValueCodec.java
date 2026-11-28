@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -237,7 +238,7 @@ final class StoredValueCodec {
         return decodeRecord(bytes, this::readObjectHeader, false);
     }
 
-    private StoredObjectHeader readObjectHeader(DataInputStream in) throws IOException {
+    private StoredObjectHeader readObjectHeader(StoredRecordInput in) throws IOException {
         long input = in.readLong();
         long basket = in.readLong();
         var current = basket(in);
@@ -271,7 +272,7 @@ final class StoredValueCodec {
         text(out, id.origin().name());
     }
 
-    private static BasketId basket(DataInputStream in) throws IOException {
+    private static BasketId basket(StoredRecordInput in) throws IOException {
         return new BasketId(text(in), IdOrigin.valueOf(text(in)));
     }
 
@@ -315,7 +316,7 @@ final class StoredValueCodec {
         if (bytes.length > maxBytes) {
             throw new ValidationLimitException("Stored value exceeds the byte budget");
         }
-        try (var in = new DataInputStream(new ByteArrayInputStream(bytes))) {
+        try (var in = new StoredRecordInput(bytes)) {
             var value = read.get(in);
             if (requireEof && in.available() != 0) {
                 throw new IOException("Trailing bytes in stored value");
@@ -434,7 +435,7 @@ final class StoredValueCodec {
         }
     }
 
-    private TransferValue read(DataInputStream in, int depth) throws IOException {
+    private TransferValue read(StoredRecordInput in, int depth) throws IOException {
         depth(depth);
         return switch (in.readUnsignedByte()) {
             case 0 -> Undefined.INSTANCE;
@@ -497,11 +498,11 @@ final class StoredValueCodec {
         out.writeInt(invalid.column());
     }
 
-    private static Invalid readInvalid(DataInputStream in) throws IOException {
+    private static Invalid readInvalid(StoredRecordInput in) throws IOException {
         return new Invalid(text(in), text(in), in.readInt(), in.readInt());
     }
 
-    private static Reference readReference(DataInputStream in, boolean invalidOrder) throws IOException {
+    private static Reference readReference(StoredRecordInput in, boolean invalidOrder) throws IOException {
         boolean transferId = in.readBoolean();
         var key = text(in);
         ObjectKey target = transferId ? new TransferId(key, IdOrigin.valueOf(text(in))) : new ObjectOid(key);
@@ -512,7 +513,7 @@ final class StoredValueCodec {
                 : new Reference(target, targetBasket, external, optional(in, () -> new BigInteger(bytes(in))));
     }
 
-    private Structured readStructured(DataInputStream in, SymbolRef type, int depth) throws IOException {
+    private Structured readStructured(StoredRecordInput in, SymbolRef type, int depth) throws IOException {
         var fields = new LinkedHashMap<SymbolRef, TransferValue>();
         for (int n = length(in); n > 0; n--) {
             fields.put(symbol(in), read(in, depth + 1));
@@ -524,7 +525,7 @@ final class StoredValueCodec {
         list(out, ring.lines(), line -> write(out, line, depth + 1));
     }
 
-    private Ring readRing(DataInputStream in, int depth) throws IOException {
+    private Ring readRing(StoredRecordInput in, int depth) throws IOException {
         return new Ring(list(in, () -> (Polyline) read(in, depth + 1)));
     }
 
@@ -535,7 +536,7 @@ final class StoredValueCodec {
         text(out, ref.symbol().value());
     }
 
-    private SymbolRef symbol(DataInputStream in) throws IOException {
+    private SymbolRef symbol(StoredRecordInput in) throws IOException {
         return new SymbolRef(snapshot, new SymbolId(text(in)));
     }
 
@@ -552,16 +553,46 @@ final class StoredValueCodec {
         }
     }
 
-    private static String text(DataInputStream in) throws IOException {
-        int length = length(in);
-        if (length > in.available() / 2) {
-            throw new IOException("Truncated stored text");
+    private static String text(StoredRecordInput in) throws IOException {
+        return in.readText(length(in));
+    }
+
+    private static final class StoredRecordInput extends DataInputStream {
+        private final byte[] record;
+
+        private StoredRecordInput(byte[] record) {
+            super(new ByteArrayInputStream(record));
+            this.record = record;
         }
-        var value = new StringBuilder(length);
-        for (int i = 0; i < length; i++) {
-            value.append(in.readChar());
+
+        private String readText(int length) throws IOException {
+            int remaining = available();
+            if (length > remaining / 2) {
+                throw new IOException("Truncated stored text");
+            }
+            if (length == 0) {
+                return "";
+            }
+            int offset = record.length - remaining;
+            int end = offset + length * 2;
+            skipNBytes(end - offset);
+            for (int source = offset; source < end; source += 2) {
+                if (record[source] != 0) {
+                    // Decode code units directly to preserve even isolated surrogates.
+                    char[] units = new char[length];
+                    for (int i = 0; i < length; i++) {
+                        int at = offset + i * 2;
+                        units[i] = (char) ((record[at] & 0xff) << 8 | (record[at + 1] & 0xff));
+                    }
+                    return new String(units);
+                }
+            }
+            byte[] latin1 = new byte[length];
+            for (int i = 0; i < length; i++) {
+                latin1[i] = record[offset + i * 2 + 1];
+            }
+            return new String(latin1, StandardCharsets.ISO_8859_1);
         }
-        return value.toString();
     }
 
     private static void bytes(DataOutputStream out, byte[] value) throws IOException {
@@ -569,11 +600,11 @@ final class StoredValueCodec {
         out.write(value);
     }
 
-    private static byte[] bytes(DataInputStream in) throws IOException {
+    private static byte[] bytes(StoredRecordInput in) throws IOException {
         return in.readNBytes(length(in));
     }
 
-    private static int length(DataInputStream in) throws IOException {
+    private static int length(StoredRecordInput in) throws IOException {
         int n = in.readInt();
         if (n < 0 || n > in.available()) {
             throw new IOException("Invalid stored length");
@@ -588,7 +619,7 @@ final class StoredValueCodec {
         }
     }
 
-    private static <T> List<T> list(DataInputStream in, Read<T> read) throws IOException {
+    private static <T> List<T> list(StoredRecordInput in, Read<T> read) throws IOException {
         int n = length(in);
         var values = new ArrayList<T>();
         for (int i = 0; i < n; i++) {
@@ -604,12 +635,12 @@ final class StoredValueCodec {
         }
     }
 
-    private static <T> Optional<T> optional(DataInputStream in, Read<T> read) throws IOException {
+    private static <T> Optional<T> optional(StoredRecordInput in, Read<T> read) throws IOException {
         return in.readBoolean() ? Optional.of(read.get()) : Optional.empty();
     }
 
     @FunctionalInterface
-    private interface ReadRecord<T> { T get(DataInputStream in) throws IOException; }
+    private interface ReadRecord<T> { T get(StoredRecordInput in) throws IOException; }
 
     @FunctionalInterface
     private interface Read<T> { T get() throws IOException; }
