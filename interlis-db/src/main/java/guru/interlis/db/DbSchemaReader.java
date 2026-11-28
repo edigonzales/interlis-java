@@ -368,7 +368,7 @@ final class DbSchemaReader {
                     }
                     for (var described : DbMapping.storageColumns(plan, declaration, attr, columnCrs, crsPair, wrapped,
                             geometryComponents.contains(attr.symbol()),
-                            settings.sqlEnableNull() && settings.inheritance() == DbInheritance.Profile.NEW_CLASS)) {
+                            settings.sqlEnableNull() && settings.inheritance() != DbInheritance.Profile.SMART2)) {
                         if (described.kind() == Kind.REFERENCE) {
                             columns.addAll(bindReferences(db, parent, attrNames, layout, names, described, false, settings));
                             continue;

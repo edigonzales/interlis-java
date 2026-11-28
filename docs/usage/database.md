@@ -1162,6 +1162,14 @@ importiert eine ausgelagerte Linie am Kindfragment korrekt. Beim Export
 derselben Daten bricht ili2db jedoch mit `max one POLYLINE value allowed`
 ab. `interlis-db` exportiert die Geometrie einmal. Die Ausgabe lässt sich
 mit ili2db wieder importieren.
+Im nullable Smart1-Profil können Strukturtypen mit einer gemeinsamen
+Tabelle Geometrien mit festem CRS erben und im Untertyp deklarieren.
+`T_Type` bestimmt den konkreten Typ. Eine Hilfszeile teilt `T_Id` und
+`T_Basket` der Strukturzeile. Sie wird für den zutreffenden Typ auch
+bei SQL `NULL` angelegt. ili2db 5.5.2 kann eine am Untertyp deklarierte
+`POLYLINE` im aufgeteilten Layout importieren und exportieren. Beim Import
+derselben Linie im Layout mit mehreren Geometrien pro Tabelle bricht
+die Referenz bei `AttributeDef.getDomain()` ab.
 Topic-lokale Strukturen können optionale `REFERENCE TO`-Attribute auf eine
 Klasse desselben Topics und Baskets enthalten. Vorwärtsreferenzen werden
 am Basketende aufgelöst.

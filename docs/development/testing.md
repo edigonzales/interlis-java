@@ -275,6 +275,9 @@ Strukturtyps beim Update, die stabile Eltern-ID und das Entfernen alter
 Tabellenfragmente und räumlicher Treffer. Der Hilfstabellenfall prüft
 zusätzlich die Zuordnung zum Kindfragment, eine Hilfszeile mit SQL `NULL`
 und den Rollback nach bereits geschriebenen Hilfszeilen.
+`Smart1StructureGeometryStorageTest` prüft beim Typwechsel die stabile
+Eltern-ID, die typspezifischen Hilfszeilen und die bereinigten
+räumlichen Indexeinträge.
 
 `CrsDefaultsStorageTest` prüft die Schema-Standards EPSG:21781 und 4326,
 fehlende oder widersprüchliche CRS-Metadaten und statische generische
@@ -533,6 +536,9 @@ Die Fälle mit `--tests '*StructureGeometryHierarchyInteropTest.*FragmentHelper'
 prüfen die ausgelagerte Linie am Kindfragment mit Referenzimport, nativem
 Export und Referenzreimport im selben Schema. Sie reproduzieren den
 Referenzexportfehler `max one POLYLINE value allowed` mit ili2db 5.5.2.
+`--tests '*Smart1StructureGeometryInteropTest'` prüft Smart1-Punkte in
+der gemeinsamen Strukturtabelle sowie Punkte und Linien im aufgeteilten
+Layout mit dem Werkzeugwechsel in beide Richtungen.
 `--tests '*StructureCollectionInteropTest'` prüft den Katalog und den
 Werkzeugwechsel für XTF-2.4-Sammlungen in Strukturen. Bei `MULTICOORD`
 prüft er Punktfolge, Duplikat, XYZ-Höhen, SQL-`NULL` und Rückverweise.

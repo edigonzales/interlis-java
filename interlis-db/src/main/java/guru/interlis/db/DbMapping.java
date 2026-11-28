@@ -926,7 +926,7 @@ final class DbMapping {
                     var declaration = attribute.member().overridden() ? object : contributor;
                     for (var binding : storageColumns(plan, declaration, attribute, crs, crsPair, wrapped,
                             geometryComponents.contains(attribute.symbol()),
-                            !sqlNotNull && profile == DbInheritance.Profile.NEW_CLASS)) {
+                            !sqlNotNull && profile != DbInheritance.Profile.SMART2)) {
                         if (binding.kind() == Kind.REFERENCE) {
                             var references = planReferences(allocator, names, inheritance, name, discriminator, gpkg,
                                     binding, false, schemaOptions);

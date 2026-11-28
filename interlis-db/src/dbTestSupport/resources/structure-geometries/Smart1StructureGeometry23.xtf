@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
+  <HEADERSECTION VERSION="2.3" SENDER="interlis-db">
+    <MODELS><MODEL NAME="Smart1StructureGeometry23" VERSION="1" URI="https://example.org"/></MODELS>
+  </HEADERSECTION>
+  <DATASECTION>
+    <Smart1StructureGeometry23.Data BID="hierarchy-basket">
+      <Smart1StructureGeometry23.Data.Survey TID="survey">
+        <Marks>
+          <Smart1StructureGeometry23.Data.Measured>
+            <Anchor><COORD><C1>2600100</C1><C2>1200100</C2></COORD></Anchor>
+            <Amount>4</Amount>
+          </Smart1StructureGeometry23.Data.Measured>
+          <Smart1StructureGeometry23.Data.Tagged>
+            <Anchor><COORD><C1>2600200</C1><C2>1200200</C2></COORD></Anchor>
+            <Checkpoint><COORD><C1>2600700</C1><C2>1200700</C2></COORD></Checkpoint>
+          </Smart1StructureGeometry23.Data.Tagged>
+          <Smart1StructureGeometry23.Data.Tagged>
+            <Anchor><COORD><C1>2600300</C1><C2>1200300</C2></COORD></Anchor>
+          </Smart1StructureGeometry23.Data.Tagged>
+        </Marks>
+      </Smart1StructureGeometry23.Data.Survey>
+    </Smart1StructureGeometry23.Data>
+  </DATASECTION>
+</TRANSFER>
