@@ -272,7 +272,9 @@ Erhalt der Exportdatei bei einer basketfremden Hilfszeile.
 Treffer nach dem Ersetzen eines Strukturwerts und einem späten Rollback.
 `StructureGeometryHierarchyStorageTest` prüft den Wechsel des konkreten
 Strukturtyps beim Update, die stabile Eltern-ID und das Entfernen alter
-Tabellenfragmente und räumlicher Treffer.
+Tabellenfragmente und räumlicher Treffer. Der Hilfstabellenfall prüft
+zusätzlich die Zuordnung zum Kindfragment, eine Hilfszeile mit SQL `NULL`
+und den Rollback nach bereits geschriebenen Hilfszeilen.
 
 `CrsDefaultsStorageTest` prüft die Schema-Standards EPSG:21781 und 4326,
 fehlende oder widersprüchliche CRS-Metadaten und statische generische
@@ -527,6 +529,10 @@ und mit PostGIS `--one-geom-per-table`.
 `--tests '*StructureGeometryHierarchyInteropTest'` prüft in beiden
 Werkzeugrichtungen einen geerbten Punkt in der Strukturbasistabelle und
 eine im Untertyp deklarierte Linie in der zugehörigen Kindtabelle.
+Die Fälle mit `--tests '*StructureGeometryHierarchyInteropTest.*FragmentHelper'`
+prüfen die ausgelagerte Linie am Kindfragment mit Referenzimport, nativem
+Export und Referenzreimport im selben Schema. Sie reproduzieren den
+Referenzexportfehler `max one POLYLINE value allowed` mit ili2db 5.5.2.
 `--tests '*StructureCollectionInteropTest'` prüft den Katalog und den
 Werkzeugwechsel für XTF-2.4-Sammlungen in Strukturen. Bei `MULTICOORD`
 prüft er Punktfolge, Duplikat, XYZ-Höhen, SQL-`NULL` und Rückverweise.

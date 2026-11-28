@@ -2178,18 +2178,14 @@ final class DbTransfer {
             if (table.hasTidColumn()) statement.setNull(index++, Types.VARCHAR);
             statement.setInt(index++, sequence);
             statement.setLong(index++, ownerId);
-            var fields = bindStructureFields(statement, index, table, structure, id, ownerTid, basket);
-            statement.executeUpdate();
-            writeSecondaryGeometries(table, structure, id, ownerTid, false, fields);
-            int found = fields.size();
+            int found = writeStructureRow(statement, index, table, structure, id, ownerTid, basket);
             for (var part : chain) {
                 if (!part.subtype()) continue;
                 token.throwIfCancellationRequested();
                 var fragment = insertStatement(part);
                 fragment.setLong(1, id);
-                found += bindStructureFields(fragment, bindBasketAndMetadata(fragment, 2, false),
-                        part, structure, id, ownerTid, basket).size();
-                fragment.executeUpdate();
+                found += writeStructureRow(fragment, bindBasketAndMetadata(fragment, 2, false),
+                        part, structure, id, ownerTid, basket);
             }
             var compositions = mapping.compositionsForObject(structure.type());
             for (var nested : compositions) {
@@ -2202,8 +2198,8 @@ final class DbTransfer {
             insertCompositions(structure, compositions, id, ownerTid, basket);
         }
 
-        private Set<SymbolRef> bindStructureFields(PreparedStatement statement, int index, Table table, Structured structure,
-                                                   long id, String ownerTid, BasketId basket) throws SQLException {
+        private int writeStructureRow(PreparedStatement statement, int index, Table table, Structured structure,
+                                      long id, String ownerTid, BasketId basket) throws SQLException {
             var found = new HashSet<SymbolRef>();
             for (var column : table.columns()) {
                 var field = mapping.applies(column, structure.type())
@@ -2212,7 +2208,9 @@ final class DbTransfer {
                 var payload = field.filter(item -> item != Undefined.INSTANCE).orElse(null);
                 index = bindColumn(statement, index, table, column, id, ownerTid, basket, payload);
             }
-            return found;
+            statement.executeUpdate();
+            writeSecondaryGeometries(table, structure, id, ownerTid, false, found);
+            return found.size();
         }
 
         private PreparedStatement insertStatement(Table table) throws SQLException {

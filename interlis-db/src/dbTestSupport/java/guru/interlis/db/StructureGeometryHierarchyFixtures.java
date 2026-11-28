@@ -31,17 +31,23 @@ final class StructureGeometryHierarchyFixtures {
     final Path delivery;
     private final Path work;
     private final int version;
+    final boolean split;
 
-    StructureGeometryHierarchyFixtures(Path work, int version) throws Exception {
+    StructureGeometryHierarchyFixtures(Path work, int version, boolean split) throws Exception {
         this.work = work;
         this.version = version;
-        model = "StructureGeometryHierarchy" + version;
+        this.split = split;
+        model = "StructureGeometryHierarchy" + (split ? "Helper" : "") + version;
         source = ModelFixtures.fixture(work, "structure-geometries/" + model + ".ili");
         delivery = ModelFixtures.fixture(work, "structure-geometries/" + model + ".xtf");
     }
 
     void schema(Target db) {
-        assertSchemaWithIdentityColumns(db, model, source, "--create-geom-index");
+        if (split && db.postgis()) {
+            assertSchemaWithIdentityColumns(db, model, source, "--create-geom-index", "--one-geom-per-table");
+        } else {
+            assertSchemaWithIdentityColumns(db, model, source, "--create-geom-index");
+        }
     }
 
     Path retyped() throws Exception {
@@ -85,10 +91,17 @@ final class StructureGeometryHierarchyFixtures {
             assertPoint(positions.getLast(), 2600550, 1200570);
         }
 
+        if (split && !retyped) {
+            var checkpoints = children(child(second, "Checkpoint"));
+            assertEquals(1, checkpoints.size());
+            assertPoint(checkpoints.getFirst(), 2600700, 1200700);
+        }
+
         var last = marks.getLast();
         assertName(last, version, model + ".Data.Tagged");
         assertPoint(children(child(last, "Anchor")).getFirst(), 2600300, 1200300);
         assertNull(child(last, "Route"));
+        assertNull(child(last, "Checkpoint"));
     }
 
     private Element survey(Path input) throws Exception {
@@ -110,17 +123,22 @@ final class StructureGeometryHierarchyFixtures {
 
     void assertRows(Target db, Connection sql, boolean retyped) throws SQLException {
         var types = List.of("measured", retyped ? "measured" : "tagged", "tagged");
+        String helperJoin = split ? "LEFT JOIN " + db.table("tagged_route")
+                + " h ON h.t_id = t.t_id AND h.t_basket = t.t_basket" : "";
+        String route = split ? "h.route" : "t.route";
+        String hasHelper = split ? "h.t_id IS NOT NULL" : "FALSE";
         String query = """
                 SELECT m.t_seq, m.t_type, m.t_ili_tid, p.t_ili_tid, b.t_ili_tid,
-                       v.t_id IS NOT NULL, t.t_id IS NOT NULL, t.route IS NOT NULL
+                       v.t_id IS NOT NULL, t.t_id IS NOT NULL, %s IS NOT NULL, %s
                 FROM %s m
                 LEFT JOIN %s p ON p.t_id = m.survey_marks AND p.t_basket = m.t_basket
                 LEFT JOIN %s b ON b.t_id = m.t_basket
                 LEFT JOIN %s v ON v.t_id = m.t_id AND v.t_basket = m.t_basket
                 LEFT JOIN %s t ON t.t_id = m.t_id AND t.t_basket = m.t_basket
+                %s
                 ORDER BY m.t_seq
-                """.formatted(db.table("mark"), db.table("survey"), db.table("t_ili2db_basket"), db.table("measured"),
-                db.table("tagged"));
+                """.formatted(route, hasHelper, db.table("mark"), db.table("survey"), db.table("t_ili2db_basket"),
+                db.table("measured"), db.table("tagged"), helperJoin);
         try (var statement = sql.createStatement(); var rows = statement.executeQuery(query)) {
             for (int position = 0; position < types.size(); position++) {
                 assertTrue(rows.next(), "structure at position " + position);
@@ -133,6 +151,7 @@ final class StructureGeometryHierarchyFixtures {
                 assertEquals(types.get(position).equals("measured"), rows.getBoolean(6), "Measured fragment");
                 assertEquals(types.get(position).equals("tagged"), rows.getBoolean(7), "Tagged fragment");
                 assertEquals(!retyped && position == 1, rows.getBoolean(8), "stored Route");
+                assertEquals(split && types.get(position).equals("tagged"), rows.getBoolean(9), "Route helper row");
             }
             assertFalse(rows.next());
         }

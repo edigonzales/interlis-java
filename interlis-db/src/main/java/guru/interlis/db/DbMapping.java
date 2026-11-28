@@ -220,8 +220,6 @@ final class DbMapping {
 
         String geometryType() { return geometryEncoding().sqlType(kind); }
 
-        boolean directGeometry() { return kind.geometry() && wrappedGeometry.isEmpty(); }
-
         boolean scalarText(Set<Ili2dbLayout.SchemaOption> options) {
             return options.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT) && simpleScalar();
         }
@@ -713,12 +711,6 @@ final class DbMapping {
         }
     }
 
-    static void checkSecondaryGeometry(DbInheritance.Relation relation, Column column) {
-        if (relation.object().kind() == SymbolKind.STRUCTURE && relation.base().isPresent() && column.directGeometry()) {
-            throw unsupported("secondary geometry table for structure fragment at " + column.slot().name().declared());
-        }
-    }
-
     static Set<SymbolRef> baseTables(List<ObjectDescriptor> objects) {
         return objects.stream().flatMap(object -> object.baseType().stream()).collect(Collectors.toSet());
     }
@@ -948,7 +940,6 @@ final class DbMapping {
                         }
                         String storageName = multiSrs && binding.kind().geometry() ? attributeName + "_" + binding.epsgCode() : attributeName;
                         boolean split = splitGeometries && geometrySeen && binding.kind().geometry();
-                        if (split) checkSecondaryGeometry(relation, binding);
                         String owner = split ? allocator.geometryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
                                 object.topic().flatMap(plan::topic).map(topic -> topic.name().declared().last()).orElse(null),
                                 object.name().declared().last(), storageName) : name;

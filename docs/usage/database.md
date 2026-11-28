@@ -1156,6 +1156,12 @@ Im nullable `newClass`-Profil können Strukturen desselben Topics auch
 Geometrien mit festem CRS erben oder im Untertyp deklarieren. Jedes
 Tabellenfragment speichert seine eigenen Geometrieattribute. Die
 Fragmente eines Strukturwerts teilen `T_Id` und `T_Basket`.
+Im aufgeteilten Layout sind die Hilfstabellen dem physischen
+Tabellenfragment zugeordnet, das die Geometrie deklariert. ili2db 5.5.2
+importiert eine ausgelagerte Linie am Kindfragment korrekt. Beim Export
+derselben Daten bricht ili2db jedoch mit `max one POLYLINE value allowed`
+ab. `interlis-db` exportiert die Geometrie einmal. Die Ausgabe lässt sich
+mit ili2db wieder importieren.
 Topic-lokale Strukturen können optionale `REFERENCE TO`-Attribute auf eine
 Klasse desselben Topics und Baskets enthalten. Vorwärtsreferenzen werden
 am Basketende aufgelöst.

@@ -377,7 +377,6 @@ final class DbSchemaReader {
                         String owner = object.name().declared().toString();
                         String secondaryKey = Ili2dbLayout.secondaryClass(attribute, owner);
                         String table = settings.splitGeometries() && described.kind().geometry() ? classNames.remove(secondaryKey) : null;
-                        if (table != null) DbMapping.checkSecondaryGeometry(relation, described);
                         var mapping = attrNames.take(attribute, table == null ? parent.name() : table, null);
                         var column = described.withName(mapping.name()).withStrokeArcs(plan, settings.strokeArcs());
                         settings.enumOptions().checkAlignment(plan, column);
