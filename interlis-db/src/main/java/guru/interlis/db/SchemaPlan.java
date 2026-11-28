@@ -163,7 +163,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
         var geometries = new HashMap<String, List<GeometryColumn>>();
         var uniqueKeys = new HashMap<String, List<List<String>>>();
         var columnChecks = new HashMap<String, ColumnChecks>();
-        var required = sqlNotNull ? requiredColumns(mapping, addedTables, multiSrs) : Map.<String, Set<String>>of();
+        var required = sqlNotNull ? requiredColumns(mapping, addedTables) : Map.<String, Set<String>>of();
         Map<SymbolId, List<ConstraintSymbol>> constraints = schemaOptions.contains(SchemaOption.UNIQUE)
                 ? uniqueConstraints(mapping) : Map.of();
         for (var table : addedTables) {
@@ -208,8 +208,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                 sqlNotNull, required);
     }
 
-    private static Map<String, Set<String>> requiredColumns(DbMapping mapping, List<DbMapping.Table> addedTables,
-                                                             boolean multiSrs) {
+    private static Map<String, Set<String>> requiredColumns(DbMapping mapping, List<DbMapping.Table> addedTables) {
         var required = new HashMap<String, Set<String>>();
         boolean newClass = mapping.profile() == DbInheritance.Profile.NEW_CLASS;
         for (var table : addedTables) {
@@ -233,7 +232,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                         && DbMapping.simpleLocalReference(mapping.plan(), reference)) {
                     continue;
                 }
-                boolean directGeometry = newClass && kind == SymbolKind.CLASS && fixedGeometry(column, multiSrs);
+                boolean directGeometry = newClass && kind == SymbolKind.CLASS && fixedGeometry(mapping, column);
                 if (!column.simpleScalar() && !directGeometry) {
                     throw DbMapping.unsupported("--sql-not-null at " + column.slot().name().declared());
                 }
@@ -248,7 +247,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             }
             for (var secondary : table.secondaryGeometries()) {
                 var column = secondary.column();
-                if (!fixedGeometry(column, multiSrs)) {
+                if (!fixedGeometry(mapping, column)) {
                     throw DbMapping.unsupported("--sql-not-null at " + column.slot().name().declared());
                 }
                 if (column.slot() instanceof AttributeSlot attribute && attribute.cardinality().lower().signum() > 0) {
@@ -259,8 +258,9 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
         return Map.copyOf(required);
     }
 
-    private static boolean fixedGeometry(DbMapping.Column column, boolean multiSrs) {
-        return column.kind().geometry() && !multiSrs && column.domainBinding().isEmpty() && column.wrappedGeometry().isEmpty();
+    private static boolean fixedGeometry(DbMapping mapping, DbMapping.Column column) {
+        return column.kind().geometry() && mapping.crsPair().isEmpty() && column.domainBinding().isEmpty()
+                && column.wrappedGeometry().isEmpty();
     }
 
     List<String> addedStorageTables() { return DbMapping.storageTables(addedTables); }

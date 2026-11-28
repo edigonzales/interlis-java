@@ -8,8 +8,14 @@ final class CrsInteropSupport {
     private CrsInteropSupport() { }
 
     static void createReference(ReferenceTool reference, TestDatabase db, Path work, Path ili, int epsg, String... extra) throws Exception {
-        var args = new ArrayList<>(List.of("--schemaimport", "--noSmartMapping", "--createBasketCol", "--createTidCol",
-                "--sqlEnableNull", "--defaultSrsAuth", "EPSG"));
+        createReference(reference, db, work, ili, epsg, true, extra);
+    }
+
+    static void createReference(ReferenceTool reference, TestDatabase db, Path work, Path ili, int epsg,
+                                boolean nullable, String... extra) throws Exception {
+        var args = new ArrayList<>(List.of("--schemaimport", "--noSmartMapping", "--createBasketCol", "--createTidCol"));
+        if (nullable) args.add("--sqlEnableNull");
+        args.addAll(List.of("--defaultSrsAuth", "EPSG"));
         args.addAll(List.of("--defaultSrsCode", Integer.toString(epsg)));
         args.addAll(List.of(extra));
         args.add(ili.toString());

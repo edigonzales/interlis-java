@@ -266,7 +266,9 @@ Sprachversion einen eigenen Container.
 `MultiSrsStorageTest` prüft räumliche Treffer und gespeicherte SRIDs nach
 Update, Replace und Delete sowie den Rollback nach einem Fehler beim zweiten
 Objekt. Er prüft auch widersprüchliche Zuordnungen und die Auflösung einer
-umbenannten EPSG-Spalte.
+umbenannten EPSG-Spalte. Im strikten Profil prüft er den vollständigen
+Rollback bei einem spät fehlenden Pflichtwert in einer Geometriehilfstabelle
+sowie die Ablehnung einer CRS-Wahl pro Basket.
 
 `BasketCrsStorageTest` prüft stabile IDs beim Update, Rollback, den
 Wechsel der CRS-Wahl beim Replace und Indexbereinigung beim Delete. Die
@@ -721,6 +723,8 @@ gegen den EPSG-Code im Geometrie-Header.
 mit Geometriespalten in der Fachtabelle und in Hilfstabellen. Die Fälle
 vergleichen die Kataloge und prüfen beide Werkzeugrichtungen in beiden
 Schematypen. Im eigenen Schema liest ili2db auch den Zustand nach einem Update.
+Feste EPSG-Suffixe werden auch mit `--sql-not-null` geprüft. Der
+Katalogvergleich umfasst Pflichtspalten und optionale Geometrien.
 
 `--tests '*BasketCrsInteropTest'` prüft alternative Topics in XTF 2.3 und
 aufgeschobene Domänen in XTF 2.4. Die Punktfälle vergleichen die Kataloge

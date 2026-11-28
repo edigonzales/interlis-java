@@ -148,6 +148,13 @@ final class CrsFixtures {
         return ili;
     }
 
+    Path strictFixedModel(String model) throws Exception {
+        Path ili = fixture(model);
+        return Files.writeString(ili, Files.readString(ili)
+                .replace("Center : NewGrid;", "Center : MANDATORY NewGrid;")
+                .replace("OldPosition : OldGrid;", "OldPosition : MANDATORY OldGrid;"));
+    }
+
     Path defaultModel(String model, int epsg) throws Exception {
         String ranges = epsg == 21781 ? "460000.000 .. 870000.000, 45000.000 .. 310000.000"
                 : "-180.000 .. 180.000, -90.000 .. 90.000";

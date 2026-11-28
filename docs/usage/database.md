@@ -699,7 +699,12 @@ nullable. XTF 2.3 überträgt diese Referenzattribute innerhalb einer Struktur.
 XTF 2.4 unterstützt zusätzlich direkte Klassenattribute. Ohne
 `--sql-not-null` gilt `SqlNull=enable`. Mit `--create-mandatory-checks`
 können unter PostGIS zusätzliche SQL-Pflichtprüfungen gelten.
-Geometrieabbildungen mit `--multi-srs` verwenden das Profil mit `SqlNull=enable`.
+`--sql-not-null --multi-srs` setzt bei einem Pflichtattribut mit festem CRS
+`NOT NULL` auf die zugehörige EPSG-Spalte. Das gilt auch für Spalten in
+Geometriehilfstabellen. Optionale Geometrien bleiben nullable. Eine
+CRS-Wahl pro Basket verwendet das Profil mit `SqlNull=enable`. ili2db 5.5.2
+verlangt im strikten Schema auch für inaktive Varianten einen Pflichtwert,
+wodurch der Referenzimport mit einer Pflichtgeometrie scheitert.
 
 Mit `--inheritance smart1 --sql-not-null` kann ein neues Schema mit direkt
 gespeicherten skalaren Pflichtfeldern und lokalen, ungeordneten eingebetteten

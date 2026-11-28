@@ -39,13 +39,22 @@ final class MultiSrsInteropTest {
     @Test void postgisFixedMultiSrs23() throws Exception { exchange(23, POSTGIS.container(), true); }
     @Test void postgisFixedMultiSrs24() throws Exception { exchange(24, POSTGIS.container(), true); }
 
+    @Test void geoPackageStrictFixedMultiSrs23() throws Exception { exchange(23, null, true, true); }
+    @Test void geoPackageStrictFixedMultiSrs24() throws Exception { exchange(24, null, true, true); }
+    @Test void postgisStrictFixedMultiSrs23() throws Exception { exchange(23, POSTGIS.container(), true, true); }
+    @Test void postgisStrictFixedMultiSrs24() throws Exception { exchange(24, POSTGIS.container(), true, true); }
+
     private void exchange(int version, PostgreSQLContainer postgres, boolean suffix) throws Exception {
+        exchange(version, postgres, suffix, false);
+    }
+
+    private void exchange(int version, PostgreSQLContainer postgres, boolean suffix, boolean strict) throws Exception {
         var reference = new ReferenceTool(work, postgres != null);
         var fixtures = new CrsFixtures(work, version);
         String model = "MixedSrid" + version;
-        var ili = fixtures.fixture(model);
+        var ili = strict ? fixtures.strictFixedModel(model) : fixtures.fixture(model);
         for (boolean split : List.of(true, false)) {
-            String scope = (suffix ? "suffix" : "mixed") + "_v" + version + "_";
+            String scope = (strict ? "strict" : suffix ? "suffix" : "mixed") + "_v" + version + "_";
             var old = new TestDatabase(work, postgres, split ? "split_reference" : "wide_reference", scope);
             var own = old.peer(split ? "split_own" : "wide_own");
             var referenceOptions = new ArrayList<>(List.of(suffix ? "--multiSrs" : "--createGeomIdx"));
@@ -53,7 +62,8 @@ final class MultiSrsInteropTest {
             if (!split && !old.postgis()) referenceOptions.add("--gpkgMultiGeomPerTable");
             var options = new ArrayList<>(nativeLayout(own, split));
             options.add(suffix ? "--multi-srs" : "--create-geom-index");
-            createReference(reference, old, work, ili, 2056, referenceOptions.toArray(String[]::new));
+            createReference(reference, old, work, ili, 2056, !strict, referenceOptions.toArray(String[]::new));
+            if (strict) options.add("--sql-not-null");
             assertSchemaWithIdentityColumns(own, model, ili, options.toArray(String[]::new));
             assertCatalogs(old, own);
             for (var db : List.of(old, own)) {

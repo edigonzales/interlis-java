@@ -19,13 +19,17 @@ import static guru.interlis.db.CrsFixtures.assertMixed;
 import static guru.interlis.db.CrsFixtures.assertMixedSrs;
 import static guru.interlis.db.CrsFixtures.assertStoredEpsg;
 import static guru.interlis.db.CrsFixtures.assertStoredSrid;
+import static guru.interlis.db.CrsFixtures.field;
 import static guru.interlis.db.CrsFixtures.nativeLayout;
+import static guru.interlis.db.DbTestSupport.assertCliFailure;
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
 import static guru.interlis.db.DbTestSupport.assertExportRejected;
+import static guru.interlis.db.DbTestSupport.assertMissingTarget;
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
 import static guru.interlis.db.DbTestSupport.cli;
 import static guru.interlis.db.DbTestSupport.execute;
 import static guru.interlis.db.DbTestSupport.scalar;
+import static guru.interlis.db.DbTestSupport.schemaWithIdentityColumns;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -88,6 +92,63 @@ final class MultiSrsStorageTest {
                 assertStoredEpsg(db, sql, "asset", "renamed_center", "own-mixed", 2056);
             }
         }
+    }
+
+    @ParameterizedTest(name = "{displayName} [{0}, XTF {1}]")
+    @CsvSource({"GEOPACKAGE,23", "GEOPACKAGE,24", "POSTGIS,23", "POSTGIS,24"})
+    void requiredFixedSrsGeometriesRollBackLateFailure(Backend backend, int version) throws Exception {
+        var fixtures = new CrsFixtures(work, version);
+        var db = POSTGIS.target(work.resolve("strict-fixed-srs.gpkg"), backend);
+        String model = "MixedSrid" + version;
+        var options = new ArrayList<>(nativeLayout(db, true));
+        options.addAll(List.of("--multi-srs", "--sql-not-null"));
+        assertSchemaWithIdentityColumns(db, model, fixtures.strictFixedModel(model), options.toArray(String[]::new));
+        String retained = fixtures.object(model, "Asset", "retained",
+                field("Center", fixtures.point("2600001.625", "1200002.125"))
+                        + field("OldPosition", fixtures.point("600100.125", "200200.375")));
+        assertCliSuccess(db, "import", model, "fixed", fixtures.delivery(model, "basket-retained", retained));
+
+        String replacement = fixtures.mixedObject(model, "first", "2600800.125", true)
+                + fixtures.mixedObject(model, "last", "2600900.125", false);
+        assertCliFailure(db, "replace", model, "fixed", fixtures.delivery(model, "broken", replacement),
+                db.postgis() ? "SQL code 23502)" : "SQL code 19)");
+        try (var sql = db.connect()) {
+            String asset = db.table("asset");
+            String retainedId = scalar(sql, "SELECT t_id FROM " + asset + " WHERE t_ili_tid='retained'");
+            for (String table : List.of("asset", "asset_oldposition_21781", "asset_geoposition_4326")) {
+                assertEquals("1", scalar(sql, "SELECT count(*) FROM " + db.table(table)
+                        + " WHERE t_id=" + retainedId), table);
+                assertEquals("1", scalar(sql, "SELECT count(*) FROM " + db.table(table)), table);
+            }
+            assertEquals("1", scalar(sql, "SELECT count(*) FROM " + db.table("asset_geoposition_4326")
+                    + " WHERE geoposition_4326 IS NULL"));
+            assertEquals("1", scalar(sql, "SELECT count(*) FROM " + db.table("t_ili2db_basket")
+                    + " WHERE t_ili_tid='basket-retained'"));
+            assertEquals("1", scalar(sql, "SELECT count(*) FROM " + db.table("t_ili2db_basket")));
+            assertEquals("fixed", scalar(sql, "SELECT datasetname FROM " + db.table("t_ili2db_dataset")));
+        }
+        var output = work.resolve("retained.xtf");
+        assertCliSuccess(db, "export", model, "fixed", output);
+        var object = fixtures.object(fixtures.basket(output, "retained"), "retained");
+        CrsFixtures.assertPoint(object, "Center", "2600001.625", "1200002.125");
+        CrsFixtures.assertPoint(object, "OldPosition", "600100.125", "200200.375");
+        assertNull(DbTestSupport.child(object, "GeoPosition"));
+    }
+
+    @ParameterizedTest(name = "{displayName} [{0}, XTF {1}]")
+    @CsvSource({"GEOPACKAGE,23", "GEOPACKAGE,24", "POSTGIS,23", "POSTGIS,24"})
+    void strictFixedSrsDoesNotAcceptSelectableBasketCrs(Backend backend, int version) throws Exception {
+        var db = POSTGIS.target(work.resolve("strict-basket-crs.gpkg"), backend);
+        boolean alternate = version == 23;
+        String model = alternate ? "Current23" : "DeferredCrs24";
+        Path ili = alternate ? new AlternateCrsFixtures(work).modelFile()
+                : new CrsFixtures(work, version).deferredPoints(model);
+        var options = new ArrayList<>(List.of("--multi-srs", "--sql-not-null"));
+        if (alternate) options.addAll(List.of("--alt-srs-model", "Current23=Old23"));
+        var result = schemaWithIdentityColumns(db, model, ili, CancellationToken.none(), options.toArray(String[]::new));
+        assertEquals(1, result.code(), result::diagnostics);
+        assertTrue(result.diagnostics().contains("--sql-not-null at " + model + ".Data.Station.Location"), result::diagnostics);
+        assertMissingTarget(db);
     }
 
     private static void seed(Target db, CrsFixtures fixtures, String model, String dataset) throws Exception {
