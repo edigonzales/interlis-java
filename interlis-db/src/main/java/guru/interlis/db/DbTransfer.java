@@ -4,6 +4,7 @@ import guru.interlis.db.DbMapping.Column;
 import guru.interlis.db.DbMapping.Composition;
 import guru.interlis.db.DbMapping.CompositionColumn;
 import guru.interlis.db.DbMapping.EmbeddedAssociation;
+import guru.interlis.db.DbMapping.ScalarCollection;
 import guru.interlis.db.DbMapping.SecondaryGeometry;
 import guru.interlis.db.DbMapping.Table;
 import guru.interlis.execution.CancellationToken;
@@ -378,7 +379,9 @@ final class DbTransfer {
         String sql = "SELECT " + projections + " FROM " + from
                 + " WHERE " + basketField + " = ? ORDER BY obj." + db.rowId();
         try (var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
+             var collections = new ScalarCollectionRows(db, token);
              var statement = db.connection().prepareStatement(sql)) {
+            collections.open(table, basketId);
             for (var composition : mapping.compositionsForParent(table.object().symbol())) {
                 structures.open(composition);
             }
@@ -392,6 +395,7 @@ final class DbTransfer {
                     var values = readFields(db, mapping, ids, rows, start, table, ownerTid, selection);
                     readEmbeddedLinks(db, mapping, ids, rows, start + projectionSize(mapping, table), links, ownerTid, values);
                     structures.readFor(rows.getLong(1), ownerTid, values, table.object().symbol());
+                    collections.readFor(rows.getLong(1), values);
                     var identity = objectIdentity(mapping, ids, table, bid, ownerTid);
                     var data = alternate.isPresent()
                             ? new Structured(alternate.orElseThrow().symbol(),
@@ -401,6 +405,7 @@ final class DbTransfer {
                     writeObject(mapping, writer, topic, projection, object, ownerTid, rows.getLong(1), token);
                 }
                 structures.requireExhausted();
+                collections.requireExhausted();
             }
         }
     }
@@ -459,7 +464,9 @@ final class DbTransfer {
                 + " = ? ORDER BY obj." + db.rowId();
         try (var fragments = new HierarchyRows(db, mapping, ids, basketId, token);
              var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
+             var collections = new ScalarCollectionRows(db, token);
              var statement = db.connection().prepareStatement(sql)) {
+            collections.open(root, basketId);
             fragments.open(root, true);
             for (var part : mapping.hierarchy(root)) {
                 for (var composition : mapping.compositionsForParent(part.object().symbol())) {
@@ -479,6 +486,7 @@ final class DbTransfer {
                     readEmbeddedLinks(db, mapping, ids, rows, field + projectionSize(mapping, root), links, tid, values);
                     fragments.readFor(actual, id, tid, values);
                     structures.readFor(id, tid, values, actual.object().symbol());
+                    collections.readFor(id, values);
                     mapping.extendedFields(actual.object().symbol()).forEach((base, effective) -> {
                         var value = values.remove(base);
                         if (value != null) values.put(effective, value);
@@ -494,6 +502,7 @@ final class DbTransfer {
                 }
                 fragments.requireExhausted();
                 structures.requireExhausted();
+                collections.requireExhausted();
             }
         }
     }
@@ -1045,6 +1054,102 @@ final class DbTransfer {
 
     private static String inExportBaskets(Database db, String basketAlias) {
         return basketAlias + "." + db.rowId() + " IN (SELECT " + db.rowId() + " FROM export_baskets)";
+    }
+
+    private static final class ScalarCollectionRows implements AutoCloseable {
+        private final Database db;
+        private final CancellationToken token;
+        private final List<PreparedStatement> statements = new ArrayList<>();
+        private final List<Cursor> cursors = new ArrayList<>();
+
+        ScalarCollectionRows(Database db, CancellationToken token) {
+            this.db = db;
+            this.token = token;
+        }
+
+        void open(Table owner, long basketId) throws SQLException {
+            for (var collection : owner.scalarCollections()) {
+                token.throwIfCancellationRequested();
+                String parent = "item." + quote(collection.ownerColumn());
+                String sql = "SELECT " + parent + ", item." + T_SEQ + ", item." + quote(collection.element().name())
+                        + ", obj.t_basket = item.t_basket FROM " + DbDatasetWrite.scalarCollectionOwnerJoin(db, owner, collection)
+                        + " WHERE item.t_basket = ? OR obj.t_basket = ? ORDER BY " + parent + ", item." + T_SEQ
+                        + ", item." + db.rowId();
+                var statement = db.connection().prepareStatement(sql);
+                statements.add(statement);
+                fetchInPages(db, statement);
+                statement.setLong(1, basketId);
+                statement.setLong(2, basketId);
+                cursors.add(new Cursor(collection, statement.executeQuery()));
+            }
+        }
+
+        void readFor(long owner, Map<SymbolRef, TransferValue> values) throws SQLException {
+            for (var cursor : cursors) {
+                cursor.readFor(owner, values);
+            }
+        }
+
+        void requireExhausted() {
+            for (var cursor : cursors) {
+                if (cursor.available) throw DbDatasetWrite.inconsistentScalarCollectionOwner(cursor.collection);
+            }
+        }
+
+        @Override
+        public void close() throws SQLException {
+            closeStatements(statements);
+        }
+
+        private final class Cursor {
+            private final ScalarCollection collection;
+            private final ResultSet rows;
+            private boolean available;
+            private long owner;
+
+            Cursor(ScalarCollection collection, ResultSet rows) throws SQLException {
+                this.collection = collection;
+                this.rows = rows;
+                advance();
+            }
+
+            void readFor(long id, Map<SymbolRef, TransferValue> values) throws SQLException {
+                if (!available || owner > id) return;
+                if (owner < id) throw DbDatasetWrite.inconsistentScalarCollectionOwner(collection);
+                var items = new ArrayList<TransferValue>();
+                Long previous = null;
+                do {
+                    long position = switch (rows.getObject(2)) {
+                        case Long sequence -> sequence;
+                        case Integer sequence -> sequence;
+                        case Short sequence -> sequence;
+                        case null -> throw positionProblem("Missing");
+                        default -> throw positionProblem("Invalid");
+                    };
+                    if (previous != null && position == previous) throw positionProblem("Duplicate");
+                    previous = position;
+                    var value = readScalar(db, rows, 3, collection.element());
+                    if (value != null) items.add(value);
+                    advance();
+                } while (available && owner == id);
+                if (!items.isEmpty()) {
+                    values.put(collection.element().slot().symbol(), new Repeated(collection.kind(), items));
+                }
+            }
+
+            private void advance() throws SQLException {
+                token.throwIfCancellationRequested();
+                available = rows.next();
+                if (available) {
+                    if (!rows.getBoolean(4)) throw DbDatasetWrite.inconsistentScalarCollectionOwner(collection);
+                    owner = rows.getLong(1);
+                }
+            }
+
+            private DbException positionProblem(String problem) {
+                return new DbException(problem + " scalar collection position at " + collection.element().slot().name().declared());
+            }
+        }
     }
 
     private static final class StructureRows implements AutoCloseable {
@@ -2060,7 +2165,42 @@ final class DbTransfer {
             }
             if (statement.executeUpdate() != 1) throw new DbException("Could not write object " + context + " in " + table.name());
             writeSecondaryGeometries(table, object.data(), id, context, update, found);
+            writeScalarCollections(table, object.data(), id, found);
             return found.size();
+        }
+
+        private void writeScalarCollections(Table table, Structured data, long id, Set<SymbolRef> found) throws SQLException {
+            for (var collection : table.scalarCollections()) {
+                var element = collection.element();
+                var slot = element.slot().symbol();
+                var value = data.value(slot).orElse(null);
+                if (value == null) continue;
+                found.add(slot);
+                if (value == Undefined.INSTANCE) continue;
+                if (!(value instanceof Repeated repeated) || repeated.kind() != collection.kind()) {
+                    throw new DbException("Expected a scalar " + collection.kind() + " at " + element.slot().name().declared());
+                }
+                var statement = inserts.get(collection.table());
+                if (statement == null) {
+                    var fields = new ArrayList<>(List.of(db.rowId(), T_BASKET));
+                    fields.addAll(writeMetadataColumns(false));
+                    fields.addAll(List.of(T_SEQ, quote(collection.ownerColumn()), quote(element.name())));
+                    String sql = "INSERT INTO " + db.table(collection.table()) + " (" + String.join(", ", fields)
+                            + ") VALUES (" + String.join(", ", Collections.nCopies(fields.size(), "?")) + ")";
+                    statement = db.connection().prepareStatement(sql);
+                    inserts.put(collection.table(), statement);
+                }
+                long sequence = 0;
+                for (var item : repeated.values()) {
+                    token.throwIfCancellationRequested();
+                    statement.setLong(1, db.nextId());
+                    int index = bindBasketAndMetadata(statement, 2, false);
+                    statement.setLong(index++, sequence++);
+                    statement.setLong(index++, id);
+                    bindScalar(statement, index, element, item);
+                    statement.executeUpdate();
+                }
+            }
         }
 
         private void writeSecondaryGeometries(Table table, Structured data, long id, String context, boolean update,

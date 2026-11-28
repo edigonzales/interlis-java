@@ -65,7 +65,7 @@ final class SqlNames {
         return table(model, topic, className, null);
     }
 
-    String geometryTable(String model, String topic, String className, String attribute) {
+    String secondaryTable(String model, String topic, String className, String attribute) {
         return table(model, topic, className, attribute);
     }
 

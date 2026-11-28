@@ -1073,6 +1073,25 @@ erhält Reihenfolge und Duplikate. Im GeoPackage stehen die internen
 gespeicherte Arrays zeigen.
 [ili2db-Abbildung](https://github.com/claeis/ili2db/blob/4607cc3a1171ed8a885ed83076c197a12559b41f/src/ch/ehi/ili2db/fromili/FromIliRecordConverter.java#L766-L813)
 
+Direkte `LIST OF`- und `BAG OF`-Attribute mit Obergrenze über eins
+liegen im regulären XTF-2.4-FULL-Layout in eigenen Hilfstabellen.
+Das Profil gilt für flache Klassen im nullable `newClass`-Schema
+mit Basket- und TID-Spalten. Es speichert `TEXT`, `MTEXT`, Boolean,
+32-Bit-Ganzzahlen und Aufzählungen im XTF-Code. Jede Hilfszeile hat
+eine eigene `T_Id`, den Basket und den Rückverweis auf die Elternzeile.
+`T_Seq` beginnt je Elternobjekt und Attribut bei null. Der Export
+erhält die Listenfolge und BAG-Duplikate. SQL `NULL` in der Wertspalte
+entfällt im XTF. `interlis-db` erhält Leertext als eigenen Wert.
+ili2db 5.5.2 lässt leere Textelemente in diesem Layout beim Import
+und Export aus.
+
+Bei `update` baut `interlis-db` die Sammlung im betroffenen Basket
+neu auf und behält die `T_Id` überlebender Elternobjekte. `replace`
+und `delete` löschen die zugehörigen Hilfszeilen. ili2db 5.5.2 meldet
+bei `--update` auf GeoPackage und PostGIS Erfolg und behält die bisherigen
+Sammlungszeilen. Der Austausch mit einem `interlis-db update`
+und anschliessendem ili2db-Export liefert die aktualisierten Werte.
+
 In bestehenden Schemata mit `--createEnumColAsItfCode` liegen skalare
 Aufzählungen als numerische Codes vor. Die Blattwerte werden in der
 effektiven Baumreihenfolge ab null nummeriert. Der XTF-Transfer verwendet

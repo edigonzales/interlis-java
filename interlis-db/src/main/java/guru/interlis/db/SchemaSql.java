@@ -217,6 +217,19 @@ final class SchemaSql {
                         + (auditColumns.isEmpty() ? "" : ", " + String.join(", ", auditColumns)),
                         inlineKeys.getOrDefault(geometry.table(), List.of())));
             }
+            for (var collection : table.scalarCollections()) {
+                var collectionColumns = new ArrayList<String>();
+                collectionColumns.add(dialect.primaryId() + dialect.sequenceDefault());
+                if (createBasketColumn) collectionColumns.add(basketColumn);
+                if (createDatasetColumn) collectionColumns.add(datasetColumn);
+                collectionColumns.add(SEQ_COLUMN + " " + dialect.idType());
+                collectionColumns.add(quote(collection.ownerColumn()) + " " + dialect.idType() + " NOT NULL");
+                addColumnDefinitions(collectionColumns, collection.element(), dialect, Set.of());
+                collectionColumns.addAll(auditColumns);
+                addColumnChecks(collectionColumns, plan.columnChecks().get(collection.table()), dialect.gpkg());
+                commands.add(dialect.create(collection.table(), String.join(", ", collectionColumns),
+                        inlineKeys.getOrDefault(collection.table(), List.of())));
+            }
         }
         if (createGeometryIndexes) {
             for (String table : plan.addedStorageTables()) {
@@ -403,6 +416,13 @@ final class SchemaSql {
                             Ili2dbLayout.SECONDARY_TABLE_TAG, secondary.table());
                     row(attributes, attribute, column.name(), secondary.table(), null);
                     writeAttributeTransformation(transformations, transformedAttributes, column);
+                }
+                for (var collection : table.scalarCollections()) {
+                    String path = collection.element().slot().name().declared().toString();
+                    row(classes, Ili2dbLayout.secondaryClass(path, name), collection.table());
+                    row(transformations, path, Ili2dbLayout.SECONDARY_TABLE_TAG, collection.table());
+                    row(attributes, path, collection.ownerColumn(), collection.table(), table.name());
+                    row(attributes, path, collection.element().name(), collection.table(), null);
                 }
             }
             for (var composition : plan.addedCompositionColumns()) {

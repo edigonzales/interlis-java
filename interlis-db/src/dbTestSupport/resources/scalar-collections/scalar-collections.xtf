@@ -1,0 +1,26 @@
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/ScalarCollections24">
+  <i:headersection><i:models><i:model>ScalarCollections24</i:model></i:models><i:sender>fixture</i:sender></i:headersection>
+  <i:datasection><Data i:bid="fixture-basket">
+    <Asset i:tid="fixture-data">
+      <Title>original</Title>
+      <Labels>first</Labels>
+      <Labels>é &amp; "text"</Labels>
+      <Labels>last</Labels>
+      <Labels>last</Labels>
+      <Remarks>first
+second</Remarks>
+      <Remarks>single line</Remarks>
+      <Flags>true</Flags>
+      <Flags>false</Flags>
+      <Flags>true</Flags>
+      <Scores>-5</Scores>
+      <Scores>4</Scores>
+      <Scores>0</Scores>
+      <Grades>Family.High</Grades>
+      <Grades>Low</Grades>
+      <Grades>Family.High</Grades>
+    </Asset>
+    <Asset i:tid="fixture-removed"><Labels>removed</Labels></Asset>
+    <Asset i:tid="fixture-empty"/>
+  </Data></i:datasection>
+</i:transfer>

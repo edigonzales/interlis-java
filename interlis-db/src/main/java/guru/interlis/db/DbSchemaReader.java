@@ -8,6 +8,7 @@ import guru.interlis.db.DbMapping.CompositionColumn;
 import guru.interlis.db.DbMapping.CrsDefaults;
 import guru.interlis.db.DbMapping.EmbeddedAssociation;
 import guru.interlis.db.DbMapping.Kind;
+import guru.interlis.db.DbMapping.ScalarCollection;
 import guru.interlis.db.DbMapping.SecondaryGeometry;
 import guru.interlis.db.DbMapping.Table;
 import guru.interlis.execution.CancellationToken;
@@ -261,6 +262,7 @@ final class DbSchemaReader {
             var parent = catalog.get(object.symbol());
             var columns = new ArrayList<Column>();
             var secondary = new ArrayList<SecondaryGeometry>();
+            var scalarCollections = new ArrayList<ScalarCollection>();
             var roles = linkRoles.get(object.symbol());
             if (roles != null) {
                 for (var role : roles) {
@@ -346,6 +348,20 @@ final class DbSchemaReader {
                         usedAttributeTransformations.add(path);
                         continue;
                     }
+                    var scalarCollection = DbMapping.describeScalarCollection(plan, object, attr, settings.inheritance(),
+                            settings.sqlEnableNull(), settings.schemaOptions(), settings.enumOptions());
+                    if (scalarCollection.isPresent()) {
+                        String secondaryKey = Ili2dbLayout.secondaryClass(path, object.name().declared().toString());
+                        String table = classNames.remove(secondaryKey);
+                        String transformed = transformations.secondary().remove(path);
+                        if (table == null || transformed == null || !key(db, table).equals(key(db, transformed))
+                                || !usedNames.add(key(db, table)) || Ili2dbLayout.reservedTable(foldedName(table), db.gpkg())) {
+                            throw new DbException("Inconsistent scalar collection CLASSNAME/TRAFO mapping for " + path);
+                        }
+                        scalarCollections.add(bindScalarCollection(db, scalarCollection.orElseThrow(), attrNames,
+                                parent.name(), table, path, settings));
+                        continue;
+                    }
                     var wrapped = wrappedGeometries.get(attr.symbol());
                     var composition = wrapped == null ? DbMapping.describeComposition(plan, object, attr)
                             : Optional.<Composition>empty();
@@ -417,7 +433,8 @@ final class DbSchemaReader {
             db.checkGeometryTable(parent.name(), columns.stream().filter(column -> column.kind().geometry()).toList());
             for (var geometry : secondary) db.checkGeometryTable(geometry.table(), List.of(geometry.column()));
             tables.add(new Table(object, parent.name(), relation.base(), columns, relation.discriminator(),
-                    relation.oidDomain(), settings.schemaOptions().contains(Ili2dbLayout.SchemaOption.TID_COLUMN), secondary));
+                    relation.oidDomain(), settings.schemaOptions().contains(Ili2dbLayout.SchemaOption.TID_COLUMN), secondary,
+                    scalarCollections));
         }
         for (var table : tables) {
             var physical = catalog.get(table.object().symbol());
@@ -1377,6 +1394,29 @@ final class DbSchemaReader {
             }
         }
         return new SecondaryGeometry(table, bindGeometry(db, table, column, settings));
+    }
+
+    private static ScalarCollection bindScalarCollection(Database db, ScalarCollection collection, AttributeNames names,
+                                                          String parent, String table, String path, Settings settings)
+            throws SQLException {
+        var reverse = names.take(path, table, parent);
+        var value = names.take(path, table, null);
+        var physical = readPhysicalColumns(db, table);
+        var used = bindRowIdentity(db, table, physical.types(), settings);
+        requireIdPrimaryKey(db, table);
+        requireColumns(db, table, physical.types(), Map.of(T_SEQ, Kind.REFERENCE));
+        used.add(T_SEQ);
+        bindAdditionalColumns(db, table, physical.types(), used, settings);
+        var catalog = new CatalogTable(table, physical.types(), physical.notNull(), used);
+        useColumn(db, catalog, reverse, path);
+        requireColumns(db, table, physical.types(), Map.of(reverse.name(), Kind.REFERENCE));
+        if (!physical.notNull().contains(T_BASKET) || !physical.notNull().contains(key(db, reverse.name()))) {
+            throw new DbException("Expected non-null basket and owner columns in " + table + " for " + path);
+        }
+        requireForeignKey(db, table, reverse.name(), parent, path);
+        var element = bindColumn(db, catalog, Map.of(), collection.element().withName(value.name()), value, path, settings);
+        checkApplicationColumns(db, table, physical.types(), used);
+        return new ScalarCollection(table, reverse.name(), element, collection.kind());
     }
 
     private static void checkApplicationColumns(Database db, String table, Map<String, String> physical, Set<String> used)

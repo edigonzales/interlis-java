@@ -168,6 +168,12 @@ CLI-Auswahl.
 beim Kürzen und Leeren von Listen, die ID-Vergabe bei Replace und den
 Erhalt des unabhängigen Datensatzes bei Delete.
 
+`ScalarCollectionStorageTest` prüft direkte XTF-2.4-Listen und -Bags in
+Hilfstabellen. Die Fälle prüfen Rollback, stabile Eltern-IDs und die
+Bereinigung der Zeilen bei Update, Replace und Delete. Die Exportfälle
+prüfen umbenannte Spalten, Leertext, SQL `NULL` sowie den Erhalt der
+Exportdatei bei widersprüchlichen Zuordnungen und Positionen.
+
 `SqlConstraintTest` prüft für beide XTF-Versionen globale und zusammengesetzte
 Schlüssel, SQL `NULL`, Ganzzahl- und Festkommabereiche sowie die gerundete
 Dezimalgrenze oberhalb von `2^53`. Die Fälle prüfen Rollback und die
@@ -506,6 +512,12 @@ geprüft. Ein ili2db-Import nach `--add-models` prüft die Array-Einstellung
 und die gemeinsame ID-Vergabe. Eine Gegenprobe erhält den bekannten
 ili2db-Exportfehler bei umhüllten `NULL`-Elementen und prüft den erfolgreichen
 Export mit `interlis-db`.
+
+`--tests '*ScalarCollectionInteropTest'` vergleicht die Kataloge und den
+Werkzeugwechsel für die normalen XTF-2.4-Hilfstabellen skalarer Listen
+und Bags. Der ili2db-Export nach einem nativen Update prüft gekürzte,
+umsortierte und geleerte Sammlungen. Ein Referenzimport im eigenen
+Schema prüft die gemeinsame ID-Vergabe.
 
 `--tests '*ArraySmart2InteropTest'` vergleicht die geerbten Array-Spalten
 in den konkreten Tabellen und prüft beide Werkzeugrichtungen in beiden

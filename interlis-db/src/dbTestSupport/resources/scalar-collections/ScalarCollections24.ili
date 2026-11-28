@@ -1,0 +1,14 @@
+INTERLIS 2.4;
+MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Data =
+    DOMAIN Grade = (Low, Family (High, Higher));
+    CLASS Asset =
+      Title : TEXT*40;
+      Labels : LIST {0..*} OF TEXT*40;
+      Remarks : LIST {0..2} OF MTEXT;
+      Flags : BAG {0..*} OF BOOLEAN;
+      Scores : LIST {0..4} OF -20 .. 20;
+      Grades : BAG {0..*} OF Grade;
+    END Asset;
+  END Data;
+END ScalarCollections24.

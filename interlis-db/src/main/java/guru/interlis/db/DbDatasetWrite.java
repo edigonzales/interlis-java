@@ -1,5 +1,6 @@
 package guru.interlis.db;
 
+import guru.interlis.db.DbMapping.ScalarCollection;
 import guru.interlis.db.DbMapping.Table;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.SymbolKind;
@@ -141,6 +142,11 @@ final class DbDatasetWrite {
     static void clearBasketPayload(Database db, DbMapping mapping, long basket,
                                    CancellationToken token) throws SQLException {
         for (var table : mapping.tables().reversed()) {
+            checkScalarCollectionOwners(db, table, "= ?", basket, token);
+            for (var collection : table.scalarCollections()) {
+                token.throwIfCancellationRequested();
+                delete(db, "DELETE FROM " + db.table(collection.table()) + " WHERE " + T_BASKET + " = ?", basket);
+            }
             boolean anonymousLink = table.object().kind() == SymbolKind.ASSOCIATION
                     && !mapping.rootTable(table.object().symbol()).hasTidColumn();
             if (table.object().kind() != SymbolKind.STRUCTURE && !anonymousLink) continue;
@@ -323,6 +329,10 @@ final class DbDatasetWrite {
         }
         checkDatasetReferences(db, mapping, dataset, operation, token);
         checkDatasetGeometryFragments(db, mapping, dataset, token);
+        String basketPredicate = "IN (SELECT " + db.rowId() + " FROM " + baskets + " WHERE dataset = ?)";
+        for (var table : mapping.tables()) {
+            checkScalarCollectionOwners(db, table, basketPredicate, dataset, token);
+        }
         for (var table : mapping.storageTables().reversed()) {
             token.throwIfCancellationRequested();
             delete(db, "DELETE FROM " + db.table(table) + " WHERE " + T_BASKET
@@ -334,6 +344,33 @@ final class DbDatasetWrite {
                     + " WHERE basket IN (SELECT " + db.rowId() + " FROM " + baskets + " WHERE dataset = ?)", dataset);
         }
         delete(db, "DELETE FROM " + baskets + " WHERE dataset = ?", dataset);
+    }
+
+    static String scalarCollectionOwnerJoin(Database db, Table owner, ScalarCollection collection) {
+        return db.table(collection.table()) + " item LEFT JOIN " + db.table(owner.name())
+                + " obj ON obj." + db.rowId() + " = item." + Database.quote(collection.ownerColumn());
+    }
+
+    static DbException inconsistentScalarCollectionOwner(ScalarCollection collection) {
+        return new DbException("Inconsistent scalar collection owner or basket at "
+                + collection.element().slot().name().declared());
+    }
+
+    private static void checkScalarCollectionOwners(Database db, Table owner, String basketPredicate,
+                                                     long selectionId, CancellationToken token) throws SQLException {
+        for (var collection : owner.scalarCollections()) {
+            token.throwIfCancellationRequested();
+            String sql = "SELECT 1 FROM " + scalarCollectionOwnerJoin(db, owner, collection)
+                    + " WHERE (item.t_basket " + basketPredicate + " OR obj.t_basket " + basketPredicate
+                    + ") AND (obj.t_basket IS NULL OR obj.t_basket <> item.t_basket) LIMIT 1";
+            try (var statement = db.connection().prepareStatement(sql)) {
+                statement.setLong(1, selectionId);
+                statement.setLong(2, selectionId);
+                try (var rows = statement.executeQuery()) {
+                    if (rows.next()) throw inconsistentScalarCollectionOwner(collection);
+                }
+            }
+        }
     }
 
     private static void checkDatasetGeometryFragments(Database db, DbMapping mapping, long dataset,

@@ -301,12 +301,17 @@ final class DbMapping {
     /** A geometry stored in a table that shares its owner's identity and basket. */
     record SecondaryGeometry(String table, Column column) { }
 
+    /** A direct collection with one independent SQL row per element. */
+    record ScalarCollection(String table, String ownerColumn, Column element, CollectionKind kind) { }
+
     /** The declaration that names the table and its physical parent, when the rows share an ID. */
     record Table(ObjectDescriptor object, String name, Optional<SymbolRef> baseTable, List<Column> columns, boolean hasDiscriminator,
-                 Optional<String> oidDomain, boolean storesTransferTid, List<SecondaryGeometry> secondaryGeometries) {
+                 Optional<String> oidDomain, boolean storesTransferTid, List<SecondaryGeometry> secondaryGeometries,
+                 List<ScalarCollection> scalarCollections) {
         Table {
             columns = List.copyOf(columns);
             secondaryGeometries = List.copyOf(secondaryGeometries);
+            scalarCollections = List.copyOf(scalarCollections);
             var names = new HashSet<String>();
             for (var column : columns) {
                 for (var field : column.physicalNames()) {
@@ -582,6 +587,7 @@ final class DbMapping {
         for (var table : tables) {
             names.add(table.name());
             for (var geometry : table.secondaryGeometries()) names.add(geometry.table());
+            for (var collection : table.scalarCollections()) names.add(collection.table());
         }
         return names;
     }
@@ -858,6 +864,7 @@ final class DbMapping {
             boolean discriminator = relation.discriminator();
             var columns = new ArrayList<Column>();
             var secondary = new ArrayList<SecondaryGeometry>();
+            var scalarCollections = new ArrayList<ScalarCollection>();
             boolean geometrySeen = false;
             var roles = linkRoles.getOrDefault(object.symbol(), List.of());
             for (var role : roles) {
@@ -914,6 +921,23 @@ final class DbMapping {
                         columns.add(arrayColumn(plan, attribute, field, array));
                         continue;
                     }
+                    var scalarCollection = describeScalarCollection(plan, object, attribute, profile, !sqlNotNull,
+                            schemaOptions, enumOptions);
+                    if (scalarCollection.isPresent()) {
+                        var collection = scalarCollection.orElseThrow();
+                        String helper = allocator.secondaryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
+                                object.topic().flatMap(plan::topic).orElseThrow().name().declared().last(),
+                                object.name().declared().last(), attributeName);
+                        if (reservedTable(helper, gpkg)) {
+                            throw unsupported("scalar collection " + attribute.name().declared() + " maps to technical table " + helper);
+                        }
+                        String column = allocator.column(helper, attributeName);
+                        String ownerColumn = allocator.reverseColumn(helper, name, attributeName);
+                        checkColumnName(attribute, column, true, false, gpkg);
+                        checkColumnName(attribute, ownerColumn, true, false, gpkg);
+                        scalarCollections.add(new ScalarCollection(helper, ownerColumn, collection.element().withName(column), collection.kind()));
+                        continue;
+                    }
                     var wrapped = wrappedGeometries.get(attribute.symbol());
                     var composition = wrapped == null ? describeComposition(plan, object, attribute)
                             : Optional.<Composition>empty();
@@ -944,7 +968,7 @@ final class DbMapping {
                         }
                         String storageName = multiSrs && binding.kind().geometry() ? attributeName + "_" + binding.epsgCode() : attributeName;
                         boolean split = splitGeometries && geometrySeen && binding.kind().geometry();
-                        String owner = split ? allocator.geometryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
+                        String owner = split ? allocator.secondaryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
                                 object.topic().flatMap(plan::topic).map(topic -> topic.name().declared().last()).orElse(null),
                                 object.name().declared().last(), storageName) : name;
                         if (split && reservedTable(owner, gpkg)) {
@@ -973,7 +997,7 @@ final class DbMapping {
                 }
             }
             tables.add(new Table(object, name, relation.base(), columns, discriminator, relation.oidDomain(),
-                    schemaOptions.contains(Ili2dbLayout.SchemaOption.TID_COLUMN), secondary));
+                    schemaOptions.contains(Ili2dbLayout.SchemaOption.TID_COLUMN), secondary, scalarCollections));
         }
         var version = plan.model(plan.rootModels().getFirst()).orElseThrow().languageVersion();
         var mapping = new DbMapping(plan, version, tables, compositions, associations, crsPair, plan.rootModels(),
@@ -1539,6 +1563,33 @@ final class DbMapping {
             case BlackboxType box when box.blackboxKind() == BlackboxKind.XML -> Kind.XML;
             default -> type.kind() == TypeKind.BOOLEAN ? Kind.BOOLEAN : null;
         };
+    }
+
+    static Optional<ScalarCollection> describeScalarCollection(TransferPlan plan, ObjectDescriptor object, AttributeSlot field,
+                                                                 DbInheritance.Profile profile, boolean sqlEnableNull,
+                                                                 Set<Ili2dbLayout.SchemaOption> schemaOptions, DbEnumOptions enumOptions) {
+        if (!(DbStructureShape.type(plan, field) instanceof CollectionType collection)) return Optional.empty();
+        var type = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
+        while (type instanceof DomainReferenceType alias) {
+            type = plan.type(new TypeRef(plan.snapshotId(), DbDomains.domain(plan, alias.targetDomain()).typeId()))
+                    .known().orElseThrow();
+        }
+        if (type instanceof StructureValueType) return Optional.empty();
+        var kind = scalarKind(type);
+        var upper = collection.cardinality().upper();
+        if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && !(type instanceof EnumerationType))
+                || CardinalityUpper.finite(0).equals(upper) || CardinalityUpper.finite(1).equals(upper)
+                || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
+                || profile != DbInheritance.Profile.NEW_CLASS || !flatClass(plan, object) || !sqlEnableNull
+                || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
+                || schemaOptions.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT)
+                || (kind == Kind.ENUMERATION && (enumOptions.itfCodes() || enumOptions.lookup() != DbEnumOptions.Lookup.NONE))
+                || ((kind == Kind.ENUMERATION || kind == Kind.BOOLEAN) && enumOptions.textColumns())) {
+            throw unsupported("scalar collection at " + field.name().declared());
+        }
+        var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),
+                Optional.empty(), Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
+        return Optional.of(new ScalarCollection("", "", element, collection.collectionKind()));
     }
 
     static Column structureScalar(TransferPlan plan, ObjectDescriptor structure, AttributeSlot field) {

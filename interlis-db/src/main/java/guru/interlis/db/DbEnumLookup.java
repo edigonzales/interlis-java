@@ -257,7 +257,7 @@ record DbEnumLookup(String table, Optional<String> mappedName, boolean create, L
         } else {
             var object = plan.object(new SymbolRef(plan.snapshotId(), parent.id())).orElseThrow();
             String topic = object.topic().map(id -> plan.topic(id).orElseThrow().name().declared().last()).orElse(null);
-            table = names.geometryTable(model, topic, parent.name().value(), local);
+            table = names.secondaryTable(model, topic, parent.name().value(), local);
         }
         if (Ili2dbLayout.reservedTable(table, false) || Ili2dbLayout.reservedTable(table, true)) {
             throw DbMapping.unsupported("enumeration " + path + " maps to technical table " + table);

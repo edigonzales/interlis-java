@@ -5,6 +5,7 @@ import guru.interlis.db.Ili2dbLayout.SchemaOption;
 import guru.interlis.compiler.AnalysisBudget;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.AlignmentType;
+import guru.interlis.model.CollectionType;
 import guru.interlis.model.ConstraintSymbol;
 import guru.interlis.model.DecimalLiteral;
 import guru.interlis.model.DomainReferenceType;
@@ -186,6 +187,12 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                 addProperties(properties, geometries, mapping, table, secondary.table(), secondary.column());
                 properties.add(new ColumnProperty(secondary.table(), null, Ili2dbLayout.ID_COLUMN,
                         Ili2dbLayout.PREFIX + "foreignKey", table.name()));
+            }
+            for (var collection : table.scalarCollections()) {
+                addProperties(properties, geometries, mapping, table, collection.table(), collection.element());
+                properties.add(new ColumnProperty(collection.table(), null, collection.ownerColumn(),
+                        Ili2dbLayout.PREFIX + "foreignKey", table.name()));
+                columnChecks.put(collection.table(), columnChecks(List.of(collection.element()), gpkg, schemaOptions, List.of()));
             }
             var rules = constraints.get(table.object().symbol().symbol());
             if (rules != null) uniqueKeys.put(table.name(), uniqueKeys(mapping, table, rules));
@@ -432,6 +439,12 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                     keys.add(new ForeignKey(geometry.table(), Ili2dbLayout.BASKET_COLUMN, Ili2dbLayout.BASKET));
                 }
             }
+            for (var collection : table.scalarCollections()) {
+                keys.add(new ForeignKey(collection.table(), collection.ownerColumn(), table.name()));
+                if (mapping.hasBasketColumn()) {
+                    keys.add(new ForeignKey(collection.table(), Ili2dbLayout.BASKET_COLUMN, Ili2dbLayout.BASKET));
+                }
+            }
         }
         for (var composition : addedCompositionColumns) {
             keys.add(new ForeignKey(mapping.table(composition.childRoot()).name(), composition.ownerColumn(),
@@ -507,8 +520,12 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
 
     private static TypeDescriptor declaredType(DbMapping mapping, DbMapping.Column column) {
         var slot = (AttributeSlot) column.slot();
+        var declared = type(mapping, slot.declaredType());
+        if (declared instanceof CollectionType collection) {
+            return type(mapping, new TypeRef(mapping.plan().snapshotId(), collection.elementType()));
+        }
         return slot.declaredType().equals(slot.effectiveType())
-                ? column.effectiveType().orElseThrow() : type(mapping, slot.declaredType());
+                ? column.effectiveType().orElseThrow() : declared;
     }
 
     private static Symbol symbol(DbMapping mapping, SymbolRef ref) {
@@ -605,7 +622,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             }
             if (domain != null) {
                 if (mapping.profile() == DbInheritance.Profile.NEW_CLASS && !DbTextExpansion.isLocalisationBase(owner.object())) {
-                    property(properties, table, table, column, "enumDomain", domain);
+                    property(properties, table, owner.name(), column, "enumDomain", domain);
                 } else {
                     for (var type : mapping.objectStorage()) {
                         if (type.rows().contains(owner) && !type.object().modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)
