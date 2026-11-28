@@ -371,7 +371,7 @@ final class ProfileFixtures {
         return point(x, y, null);
     }
 
-    private String point(String x, String y, String z) {
+    String point(String x, String y, String z) {
         String prefix = version == 23 ? "C" : "g:c";
         String axes = "<" + prefix + "1>" + x + "</" + prefix + "1><" + prefix + "2>" + y + "</" + prefix + "2>";
         if (z != null) axes += "<" + prefix + "3>" + z + "</" + prefix + "3>";

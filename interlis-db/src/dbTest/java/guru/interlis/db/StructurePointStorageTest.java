@@ -41,6 +41,7 @@ final class StructurePointStorageTest {
             fixture.assertRows(db, sql, ORIGINAL);
             owner = scalar(sql, "SELECT t_id FROM " + db.table("item"));
             assertSearch(db, sql, "tag", "center", "2600001.375", "1200002.625", true);
+            assertSearch(db, sql, "heighttag", "center", "2600101.375", "1200102.625", true);
         }
 
         assertCliSuccess(db, "update", fixture.model, "points", fixture.input("delivery", UPDATED));
@@ -49,6 +50,8 @@ final class StructurePointStorageTest {
             assertEquals(owner, scalar(sql, "SELECT t_id FROM " + db.table("item")));
             assertSearch(db, sql, "tag", "center", "2600001.375", "1200002.625", false);
             assertSearch(db, sql, "tag", "center", "2600008.125", "1200009.375", true);
+            assertSearch(db, sql, "heighttag", "center", "2600101.375", "1200102.625", false);
+            assertSearch(db, sql, "heighttag", "center", "2600108.125", "1200109.375", true);
         }
 
         Path broken = fixture.input("delivery", REJECTED);
@@ -59,6 +62,8 @@ final class StructurePointStorageTest {
             assertEquals(owner, scalar(sql, "SELECT t_id FROM " + db.table("item")));
             assertSearch(db, sql, "tag", "center", "2600008.125", "1200009.375", true);
             assertSearch(db, sql, "tag", "center", "2600012.125", "1200014.375", false);
+            assertSearch(db, sql, "heighttag", "center", "2600108.125", "1200109.375", true);
+            assertSearch(db, sql, "heighttag", "center", "2600112.125", "1200114.375", false);
         }
     }
 

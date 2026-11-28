@@ -1621,7 +1621,7 @@ final class DbMapping {
             boolean structurePoint = object.kind() == SymbolKind.STRUCTURE
                     && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
                     && plan.type(attr.effectiveType()).known().orElseThrow() instanceof CoordinateType coordinate
-                    && !coordinate.multiCoordinate() && coordinate.dimensions() == 2;
+                    && !coordinate.multiCoordinate() && storageDimensions(coordinate);
             return List.of(describeColumn(plan, object, attr, defaults, Optional.empty(), structurePoint));
         }
         var binding = generic.orElseThrow();
