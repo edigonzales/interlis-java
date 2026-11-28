@@ -1181,6 +1181,13 @@ dieselbe geerbte Geometrie in einer Strukturtabelle direkt und bei einem
 anderen Typ in dessen Hilfstabelle liegen. `ATTRNAME` und `TRAFO` beziehen
 sich auf die ursprüngliche Attributdeklaration und die jeweilige
 physische Zuordnung.
+Erben mehrere Smart2-Elterntabellen dasselbe Strukturattribut, erhält
+jede beteiligte Strukturtabelle einen Rückverweis pro physischer
+Elterntabelle. Die `ATTRNAME`-Zeilen behalten den gemeinsamen
+Deklarationspfad und benennen die jeweilige physische Elterntabelle als
+Ziel. Jede Strukturzeile belegt genau einen dieser Rückverweise. Bei
+einem Einzelwert gilt höchstens eine Strukturzeile über alle beteiligten
+Tabellen desselben Elternattributs.
 Topic-lokale Strukturen können optionale `REFERENCE TO`-Attribute auf eine
 Klasse desselben Topics und Baskets enthalten. Vorwärtsreferenzen werden
 am Basketende aufgelöst.

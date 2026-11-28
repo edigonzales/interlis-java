@@ -284,6 +284,9 @@ Position.
 `Smart2StructureGeometryStorageTest` prüft den Typwechsel zwischen
 konkreten Strukturtabellen, stabile Eltern-IDs, Indexbereinigung und
 Rollback nach einem späten Transferfehler.
+`Smart2InheritedStructureStorageTest` prüft getrennte Rückverweise
+bei zwei Elterntabellen sowie den Erhalt der Exportdatei bei mehrfacher
+Eigentümerzuordnung oder mehrfach belegtem Einzelwert.
 
 `CrsDefaultsStorageTest` prüft die Schema-Standards EPSG:21781 und 4326,
 fehlende oder widersprüchliche CRS-Metadaten und statische generische
@@ -550,6 +553,9 @@ und die Reihenfolge einer Liste mit zwei konkreten Strukturzweigen.
 `--tests '*Smart2StructureGeometryInteropTest'` prüft kopierte Geometrien
 in beiden Tabellenlayouts und die gemeinsame Listenfolge aus den Tabellen
 der Basis und ihrer Untertypen.
+`--tests '*Smart2InheritedStructureInteropTest'` prüft für ein geerbtes
+Einzelattribut und eine geerbte Liste die Rückverweise auf zwei physische
+Elterntabellen und den Werkzeugwechsel.
 `--tests '*StructureCollectionInteropTest'` prüft den Katalog und den
 Werkzeugwechsel für XTF-2.4-Sammlungen in Strukturen. Bei `MULTICOORD`
 prüft er Punktfolge, Duplikat, XYZ-Höhen, SQL-`NULL` und Rückverweise.
