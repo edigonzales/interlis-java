@@ -351,7 +351,7 @@ final class DbSchemaReader {
                             : Optional.<Composition>empty();
                     if (composition.isPresent()) {
                         var binding = composition.orElseThrow();
-                        for (var root : DbMapping.compositionRoots(plan, layout, binding)) {
+                        for (var root : DbMapping.compositionRoots(layout, binding)) {
                             var child = catalog.get(root);
                             if (child == null) throw unsupported("structure storage at " + path);
                             var mapping = attrNames.take(path, child.name(), parent.name());
@@ -369,8 +369,7 @@ final class DbSchemaReader {
                         usedAttributeTransformations.add(path);
                     }
                     for (var described : DbMapping.storageColumns(plan, declaration, attr, columnCrs, crsPair, wrapped,
-                            geometryComponents.contains(attr.symbol()),
-                            settings.sqlEnableNull() && settings.inheritance() != DbInheritance.Profile.SMART2)) {
+                            geometryComponents.contains(attr.symbol()), settings.sqlEnableNull())) {
                         if (described.kind() == Kind.REFERENCE) {
                             columns.addAll(bindReferences(db, parent, attrNames, layout, names, described, false, settings));
                             continue;

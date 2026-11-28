@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
+  <HEADERSECTION VERSION="2.3" SENDER="interlis-db test">
+    <MODELS>
+      <MODEL NAME="Smart2StructureGeometry23" VERSION="1" URI="https://example.org"/>
+    </MODELS>
+  </HEADERSECTION>
+  <DATASECTION>
+    <Smart2StructureGeometry23.Data BID="work">
+      <Smart2StructureGeometry23.Data.Survey TID="survey">
+        <Marks>
+          <Smart2StructureGeometry23.Data.Tagged>
+            <Anchor>
+              <COORD>
+                <C1>2600200</C1>
+                <C2>1200200</C2>
+              </COORD>
+            </Anchor>
+            <Location>
+              <COORD>
+                <C1>2600300</C1>
+                <C2>1200300</C2>
+              </COORD>
+            </Location>
+            <Route>
+              <POLYLINE>
+                <COORD>
+                  <C1>2600500</C1>
+                  <C2>1200500</C2>
+                </COORD>
+                <COORD>
+                  <C1>2600550</C1>
+                  <C2>1200570</C2>
+                </COORD>
+              </POLYLINE>
+            </Route>
+          </Smart2StructureGeometry23.Data.Tagged>
+          <Smart2StructureGeometry23.Data.Mark>
+            <Anchor>
+              <COORD>
+                <C1>2600000</C1>
+                <C2>1200000</C2>
+              </COORD>
+            </Anchor>
+          </Smart2StructureGeometry23.Data.Mark>
+          <Smart2StructureGeometry23.Data.Measured>
+            <Anchor>
+              <COORD>
+                <C1>2600100</C1>
+                <C2>1200100</C2>
+              </COORD>
+            </Anchor>
+            <Amount>4</Amount>
+          </Smart2StructureGeometry23.Data.Measured>
+          <Smart2StructureGeometry23.Data.Tagged/>
+        </Marks>
+      </Smart2StructureGeometry23.Data.Survey>
+    </Smart2StructureGeometry23.Data>
+  </DATASECTION>
+</TRANSFER>

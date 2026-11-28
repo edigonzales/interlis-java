@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns="http://www.interlis.ch/xtf/2.4/Smart2StructureGeometry24" xmlns:geom="http://www.interlis.ch/geometry/1.0" xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS">
+  <i:headersection>
+    <i:models>
+      <i:model>Smart2StructureGeometry24</i:model>
+    </i:models>
+  </i:headersection>
+  <i:datasection>
+    <Data i:bid="work">
+      <Survey i:tid="survey">
+        <Marks>
+          <Tagged>
+            <Anchor>
+              <geom:coord>
+                <geom:c1>2600200</geom:c1>
+                <geom:c2>1200200</geom:c2>
+              </geom:coord>
+            </Anchor>
+            <Location>
+              <geom:coord>
+                <geom:c1>2600300</geom:c1>
+                <geom:c2>1200300</geom:c2>
+              </geom:coord>
+            </Location>
+            <Route>
+              <geom:polyline>
+                <geom:coord>
+                  <geom:c1>2600500</geom:c1>
+                  <geom:c2>1200500</geom:c2>
+                </geom:coord>
+                <geom:coord>
+                  <geom:c1>2600550</geom:c1>
+                  <geom:c2>1200570</geom:c2>
+                </geom:coord>
+              </geom:polyline>
+            </Route>
+          </Tagged>
+        </Marks>
+        <Marks>
+          <Mark>
+            <Anchor>
+              <geom:coord>
+                <geom:c1>2600000</geom:c1>
+                <geom:c2>1200000</geom:c2>
+              </geom:coord>
+            </Anchor>
+          </Mark>
+        </Marks>
+        <Marks>
+          <Measured>
+            <Anchor>
+              <geom:coord>
+                <geom:c1>2600100</geom:c1>
+                <geom:c2>1200100</geom:c2>
+              </geom:coord>
+            </Anchor>
+            <Amount>4</Amount>
+          </Measured>
+        </Marks>
+        <Marks>
+          <Tagged/>
+        </Marks>
+      </Survey>
+    </Data>
+  </i:datasection>
+</i:transfer>

@@ -919,7 +919,7 @@ final class DbMapping {
                             : Optional.<Composition>empty();
                     if (composition.isPresent()) {
                         var edge = composition.orElseThrow();
-                        for (var root : compositionRoots(plan, inheritance, edge)) {
+                        for (var root : compositionRoots(inheritance, edge)) {
                             String childName = names.get(root);
                             if (childName == null) throw unsupported("structure storage at " + attribute.name().declared());
                             String ownerColumn = allocator.reverseColumn(childName, name, attributeName);
@@ -930,8 +930,7 @@ final class DbMapping {
                     }
                     var declaration = attribute.member().overridden() ? object : contributor;
                     for (var binding : storageColumns(plan, declaration, attribute, crs, crsPair, wrapped,
-                            geometryComponents.contains(attribute.symbol()),
-                            !sqlNotNull && profile != DbInheritance.Profile.SMART2)) {
+                            geometryComponents.contains(attribute.symbol()), !sqlNotNull)) {
                         if (binding.kind() == Kind.REFERENCE) {
                             var references = planReferences(allocator, names, inheritance, name, discriminator, gpkg,
                                     binding, false, schemaOptions);
@@ -1600,15 +1599,10 @@ final class DbMapping {
         return Optional.of(new Composition(slot, parent.symbol(), child, collectionKind));
     }
 
-    static List<SymbolRef> compositionRoots(TransferPlan plan, DbInheritance inheritance, Composition composition) {
-        if (inheritance.profile() == DbInheritance.Profile.SMART1) {
-            var roots = inheritance.compositionRoots(composition.child());
-            if (roots.isEmpty()) throw unsupported("structure storage at " + composition.slot().name().declared());
-            return roots;
-        }
-        var root = plan.object(composition.child()).orElseThrow();
-        while (root.baseType().isPresent()) root = plan.object(root.baseType().orElseThrow()).orElseThrow();
-        return List.of(root.symbol());
+    static List<SymbolRef> compositionRoots(DbInheritance inheritance, Composition composition) {
+        var roots = inheritance.compositionRoots(composition.child());
+        if (roots.isEmpty()) throw unsupported("structure storage at " + composition.slot().name().declared());
+        return roots;
     }
 
     static List<Column> describeColumns(TransferPlan plan, ObjectDescriptor object, AttributeSlot attr, CrsDefaults defaults) {

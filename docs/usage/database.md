@@ -1174,6 +1174,13 @@ Bei einer abstrakten Smart1-Strukturbasis ohne physische Tabelle liegt
 der Rückverweis auf den Tabellen der konkreten Zweige. Jeder Wert
 belegt seine konkrete Strukturtabelle. Beim Export bestimmt `T_Seq`
 die Listenreihenfolge über alle Zweige desselben Elternattributs.
+Im nullable Smart2-Profil enthält jede konkrete Strukturtabelle die
+geerbten Geometrieattribute, `T_Seq` und die Rückverweise. Die konkrete
+Tabelle bestimmt den Typ des Strukturwerts. Beim aufgeteilten Layout kann
+dieselbe geerbte Geometrie in einer Strukturtabelle direkt und bei einem
+anderen Typ in dessen Hilfstabelle liegen. `ATTRNAME` und `TRAFO` beziehen
+sich auf die ursprüngliche Attributdeklaration und die jeweilige
+physische Zuordnung.
 Topic-lokale Strukturen können optionale `REFERENCE TO`-Attribute auf eine
 Klasse desselben Topics und Baskets enthalten. Vorwärtsreferenzen werden
 am Basketende aufgelöst.
