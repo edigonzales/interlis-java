@@ -627,10 +627,10 @@ im XTF und die Fremdschlüssel im Ziel kontrolliert. Der eigene Test prüft
 die unveränderte Zieldatei bei doppeltem `T_Seq`, einem unerreichbaren Basistopic und einem
 bei der Projektion entfallenden Rollenziel.
 
-`--tests '*TopicRefinementInteropTest'` vergleicht Enum- und
-Textverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.
+`--tests '*TopicRefinementInteropTest'` vergleicht Enum-,
+Text- und 32-Bit-Ganzzahlverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.
 `TopicRefinementStorageTest` prüft die unveränderte SQL-Identität beim
-Update des Kindmodellcodes und die Textbreite der Basisspalte.
+Update der Enum- und Ganzzahlwerte sowie die Textbreite der Basisspalte.
 Der anschliessende Basismodell-Export reduziert unterteilte Enum-Blätter.
 Die Mischläufe importieren die Ausgabe des jeweils anderen Werkzeugs ins
 Basisschema. Der eigene Test prüft die unveränderte Zieldatei bei einem Code

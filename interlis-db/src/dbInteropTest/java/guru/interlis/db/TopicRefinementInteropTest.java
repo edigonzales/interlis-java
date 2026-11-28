@@ -34,7 +34,7 @@ final class TopicRefinementInteropTest {
         var reference = new ReferenceTool(work, baseline.postgis());
         schema(reference, baseline, work, fixture.derived, "newClass");
         assertSchemaWithIdentityColumns(own, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());
-        var input = fixture.delivery("source", "open.weekend");
+        var input = fixture.delivery("source", "open.weekend", 0);
         importDataset(reference, baseline, "input", input);
         assertCliSuccess(own, "import", fixture.derived, "input", input);
         try (var expected = baseline.connect(); var actual = own.connect()) {
@@ -42,15 +42,15 @@ final class TopicRefinementInteropTest {
                     .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
             fixture.assertMapping(baseline, expected);
             fixture.assertMapping(own, actual);
-            fixture.assertStored(baseline, expected, "open.weekend");
-            fixture.assertStored(own, actual, "open.weekend");
+            fixture.assertStored(baseline, expected, "open.weekend", 0);
+            fixture.assertStored(own, actual, "open.weekend", 0);
         }
         var nativeOutput = work.resolve("native.xtf");
         assertCliSuccess(baseline, "export", fixture.derived, "input", nativeOutput);
-        fixture.assertValues(nativeOutput, "open.weekend");
+        fixture.assertValues(nativeOutput, "open.weekend", 0);
         var referenceOutput = work.resolve("reference.xtf");
         exportDataset(reference, own, "input", referenceOutput);
-        fixture.assertValues(referenceOutput, "open.weekend");
+        fixture.assertValues(referenceOutput, "open.weekend", 0);
 
         assertCliSuccess(baseline, "export", fixture.derived, "input", nativeOutput, "--export-model", fixture.base);
         fixture.assertProjected(nativeOutput);

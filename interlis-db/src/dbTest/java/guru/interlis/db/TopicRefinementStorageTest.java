@@ -28,24 +28,24 @@ final class TopicRefinementStorageTest {
 
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
     @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
-    void updatesExtendedCodeInBaseColumn(int version, Backend backend) throws Exception {
+    void updatesRefinedScalarsInBaseColumns(int version, Backend backend) throws Exception {
         var fixture = new TopicRefinementFixtures(work, version);
         var db = POSTGIS.target(work.resolve("topic-refinement.gpkg"), backend);
         assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());
-        assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend"));
+        assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend", 0));
         var row = "SELECT t_id || ':' || t_basket FROM " + db.table("station") + " WHERE t_ili_tid='one'";
         try (var sql = db.connect()) {
             fixture.assertMapping(db, sql);
-            fixture.assertStored(db, sql, "open.weekend");
+            fixture.assertStored(db, sql, "open.weekend", 0);
             var before = scalar(sql, row);
             assertNotNull(before);
-            assertCliSuccess(db, "update", fixture.derived, "input", fixture.delivery("changed", "open.daily"));
+            assertCliSuccess(db, "update", fixture.derived, "input", fixture.delivery("changed", "open.daily", 7));
             assertEquals(before, scalar(sql, row));
-            fixture.assertStored(db, sql, "open.daily");
+            fixture.assertStored(db, sql, "open.daily", 7);
         }
         var output = work.resolve("stored.xtf");
         assertCliSuccess(db, "export", fixture.derived, "input", output);
-        fixture.assertValues(output, "open.daily");
+        fixture.assertValues(output, "open.daily", 7);
     }
 
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
@@ -54,7 +54,7 @@ final class TopicRefinementStorageTest {
         var fixture = new TopicRefinementFixtures(work, version);
         var db = POSTGIS.target(work.resolve("compatible-enum.gpkg"), backend);
         assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());
-        assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend"));
+        assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend", 0));
         var output = work.resolve("reduced.xtf");
         assertCliSuccess(db, "export", fixture.derived, "input", output, "--export-model", fixture.base);
         fixture.assertProjected(output);
@@ -65,7 +65,7 @@ final class TopicRefinementStorageTest {
         var withSibling = POSTGIS.target(work.resolve("sibling-enum.gpkg"), backend);
         assertSchemaWithIdentityColumns(withSibling, fixture.derived, fixture.derivedSource,
                 "--model-file", fixture.baseSource.toString());
-        assertCliSuccess(withSibling, "import", fixture.derived, "input", fixture.delivery("source-sibling", "parked"));
+        assertCliSuccess(withSibling, "import", fixture.derived, "input", fixture.delivery("source-sibling", "parked", 0));
         assertCliFailure(withSibling, "export", fixture.derived, "input", output,
                 "Cannot project enumeration value parked at " + fixture.derived + ".Region.LocalStation.State",
                 "--export-model", fixture.base);

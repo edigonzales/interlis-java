@@ -217,6 +217,10 @@ final class DbBaseProjection {
                 && targetType instanceof TextType targetText && targetText.textKind() == TextKind.TEXT) {
             return object.value(source.symbol());
         }
+        if (DbMapping.scalarKind(sourceType) == DbMapping.Kind.INTEGER
+                && DbMapping.scalarKind(targetType) == DbMapping.Kind.INTEGER) {
+            return object.value(source.symbol());
+        }
         return projectEnum(source, target, object);
     }
 
