@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
+  <HEADERSECTION SENDER="interop" VERSION="2.3">
+    <MODELS>
+      <MODEL NAME="StructureGeometryLayout23" VERSION="1" URI="https://example.org"/>
+    </MODELS>
+  </HEADERSECTION>
+  <DATASECTION>
+    <StructureGeometryLayout23.Data BID="report-basket">
+      <StructureGeometryLayout23.Data.Report TID="report">
+        <Main>
+          <StructureGeometryLayout23.Data.Detail>
+            <Label>single</Label>
+            <FarPoint>
+              <COORD>
+                <C1>2600201</C1>
+                <C2>1200202</C2>
+                <C3>-8.25</C3>
+              </COORD>
+            </FarPoint>
+          </StructureGeometryLayout23.Data.Detail>
+        </Main>
+        <Items>
+          <StructureGeometryLayout23.Data.Detail>
+            <Label>all</Label>
+            <NearPoint>
+              <COORD>
+                <C1>2600001</C1>
+                <C2>1200002</C2>
+              </COORD>
+            </NearPoint>
+            <FarPoint>
+              <COORD>
+                <C1>2600101</C1>
+                <C2>1200102</C2>
+                <C3>-8.25</C3>
+              </COORD>
+            </FarPoint>
+            <Trace>
+              <POLYLINE>
+                <COORD>
+                  <C1>2600300</C1>
+                  <C2>1200300</C2>
+                </COORD>
+                <ARC>
+                  <C1>2600340</C1>
+                  <C2>1200300</C2>
+                  <A1>2600320</A1>
+                  <A2>1200310</A2>
+                </ARC>
+                <COORD>
+                  <C1>2600350</C1>
+                  <C2>1200320</C2>
+                </COORD>
+              </POLYLINE>
+            </Trace>
+          </StructureGeometryLayout23.Data.Detail>
+          <StructureGeometryLayout23.Data.Detail>
+            <Label>secondary only</Label>
+            <FarPoint>
+              <COORD>
+                <C1>2600201</C1>
+                <C2>1200202</C2>
+                <C3>-8.25</C3>
+              </COORD>
+            </FarPoint>
+          </StructureGeometryLayout23.Data.Detail>
+          <StructureGeometryLayout23.Data.Detail>
+            <Label>primary only</Label>
+            <NearPoint>
+              <COORD>
+                <C1>2600011</C1>
+                <C2>1200012</C2>
+              </COORD>
+            </NearPoint>
+          </StructureGeometryLayout23.Data.Detail>
+          <StructureGeometryLayout23.Data.Detail>
+            <Label>absent</Label>
+          </StructureGeometryLayout23.Data.Detail>
+        </Items>
+      </StructureGeometryLayout23.Data.Report>
+    </StructureGeometryLayout23.Data>
+  </DATASECTION>
+</TRANSFER>

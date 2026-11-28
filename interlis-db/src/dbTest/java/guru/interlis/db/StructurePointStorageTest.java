@@ -16,7 +16,6 @@ import static guru.interlis.db.StructurePointFixtures.ORIGINAL;
 import static guru.interlis.db.StructurePointFixtures.REJECTED;
 import static guru.interlis.db.StructurePointFixtures.UPDATED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 final class StructurePointStorageTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
@@ -64,28 +63,6 @@ final class StructurePointStorageTest {
             assertSearch(db, sql, "tag", "center", "2600012.125", "1200014.375", false);
             assertSearch(db, sql, "heighttag", "center", "2600108.125", "1200109.375", true);
             assertSearch(db, sql, "heighttag", "center", "2600112.125", "1200114.375", false);
-        }
-    }
-
-    @ParameterizedTest(name = "{0} XTF {1}")
-    @CsvSource({"GEOPACKAGE,23", "GEOPACKAGE,24", "POSTGIS,23", "POSTGIS,24"})
-    void rejectsMultiplePointsInOneStructureBeforePublishingSchema(PostgisTestServer.Backend backend, int version)
-            throws Exception {
-        String model = "MultipleStructurePoints" + version;
-        Path source = new ProfileFixtures(work, version).source(model, """
-                DOMAIN LocalGrid = COORD 2480000.000 .. 2840000.000, 1070000.000 .. 1300000.000;
-                STRUCTURE Tag = Center : LocalGrid; Origin : LocalGrid; END Tag;
-                CLASS Item = Marker : Tag; END Item;
-                """);
-        var db = POSTGIS.target(work.resolve("multiple-points.gpkg"), backend);
-        assertCliFailure(db, "schemaimport", model, null, source, "multiple geometries in a structure with a direct geometry");
-        if (db.postgis()) {
-            try (var sql = db.connect()) {
-                assertEquals("0", scalar(sql, "SELECT count(*) FROM information_schema.schemata WHERE schema_name = '"
-                        + db.schema() + "'"));
-            }
-        } else {
-            assertFalse(Files.exists(db.file));
         }
     }
 }

@@ -949,7 +949,7 @@ final class DbMapping {
                             continue;
                         }
                         String storageName = multiSrs && binding.kind().geometry() ? attributeName + "_" + binding.epsgCode() : attributeName;
-                        checkStructureGeometry(object, columns, secondary, binding);
+                        if (splitGeometries) checkStructureGeometry(object, columns, secondary, binding);
                         boolean split = splitGeometries && geometrySeen && binding.kind().geometry();
                         String owner = split ? allocator.geometryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
                                 object.topic().flatMap(plan::topic).orElseThrow().name().declared().last(),

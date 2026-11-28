@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns="http://www.interlis.ch/xtf/2.4/StructureGeometryLayout24" xmlns:g="http://www.interlis.ch/geometry/1.0" xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS">
+  <i:headersection>
+    <i:models>
+      <i:model>StructureGeometryLayout24</i:model>
+    </i:models>
+  </i:headersection>
+  <i:datasection>
+    <Data i:bid="report-basket">
+      <Report i:tid="report">
+        <Main>
+          <Detail>
+            <Label>single</Label>
+            <FarPoint>
+              <g:coord>
+                <g:c1>2600201</g:c1>
+                <g:c2>1200202</g:c2>
+                <g:c3>-8.25</g:c3>
+              </g:coord>
+            </FarPoint>
+          </Detail>
+        </Main>
+        <Items>
+          <Detail>
+            <Label>all</Label>
+            <NearPoint>
+              <g:coord>
+                <g:c1>2600001</g:c1>
+                <g:c2>1200002</g:c2>
+              </g:coord>
+            </NearPoint>
+            <FarPoint>
+              <g:coord>
+                <g:c1>2600101</g:c1>
+                <g:c2>1200102</g:c2>
+                <g:c3>-8.25</g:c3>
+              </g:coord>
+            </FarPoint>
+            <Trace>
+              <g:polyline>
+                <g:coord>
+                  <g:c1>2600300</g:c1>
+                  <g:c2>1200300</g:c2>
+                </g:coord>
+                <g:arc>
+                  <g:a1>2600320</g:a1>
+                  <g:a2>1200310</g:a2>
+                  <g:c1>2600340</g:c1>
+                  <g:c2>1200300</g:c2>
+                </g:arc>
+                <g:coord>
+                  <g:c1>2600350</g:c1>
+                  <g:c2>1200320</g:c2>
+                </g:coord>
+              </g:polyline>
+            </Trace>
+          </Detail>
+          <Detail>
+            <Label>secondary only</Label>
+            <FarPoint>
+              <g:coord>
+                <g:c1>2600201</g:c1>
+                <g:c2>1200202</g:c2>
+                <g:c3>-8.25</g:c3>
+              </g:coord>
+            </FarPoint>
+          </Detail>
+          <Detail>
+            <Label>primary only</Label>
+            <NearPoint>
+              <g:coord>
+                <g:c1>2600011</g:c1>
+                <g:c2>1200012</g:c2>
+              </g:coord>
+            </NearPoint>
+          </Detail>
+          <Detail>
+            <Label>absent</Label>
+          </Detail>
+        </Items>
+      </Report>
+    </Data>
+  </i:datasection>
+</i:transfer>

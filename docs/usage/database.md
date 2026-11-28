@@ -1126,10 +1126,11 @@ In XTF 2.3 und 2.4 FULL können Klassen und Strukturen optionale und
 obligatorische Strukturwerte sowie `LIST OF`- und `BAG OF`-Attribute mit einem Strukturtyp aus dem
 Modell oder dem eigenen Topic enthalten. Verschachtelungen sind azyklisch.
 Strukturelemente verwenden die unterstützten skalaren Attributtypen.
-Eine Struktur ohne Vererbung kann einen XY- oder XYZ-Punkt, eine `POLYLINE`
-oder eine `SURFACE` mit festem CRS enthalten. Bei einem Einzelwert und bei
-`LIST OF` liegt die Geometrie als einzige Geometriespalte direkt in der
-Strukturtabelle neben dem Rückverweis, `T_Basket` und `T_Seq`.
+Eine Struktur ohne Vererbung kann XY- und XYZ-Punkte, `POLYLINE`- und
+`SURFACE`-Attribute mit festem CRS enthalten. Im PostGIS-Standardlayout
+und mit GeoPackage `--gpkg-multi-geom-per-table` können mehrere solche
+Attribute in derselben Strukturtabelle liegen. Rückverweis, `T_Basket`
+und `T_Seq` stehen in derselben Zeile.
 In XTF 2.4 kann eine solche Spalte `MULTICOORD` in XY oder XYZ als
 `MULTIPOINT` speichern. Alle Punkte des Werts liegen in derselben Spalte.
 `MULTIPOLYLINE` speichert alle Linienteile als `MULTICURVE` und mit
