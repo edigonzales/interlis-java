@@ -26,6 +26,11 @@
         <b:ObservedCourse i:ref="course"/><b:ObservingSurvey i:ref="unassigned" i:order_pos="2"/>
       </b:Observation>
       <b:Course i:tid="course"/>
+      <e:LocalServiceTicket i:tid="ticket-station"><b:Candidate i:ref="station"/></e:LocalServiceTicket>
+      <e:LocalServiceTicket i:tid="ticket-landmark"><b:Candidate i:ref="landmark"/></e:LocalServiceTicket>
+      <e:LocalServiceTicket i:tid="ticket-unassigned"/>
+      <e:LocalStation i:tid="station"/>
+      <b:Landmark i:tid="landmark"/>
     </e:Work>
   </i:datasection>
 </i:transfer>

@@ -47,6 +47,26 @@ final class BaseRoleStorageTest {
 
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
     @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
+    void rejectsAnEmbeddedRoleWhenProjectionDropsItsSecondAlternative(int version, Backend backend) throws Exception {
+        var fixture = new BaseRoleFixtures(work, version);
+        var db = POSTGIS.target(work.resolve("alternative-target.gpkg"), backend);
+        fixture.createExtension(db);
+        assertCliSuccess(db, "import", fixture.extension, "roles", fixture.deliveryWithLandmark("LocalLandmark", "work"));
+        var output = work.resolve("base.xtf");
+        assertCliSuccess(db, "export", fixture.extension, "roles", output, "--export-model", fixture.base);
+        fixture.assertAlternativeTargetProjection(output, "work");
+        var published = Files.readAllBytes(output);
+
+        assertCliSuccess(db, "replace", fixture.extension, "roles", fixture.deliveryWithLandmark("FieldLandmark", "work"));
+        assertCliFailure(db, "export", fixture.extension, "roles", output,
+                "Missing projected target landmark at " + fixture.base
+                        + ".Data.TicketLocation.Candidate of object ticket-landmark in basket work",
+                "--export-model", fixture.base);
+        assertArrayEquals(published, Files.readAllBytes(output));
+    }
+
+    @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
+    @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
     void rejectsAttributedRoleWhenProjectionDropsTarget(int version, Backend backend) throws Exception {
         var fixture = new BaseRoleFixtures(work, version);
         var db = POSTGIS.target(work.resolve("filing.gpkg"), backend);

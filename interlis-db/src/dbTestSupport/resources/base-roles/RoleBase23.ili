@@ -27,5 +27,14 @@ MODEL RoleBase23 AT "https://example.org/interlis/db" VERSION "1" =
       ObservedCourse (ORDERED) -- {0..*} Course;
       ObservingSurvey (ORDERED) -- {0..*} Survey;
     END Observation;
+    CLASS ServiceTicket = END ServiceTicket;
+    CLASS Station = END Station;
+    CLASS Landmark = END Landmark;
+    CLASS RemoteLandmark (ABSTRACT) EXTENDS Landmark = END RemoteLandmark;
+    CLASS FixedRemoteLandmark EXTENDS RemoteLandmark = END FixedRemoteLandmark;
+    ASSOCIATION TicketLocation =
+      Tickets -- {0..*} ServiceTicket;
+      Candidate -- {0..1} Station OR Landmark;
+    END TicketLocation;
   END Data;
 END RoleBase23.

@@ -60,6 +60,25 @@ final class BaseRoleFixtures {
         return Files.writeString(work.resolve("field-archive.xtf"), Files.readString(delivery).replace(main, field));
     }
 
+    Path deliveryWithLandmark(String type, String bid) throws Exception {
+        String landmark = version == 23 ? base + ".Data.Landmark" : "b:Landmark";
+        String subtype = version == 23 ? extension + ".Work." + type : "e:" + type;
+        return Files.writeString(work.resolve(type + ".xtf"), Files.readString(delivery)
+                .replace(landmark, subtype).replace("\"work\"", "\"" + bid + "\""));
+    }
+
+    void assertAlternativeTargetProjection(Path output, String bid) throws Exception {
+        assertAlternativeTargets(basket(readDataSection(output, version), version, base + ".Data", bid));
+    }
+
+    private void assertAlternativeTargets(Element projected) {
+        object(projected, "Station", "station");
+        object(projected, "Landmark", "landmark");
+        assertLocalReference(object(projected, "ServiceTicket", "ticket-station"), "Candidate", version, "station");
+        assertLocalReference(object(projected, "ServiceTicket", "ticket-landmark"), "Candidate", version, "landmark");
+        assertNull(child(object(projected, "ServiceTicket", "ticket-unassigned"), "Candidate"));
+    }
+
     void assertProjection(Path output, boolean positions) throws Exception {
         var data = readDataSection(output, version);
         assertEquals(List.of(base), headerModels(data, version));
@@ -97,6 +116,7 @@ final class BaseRoleFixtures {
         assertPosition(links.get("survey"), "ObservingSurvey", version, "survey", positions ? "12" : "");
         assertPosition(links.get("unassigned"), "ObservedCourse", version, "course", "");
         assertPosition(links.get("unassigned"), "ObservingSurvey", version, "unassigned", positions ? "2" : "");
+        assertAlternativeTargets(projected);
     }
 
     private Element object(Element basket, String type, String tid) {
@@ -126,6 +146,20 @@ final class BaseRoleFixtures {
                     + " WHERE f.remark IS NULL AND f.priority IS NULL"));
             assertEquals("unfiled", scalar(sql, "SELECT d.t_ili_tid FROM " + documents
                     + " d WHERE NOT EXISTS (SELECT 1 FROM " + filings + " f WHERE f.fileddocument=d.t_id)"));
+        }
+    }
+
+    void assertStoredAlternativeTargets(Target db, String bid) throws Exception {
+        try (var sql = db.connect()) {
+            assertEquals(Set.of("ticket-station:station:", "ticket-landmark::landmark", "ticket-unassigned::"),
+                    catalogKeys(sql, "SELECT t.t_ili_tid || ':' || coalesce(s.t_ili_tid,'')"
+                            + " || ':' || coalesce(l.t_ili_tid,'') FROM " + db.table("serviceticket")
+                            + " t JOIN " + db.table("t_ili2db_basket") + " b ON t.t_basket=b.t_id"
+                            + " LEFT JOIN " + db.table("station") + " s ON t.candidate_station=s.t_id AND t.t_basket=s.t_basket"
+                            + " LEFT JOIN " + db.table("landmark") + " l ON t.candidate_landmark=l.t_id AND t.t_basket=l.t_basket"
+                            + " WHERE b.t_ili_tid='" + bid + "'"
+                            + " AND (t.candidate_station IS NULL OR s.t_id IS NOT NULL)"
+                            + " AND (t.candidate_landmark IS NULL OR l.t_id IS NOT NULL)"));
         }
     }
 

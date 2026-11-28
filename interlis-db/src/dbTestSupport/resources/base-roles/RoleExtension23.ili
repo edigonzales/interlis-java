@@ -6,5 +6,9 @@ MODEL RoleExtension23 AT "https://example.org/interlis/db" VERSION "1" =
     CLASS LocalSurvey EXTENDS RoleBase23.Data.Survey = Crew : TEXT*30; END LocalSurvey;
     CLASS FieldMarker EXTENDS RoleBase23.Data.Marker = END FieldMarker;
     CLASS FieldArchive EXTENDS RoleBase23.Data.Archive = END FieldArchive;
+    CLASS LocalServiceTicket EXTENDS RoleBase23.Data.ServiceTicket = END LocalServiceTicket;
+    CLASS LocalStation EXTENDS RoleBase23.Data.Station = END LocalStation;
+    CLASS LocalLandmark EXTENDS RoleBase23.Data.Landmark = END LocalLandmark;
+    CLASS FieldLandmark EXTENDS RoleBase23.Data.RemoteLandmark = END FieldLandmark;
   END Work;
 END RoleExtension23.

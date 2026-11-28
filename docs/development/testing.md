@@ -627,6 +627,14 @@ im XTF und die Fremdschlüssel im Ziel kontrolliert. Der eigene Test prüft
 die unveränderte Zieldatei bei doppeltem `T_Seq`, einem unerreichbaren Basistopic und einem
 bei der Projektion entfallenden Rollenziel.
 
+`--tests '*BaseRoleInteropTest'` prüft beim Basismodellexport beide
+Zielalternativen einer eingebetteten `OR`-Rolle im XTF und in den
+Fremdschlüsselspalten nach dem Reimport. Ein Untertyp der zweiten
+Alternative wird von ili2db importiert, mit `interlis-db` projiziert und
+von ili2db ins Basisschema übernommen. `BaseRoleStorageTest` prüft die
+bytegenau erhaltene Zieldatei, wenn das zweite Ziel bei der Projektion
+entfällt.
+
 `--tests '*TopicRefinementInteropTest'` vergleicht Enum-,
 Text-, Ganzzahl- und Festkommaverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.
 `TopicRefinementStorageTest` prüft die unveränderte SQL-Identität beim

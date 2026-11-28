@@ -36,8 +36,8 @@ final class BaseRoleInteropTest {
         schema(reference, legacy, work, fixture.extension, "newClass");
         fixture.createExtension(own);
         try (var expected = legacy.connect(); var actual = own.connect()) {
-            DbSchemaCatalog.read(expected, legacy.postgis(), legacy.schema())
-                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+            DbSchemaCatalog.read(expected, legacy.postgis(), legacy.schema()).canonicalReferenceAlternatives()
+                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()).canonicalReferenceAlternatives());
         }
 
         importDataset(reference, legacy, "roles", fixture.delivery);
@@ -61,5 +61,15 @@ final class BaseRoleInteropTest {
         fixture.assertStoredRoles(nativeTarget);
         fixture.assertStoredPositions(referenceTarget, false);
         fixture.assertStoredPositions(nativeTarget, false);
+        fixture.assertStoredAlternativeTargets(referenceTarget, "work");
+        fixture.assertStoredAlternativeTargets(nativeTarget, "work");
+
+        // The reference importer handles the subtype even though its exporter looks up the first branch.
+        importDataset(reference, legacy, "subtypes", fixture.deliveryWithLandmark("LocalLandmark", "subtypes"));
+        var subtypesOutput = work.resolve("subtypes-base.xtf");
+        assertCliSuccess(legacy, "export", fixture.extension, "subtypes", subtypesOutput, "--export-model", fixture.base);
+        fixture.assertAlternativeTargetProjection(subtypesOutput, "subtypes");
+        importDataset(reference, referenceTarget, "subtypes", subtypesOutput);
+        fixture.assertStoredAlternativeTargets(referenceTarget, "subtypes");
     }
 }

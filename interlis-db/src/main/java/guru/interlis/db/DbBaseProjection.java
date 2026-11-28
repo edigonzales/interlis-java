@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
 
 /** Projects decoded export events through the model's checked inheritance. */
 final class DbBaseProjection {
-    private record ProjectedReference(SymbolRef targetType, String field, String source, String targetTid) { }
+    private record ProjectedReference(List<SymbolRef> targetTypes, String field, String source, String targetTid) { }
 
     private final DbMapping mapping;
     private final TopicDescriptor topic;
@@ -56,7 +56,7 @@ final class DbBaseProjection {
             var target = association.targetRole();
             if ((!association.linkTable() || !owner.single() && hasOnlyScalarAttributes(plan, association))
                     && target.single()
-                    && owner.targets().size() == 1 && target.targets().size() == 1
+                    && owner.targets().size() == 1
                     && !owner.external() && (!target.external() || supportsExternalTarget(association))
                     && association.object().baseType().isEmpty()
                     && association.object().topic().filter(declared -> belongsTo(plan, declared, topic)).isPresent()) {
@@ -173,7 +173,7 @@ final class DbBaseProjection {
                 if (!(object.value(role.symbol()).orElse(null) instanceof Reference reference)) {
                     throw DbMapping.unsupported("base-model export of link role " + role.name().declared());
                 }
-                references.add(new ProjectedReference(end.target(), role.name().declared().toString(),
+                references.add(new ProjectedReference(List.of(end.target()), role.name().declared().toString(),
                         "link " + target.name().declared(), reference.target().value()));
                 values.put(role.symbol(), reference);
             }
@@ -194,7 +194,8 @@ final class DbBaseProjection {
                 }
                 var reference = embeddedReference(association, entry.getValue());
                 if (!association.targetRole().external()) {
-                    references.add(new ProjectedReference(association.target(), association.role().name().declared().toString(),
+                    references.add(new ProjectedReference(association.targetRole().targets(),
+                            association.role().name().declared().toString(),
                             "object " + object.identity().tid().orElseThrow().value(), reference.target().value()));
                 }
                 values.put(entry.getKey(), entry.getValue());
@@ -283,7 +284,7 @@ final class DbBaseProjection {
         for (var reference : references) {
             token.throwIfCancellationRequested();
             var target = projectedObjects.get(reference.targetTid());
-            if (target == null || !mapping.isAssignableTo(target, reference.targetType())) {
+            if (target == null || reference.targetTypes().stream().noneMatch(type -> mapping.isAssignableTo(target, type))) {
                 throw new DbException("Missing projected target " + reference.targetTid() + " at " + reference.field()
                         + " of " + reference.source() + " in basket " + basket.value());
             }
@@ -314,7 +315,7 @@ final class DbBaseProjection {
                     throw DbMapping.unsupported("base-model export of reference in " + path);
                 }
                 var target = new SymbolRef(plan.snapshotId(), link.target().orElseThrow());
-                references.add(new ProjectedReference(target, path, "object " + owner.identity().tid().orElseThrow().value(),
+                references.add(new ProjectedReference(List.of(target), path, "object " + owner.identity().tid().orElseThrow().value(),
                         reference.target().value()));
             }
             default -> { }

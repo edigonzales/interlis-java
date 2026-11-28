@@ -26,6 +26,11 @@
         <ObservedCourse REF="course"/><ObservingSurvey REF="unassigned" ORDER_POS="2"/>
       </RoleBase23.Data.Observation>
       <RoleBase23.Data.Course TID="course"/>
+      <RoleExtension23.Work.LocalServiceTicket TID="ticket-station"><Candidate REF="station"/></RoleExtension23.Work.LocalServiceTicket>
+      <RoleExtension23.Work.LocalServiceTicket TID="ticket-landmark"><Candidate REF="landmark"/></RoleExtension23.Work.LocalServiceTicket>
+      <RoleExtension23.Work.LocalServiceTicket TID="ticket-unassigned"/>
+      <RoleExtension23.Work.LocalStation TID="station"/>
+      <RoleBase23.Data.Landmark TID="landmark"/>
     </RoleExtension23.Work>
   </DATASECTION>
 </TRANSFER>

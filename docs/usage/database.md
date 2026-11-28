@@ -469,6 +469,14 @@ ili2db 5.5.2 lässt Positionswerte im XTF-Austausch weg. Fehlt ein Ziel, bleibt
 die bestehende Exportdatei erhalten. Klassen ohne übertragbare Basisklasse
 entfallen.
 
+Im nullable `newClass`-Profil erhält der Basismodellexport auch lokale,
+ungeordnete 1:n-Rollen ohne eigene Attribute mit zwei Zielalternativen
+(`OR`). Der ausgegebene Zieltyp muss zu einer der Alternativen passen.
+ili2db 5.5.2 kann einen Untertyp der zweiten Alternative importieren,
+meldet dafür aber beim normalen Export und bei `--exportModels`
+`dangling references`. Den von `interlis-db` auf den Basistyp projizierten
+Verweis kann ili2db ins Basisschema importieren.
+
 Eingebettete, ungeordnete `EXTERNAL`-Rollen ohne eigene Attribute können
 auf ein eindeutiges Ziel in einem unverändert übertragbaren Topic
 desselben Basismodells zeigen. Auch bei ausgelassenem Zielbasket behält
