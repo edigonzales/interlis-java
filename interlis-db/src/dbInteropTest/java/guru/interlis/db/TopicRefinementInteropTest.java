@@ -13,7 +13,7 @@ import static guru.interlis.db.InteropCommands.exportDataset;
 import static guru.interlis.db.InteropCommands.importDataset;
 import static guru.interlis.db.InteropCommands.schema;
 
-final class TopicEnumInteropTest {
+final class TopicRefinementInteropTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
     @TempDir Path work;
 
@@ -28,9 +28,9 @@ final class TopicEnumInteropTest {
     @Test void postgis24() throws Exception { exchange(24, POSTGIS.container()); }
 
     private void exchange(int version, PostgreSQLContainer postgres) throws Exception {
-        var fixture = new TopicEnumFixtures(work, version);
-        var baseline = new TestDatabase(work, postgres, "enum_topic_reference", "v" + version + "_");
-        var own = baseline.peer("enum_topic_native");
+        var fixture = new TopicRefinementFixtures(work, version);
+        var baseline = new TestDatabase(work, postgres, "refinement_reference", "v" + version + "_");
+        var own = baseline.peer("refinement_native");
         var reference = new ReferenceTool(work, baseline.postgis());
         schema(reference, baseline, work, fixture.derived, "newClass");
         assertSchemaWithIdentityColumns(own, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());

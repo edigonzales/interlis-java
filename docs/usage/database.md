@@ -39,7 +39,8 @@ Das DB-Profil verwendet pro Basket ein primäres Topic. Zusätzliche
 Ein abstraktes Basistopic liefert Tabellen für konkrete abgeleitete Baskets.
 Bei `CLASS (EXTENDED)` verwendet ein verengtes `TEXT`-Attribut die
 SQL-Spalte der Basisdeklaration. Der Export verwendet im XTF 2.4 ihren
-Namensraum.
+Namensraum. Beim Basismodellexport übernimmt das Basisattribut den
+Textwert aus dem wirksamen Attribut des abgeleiteten Modells.
 In `newClass`-Klassenhierarchien innerhalb desselben Topics verwenden
 verengte Ganzzahlbereiche mit gleichem Speichertyp (`INTEGER` oder `BIGINT`)
 und verengte Festkommaattribute mit gleicher Skala ebenfalls die Spalte

@@ -8,6 +8,8 @@ import guru.interlis.model.ReferenceType;
 import guru.interlis.model.RoleAggregation;
 import guru.interlis.model.SymbolKind;
 import guru.interlis.model.SymbolRef;
+import guru.interlis.model.TextKind;
+import guru.interlis.model.TextType;
 import guru.interlis.model.TypeId;
 import guru.interlis.transfer.AttributeSlot;
 import guru.interlis.transfer.TopicDescriptor;
@@ -143,7 +145,7 @@ final class DbBaseProjection {
             if (extension != null) {
                 var extended = source.slots().stream().filter(slot -> slot.symbol().equals(extension))
                         .map(AttributeSlot.class::cast).findFirst().orElseThrow();
-                projectEnum(extended, attribute, object).ifPresent(value -> values.put(field.symbol(), value));
+                projectExtendedAttribute(extended, attribute, object).ifPresent(value -> values.put(field.symbol(), value));
                 continue;
             }
             var value = object.value(field.symbol());
@@ -205,6 +207,17 @@ final class DbBaseProjection {
         }
         if (value instanceof Reference reference) return reference;
         throw DbMapping.unsupported("base-model export of role " + association.role().name().declared());
+    }
+
+    private Optional<TransferValue> projectExtendedAttribute(AttributeSlot source, AttributeSlot target, TransferObject object) {
+        var plan = mapping.plan();
+        var sourceType = plan.type(source.effectiveType()).known().orElseThrow();
+        var targetType = plan.type(target.effectiveType()).known().orElseThrow();
+        if (sourceType instanceof TextType sourceText && sourceText.textKind() == TextKind.TEXT
+                && targetType instanceof TextType targetText && targetText.textKind() == TextKind.TEXT) {
+            return object.value(source.symbol());
+        }
+        return projectEnum(source, target, object);
     }
 
     private Optional<TransferValue> projectEnum(AttributeSlot source, AttributeSlot target, TransferObject object) {

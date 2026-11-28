@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-final class TopicEnumStorageTest {
+final class TopicRefinementStorageTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
     @TempDir Path work;
 
@@ -29,8 +29,8 @@ final class TopicEnumStorageTest {
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
     @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
     void updatesExtendedCodeInBaseColumn(int version, Backend backend) throws Exception {
-        var fixture = new TopicEnumFixtures(work, version);
-        var db = POSTGIS.target(work.resolve("topic-enum.gpkg"), backend);
+        var fixture = new TopicRefinementFixtures(work, version);
+        var db = POSTGIS.target(work.resolve("topic-refinement.gpkg"), backend);
         assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());
         assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend"));
         var row = "SELECT t_id || ':' || t_basket FROM " + db.table("station") + " WHERE t_ili_tid='one'";
@@ -51,7 +51,7 @@ final class TopicEnumStorageTest {
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
     @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
     void projectsBaseLeavesAndPreservesExportForUnmappableCode(int version, Backend backend) throws Exception {
-        var fixture = new TopicEnumFixtures(work, version);
+        var fixture = new TopicRefinementFixtures(work, version);
         var db = POSTGIS.target(work.resolve("compatible-enum.gpkg"), backend);
         assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());
         assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend"));
