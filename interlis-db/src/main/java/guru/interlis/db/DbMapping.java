@@ -1209,17 +1209,23 @@ final class DbMapping {
         var base = baseAttribute(plan, slot.attribute());
         var owner = plan.object(new SymbolRef(plan.snapshotId(), base.header().owner().orElseThrow())).orElseThrow();
         if (base.transientAttribute() || owner.topic().equals(object.topic()) || !localTopic(plan, object, owner)) return false;
+        var kind = DbStructureShape.type(plan, slot).kind();
         return owner.slots().stream().filter(AttributeSlot.class::isInstance).map(AttributeSlot.class::cast)
-                .filter(attribute -> attribute.attribute().id().equals(base.id()))
+                .filter(attribute -> attribute.attribute().id().equals(base.id())
+                        && DbStructureShape.type(plan, attribute).kind() == kind)
                 .map(attribute -> refinedStructure(plan, attribute)).flatMap(Optional::stream)
                 .anyMatch(original -> isAssignableTo(plan, refined.symbol(), original.symbol()));
     }
 
     static Optional<ObjectDescriptor> refinedStructure(TransferPlan plan, AttributeSlot slot) {
-        if (slot.cardinality().lower().signum() != 0 || !CardinalityUpper.finite(1).equals(slot.cardinality().upper())) {
+        var type = DbStructureShape.type(plan, slot);
+        if (type instanceof CollectionType collection && collection.collectionKind() == CollectionKind.LIST) {
+            type = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
+        } else if (slot.cardinality().lower().signum() != 0
+                || !CardinalityUpper.finite(1).equals(slot.cardinality().upper())) {
             return Optional.empty();
         }
-        return DbStructureShape.target(plan, DbStructureShape.type(plan, slot)).filter(type -> flatScalarStructure(plan, type));
+        return DbStructureShape.target(plan, type).filter(target -> flatScalarStructure(plan, target));
     }
 
     private static boolean flatScalarStructure(TransferPlan plan, ObjectDescriptor object) {

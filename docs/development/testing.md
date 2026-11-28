@@ -637,7 +637,12 @@ Basisschema. Der Mischlauf prüft für einen verfeinerten optionalen
 Strukturwert auch Rückverweis, gemeinsames `T_Id` und `T_Basket` sowie den
 Strukturtyp im normalen und im projizierten Export. Der eigene Test prüft
 die unveränderte Zieldatei bei einem Code ohne Basiswert und bei einer
-Strukturzeile ausserhalb des verfeinerten Typzweigs.
+Strukturzeile ausserhalb des verfeinerten Typzweigs. Bei einer verfeinerten
+Liste prüft der Mischlauf Positionen und Duplikate im Basisschema. Der
+eigene Test prüft das Kürzen und Umsortieren der Liste mit stabiler
+Eltern-ID und den Rollback bei einem späteren Objekt mit falschem Strukturtyp.
+Ein weiterer DB-Fall prüft, dass der Export auf ein Zwischenmodell dessen
+geerbten Strukturtyp für Einzelwert und Liste erhält.
 
 `--tests '*DatasetMutationInteropTest'` prüft in beiden Schematypen den
 Werkzeugwechsel über `update`, `replace` und `delete`. SQL und XTF belegen

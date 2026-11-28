@@ -8,14 +8,17 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 
 import static guru.interlis.db.DbTestSupport.assertCliFailure;
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
+import static guru.interlis.db.DbTestSupport.catalogKeys;
 import static guru.interlis.db.DbTestSupport.scalar;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class TopicRefinementStorageTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
@@ -90,5 +93,82 @@ final class TopicRefinementStorageTest {
         assertCliFailure(db, "export", fixture.derived, "input", output, "Unexpected structure type entry",
                 "--export-model", fixture.base);
         assertArrayEquals(published, Files.readAllBytes(output));
+    }
+
+    @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
+    @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
+    void reordersRefinedListAndRollsBackLateTypeError(int version, Backend backend) throws Exception {
+        var fixture = new TopicRefinementFixtures(work, version);
+        var db = POSTGIS.target(work.resolve("refined-list.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, fixture.derived, fixture.derivedSource, "--model-file", fixture.baseSource.toString());
+        assertCliSuccess(db, "import", fixture.derived, "input", fixture.delivery("source", "open.weekend", 0));
+
+        String owner = "SELECT t_id || ':' || t_basket FROM " + db.table("station") + " WHERE t_ili_tid='one'";
+        String ids = "SELECT CAST(t_id AS TEXT) FROM " + db.table("entry");
+        try (var sql = db.connect()) {
+            String ownerId = scalar(sql, owner);
+            assertNotNull(ownerId);
+            var original = catalogKeys(sql, ids);
+            fixture.assertStored(db, sql, "open.weekend", 0);
+
+            var reordered = fixture.delivery("reordered", "open.daily", 7, fixture.structures.updatedFields(), "");
+            assertCliSuccess(db, "update", fixture.derived, "input", reordered);
+            var updated = catalogKeys(sql, ids);
+            assertTrue(Collections.disjoint(original, updated));
+            assertEquals(ownerId, scalar(sql, owner));
+            fixture.assertStored(db, sql, "open.daily", 7, true);
+
+            var invalid = fixture.delivery("invalid", "open.weekend", 9, fixture.structures.fields(),
+                    fixture.structures.invalidHistory());
+            String diagnostic = version == 23
+                    ? "Unexpected concrete XTF structure " + fixture.base + ".Core.Entry"
+                    : "Cannot encode structure type entry at " + fixture.derived + ".Region.LocalStation.History";
+            assertCliFailure(db, "update", fixture.derived, "input", invalid, diagnostic);
+            assertEquals(ownerId, scalar(sql, owner));
+            assertEquals(updated, catalogKeys(sql, ids));
+            fixture.assertStored(db, sql, "open.daily", 7, true);
+        }
+
+        var output = work.resolve("updated.xtf");
+        assertCliSuccess(db, "export", fixture.derived, "input", output);
+        fixture.assertValues(output, "open.daily", 7, true);
+    }
+
+    @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
+    @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
+    void projectsToIntermediateModelWithInheritedStructureRefinement(int version, Backend backend) throws Exception {
+        var fixture = new TopicRefinementFixtures(work, version);
+        String leaf = "RefinementLeaf" + version;
+        var leafSource = Files.writeString(work.resolve(leaf + ".ili"), """
+                INTERLIS 2.%d;
+                MODEL %s AT "https://example.org/enum" VERSION "1" =
+                  IMPORTS %s;
+                  TOPIC Valley EXTENDS %s.Region =
+                    CLASS LeafStation EXTENDS %s.Region.LocalStation = END LeafStation;
+                  END Valley;
+                END %s.
+                """.formatted(version % 10, leaf, fixture.derived, fixture.derived, fixture.derived, leaf));
+        var db = POSTGIS.target(work.resolve("intermediate.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, leaf, leafSource, "--model-file", fixture.derivedSource.toString(),
+                "--model-file", fixture.baseSource.toString());
+
+        String xtf = Files.readString(fixture.delivery("source", "open.weekend", 0));
+        if (version == 23) {
+            xtf = xtf.replace("NAME=\"" + fixture.derived + "\"", "NAME=\"" + leaf + "\"")
+                    .replace(fixture.derived + ".Region.LocalStation", leaf + ".Valley.LeafStation")
+                    .replace(fixture.derived + ".Region BID", leaf + ".Valley BID")
+                    .replace("</" + fixture.derived + ".Region>", "</" + leaf + ".Valley>");
+        } else {
+            xtf = xtf.replace("xmlns:d=", "xmlns:l=\"http://www.interlis.ch/xtf/2.4/" + leaf + "\" xmlns:d=")
+                    .replace("<i:model>" + fixture.derived + "</i:model>", "<i:model>" + leaf + "</i:model>")
+                    .replace("d:LocalStation", "l:LeafStation")
+                    .replace("<d:Region ", "<l:Valley ")
+                    .replace("</d:Region>", "</l:Valley>");
+        }
+        var input = Files.writeString(work.resolve("leaf.xtf"), xtf);
+        assertCliSuccess(db, "import", leaf, "input", input);
+        var output = work.resolve("intermediate.xtf");
+        assertCliSuccess(db, "export", leaf, "input", output, "--export-model", fixture.derived);
+        fixture.assertValues(output, "open.weekend", 0);
     }
 }

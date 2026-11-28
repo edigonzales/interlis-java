@@ -1,7 +1,10 @@
 package guru.interlis.db;
 
 import java.sql.Connection;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.w3c.dom.Element;
 
@@ -17,6 +20,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class TopicStructureRefinementFixtures {
+    private record Entry(String note, String origin) { }
+
+    private static final Entry FIRST = new Entry("zulu", "canal");
+    private static final Entry SECOND = new Entry("alpha", "ridge");
+    private static final List<Entry> ORIGINAL_HISTORY = List.of(FIRST, SECOND, new Entry("zulu", "spillway"));
+    private static final List<Entry> UPDATED_HISTORY = List.of(SECOND, FIRST);
+
     private final int version;
     private final String base;
     private final String derived;
@@ -36,39 +46,83 @@ final class TopicStructureRefinementFixtures {
     }
 
     String baseAttributes() {
-        return "Detail : Entry;";
+        return "Detail : Entry; History : LIST {0..*} OF Entry;";
     }
 
     String derivedAttributes() {
-        return "Detail (EXTENDED) : ExtraEntry;";
+        return "Detail (EXTENDED) : ExtraEntry; History (EXTENDED) : LIST {0..*} OF ExtraEntry;";
     }
 
-    String details() {
-        return detail(entry("single", "field office"));
+    String fields() {
+        return fields(false);
     }
 
-    private String entry(String note, String origin) {
+    String updatedFields() {
+        return fields(true);
+    }
+
+    private String fields(boolean changed) {
+        var detail = detailValue(changed);
+        var history = historyValues(changed);
+        return field("Detail", entry(detail)) + field("History",
+                history.stream().map(this::entry).collect(Collectors.joining()));
+    }
+
+    String invalidHistory() {
+        return field("History", entry(FIRST) + baseEntry());
+    }
+
+    private String baseEntry() {
+        return version == 23 ? "<" + base + ".Core.Entry><Note>wrong type</Note></" + base + ".Core.Entry>"
+                : "<b:Entry><b:Note>wrong type</b:Note></b:Entry>";
+    }
+
+    private static Entry detailValue(boolean changed) {
+        return changed ? new Entry("changed", "regional office") : new Entry("single", "field office");
+    }
+
+    private static List<Entry> historyValues(boolean changed) {
+        return changed ? UPDATED_HISTORY : ORIGINAL_HISTORY;
+    }
+
+    private String entry(Entry value) {
         if (version == 23) {
             return "<%1$s.Region.ExtraEntry><Note>%2$s</Note><Origin>%3$s</Origin></%1$s.Region.ExtraEntry>"
-                    .formatted(derived, note, origin);
+                    .formatted(derived, value.note(), value.origin());
         }
-        return "<d:ExtraEntry><b:Note>%s</b:Note><d:Origin>%s</d:Origin></d:ExtraEntry>".formatted(note, origin);
+        return "<d:ExtraEntry><b:Note>%s</b:Note><d:Origin>%s</d:Origin></d:ExtraEntry>"
+                .formatted(value.note(), value.origin());
     }
 
-    private String detail(String value) {
-        return version == 23 ? "<Detail>" + value + "</Detail>" : "<b:Detail>" + value + "</b:Detail>";
+    private String field(String name, String value) {
+        String tag = version == 23 ? name : "b:" + name;
+        return "<" + tag + ">" + value + "</" + tag + ">";
     }
 
-    void assertValues(Element object, boolean projected) {
+    void assertValues(Element object, boolean projected, boolean changed) {
         var detail = child(object, "Detail");
+        var history = children(object).stream().filter(element -> element.getLocalName().equals("History")).toList();
         if (!id(object, version, "tid").equals("one")) {
             assertNull(detail);
+            assertEquals(List.of(), history);
             return;
         }
         assertNotNull(detail);
-        if (version == 24) assertName(detail, version, base + ".Detail");
+        if (version == 24) {
+            assertName(detail, version, base + ".Detail");
+            for (var wrapper : history) assertName(wrapper, version, base + ".History");
+        }
         assertEquals(1, children(detail).size());
-        assertEntry(children(detail).getFirst(), projected, "single", "field office");
+        var expectedDetail = detailValue(changed);
+        assertEntry(children(detail).getFirst(), projected, expectedDetail.note(), expectedDetail.origin());
+
+        var actualHistory = history.stream().flatMap(wrapper -> children(wrapper).stream()).toList();
+        var expectedHistory = historyValues(changed);
+        assertEquals(expectedHistory.size(), actualHistory.size());
+        for (int index = 0; index < expectedHistory.size(); index++) {
+            var expected = expectedHistory.get(index);
+            assertEntry(actualHistory.get(index), projected, expected.note(), expected.origin());
+        }
     }
 
     private void assertEntry(Element entry, boolean projected, String note, String origin) {
@@ -88,34 +142,48 @@ final class TopicStructureRefinementFixtures {
     }
 
     void assertMapping(DbTestSupport.Target db, Connection sql) throws Exception {
-        assertEquals(Set.of(base + ".Core.Station.Detail:entry:station_detail:station"), catalogKeys(sql,
+        assertEquals(Set.of(base + ".Core.Station.Detail:entry:station_detail:station",
+                base + ".Core.Station.History:entry:station_history:station"), catalogKeys(sql,
                 "SELECT iliname || ':' || LOWER(colowner) || ':' || LOWER(sqlname) || ':' || LOWER(target) FROM "
-                        + db.table("t_ili2db_attrname") + " WHERE iliname LIKE '%.Detail'"));
-        assertEquals("YES", scalar(sql, db.postgis() ? """
-                SELECT is_nullable FROM information_schema.columns
-                WHERE table_schema = '%s' AND table_name = 'entry' AND column_name = 'station_detail'
+                        + db.table("t_ili2db_attrname") + " WHERE iliname LIKE '%.Detail' OR iliname LIKE '%.History'"));
+        var nullable = db.postgis() ? """
+                SELECT column_name || ':' || is_nullable FROM information_schema.columns
+                WHERE table_schema = '%s' AND table_name = 'entry' AND column_name IN ('station_detail', 'station_history')
                 """.formatted(db.schema()) : """
-                SELECT CASE "notnull" WHEN 0 THEN 'YES' ELSE 'NO' END
-                FROM pragma_table_info('entry') WHERE LOWER(name) = 'station_detail'
-                """));
+                SELECT LOWER(name) || ':' || CASE "notnull" WHEN 0 THEN 'YES' ELSE 'NO' END
+                FROM pragma_table_info('entry') WHERE LOWER(name) IN ('station_detail', 'station_history')
+                """;
+        assertEquals(Set.of("station_detail:YES", "station_history:YES"), catalogKeys(sql, nullable));
     }
 
-    void assertStored(DbTestSupport.Target db, Connection sql, boolean projected) throws Exception {
-        String entry = db.table("entry");
-        String station = db.table("station");
-        String extra = db.table("extraentry");
-        assertEquals("1", scalar(sql, "SELECT COUNT(*) FROM " + entry));
-        String detail = " FROM " + entry + " e JOIN " + station
-                + " s ON s.t_id=e.station_detail AND s.t_basket=e.t_basket";
-        if (projected) {
-            assertEquals(Set.of("one:0:single"), catalogKeys(sql,
-                    "SELECT s.t_ili_tid || ':' || e.t_seq || ':' || e.note" + detail + " WHERE e.t_ili_tid IS NULL"));
-        } else {
-            assertEquals("1", scalar(sql, "SELECT COUNT(*) FROM " + extra));
-            assertEquals(Set.of("one:0:single:extraentry:field office"), catalogKeys(sql,
-                    "SELECT s.t_ili_tid || ':' || e.t_seq || ':' || e.note || ':' || e.t_type || ':' || x.origin" + detail
-                            + " JOIN " + extra + " x ON x.t_id=e.t_id AND x.t_basket=e.t_basket WHERE e.t_ili_tid IS NULL"));
+    void assertStored(DbTestSupport.Target db, Connection sql, boolean projected, boolean changed) throws Exception {
+        var detail = List.of(detailValue(changed));
+        var history = historyValues(changed);
+        String count = Integer.toString(detail.size() + history.size());
+        assertEquals(count, scalar(sql, "SELECT COUNT(*) FROM " + db.table("entry")));
+        if (!projected) assertEquals(count, scalar(sql, "SELECT COUNT(*) FROM " + db.table("extraentry")));
+
+        assertRows(db, sql, "station_detail", detail, projected);
+        assertRows(db, sql, "station_history", history, projected);
+    }
+
+    private static void assertRows(DbTestSupport.Target db, Connection sql, String owner, List<Entry> items,
+                                   boolean projected) throws Exception {
+        String columns = "s.t_ili_tid || ':' || e.t_seq || ':' || e.note";
+        String tables = " FROM " + db.table("entry") + " e JOIN " + db.table("station")
+                + " s ON s.t_id=e." + owner + " AND s.t_basket=e.t_basket";
+        if (!projected) {
+            columns += " || ':' || e.t_type || ':' || x.origin";
+            tables += " JOIN " + db.table("extraentry") + " x ON x.t_id=e.t_id AND x.t_basket=e.t_basket";
         }
+        var expected = new HashSet<String>();
+        for (int sequence = 0; sequence < items.size(); sequence++) {
+            var item = items.get(sequence);
+            var value = "one:" + sequence + ":" + item.note();
+            if (!projected) value += ":extraentry:" + item.origin();
+            expected.add(value);
+        }
+        assertEquals(expected, catalogKeys(sql, "SELECT " + columns + tables + " WHERE e.t_ili_tid IS NULL"));
     }
 
     void makeStoredTypeInvalid(DbTestSupport.Target db, Connection sql) throws Exception {

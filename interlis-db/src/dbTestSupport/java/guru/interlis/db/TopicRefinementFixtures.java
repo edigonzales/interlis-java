@@ -66,6 +66,10 @@ final class TopicRefinementFixtures {
     }
 
     Path delivery(String name, String openValue, int size) throws Exception {
+        return delivery(name, openValue, size, structures.fields(), "");
+    }
+
+    Path delivery(String name, String openValue, int size, String firstStructures, String lastStructures) throws Exception {
         String contents = version == 23 ? """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
@@ -75,32 +79,37 @@ final class TopicRefinementFixtures {
                   <DATASECTION><%1$s.Region BID="region">
                     <%1$s.Region.LocalStation TID="one"><State>%2$s</State><Label>Nord</Label><Size>%3$d</Size>%4$s</%1$s.Region.LocalStation>
                     <%1$s.Region.LocalStation TID="two"><State>closed</State><Label>Süd</Label><Size>10</Size></%1$s.Region.LocalStation>
-                    <%1$s.Region.LocalStation TID="three"/>
+                    <%1$s.Region.LocalStation TID="three">%5$s</%1$s.Region.LocalStation>
                   </%1$s.Region></DATASECTION>
                 </TRANSFER>
-                """.formatted(derived, openValue, size, structures.details()) : """
+                """.formatted(derived, openValue, size, firstStructures, lastStructures) : """
                 <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
                       xmlns:d="http://www.interlis.ch/xtf/2.4/%1$s" xmlns:b="http://www.interlis.ch/xtf/2.4/%2$s">
                   <i:headersection><i:models><i:model>%1$s</i:model></i:models><i:sender>test</i:sender></i:headersection>
                   <i:datasection><d:Region i:bid="region">
                     <d:LocalStation i:tid="one"><b:State>%3$s</b:State><b:Label>Nord</b:Label><b:Size>%4$d</b:Size>%5$s</d:LocalStation>
                     <d:LocalStation i:tid="two"><b:State>closed</b:State><b:Label>Süd</b:Label><b:Size>10</b:Size></d:LocalStation>
-                    <d:LocalStation i:tid="three"/>
+                    <d:LocalStation i:tid="three">%6$s</d:LocalStation>
                   </d:Region></i:datasection>
                 </i:transfer>
-                """.formatted(derived, base, openValue, size, structures.details());
+                """.formatted(derived, base, openValue, size, firstStructures, lastStructures);
         return Files.writeString(work.resolve(name + ".xtf"), contents);
     }
 
     void assertValues(Path file, String openValue, int size) throws Exception {
-        assertValues(file, derived, derived + ".Region", derived + ".Region.LocalStation", openValue, size);
+        assertValues(file, openValue, size, false);
+    }
+
+    void assertValues(Path file, String openValue, int size, boolean changed) throws Exception {
+        assertValues(file, derived, derived + ".Region", derived + ".Region.LocalStation", openValue, size, changed);
     }
 
     void assertProjected(Path file) throws Exception {
-        assertValues(file, base, base + ".Core", base + ".Core.Station", "open", 0);
+        assertValues(file, base, base + ".Core", base + ".Core.Station", "open", 0, false);
     }
 
-    private void assertValues(Path file, String model, String topic, String type, String openValue, int firstSize) throws Exception {
+    private void assertValues(Path file, String model, String topic, String type, String openValue, int firstSize,
+                              boolean changed) throws Exception {
         var data = readDataSection(file, version);
         assertEquals(List.of(model), headerModels(data, version));
         var objects = children(basket(data, version, topic, "region"));
@@ -125,19 +134,23 @@ final class TopicRefinementFixtures {
                 assertEquals(Integer.toString(tid.equals("one") ? firstSize : 10), size.getTextContent());
                 assertEquals(tid.equals("one") ? openValue : "closed", state.getTextContent());
             }
-            structures.assertValues(object, model.equals(base));
+            structures.assertValues(object, model.equals(base), changed);
         }
         assertEquals(Set.of("one", "two", "three"), Set.copyOf(objects.stream()
                 .map(object -> id(object, version, "tid")).toList()));
     }
 
     void assertStored(DbTestSupport.Target db, Connection sql, String value, int size) throws Exception {
+        assertStored(db, sql, value, size, false);
+    }
+
+    void assertStored(DbTestSupport.Target db, Connection sql, String value, int size, boolean changed) throws Exception {
         assertEquals(Set.of("one:" + value + ":Nord:" + size, "two:closed:Süd:10", "three:NULL:NULL:NULL"), catalogKeys(sql, """
                 SELECT s.t_ili_tid || ':' || COALESCE(s.astate, 'NULL') || ':' || COALESCE(s.label, 'NULL')
                        || ':' || COALESCE(CAST(s.asize AS TEXT), 'NULL')
                 FROM %s s JOIN %s l ON l.t_id=s.t_id AND l.t_basket=s.t_basket
                 """.formatted(db.table("station"), db.table("localstation"))));
-        structures.assertStored(db, sql, false);
+        structures.assertStored(db, sql, false, changed);
     }
 
     void assertMapping(DbTestSupport.Target db, Connection sql) throws Exception {
@@ -164,7 +177,7 @@ final class TopicRefinementFixtures {
                            || ':' || COALESCE(CAST(asize AS TEXT), 'NULL')
                     FROM %s
                     """.formatted(db.table("station"))));
-            structures.assertStored(db, sql, true);
+            structures.assertStored(db, sql, true, false);
         }
     }
 }

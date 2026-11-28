@@ -1,6 +1,7 @@
 package guru.interlis.db;
 
 import guru.interlis.execution.CancellationToken;
+import guru.interlis.model.CollectionKind;
 import guru.interlis.model.EnumerationType;
 import guru.interlis.model.EnumerationValue;
 import guru.interlis.model.OidRule;
@@ -20,6 +21,7 @@ import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferValue;
 import guru.interlis.transfer.TransferValue.Enumeration;
 import guru.interlis.transfer.TransferValue.Reference;
+import guru.interlis.transfer.TransferValue.Repeated;
 import guru.interlis.transfer.TransferValue.Structured;
 
 import java.util.ArrayList;
@@ -154,11 +156,12 @@ final class DbBaseProjection {
             switch (type.kind()) {
                 case TEXT, BOOLEAN, NUMERIC, ENUMERATION, FORMATTED, OID, BLACKBOX, COORDINATE, GEOMETRY -> { }
                 case STRUCTURE_VALUE, COLLECTION -> {
-                    var composition = mapping.compositionsForObject(target.symbol()).stream()
-                            .filter(binding -> binding.slot().symbol().equals(field.symbol()))
-                            .filter(binding -> outputModels.contains(plan.object(binding.child()).orElseThrow().model()))
-                            .findFirst();
-                    if (composition.isEmpty()) throw DbMapping.unsupported("base-model export of " + field.name().declared());
+                    var owner = target.symbol();
+                    boolean mapped = mapping.compositionsForObject(owner).stream()
+                            .map(binding -> mapping.compositionValue(binding, owner))
+                            .anyMatch(binding -> binding.slot().symbol().equals(field.symbol())
+                                    && outputModels.contains(plan.object(binding.child()).orElseThrow().model()));
+                    if (!mapped) throw DbMapping.unsupported("base-model export of " + field.name().declared());
                     value.ifPresent(structure -> checkStructure(structure, attribute, attribute.name().declared().toString(), object));
                 }
                 default -> throw DbMapping.unsupported("base-model export of " + field.name().declared());
@@ -224,9 +227,17 @@ final class DbBaseProjection {
         }
         var structure = DbMapping.refinedStructure(plan, target);
         if (structure.isPresent()) {
-            return object.value(source.symbol()).map(value -> projectStructure(value, structure.orElseThrow(), target));
+            return object.value(source.symbol()).map(value -> projectStructureValue(value, structure.orElseThrow(), target));
         }
         return projectEnum(source, target, object);
+    }
+
+    private TransferValue projectStructureValue(TransferValue value, ObjectDescriptor target, AttributeSlot field) {
+        if (value instanceof Repeated elements && elements.kind() == CollectionKind.LIST) {
+            var items = elements.values().stream().<TransferValue>map(part -> projectStructure(part, target, field)).toList();
+            return new Repeated(CollectionKind.LIST, items);
+        }
+        return projectStructure(value, target, field);
     }
 
     private Structured projectStructure(TransferValue value, ObjectDescriptor target, AttributeSlot field) {
