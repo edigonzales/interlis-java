@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns="http://www.interlis.ch/xtf/2.4/StructureCollections24"
+            xmlns:g="http://www.interlis.ch/geometry/1.0"
+            xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS">
+  <i:headersection><i:models><i:model>StructureCollections24</i:model></i:models></i:headersection>
+  <i:datasection>
+    <Data i:bid="survey-basket">
+      <Survey i:tid="survey">
+        <Groups>
+          <PointSet><Label>Repeated points</Label><Points><g:multicoord>
+            <g:coord><g:c1>2600001</g:c1><g:c2>1200002</g:c2></g:coord>
+            <g:coord><g:c1>2600040</g:c1><g:c2>1200040</g:c2></g:coord>
+            <g:coord><g:c1>2600001</g:c1><g:c2>1200002</g:c2></g:coord>
+          </g:multicoord></Points></PointSet>
+          <PointSet><Label>Absent points</Label></PointSet>
+        </Groups>
+        <Elevation><HeightSet><Label>Below datum</Label><Points><g:multicoord>
+          <g:coord><g:c1>2600100</g:c1><g:c2>1200200</g:c2><g:c3>-8.25</g:c3></g:coord>
+          <g:coord><g:c1>2600130</g:c1><g:c2>1200240</g:c2><g:c3>0</g:c3></g:coord>
+        </g:multicoord></Points></HeightSet></Elevation>
+      </Survey>
+    </Data>
+  </i:datasection>
+</i:transfer>

@@ -256,6 +256,8 @@ die stabilen IDs beim Update und das Freigeben belegter Spalten.
 
 `StructurePointStorageTest` prüft XY- und XYZ-Punkte in Einzel- und Listenstrukturen
 und die räumlichen Treffer nach einem Update und nach einem Rollback.
+`StructureMultiPointStorageTest` prüft die Hülle einer Punktsammlung
+nach einem Update und einem späten Rollback.
 `StructureLineStorageTest` prüft die Reihenfolge und räumlichen Treffer nach
 einem Linienupdate und einem Rollback. Es prüft auch den Abbruch vor der
 Schemaerzeugung bei zwei direkten Geometrien in derselben Struktur.
@@ -507,6 +509,9 @@ Werkzeugrichtungen.
 und Kreisbögen in XY und XYZ. `StructureSurfaceInteropTest` prüft Flächen
 mit und ohne Innenring und eine fehlende Geometrie. `StrokeGeometryInteropTest`
 prüft die segmentierte XY-Linie und XY-Fläche in Strukturtabellen.
+`--tests '*StructureCollectionInteropTest'` prüft den Katalog und den
+Werkzeugwechsel für XTF-2.4-Sammlungen in Strukturen. Bei `MULTICOORD`
+prüft er Punktfolge, Duplikat, XYZ-Höhen, SQL-`NULL` und Rückverweise.
 
 <a id="ili2db-json-export-reproduzieren"></a>
 

@@ -1130,6 +1130,8 @@ Eine Struktur ohne Vererbung kann einen XY- oder XYZ-Punkt, eine `POLYLINE`
 oder eine `SURFACE` mit festem CRS enthalten. Bei einem Einzelwert und bei
 `LIST OF` liegt die Geometrie als einzige Geometriespalte direkt in der
 Strukturtabelle neben dem Rückverweis, `T_Basket` und `T_Seq`.
+In XTF 2.4 kann eine solche Spalte `MULTICOORD` in XY oder XYZ als
+`MULTIPOINT` speichern. Alle Punkte des Werts liegen in derselben Spalte.
 Linien und Flächen verwenden `COMPOUNDCURVE` beziehungsweise `CURVEPOLYGON`.
 Mit `--stroke-arcs` speichern XY-Linien und XY-Flächen die segmentierten
 Koordinaten als `LINESTRING` beziehungsweise `POLYGON`. Flächen behalten

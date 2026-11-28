@@ -1626,7 +1626,7 @@ final class DbMapping {
             boolean structureGeometry = object.kind() == SymbolKind.STRUCTURE
                     && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
                     && switch (plan.type(attr.effectiveType()).known().orElseThrow()) {
-                        case CoordinateType coordinate -> !coordinate.multiCoordinate() && storageDimensions(coordinate);
+                        case CoordinateType coordinate -> storageDimensions(coordinate);
                         case GeometryType geometry -> geometry.geometryKind() == GeometryKind.POLYLINE
                                 || geometry.geometryKind() == GeometryKind.SURFACE;
                         default -> false;

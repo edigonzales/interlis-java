@@ -1,0 +1,20 @@
+INTERLIS 2.4;
+MODEL StructureCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  DOMAIN
+    LocalGrid = COORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000;
+    HeightGrid = COORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000, -500.000 .. 9000.000;
+  TOPIC Data =
+    STRUCTURE PointSet =
+      Label : TEXT*30;
+      Points : MULTICOORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000;
+    END PointSet;
+    STRUCTURE HeightSet =
+      Label : TEXT*30;
+      Points : MULTICOORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000, -500.000 .. 9000.000;
+    END HeightSet;
+    CLASS Survey =
+      Groups : LIST OF PointSet;
+      Elevation : HeightSet;
+    END Survey;
+  END Data;
+END StructureCollections24.
