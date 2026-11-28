@@ -8,6 +8,12 @@ MODEL RoleExtension23 AT "https://example.org/interlis/db" VERSION "1" =
     CLASS LocalRouteTicket EXTENDS RoleBase23.Data.RouteTicket = END LocalRouteTicket;
     CLASS LocalPermit EXTENDS RoleBase23.Data.Permit = END LocalPermit;
     CLASS LocalLocation EXTENDS RoleBase23.Data.Location = END LocalLocation;
+    CLASS LocalLinkStation EXTENDS RoleBase23.Data.LinkStation =
+      Detail : TEXT*30;
+    END LocalLinkStation;
+    CLASS LocalLinkLandmark EXTENDS RoleBase23.Data.LinkLandmark = END LocalLinkLandmark;
+    CLASS FieldLinkLandmark EXTENDS RoleBase23.Data.RemoteLinkLandmark = END FieldLinkLandmark;
+    CLASS LocalLinkTicket EXTENDS RoleBase23.Data.LinkTicket = END LocalLinkTicket;
     CLASS FieldArchive EXTENDS RoleBase23.Data.Archive = END FieldArchive;
     CLASS LocalServiceTicket EXTENDS RoleBase23.Data.ServiceTicket = END LocalServiceTicket;
     CLASS LocalStation EXTENDS RoleBase23.Data.Station = END LocalStation;

@@ -637,6 +637,12 @@ entfällt. Bei alternativen Eigentümern prüfen die Mischläufe die Rolle
 an beiden projizierten Klassen. Der eigene DB-Test leert den Verweis
 auf dem zweiten Eigentümer und prüft die ausgelassene Rolle sowie den
 erhaltenen Verweis auf dem ersten Eigentümer.
+Bei anonymen n:m-Links mit einem `OR`-Ende prüft der Mischlauf die
+Endpunktpaare, skalaren Werte und belegten Fremdschlüsselspalten.
+Der kombinierte Reimport enthält Untertypen der zweiten Alternative
+sowohl für die eingebettete Rolle als auch für den n:m-Link.
+`BaseRoleStorageTest` prüft auch den atomaren Abbruch bei einem
+entfallenden Linkende.
 
 `--tests '*TopicRefinementInteropTest'` vergleicht Enum-,
 Text-, Ganzzahl- und Festkommaverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.

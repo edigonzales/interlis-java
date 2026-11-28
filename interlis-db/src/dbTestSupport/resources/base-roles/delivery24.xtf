@@ -29,6 +29,15 @@
       <b:Observation>
         <b:ObservedCourse i:ref="course"/><b:ObservingSurvey i:ref="unassigned" i:order_pos="2"/>
       </b:Observation>
+      <b:AlternativeObservation>
+        <b:Candidate i:ref="link-station"/><b:SourceTicket i:ref="link-ticket"/><b:Note>surveyed</b:Note><b:Rating>8</b:Rating>
+      </b:AlternativeObservation>
+      <b:AlternativeObservation>
+        <b:Candidate i:ref="link-landmark"/><b:SourceTicket i:ref="link-ticket"/>
+      </b:AlternativeObservation>
+      <e:LocalLinkStation i:tid="link-station"><e:Detail>field detail</e:Detail></e:LocalLinkStation>
+      <b:LinkLandmark i:tid="link-landmark"/>
+      <e:LocalLinkTicket i:tid="link-ticket"/>
       <b:Course i:tid="course"/>
       <e:LocalServiceTicket i:tid="ticket-station"><b:Candidate i:ref="station"/></e:LocalServiceTicket>
       <e:LocalServiceTicket i:tid="ticket-landmark"><b:Candidate i:ref="landmark"/></e:LocalServiceTicket>

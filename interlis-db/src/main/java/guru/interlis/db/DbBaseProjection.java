@@ -70,8 +70,7 @@ final class DbBaseProjection {
                 continue;
             }
             var ends = DbMapping.describeRoles(plan, association);
-            if (ends.size() == 2 && ends.stream().allMatch(end -> !end.single() && end.targets().size() == 1
-                    && !end.external()
+            if (ends.size() == 2 && ends.stream().allMatch(end -> !end.single() && !end.external()
                     && end.slot().role().aggregation() == RoleAggregation.NONE)) {
                 links.put(association.symbol(), ends);
             }
@@ -172,7 +171,7 @@ final class DbBaseProjection {
                 if (!(object.value(role.symbol()).orElse(null) instanceof Reference reference)) {
                     throw DbMapping.unsupported("base-model export of link role " + role.name().declared());
                 }
-                references.add(new ProjectedReference(List.of(end.target()), role.name().declared().toString(),
+                references.add(new ProjectedReference(end.targets(), role.name().declared().toString(),
                         "link " + target.name().declared(), reference.target().value()));
                 values.put(role.symbol(), reference);
             }

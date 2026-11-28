@@ -51,13 +51,13 @@ final class BaseRoleStorageTest {
         var fixture = new BaseRoleFixtures(work, version);
         var db = POSTGIS.target(work.resolve("alternative-target.gpkg"), backend);
         fixture.createExtension(db);
-        assertCliSuccess(db, "import", fixture.extension, "roles", fixture.deliveryWithLandmark("LocalLandmark", "work"));
+        assertCliSuccess(db, "import", fixture.extension, "roles", fixture.deliveryWithSubtype("Landmark", "LocalLandmark"));
         var output = work.resolve("base.xtf");
         assertCliSuccess(db, "export", fixture.extension, "roles", output, "--export-model", fixture.base);
-        fixture.assertAlternativeTargetProjection(output, "work");
+        fixture.assertAlternativeProjection(output, "work");
         var published = Files.readAllBytes(output);
 
-        assertCliSuccess(db, "replace", fixture.extension, "roles", fixture.deliveryWithLandmark("FieldLandmark", "work"));
+        assertCliSuccess(db, "replace", fixture.extension, "roles", fixture.deliveryWithSubtype("Landmark", "FieldLandmark"));
         assertCliFailure(db, "export", fixture.extension, "roles", output,
                 "Missing projected target landmark at " + fixture.base
                         + ".Data.TicketLocation.Candidate of object ticket-landmark in basket work",
@@ -79,6 +79,25 @@ final class BaseRoleStorageTest {
         var output = work.resolve("base.xtf");
         assertCliSuccess(db, "export", fixture.extension, "roles", output, "--export-model", fixture.base);
         fixture.assertAlternativeOwnerProjection(output, false);
+    }
+
+    @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
+    @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
+    void rejectsAnAnonymousLinkWhenProjectionDropsItsSecondAlternative(int version, Backend backend) throws Exception {
+        var fixture = new BaseRoleFixtures(work, version);
+        var db = POSTGIS.target(work.resolve("alternative-link.gpkg"), backend);
+        fixture.createExtension(db);
+        assertCliSuccess(db, "import", fixture.extension, "roles", fixture.deliveryWithSubtype("LinkLandmark", "LocalLinkLandmark"));
+        var output = work.resolve("base.xtf");
+        assertCliSuccess(db, "export", fixture.extension, "roles", output, "--export-model", fixture.base);
+        fixture.assertAlternativeProjection(output, "work");
+        var published = Files.readAllBytes(output);
+
+        assertCliSuccess(db, "replace", fixture.extension, "roles", fixture.deliveryWithSubtype("LinkLandmark", "FieldLinkLandmark"));
+        assertCliFailure(db, "export", fixture.extension, "roles", output,
+                "Missing projected target link-landmark at " + fixture.base + ".Data.AlternativeObservation.Candidate of link "
+                        + fixture.base + ".Data.AlternativeObservation in basket work", "--export-model", fixture.base);
+        assertArrayEquals(published, Files.readAllBytes(output));
     }
 
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")

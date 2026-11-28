@@ -473,11 +473,13 @@ Im nullable `newClass`-Profil erhält der Basismodellexport auch lokale,
 ungeordnete 1:n-Rollen ohne eigene Attribute mit zwei Ziel- oder
 Eigentümeralternativen (`OR`). Der ausgegebene Typ muss zu einer der
 Alternativen passen. Bei alternativen Eigentümern erscheint die Rolle am
-jeweiligen projizierten Objekt.
-ili2db 5.5.2 kann einen Untertyp der zweiten Alternative importieren,
-meldet dafür aber beim normalen Export und bei `--exportModels`
-`dangling references`. Den von `interlis-db` auf den Basistyp projizierten
-Verweis kann ili2db ins Basisschema importieren.
+jeweiligen projizierten Objekt. Anonyme, lokale und ungeordnete n:m-Links
+mit einem `OR`-Ende behalten beide Verweise und ihre skalaren Attribute.
+ili2db 5.5.2 kann einen Untertyp der zweiten Alternative importieren. Bei
+eingebetteten Rollen und n:m-Links mit einem solchen Ziel meldet ili2db
+beim normalen Export und bei `--exportModels` `dangling references`.
+Den von `interlis-db` auf den Basistyp projizierten Verweis kann ili2db
+ins Basisschema importieren.
 
 Eingebettete, ungeordnete `EXTERNAL`-Rollen ohne eigene Attribute können
 auf ein eindeutiges Ziel in einem unverändert übertragbaren Topic

@@ -30,6 +30,18 @@ MODEL RoleBase24 AT "https://example.org/interlis/db" VERSION "1" =
       Follows -- {0..1} Course;
       Stages (ORDERED) -- {0..*} Survey;
     END Route;
+    CLASS LinkMarker (ABSTRACT) = END LinkMarker;
+    CLASS LinkStation EXTENDS LinkMarker = END LinkStation;
+    CLASS LinkLandmark = END LinkLandmark;
+    CLASS RemoteLinkLandmark (ABSTRACT) EXTENDS LinkLandmark = END RemoteLinkLandmark;
+    CLASS FixedRemoteLinkLandmark EXTENDS RemoteLinkLandmark = END FixedRemoteLinkLandmark;
+    CLASS LinkTicket = END LinkTicket;
+    ASSOCIATION AlternativeObservation =
+      Candidate -- {0..*} LinkMarker OR LinkLandmark;
+      SourceTicket -- {0..*} LinkTicket;
+      Note : TEXT*30;
+      Rating : 0 .. 99;
+    END AlternativeObservation;
     ASSOCIATION Observation =
       ObservedCourse (ORDERED) -- {0..*} Course;
       ObservingSurvey (ORDERED) -- {0..*} Survey;

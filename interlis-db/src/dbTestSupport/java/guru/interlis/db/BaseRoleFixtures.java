@@ -60,15 +60,26 @@ final class BaseRoleFixtures {
         return Files.writeString(work.resolve("field-archive.xtf"), Files.readString(delivery).replace(main, field));
     }
 
-    Path deliveryWithLandmark(String type, String bid) throws Exception {
-        String landmark = version == 23 ? base + ".Data.Landmark" : "b:Landmark";
-        String subtype = version == 23 ? extension + ".Work." + type : "e:" + type;
-        return Files.writeString(work.resolve(type + ".xtf"), Files.readString(delivery)
-                .replace(landmark, subtype).replace("\"work\"", "\"" + bid + "\""));
+    Path deliveryWithSubtype(String baseType, String subtype) throws Exception {
+        return Files.writeString(work.resolve(subtype + ".xtf"), replaceClass(Files.readString(delivery), baseType, subtype));
     }
 
-    void assertAlternativeTargetProjection(Path output, String bid) throws Exception {
-        assertAlternativeTargets(basket(readDataSection(output, version), version, base + ".Data", bid));
+    Path deliveryWithDerivedLandmarks() throws Exception {
+        String input = replaceClass(Files.readString(delivery), "Landmark", "LocalLandmark");
+        input = replaceClass(input, "LinkLandmark", "LocalLinkLandmark");
+        return Files.writeString(work.resolve("subtypes.xtf"), input.replace("\"work\"", "\"subtypes\""));
+    }
+
+    private String replaceClass(String input, String baseType, String subtype) {
+        String baseTag = version == 23 ? base + ".Data." + baseType : "b:" + baseType;
+        String subtypeTag = version == 23 ? extension + ".Work." + subtype : "e:" + subtype;
+        return input.replace(baseTag, subtypeTag);
+    }
+
+    void assertAlternativeProjection(Path output, String bid) throws Exception {
+        var projected = basket(readDataSection(output, version), version, base + ".Data", bid);
+        assertAlternativeTargets(projected);
+        assertAlternativeLinks(projected);
     }
 
     private void assertAlternativeTargets(Element projected) {
@@ -90,6 +101,30 @@ final class BaseRoleFixtures {
         if (permitSitePresent) assertLocalReference(permit, "Site", version, "public-site");
         else assertNull(child(permit, "Site"));
         assertNull(child(object(projected, "Permit", "permit-empty"), "Site"));
+    }
+
+    private void assertAlternativeLinks(Element projected) {
+        var station = object(projected, "LinkStation", "link-station");
+        assertNull(child(station, "Detail"));
+        object(projected, "LinkLandmark", "link-landmark");
+        object(projected, "LinkTicket", "link-ticket");
+        String linkType = base + ".Data.AlternativeObservation";
+        String linkTag = version == 23 ? linkType : "AlternativeObservation";
+        var links = children(projected).stream().filter(element -> linkTag.equals(element.getLocalName()))
+                .collect(Collectors.toMap(element -> id(child(element, "Candidate"), version, "ref"), Function.identity()));
+        assertEquals(Set.of("link-station", "link-landmark"), links.keySet());
+        links.forEach((target, link) -> {
+            assertName(link, version, linkType);
+            assertEquals("", id(link, version, "tid"));
+            assertLocalReference(link, "Candidate", version, target);
+            assertLocalReference(link, "SourceTicket", version, "link-ticket");
+        });
+        var stationLink = links.get("link-station");
+        assertEquals("surveyed", child(stationLink, "Note").getTextContent());
+        assertEquals("8", child(stationLink, "Rating").getTextContent());
+        var landmarkLink = links.get("link-landmark");
+        assertNull(child(landmarkLink, "Note"));
+        assertNull(child(landmarkLink, "Rating"));
     }
 
     void assertProjection(Path output, boolean positions) throws Exception {
@@ -131,6 +166,7 @@ final class BaseRoleFixtures {
         assertPosition(links.get("unassigned"), "ObservingSurvey", version, "unassigned", positions ? "2" : "");
         assertAlternativeTargets(projected);
         assertAlternativeOwners(projected, true);
+        assertAlternativeLinks(projected);
     }
 
     private Element object(Element basket, String type, String tid) {
@@ -188,6 +224,22 @@ final class BaseRoleFixtures {
                             + " p JOIN " + location + " l ON p.site=l.t_id AND p.t_basket=l.t_basket"));
             assertEquals(Set.of("permit-empty"),
                     catalogKeys(sql, "SELECT t_ili_tid FROM " + db.table("permit") + " WHERE site IS NULL"));
+        }
+    }
+
+    void assertStoredAlternativeLinks(Target db, String bid) throws Exception {
+        try (var sql = db.connect()) {
+            assertEquals(Set.of("link-ticket:link-station::surveyed:8", "link-ticket::link-landmark:<null>:<null>"),
+                    catalogKeys(sql, "SELECT t.t_ili_tid || ':' || coalesce(m.t_ili_tid,'') || ':'"
+                            + " || coalesce(l.t_ili_tid,'') || ':' || coalesce(a.note,'<null>')"
+                            + " || ':' || coalesce(cast(a.rating AS text),'<null>') FROM " + db.table("alternativeobservation")
+                            + " a JOIN " + db.table("t_ili2db_basket") + " b ON a.t_basket=b.t_id"
+                            + " JOIN " + db.table("linkticket") + " t ON a.sourceticket=t.t_id AND a.t_basket=t.t_basket"
+                            + " LEFT JOIN " + db.table("linkmarker") + " m ON a.candidate_linkmarker=m.t_id AND a.t_basket=m.t_basket"
+                            + " LEFT JOIN " + db.table("linklandmark") + " l ON a.candidate_linklandmark=l.t_id AND a.t_basket=l.t_basket"
+                            + " WHERE b.t_ili_tid='" + bid + "'"
+                            + " AND (a.candidate_linkmarker IS NULL OR m.t_id IS NOT NULL)"
+                            + " AND (a.candidate_linklandmark IS NULL OR l.t_id IS NOT NULL)"));
         }
     }
 

@@ -29,6 +29,15 @@
       <RoleBase23.Data.Observation>
         <ObservedCourse REF="course"/><ObservingSurvey REF="unassigned" ORDER_POS="2"/>
       </RoleBase23.Data.Observation>
+      <RoleBase23.Data.AlternativeObservation>
+        <Candidate REF="link-station"/><SourceTicket REF="link-ticket"/><Note>surveyed</Note><Rating>8</Rating>
+      </RoleBase23.Data.AlternativeObservation>
+      <RoleBase23.Data.AlternativeObservation>
+        <Candidate REF="link-landmark"/><SourceTicket REF="link-ticket"/>
+      </RoleBase23.Data.AlternativeObservation>
+      <RoleExtension23.Work.LocalLinkStation TID="link-station"><Detail>field detail</Detail></RoleExtension23.Work.LocalLinkStation>
+      <RoleBase23.Data.LinkLandmark TID="link-landmark"/>
+      <RoleExtension23.Work.LocalLinkTicket TID="link-ticket"/>
       <RoleBase23.Data.Course TID="course"/>
       <RoleExtension23.Work.LocalServiceTicket TID="ticket-station"><Candidate REF="station"/></RoleExtension23.Work.LocalServiceTicket>
       <RoleExtension23.Work.LocalServiceTicket TID="ticket-landmark"><Candidate REF="landmark"/></RoleExtension23.Work.LocalServiceTicket>

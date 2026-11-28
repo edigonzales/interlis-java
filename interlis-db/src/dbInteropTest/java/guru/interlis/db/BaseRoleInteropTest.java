@@ -65,13 +65,16 @@ final class BaseRoleInteropTest {
         fixture.assertStoredAlternativeTargets(nativeTarget, "work");
         fixture.assertStoredAlternativeOwners(referenceTarget);
         fixture.assertStoredAlternativeOwners(nativeTarget);
+        fixture.assertStoredAlternativeLinks(referenceTarget, "work");
+        fixture.assertStoredAlternativeLinks(nativeTarget, "work");
 
         // The reference importer handles the subtype even though its exporter looks up the first branch.
-        importDataset(reference, legacy, "subtypes", fixture.deliveryWithLandmark("LocalLandmark", "subtypes"));
+        importDataset(reference, legacy, "subtypes", fixture.deliveryWithDerivedLandmarks());
         var subtypesOutput = work.resolve("subtypes-base.xtf");
         assertCliSuccess(legacy, "export", fixture.extension, "subtypes", subtypesOutput, "--export-model", fixture.base);
-        fixture.assertAlternativeTargetProjection(subtypesOutput, "subtypes");
+        fixture.assertAlternativeProjection(subtypesOutput, "subtypes");
         importDataset(reference, referenceTarget, "subtypes", subtypesOutput);
         fixture.assertStoredAlternativeTargets(referenceTarget, "subtypes");
+        fixture.assertStoredAlternativeLinks(referenceTarget, "subtypes");
     }
 }
