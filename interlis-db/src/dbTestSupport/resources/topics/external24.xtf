@@ -9,12 +9,20 @@
     </b:Registry>
     <a:Region i:bid="region-full">
       <a:LocalReport i:tid="report-full">
-        <b:Note>first survey</b:Note><b:CatalogSite i:ref="catalog-site"/><a:LocalNote>private</a:LocalNote>
+        <b:Note>first survey</b:Note>
+        <b:CatalogueDetails><b:CatalogueNote>
+          <b:Detail>catalogue detail full</b:Detail><b:SelectedSite i:ref="catalog-site"/>
+        </b:CatalogueNote></b:CatalogueDetails>
+        <b:DirectSite i:ref="catalog-site"/><b:CatalogSite i:ref="catalog-site"/><a:LocalNote>private</a:LocalNote>
       </a:LocalReport>
     </a:Region>
     <a:Region i:bid="region-partial">
       <a:LocalReport i:tid="report-partial">
-        <b:Note>second survey</b:Note><b:CatalogSite i:ref="catalog-site"/><a:LocalNote>private</a:LocalNote>
+        <b:Note>second survey</b:Note>
+        <b:CatalogueDetails><b:CatalogueNote>
+          <b:Detail>catalogue detail partial</b:Detail><b:SelectedSite i:ref="catalog-site"/>
+        </b:CatalogueNote></b:CatalogueDetails>
+        <b:DirectSite i:ref="catalog-site"/><b:CatalogSite i:ref="catalog-site"/><a:LocalNote>private</a:LocalNote>
       </a:LocalReport>
     </a:Region>
   </i:datasection>

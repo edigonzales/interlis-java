@@ -5,7 +5,15 @@ MODEL ExternalBase24 AT "https://example.org/interlis/db" VERSION "1" =
   END Registry;
   TOPIC Surveys =
     DEPENDS ON ExternalBase24.Registry;
-    CLASS FieldReport = Note : TEXT*30; END FieldReport;
+    STRUCTURE CatalogueNote =
+      Detail : TEXT*30;
+      SelectedSite : REFERENCE TO (EXTERNAL) ExternalBase24.Registry.RegisteredSite;
+    END CatalogueNote;
+    CLASS FieldReport =
+      Note : TEXT*30;
+      CatalogueDetails : CatalogueNote;
+      DirectSite : REFERENCE TO (EXTERNAL) ExternalBase24.Registry.RegisteredSite;
+    END FieldReport;
     ASSOCIATION CatalogAssignment =
       Reports -- {0..*} FieldReport;
       CatalogSite (EXTERNAL) -- {0..1} ExternalBase24.Registry.RegisteredSite;

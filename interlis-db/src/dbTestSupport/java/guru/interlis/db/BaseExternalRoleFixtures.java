@@ -53,20 +53,31 @@ record BaseExternalRoleFixtures(int version, String parent, String derived, Path
         assertEquals("report-" + selection, id(report, version, "tid"));
         assertEquals(full ? "first survey" : "second survey", text(report, "Note"));
         assertNull(child(report, "LocalNote"));
-        assertExternalReference(child(report, "CatalogSite"), version, "catalog-site", nativeExport ? "catalog-b" : "");
+        String bid = nativeExport ? "catalog-b" : "";
+        assertExternalReference(child(report, "CatalogSite"), version, "catalog-site", bid);
+        var notes = children(child(report, "CatalogueDetails"));
+        assertEquals(1, notes.size());
+        var note = notes.getFirst();
+        assertName(note, version, parent + ".Surveys.CatalogueNote");
+        assertEquals("catalogue detail " + selection, text(note, "Detail"));
+        assertExternalReference(child(note, "SelectedSite"), version, "catalog-site", bid);
+        if (version == 24) assertExternalReference(child(report, "DirectSite"), version, "catalog-site", "");
     }
 
-    void assertReimportedRoles(Target db) throws Exception {
+    void assertReimportedReferences(Target db) throws Exception {
         try (var sql = db.connect()) {
+            String direct = version == 24 ? " AND site.t_id=report.directsite" : "";
             for (String part : List.of("full", "partial")) {
-                assertEquals("region-" + part + ":catalog-b:catalog-site:railway station", scalar(sql, """
-                        SELECT src.t_ili_tid || ':' || dst.t_ili_tid || ':' || site.t_ili_tid || ':' || site.label
-                        FROM %s report JOIN %s site ON site.t_id=report.catalogsite
+                assertEquals("region-" + part + ":catalog-b:catalog-site:railway station:catalogue detail " + part, scalar(sql, """
+                        SELECT src.t_ili_tid || ':' || dst.t_ili_tid || ':' || site.t_ili_tid || ':' || site.label || ':' || note.detail
+                        FROM %s report
+                        JOIN %s note ON note.fieldreport_cataloguedetails=report.t_id AND note.t_basket=report.t_basket AND note.t_seq=0
+                        JOIN %s site ON site.t_id=report.catalogsite AND site.t_id=note.selectedsite%s
                         JOIN %s src ON src.t_id=report.t_basket
                         JOIN %s dst ON dst.t_id=site.t_basket
                         WHERE report.t_ili_tid='report-%s'
-                        """.formatted(db.table("fieldreport"), db.table("registeredsite"), db.table("t_ili2db_basket"),
-                        db.table("t_ili2db_basket"), part)));
+                        """.formatted(db.table("fieldreport"), db.table("cataloguenote"), db.table("registeredsite"), direct,
+                        db.table("t_ili2db_basket"), db.table("t_ili2db_basket"), part)));
             }
         }
     }

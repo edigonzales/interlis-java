@@ -652,6 +652,12 @@ Für lokale n:m-Links mit eigener OID vergleicht der Mischlauf UUID,
 Text-OID, Endpunkte und Attribute im XTF und im reimportierten Basisschema.
 Ein eigener DB-Fall prüft den Dateierhalt bei einem entfallenden Ziel.
 
+`--tests '*BaseExternalRoleInteropTest'` prüft externe Rollen und
+Referenzattribute mit und ohne exportierten Zielbasket. Beim separaten
+Reimport ist der Zielbasket bereits geladen. XTF 2.3 prüft auch die nur
+vom nativen Export erhaltene Ziel-BID. `BaseExternalRoleStorageTest`
+prüft den Dateierhalt, wenn das Zieltopic selbst projiziert werden müsste.
+
 `--tests '*TopicRefinementInteropTest'` vergleicht Enum-,
 Text-, Ganzzahl- und Festkommaverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.
 `TopicRefinementStorageTest` prüft die unveränderte SQL-Identität beim

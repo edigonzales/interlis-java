@@ -93,9 +93,13 @@ final class DbBaseProjection {
     }
 
     private boolean supportsExternalTarget(DbMapping.EmbeddedAssociation association) {
-        if (association.linkTable() || association.ownerRole().single() || association.ordered()
-                || !mapping.hasBasketColumn()) return false;
-        var target = mapping.plan().object(association.target()).orElseThrow();
+        return !association.linkTable() && !association.ownerRole().single() && !association.ordered()
+                && supportsExternalTarget(association.target());
+    }
+
+    private boolean supportsExternalTarget(SymbolRef type) {
+        if (!mapping.hasBasketColumn()) return false;
+        var target = mapping.plan().object(type).orElseThrow();
         return target.transferable() && target.topic()
                 .filter(declared -> !declared.equals(topic.symbol()))
                 .flatMap(mapping.plan()::topic)
@@ -316,12 +320,17 @@ final class DbBaseProjection {
     private void checkReference(Reference reference, AttributeSlot field, String path, TransferObject owner) {
         var plan = mapping.plan();
         var type = plan.type(field.effectiveType()).known().orElseThrow();
-        if (!(type instanceof ReferenceType link) || link.external() || link.target().isEmpty()) {
-            throw DbMapping.unsupported("base-model export of reference in " + path);
+        if (type instanceof ReferenceType link && link.target().isPresent()) {
+            var target = new SymbolRef(plan.snapshotId(), link.target().orElseThrow());
+            if (!link.external()) {
+                references.add(new ProjectedReference(List.of(target), path,
+                        "object " + owner.identity().tid().orElseThrow().value(), reference.target().value()));
+                return;
+            }
+            if (!mapping.schemaOptions().contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT)
+                    && supportsExternalTarget(target)) return;
         }
-        var target = new SymbolRef(plan.snapshotId(), link.target().orElseThrow());
-        references.add(new ProjectedReference(List.of(target), path, "object " + owner.identity().tid().orElseThrow().value(),
-                reference.target().value()));
+        throw DbMapping.unsupported("base-model export of reference in " + path);
     }
 
     private static boolean belongsTo(TransferPlan plan, SymbolRef declaredTopic, TopicDescriptor output) {

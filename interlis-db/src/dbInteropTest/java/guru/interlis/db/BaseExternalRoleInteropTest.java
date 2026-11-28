@@ -65,7 +65,7 @@ final class BaseExternalRoleInteropTest {
             importDataset(reference, referenceTarget, part, nativeOutput);
             assertCliSuccess(nativeTarget, "import", fixture.parent(), part, referenceOutput);
         }
-        fixture.assertReimportedRoles(referenceTarget);
-        fixture.assertReimportedRoles(nativeTarget);
+        fixture.assertReimportedReferences(referenceTarget);
+        fixture.assertReimportedReferences(nativeTarget);
     }
 }

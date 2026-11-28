@@ -485,11 +485,12 @@ beim normalen Export und bei `--exportModels` `dangling references`.
 Den von `interlis-db` auf den Basistyp projizierten Verweis kann ili2db
 ins Basisschema importieren.
 
-Eingebettete, ungeordnete `EXTERNAL`-Rollen ohne eigene Attribute können
-auf ein eindeutiges Ziel in einem unverändert übertragbaren Topic
-desselben Basismodells zeigen. Auch bei ausgelassenem Zielbasket behält
-der Export die Ziel-TID und in XTF 2.3 die Ziel-BID. ili2db 5.5.2 gibt
-in XTF 2.3 nur die Ziel-TID aus.
+Eingebettete, ungeordnete `EXTERNAL`-Rollen ohne eigene Attribute und als
+Fremdschlüssel gespeicherte `EXTERNAL`-Attribute können auf ein eindeutiges
+Ziel in einem unverändert übertragbaren Topic desselben Basismodells zeigen.
+Das gilt für Strukturattribute und in XTF 2.4 auch für direkte Klassenattribute.
+Auch bei ausgelassenem Zielbasket behält der Export die Ziel-TID und in
+XTF 2.3 die Ziel-BID. ili2db 5.5.2 gibt in XTF 2.3 nur die Ziel-TID aus.
 
 Die Zieldatei deklariert das Basismodell.
 Für jeden ausgewählten Basket muss unter denselben Identitätsregeln ein
