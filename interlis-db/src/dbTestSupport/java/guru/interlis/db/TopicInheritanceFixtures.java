@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import static guru.interlis.db.DbTestSupport.assertLocalReference;
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
 import static guru.interlis.db.DbTestSupport.child;
 import static guru.interlis.db.DbTestSupport.children;
@@ -32,7 +33,7 @@ final class TopicInheritanceFixtures {
     final String links;
     final List<String> models;
     private final Path work;
-    private final int version;
+    final int version;
 
     TopicInheritanceFixtures(Path work, int version) {
         this.work = work;
@@ -118,7 +119,7 @@ final class TopicInheritanceFixtures {
         assertEquals(List.of(town), headerModels(data, version));
         assertEquals(includeFlat ? 2 : 1, children(data).size());
         var region = basket(data, version, town + ".Core", prefix + "region-b");
-        assertEquals(3, children(region).size());
+        assertEquals(4, children(region).size());
         var station = object(region, town + ".Core.Station", prefix + "region-s");
         assertEquals(Set.of("Memo", "Center", "Detail", "History", "Inspection", "LocatedAt"),
                 children(station).stream().map(Element::getLocalName).collect(java.util.stream.Collectors.toSet()));
@@ -130,7 +131,9 @@ final class TopicInheritanceFixtures {
         assertField(marker, town, "Memo", "inherited");
         assertNull(child(marker, "Detail"));
         assertObservations(marker);
-        assertLinkNotes(marker, prefix + "region-s");
+        object(region, town + ".Core.PublicLandmark", prefix + "region-landmark");
+        assertLinkNotes(marker, prefix + "region");
+        if (version == 24) assertLocalReference(marker, "FavoriteLandmark", version, prefix + "region-landmark");
         assertLocation(station, marker);
         assertVisit(region, prefix + "region", visitNote);
         if (includeFlat) {
@@ -139,6 +142,7 @@ final class TopicInheritanceFixtures {
             var flatMarker = object(flatBasket, town + ".Core.Marker", prefix + "flat-m");
             assertField(flatMarker, town, "Memo", "inherited");
             assertNull(child(flatMarker, "Observations"));
+            assertNull(child(flatMarker, "FavoriteLandmark"));
         }
     }
 
@@ -158,7 +162,7 @@ final class TopicInheritanceFixtures {
     }
 
     private void assertFragments(Element basket, String prefix, String markerMemo, String baseMemo, String localMemo) {
-        assertEquals(3, children(basket).size());
+        assertEquals(4, children(basket).size());
         var station = object(basket, child + ".Region.LocalStation", prefix + "-s");
         var marker = object(basket, town + ".Core.Marker", prefix + "-m");
         assertField(station, town, "Memo", baseMemo);
@@ -167,6 +171,7 @@ final class TopicInheritanceFixtures {
         assertEntries(station);
         assertLocation(station, marker);
         assertField(marker, town, "Memo", markerMemo);
+        object(basket, child + ".Region.LocalLandmark", prefix + "-landmark");
         assertVisit(basket, prefix, "planned");
     }
 
@@ -227,7 +232,7 @@ final class TopicInheritanceFixtures {
         samples.forEach(entry -> assertField(entry, town, "Note", "sample"));
     }
 
-    private void assertLinkNotes(Element marker, String targetTid) {
+    private void assertLinkNotes(Element marker, String prefix) {
         var links = children(marker).stream().filter(element -> "LinkNotes".equals(element.getLocalName()))
                 .flatMap(element -> children(element).stream()).toList();
         assertEquals(2, links.size());
@@ -235,9 +240,11 @@ final class TopicInheritanceFixtures {
         assertField(links.getFirst(), town, "Caption", "nearby");
         var target = child(links.getFirst(), "RelatedStation");
         if (version == 24) assertName(target, version, town + ".RelatedStation");
-        assertEquals(targetTid, id(target, version, "ref"));
+        assertEquals(prefix + "-s", id(target, version, "ref"));
+        assertLocalReference(links.getFirst(), "LandmarkHint", version, prefix + "-landmark");
         assertField(links.getLast(), town, "Caption", "unknown");
         assertNull(child(links.getLast(), "RelatedStation"));
+        assertNull(child(links.getLast(), "LandmarkHint"));
     }
 
     private void assertRefinement(Element basket, String prefix, String text) {

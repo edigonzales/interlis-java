@@ -163,6 +163,22 @@ final class TopicInheritanceInteropTest {
                             + db.table("stationlink") + " l JOIN " + db.table("marker")
                             + " m ON m.t_id=l.marker_linknotes AND m.t_basket=l.t_basket LEFT JOIN "
                             + stations + " s ON s.t_id=l.relatedstation AND s.t_basket=l.t_basket"));
+            String marker = db.table("marker");
+            String landmark = db.table("landmark");
+            String publicLandmark = db.table("publiclandmark");
+            String stationLink = db.table("stationlink");
+            assertEquals(prefix + "region-m:nearby:" + prefix + "region-landmark", scalar(sql,
+                    "SELECT m.t_ili_tid || ':' || l.caption || ':' || t.t_ili_tid FROM " + stationLink + " l JOIN " + marker
+                            + " m ON m.t_id=l.marker_linknotes AND m.t_basket=l.t_basket JOIN " + landmark
+                            + " t ON t.t_id=l.landmarkhint AND t.t_basket=l.t_basket JOIN " + publicLandmark
+                            + " p ON p.t_id=t.t_id AND p.t_basket=t.t_basket"));
+            assertEquals("1", scalar(sql, "SELECT COUNT(*) FROM " + stationLink + " WHERE caption='unknown' AND landmarkhint IS NULL"));
+            if (fixture.version == 24) {
+                assertEquals(prefix + "region-m:" + prefix + "region-landmark", scalar(sql,
+                        "SELECT m.t_ili_tid || ':' || t.t_ili_tid FROM " + marker + " m JOIN " + landmark
+                                + " t ON t.t_id=m.favoritelandmark AND t.t_basket=m.t_basket"));
+                assertEquals(prefix + "flat-m", scalar(sql, "SELECT t_ili_tid FROM " + marker + " WHERE favoritelandmark IS NULL"));
+            }
             assertEquals(Set.of("0:water", "1:power"), catalogKeys(sql,
                     "SELECT f.t_seq || ':' || f.aresult FROM " + db.table("finding")
                             + " f JOIN " + db.table("inspection") + " i ON i.t_id=f.inspection_findings AND i.t_basket=f.t_basket"

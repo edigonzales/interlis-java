@@ -12,7 +12,9 @@
           <TownParent23.Core.Entry/>
         </Observations>
         <LinkNotes>
-          <TownParent23.Core.StationLink><Caption>nearby</Caption><RelatedStation REF="region-s"/></TownParent23.Core.StationLink>
+          <TownParent23.Core.StationLink>
+            <Caption>nearby</Caption><RelatedStation REF="region-s"/><LandmarkHint REF="region-landmark"/>
+          </TownParent23.Core.StationLink>
           <TownParent23.Core.StationLink><Caption>unknown</Caption></TownParent23.Core.StationLink>
         </LinkNotes>
       </TownParent23.Core.Marker>
@@ -28,6 +30,7 @@
           <TownShared23.Finding><Result>power</Result></TownShared23.Finding>
         </Findings></TownShared23.Inspection></Inspection>
         <Center><COORD><C1>2600123.125</C1><C2>1200321.625</C2></COORD></Center><LocatedAt REF="region-m"/><LocalMemo>child</LocalMemo></TownChild23.Region.LocalStation>
+      <TownChild23.Region.LocalLandmark TID="region-landmark"/>
     </TownChild23.Region>
   </DATASECTION>
 </TRANSFER>

@@ -77,9 +77,10 @@ final class DbBaseProjection {
         }
         checksTargets = roles.values().stream().anyMatch(role -> !role.targetRole().external())
                 || !links.isEmpty() || mapping.tables().stream()
-                .filter(table -> table.object().kind() == SymbolKind.STRUCTURE && outputModels.contains(table.object().model()))
+                .filter(table -> outputModels.contains(table.object().model()))
                 .flatMap(table -> table.columns().stream())
-                .anyMatch(column -> column.kind() == DbMapping.Kind.REFERENCE && !column.external());
+                .anyMatch(column -> column.slot() instanceof AttributeSlot
+                        && column.kind() == DbMapping.Kind.REFERENCE && !column.external());
     }
 
     private static boolean hasOnlyScalarAttributes(TransferPlan plan, DbMapping.EmbeddedAssociation association) {
@@ -152,6 +153,8 @@ final class DbBaseProjection {
             var type = plan.type(attribute.effectiveType()).known().orElseThrow();
             switch (type.kind()) {
                 case TEXT, BOOLEAN, NUMERIC, ENUMERATION, FORMATTED, OID, BLACKBOX, COORDINATE, GEOMETRY -> { }
+                case REFERENCE -> value.ifPresent(reference ->
+                        checkReference((Reference) reference, attribute, field.name().declared().toString(), object));
                 case STRUCTURE_VALUE, COLLECTION -> {
                     var owner = target.symbol();
                     boolean mapped = mapping.compositionsForObject(owner).stream()
@@ -305,18 +308,20 @@ final class DbBaseProjection {
             }
             case TransferValue.Repeated elements ->
                     elements.values().forEach(part -> checkStructure(part, field, path, owner));
-            case Reference reference -> {
-                var type = plan.type(field.effectiveType()).known().orElseThrow();
-                if (!(type instanceof ReferenceType link) || link.external() || link.target().isEmpty()
-                        || !link.restrictions().isEmpty()) {
-                    throw DbMapping.unsupported("base-model export of reference in " + path);
-                }
-                var target = new SymbolRef(plan.snapshotId(), link.target().orElseThrow());
-                references.add(new ProjectedReference(List.of(target), path, "object " + owner.identity().tid().orElseThrow().value(),
-                        reference.target().value()));
-            }
+            case Reference reference -> checkReference(reference, field, path, owner);
             default -> { }
         }
+    }
+
+    private void checkReference(Reference reference, AttributeSlot field, String path, TransferObject owner) {
+        var plan = mapping.plan();
+        var type = plan.type(field.effectiveType()).known().orElseThrow();
+        if (!(type instanceof ReferenceType link) || link.external() || link.target().isEmpty()) {
+            throw DbMapping.unsupported("base-model export of reference in " + path);
+        }
+        var target = new SymbolRef(plan.snapshotId(), link.target().orElseThrow());
+        references.add(new ProjectedReference(List.of(target), path, "object " + owner.identity().tid().orElseThrow().value(),
+                reference.target().value()));
     }
 
     private static boolean belongsTo(TransferPlan plan, SymbolRef declaredTopic, TopicDescriptor output) {

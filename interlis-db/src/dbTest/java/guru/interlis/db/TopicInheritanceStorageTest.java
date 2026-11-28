@@ -6,6 +6,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +18,7 @@ import java.util.regex.Pattern;
 
 import static guru.interlis.db.DbTestSupport.assertCliFailure;
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
+import static guru.interlis.db.DbTestSupport.assertLocalReference;
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
 import static guru.interlis.db.DbTestSupport.child;
 import static guru.interlis.db.DbTestSupport.children;
@@ -24,12 +26,14 @@ import static guru.interlis.db.DbTestSupport.execute;
 import static guru.interlis.db.DbTestSupport.id;
 import static guru.interlis.db.DbTestSupport.readDataSection;
 import static guru.interlis.db.DbTestSupport.scalar;
+import static guru.interlis.db.ModelFixtures.basket;
 import static guru.interlis.db.ModelFixtures.mergeDeliveries;
 import static guru.interlis.db.ModelFixtures.tableFor;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class TopicInheritanceStorageTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
@@ -292,6 +296,61 @@ final class TopicInheritanceStorageTest {
         assertCliFailure(db, "export", derived, "source", output,
                 "Missing projected target landmark at " + parent + ".Core.Site.Direction.LeadTo of object site in basket region",
                 "--export-model", parent);
+        assertArrayEquals(published, Files.readAllBytes(output));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void resolvesDirectReferencesAgainstProjectedObjects(Backend backend) throws Exception {
+        var db = POSTGIS.target(work.resolve("base-direct-reference.gpkg"), backend);
+        var source = Files.writeString(work.resolve("DirectLinkBase.ili"), """
+                INTERLIS 2.4;
+                MODEL DirectLinkBase AT "https://example.org/town" VERSION "1" =
+                  TOPIC Core =
+                    CLASS Landmark (ABSTRACT) = END Landmark;
+                    CLASS PublicLandmark EXTENDS Landmark = END PublicLandmark;
+                    CLASS Site = LeadTo : REFERENCE TO Landmark; END Site;
+                  END Core;
+                END DirectLinkBase.
+                MODEL DirectLinkChild AT "https://example.org/town" VERSION "1" =
+                  IMPORTS DirectLinkBase;
+                  TOPIC Region EXTENDS DirectLinkBase.Core =
+                    CLASS LocalSite EXTENDS DirectLinkBase.Core.Site = END LocalSite;
+                    CLASS LocalLandmark EXTENDS DirectLinkBase.Core.Landmark = END LocalLandmark;
+                  END Region;
+                END DirectLinkChild.
+                """);
+        assertSchemaWithIdentityColumns(db, "DirectLinkChild", source);
+
+        String input = """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                  xmlns:p="http://www.interlis.ch/xtf/2.4/DirectLinkBase" xmlns:c="http://www.interlis.ch/xtf/2.4/DirectLinkChild">
+                  <i:headersection><i:models><i:model>DirectLinkChild</i:model></i:models></i:headersection>
+                  <i:datasection><c:Region i:bid="region">
+                    <c:LocalSite i:tid="site"><p:LeadTo i:ref="landmark"/></c:LocalSite>
+                    <p:Site i:tid="unlinked"/>
+                    <p:PublicLandmark i:tid="landmark"/>
+                  </c:Region></i:datasection>
+                </i:transfer>
+                """;
+        var valid = Files.writeString(work.resolve("valid.xtf"), input);
+        var output = work.resolve("base.xtf");
+        assertCliSuccess(db, "import", "DirectLinkChild", "source", valid);
+        assertCliSuccess(db, "export", "DirectLinkChild", "source", output, "--export-model", "DirectLinkBase");
+        var projected = basket(readDataSection(output, 24), 24, "DirectLinkBase.Core", "region");
+        var sites = children(projected).stream().filter(object -> object.getLocalName().equals("Site")).toList();
+        var site = sites.stream().filter(object -> id(object, 24, "tid").equals("site")).findFirst().orElseThrow();
+        var unlinked = sites.stream().filter(object -> id(object, 24, "tid").equals("unlinked")).findFirst().orElseThrow();
+        assertLocalReference(site, "LeadTo", 24, "landmark");
+        assertNull(child(unlinked, "LeadTo"));
+        var published = Files.readAllBytes(output);
+
+        var unprojectable = Files.writeString(work.resolve("unprojectable.xtf"),
+                input.replace("p:PublicLandmark", "c:LocalLandmark"));
+        assertCliSuccess(db, "replace", "DirectLinkChild", "source", unprojectable);
+        assertCliFailure(db, "export", "DirectLinkChild", "source", output,
+                "Missing projected target landmark at DirectLinkBase.Core.Site.LeadTo of object site in basket region",
+                "--export-model", "DirectLinkBase");
         assertArrayEquals(published, Files.readAllBytes(output));
     }
 

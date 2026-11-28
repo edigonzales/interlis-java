@@ -36,7 +36,7 @@ final class SmartMutationInteropTest {
         var reference = new ReferenceTool(work, postgres != null);
         String model = "TownChild" + version;
         fixtures.fixture("TownParent" + version + ".ili");
-        fixtures.fixture("/topics/", model + ".ili");
+        fixtures.fixture(model + ".ili");
         Path input = fixtures.fixture("region" + version + ".xtf");
         Path updated = fixtures.changedRegion(input);
         for (String layout : List.of("smart1", "smart2")) {

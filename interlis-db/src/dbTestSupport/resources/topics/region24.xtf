@@ -14,9 +14,12 @@
           <b:Entry/>
         </b:Observations>
         <b:LinkNotes>
-          <b:StationLink><b:Caption>nearby</b:Caption><b:RelatedStation i:ref="region-s"/></b:StationLink>
+          <b:StationLink>
+            <b:Caption>nearby</b:Caption><b:RelatedStation i:ref="region-s"/><b:LandmarkHint i:ref="region-landmark"/>
+          </b:StationLink>
           <b:StationLink><b:Caption>unknown</b:Caption></b:StationLink>
         </b:LinkNotes>
+        <b:FavoriteLandmark i:ref="region-landmark"/>
       </b:Marker>
       <b:Visit><b:VisitedMarker i:ref="region-m"/><b:VisitingStation i:ref="region-s"/><b:VisitNote>planned</b:VisitNote></b:Visit>
       <a:LocalStation i:tid="region-s"><b:Memo>base</b:Memo>
@@ -30,6 +33,7 @@
           <c:Finding><c:Result>power</c:Result></c:Finding>
         </c:Findings></c:Inspection></b:Inspection>
         <b:Center><g:coord><g:c1>2600123.125</g:c1><g:c2>1200321.625</g:c2></g:coord></b:Center><b:LocatedAt i:ref="region-m"/><a:LocalMemo>child</a:LocalMemo></a:LocalStation>
+      <a:LocalLandmark i:tid="region-landmark"/>
     </a:Region>
   </i:datasection>
 </i:transfer>

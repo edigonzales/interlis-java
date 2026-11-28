@@ -446,9 +446,9 @@ Teilen übernommen.
 Geerbte Struktur-Einzelwerte, `LIST` und `BAG` mit unveränderten Strukturtypen
 des Basismodells und seiner Modellimporte behalten ihre Werte, einschliesslich
 der Listenreihenfolge und der BAG-Duplikate. Lokale `REFERENCE TO`-Attribute
-in solchen Strukturen behalten den Verweis, wenn das Ziel im projizierten
-Basket liegt und dem deklarierten Zieltyp entspricht. Die Abbildung gilt
-für einen einzelnen Zieltyp ohne `RESTRICTION`.
+in Strukturen und in XTF 2.4 auch direkt auf Klassen behalten den Verweis,
+wenn das Ziel im projizierten Basket liegt und zum deklarierten Zieltyp
+passt. Die Prüfung einer `RESTRICTION` übernimmt der Validator.
 Im nullable `newClass`-Profil mit Basket- und TID-Spalten kann ein optionaler
 Struktureinzelwert im abgeleiteten Topic mit `EXTENDED` einen konkreten
 Strukturuntertyp deklarieren. `LIST OF` und `BAG OF` können den

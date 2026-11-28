@@ -42,7 +42,7 @@ final class SmartMutationStorageTest {
         String model = "TownChild" + version;
         String incoming = "TownIncoming" + version;
         Path parentIli = fixtures.fixture(parent + ".ili");
-        Path childIli = fixtures.fixture("/topics/", model + ".ili");
+        Path childIli = fixtures.fixture(model + ".ili");
         Path incomingIli = fixtures.fixture("/topics/", incoming + ".ili");
         Path input = fixtures.fixture("region" + version + ".xtf");
         Path referenceInput = fixtures.fixture("/topics/", "incoming" + version + ".xtf");
