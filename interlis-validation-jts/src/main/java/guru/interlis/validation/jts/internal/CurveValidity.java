@@ -94,11 +94,16 @@ final class CurveValidity {
             if (part.segments().isEmpty() && !input.partial()) {
                 invalid(part.path(), GEOMETRY_DEGENERATE_SEGMENT, "Line has no segments", part.start());
             }
-            if (input.type().withoutOverlaps()) {
-                var segments = part.segments();
-                boolean loop = !segments.isEmpty()
-                        && part.start().equals(segments.getLast().edge().end());
-                selfIntersections(segments, loop, true);
+            var segments = part.segments();
+            if (segments.size() > 1) {
+                boolean boundaryPart = switch (input.type().geometryKind()) {
+                    case POLYLINE, MULTIPOLYLINE -> false;
+                    case SURFACE, AREA, MULTISURFACE, MULTIAREA -> true;
+                };
+                if (boundaryPart || input.type().withoutOverlaps()) {
+                    boolean loop = part.start().equals(segments.getLast().edge().end());
+                    selfIntersections(segments, loop, !boundaryPart, boundaryPart);
+                }
             }
         }
         if (!input.partial()) {
@@ -136,7 +141,7 @@ final class CurveValidity {
             var ring = rings.get(i);
             var boundary = segments.get(i);
             if (!repeatedVertex(boundary)) {
-                selfIntersections(boundary, true, false);
+                selfIntersections(boundary, true, false, false);
             }
             int orientation = areaOrientation(boundary, control.visit());
             if (orientations != null) {
@@ -400,7 +405,7 @@ final class CurveValidity {
         return true;
     }
 
-    private void selfIntersections(List<Segment> segments, boolean closed, boolean line) {
+    private void selfIntersections(List<Segment> segments, boolean closed, boolean line, boolean properCrossingsOnly) {
         var index = new STRtree();
         var contacts = new LinkedHashMap<Point, Set<List<GeometryComponent>>>();
         for (int i = 0; i < segments.size(); i++) {
@@ -420,7 +425,10 @@ final class CurveValidity {
                 if (result.undetermined()) {
                     uncertain();
                 }
-                if (line && result.hits().stream().allMatch(hit -> sharedContact(a, b, hit))) {
+                var hits = properCrossingsOnly ? result.hits().stream()
+                        .filter(hit -> hit.kind() == CurveIntersections.Kind.CROSSING || sharedContact(a, b, hit)).toList()
+                        : result.hits();
+                if (line && hits.stream().allMatch(hit -> sharedContact(a, b, hit))) {
                     continue;
                 }
                 var allowed = new HashSet<Point>();
@@ -431,10 +439,10 @@ final class CurveValidity {
                     allowed.add(a.curve().start());
                 }
                 if (!line || input.language() == LanguageVersion.ILI24) {
-                    result.hits().stream().filter(hit -> sharedContact(a, b, hit))
+                    hits.stream().filter(hit -> sharedContact(a, b, hit))
                             .map(CurveIntersections.Hit::point).forEach(allowed::add);
                 }
-                var conflict = conflicts(a.curve(), b.curve(), result.hits(), allowed);
+                var conflict = conflicts(a.curve(), b.curve(), hits, allowed);
                 conflict.hit().ifPresent(hit -> {
                     if (hit.kind() == CurveIntersections.Kind.CONTACT && hit.point().isExact()) {
                         var paths = contacts.computeIfAbsent(hit.point(), ignored -> new LinkedHashSet<>());

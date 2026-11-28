@@ -389,10 +389,11 @@ final class DatasetRuleContext {
                         repeated.values().get(index), new ValuePath(path, new DataLocation.Index(index + 1)));
             }
         } else if (effective instanceof GeometryType curve
-                && value instanceof TransferGeometry geometry
-                && curve.lineAttributes().isPresent() && GeometryRules.accepts(curve, geometry, occurrence.partial())) {
+                && curve.lineAttributes().isPresent()
+                && (value instanceof TransferValue.InvalidGeometry
+                || value instanceof TransferGeometry geometry && GeometryRules.accepts(curve, geometry, occurrence.partial()))) {
             var roots = curve.lineAttributes().stream().toList();
-            GeometryRules.lineAttributes(geometry, path, this::visit).forEach(line -> {
+            GeometryRules.lineAttributes(value, path, this::visit).forEach(line -> {
                 var child = line.value();
                 var type = plan.object(child.type());
                 if (type != null && plan.assignable(roots, type)) {

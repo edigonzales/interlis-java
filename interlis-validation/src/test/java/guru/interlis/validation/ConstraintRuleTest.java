@@ -10,6 +10,7 @@ import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TransferIdentity;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferValue;
+import guru.interlis.transfer.TransferValue.InvalidGeometry;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -194,6 +195,39 @@ class ConstraintRuleTest {
         for (var blocked : List.of("Second", "Derived", "SuppliedValue")) {
             assertEquals(INCOMPLETE_CONTEXT, f.status(report, blocked), blocked);
         }
+    }
+
+    @Test
+    void checksAUsableAxisWithoutTreatingTheWholeCoordinateAsKnown() {
+        var f = new Fixture(HEADER + """
+                DOMAIN Point = COORD 0..10, 0..10;
+                TOPIC T =
+                  CLASS Item =
+                    point : Point;
+                    MANDATORY CONSTRAINT UsableAxis: point[2] == 5;
+                    MANDATORY CONSTRAINT InvalidAxis: point[1] == UNDEFINED;
+                    MANDATORY CONSTRAINT Whole: DEFINED(point);
+                  END Item;
+                END T;
+                END Checks.
+                """);
+        var invalid = new TransferValue.Invalid("bad-x", "Invalid number", 3, 12);
+        var value = new InvalidGeometry(List.of(
+                new InvalidGeometry.Part(List.of(new InvalidGeometry.Step(InvalidGeometry.Kind.AXIS, 1)), invalid),
+                new InvalidGeometry.Part(List.of(new InvalidGeometry.Step(InvalidGeometry.Kind.AXIS, 2)), number("5"))));
+        var report = f.validate(Map.of("point", value));
+        assertEquals(1, report.detectedViolations());
+        var failure = report.examples().getFirst();
+        assertEquals(MALFORMED_TRANSFER_VALUE, failure.code());
+        assertEquals(List.of(new DataLocation.Slot(f.field("point")),
+                new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.AXIS, 1)), failure.data().path());
+        assertEquals(CHECKED, f.status(report, "UsableAxis"));
+        assertEquals(INCOMPLETE_CONTEXT, f.status(report, "InvalidAxis"));
+        assertEquals(INCOMPLETE_CONTEXT, f.status(report, "Whole"));
+        var unavailable = f.validate(Map.of("point", new InvalidGeometry(List.of(value.parts().getFirst()))));
+        assertEquals(List.of(MALFORMED_TRANSFER_VALUE, COORDINATE_DIMENSION_MISMATCH),
+                unavailable.examples().stream().map(ValidationDiagnostic::code).toList());
+        assertEquals(INCOMPLETE_CONTEXT, f.status(unavailable, "UsableAxis"));
     }
 
     @Test

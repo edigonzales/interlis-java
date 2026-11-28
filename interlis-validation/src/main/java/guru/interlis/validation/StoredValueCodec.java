@@ -37,6 +37,7 @@ final class StoredValueCodec {
     private static final int INVALID_TAG = 20;
     private static final int INVALID_REFERENCE_TAG = 21;
     private static final int INVALID_ORDER_REFERENCE_TAG = 22;
+    private static final int INVALID_GEOMETRY_TAG = 23;
     static final int MAX_DEPTH = 128;
     private final SnapshotId snapshot;
     private final int maxBytes;
@@ -377,6 +378,16 @@ final class StoredValueCodec {
                     writeInvalid(out, component.getValue());
                 }
             }
+            case InvalidGeometry v -> {
+                out.writeByte(INVALID_GEOMETRY_TAG);
+                list(out, v.parts(), part -> {
+                    list(out, part.path(), step -> {
+                        text(out, step.kind().name());
+                        out.writeInt(step.position());
+                    });
+                    write(out, part.value(), depth + 1);
+                });
+            }
             case Reference v -> {
                 boolean invalidOrder = v.invalidOrderPosition().isPresent();
                 out.writeByte(invalidOrder ? INVALID_ORDER_REFERENCE_TAG : 12);
@@ -454,6 +465,9 @@ final class StoredValueCodec {
                 }
                 yield new InvalidReference(components);
             }
+            case INVALID_GEOMETRY_TAG -> new InvalidGeometry(list(in, () -> new InvalidGeometry.Part(
+                    list(in, () -> new InvalidGeometry.Step(InvalidGeometry.Kind.valueOf(text(in)), in.readInt())),
+                    read(in, depth + 1))));
             case INVALID_ORDER_REFERENCE_TAG -> readReference(in, true);
             case 13 -> new Coordinate(list(in, () -> (NumberValue) read(in, depth + 1)));
             case 14 -> new MultiCoordinate(list(in, () -> (Coordinate) read(in, depth + 1)));

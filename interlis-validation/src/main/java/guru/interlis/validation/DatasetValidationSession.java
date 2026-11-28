@@ -296,7 +296,7 @@ public final class DatasetValidationSession implements AutoCloseable {
             var children = ValidationSession.valueChildren(value, cancellation);
             if (children != null) {
                 // The stored geometry format also nests curve parts and their ordinates.
-                if (projection != null && value instanceof TransferGeometry
+                if (projection != null && (value instanceof TransferGeometry || value instanceof TransferValue.InvalidGeometry)
                         && (pending.size() > StoredValueCodec.MAX_DEPTH - 4 || children.hasNext())) {
                     projection = null;
                 }

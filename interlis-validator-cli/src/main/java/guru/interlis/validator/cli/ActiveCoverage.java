@@ -97,6 +97,7 @@ final class ActiveCoverage {
                 structure.values().values().forEach(child -> collect(child, token));
             }
             case TransferValue.Repeated repeated -> repeated.values().forEach(child -> collect(child, token));
+            case TransferValue.InvalidGeometry geometry -> geometry.parts().forEach(part -> collect(part.value(), token));
             case TransferGeometry.Polyline line -> line.lineAttributes().ifPresent(child -> collect(child, token));
             case TransferGeometry.MultiPolyline multi -> multi.lines().forEach(child -> collect(child, token));
             case TransferGeometry.Surface surface -> {

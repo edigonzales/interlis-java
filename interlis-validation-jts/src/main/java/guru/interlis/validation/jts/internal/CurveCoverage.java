@@ -65,7 +65,7 @@ final class CurveCoverage {
         var inputOrientations = new IdentityHashMap<Ring, Integer>();
         var index = new STRtree();
         var status = VALID;
-        boolean complete = source.complete();
+        boolean complete = true;
         Optional<guru.interlis.model.TypeId> domain = null;
         var overlap = Optional.<LensHeight.Tolerance>empty();
         try (var cursor = source.open()) {
@@ -115,10 +115,12 @@ final class CurveCoverage {
                 }
             }
         }
-        if (status == INVALID) {
+        complete &= source.complete();
+        // In an incomplete population, remaining faces can independently prove overlaps.
+        if (status == INVALID && complete) {
             return INVALID;
         }
-        boolean traceBoundary = purpose == GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS;
+        boolean traceBoundary = purpose == GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS && complete;
         var submerged = new IdentityHashMap<Segment, List<Span>>();
         int pairs = 0;
         for (int i = 0; i < faces.size(); i++) {
@@ -150,7 +152,7 @@ final class CurveCoverage {
         if (status != VALID) {
             return status;
         }
-        if (!complete || !source.complete()) {
+        if (!complete) {
             return MISSING_PARAMETERS;
         }
         return traceBoundary ? gaps(faces, submerged, origin, control) : VALID;

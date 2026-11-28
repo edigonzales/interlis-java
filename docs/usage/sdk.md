@@ -54,6 +54,13 @@ Switch-Ausdrücke über `TransferValue` müssen diese Fälle behandeln.
 bisherige Konstruktor bleibt verfügbar. `DataLocation` kann Eingabe,
 Referenzkomponente und XML-Position eines Wertbefunds liefern.
 `ValidationCode.MALFORMED_TRANSFER_VALUE` bezeichnet diesen Befund.
+Zu den neuen Fällen gehört `InvalidGeometry` mit ursprünglichen
+Komponentenpfaden und brauchbaren Teilwerten. Geometriepfade in
+`DataLocation` können zusätzlich `GeometryComponent.Kind.RADIUS` enthalten.
+Erschöpfende Switch-Ausdrücke über diese Komponenten benötigen den neuen Fall.
+Lokale Aufrufe an eine `GeometryEngine` können einen intakten Teil eines
+beschädigten Randes mit der ursprünglichen Position und der Deklaration
+des umgebenden Attributs liefern.
 
 Die Validator-CLI kann dem bestehenden Datensatzplan primäre Modellwurzeln
 aus einer gemeinsamen Closure übergeben. Die bisherigen Aufrufe des

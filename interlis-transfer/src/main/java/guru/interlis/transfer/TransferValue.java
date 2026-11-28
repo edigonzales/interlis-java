@@ -24,7 +24,7 @@ public sealed interface TransferValue permits TransferValue.Text, TransferValue.
         TransferValue.Undefined, TransferValue.Malformed, TransferGeometry {
 
     /** A supplied value that cannot be interpreted as a whole. */
-    sealed interface Malformed extends TransferValue permits Invalid, InvalidReference { }
+    sealed interface Malformed extends TransferValue permits Invalid, InvalidReference, InvalidGeometry { }
 
     /**
      * Original lexical content of a supplied value whose interpretation failed.
@@ -54,6 +54,50 @@ public sealed interface TransferValue permits TransferValue.Text, TransferValue.
             }
             components = Collections.unmodifiableMap(copy);
         }
+    }
+
+    /** A structurally readable geometry with one or more malformed components. The immutable parts
+     * retain occurrence order and original component positions, including usable parts of
+     * the geometry. The path names the semantic component of each part. */
+    record InvalidGeometry(List<Part> parts) implements Malformed {
+        public InvalidGeometry {
+            parts = List.copyOf(parts);
+            if (parts.stream().noneMatch(part -> part.value() instanceof Invalid)) {
+                throw new IllegalArgumentException("Invalid geometry needs a malformed component");
+            }
+        }
+
+        /**
+         * A damaged or usable component at its immutable outer-to-inner relative path.
+         * A polyline at a segment path holds that one segment and its supplied start.
+         */
+        public record Part(List<Step> path, TransferValue value) {
+            public Part {
+                path = List.copyOf(path);
+                if (!(value instanceof Invalid || value instanceof NumberValue
+                        || value instanceof TransferGeometry || value instanceof Structured)) {
+                    throw new IllegalArgumentException("Expected a geometry component or line attributes");
+                }
+                if (!path.isEmpty() && path.getLast().kind() == Kind.SEGMENT
+                        && value instanceof TransferGeometry.Polyline line
+                        && (line.parts().size() != 1 || line.parts().getFirst().segments().size() != 1)) {
+                    throw new IllegalArgumentException("Expected one supplied segment");
+                }
+            }
+        }
+
+        /** One component in the supplied geometry, using a one-based position within its parent. */
+        public record Step(Kind kind, int position) {
+            public Step {
+                Objects.requireNonNull(kind, "kind");
+                if (position < 1) {
+                    throw new IllegalArgumentException("Position must be positive");
+                }
+            }
+        }
+
+        /** Component kinds used by the exact and damaged geometry trees. */
+        public enum Kind { COORDINATE, SURFACE, RING, LINE, PART, START, SEGMENT, SUPPORT, END, AXIS, RADIUS }
     }
 
     /** Binary payload with content equality. The constructor and accessor copy the bytes. */

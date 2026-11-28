@@ -77,7 +77,7 @@ public record DataLocation(Optional<SourceId> source, Optional<BasketId> basket,
         }
 
         /** Component in the immutable geometry tree. */
-        public enum Kind { COORDINATE, SURFACE, RING, LINE, PART, START, SEGMENT, SUPPORT, END, AXIS }
+        public enum Kind { COORDINATE, SURFACE, RING, LINE, PART, START, SEGMENT, SUPPORT, END, AXIS, RADIUS }
     }
 
     /** One-based collection position. */

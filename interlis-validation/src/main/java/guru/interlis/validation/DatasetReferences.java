@@ -189,20 +189,14 @@ final class DatasetReferences {
                     resolve(context, reference, slot, target.targetRoots(), target.external(), path);
                 }
             }
-            case TransferValue.Malformed ignored -> {
-                if (slot instanceof RoleSymbol || type.orElse(null) instanceof ReferenceType) {
-                    report.referenceResult(context.object(), slot, location(context, path), ReferenceResolver.Missing.OPEN);
-                }
-            }
-            case TransferValue.Structured structured -> fields(context, structured, path);
-            case TransferGeometry geometry -> {
+            case TransferGeometry _, TransferValue.InvalidGeometry _ -> {
                 if (type.orElse(null) instanceof GeometryType curve && curve.lineAttributes().isPresent()) {
                     var roots = curve.lineAttributes().stream().toList();
                     ValuePath parent = null;
                     for (var step : path) {
                         parent = new ValuePath(parent, step);
                     }
-                    GeometryRules.lineAttributes(geometry, parent, context.cancellation()::throwIfCancellationRequested)
+                    GeometryRules.lineAttributes(value, parent, context.cancellation()::throwIfCancellationRequested)
                             .forEach(line -> {
                                 var child = plan.object(line.value().type());
                                 if (child != null && plan.assignable(roots, child)) {
@@ -211,6 +205,12 @@ final class DatasetReferences {
                             });
                 }
             }
+            case TransferValue.Malformed ignored -> {
+                if (slot instanceof RoleSymbol || type.orElse(null) instanceof ReferenceType) {
+                    report.referenceResult(context.object(), slot, location(context, path), ReferenceResolver.Missing.OPEN);
+                }
+            }
+            case TransferValue.Structured structured -> fields(context, structured, path);
             case TransferValue.Repeated repeated -> {
                 var element = type.filter(CollectionType.class::isInstance).map(CollectionType.class::cast)
                         .flatMap(collection -> plan.effectiveType(collection.elementType()));

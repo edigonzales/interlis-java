@@ -34,6 +34,7 @@ import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferValue;
+import guru.interlis.xtf.internal.GeometryParts;
 import guru.interlis.xtf.internal.ValueLexemes;
 
 import javax.xml.XMLConstants;
@@ -440,9 +441,7 @@ public final class Xtf23Reader extends TransferReader {
             case ENUMERATION, ALIGNMENT -> readEnumeration();
             case NUMERIC -> {
                 attributes(false);
-                String lexeme = xml.text();
-                var number = parseNumber(lexeme);
-                yield number != null ? number : invalid(lexeme, "Invalid XTF decimal value");
+                yield readNumber();
             }
             case REFERENCE -> {
                 var result = reference(valueAttributes("REF", "BID"), ((ReferenceType) type).external(), false);
@@ -550,13 +549,8 @@ public final class Xtf23Reader extends TransferReader {
                 : invalid(lexeme, "Invalid XTF enumeration path");
     }
 
-    private TransferValue.NumberValue readNumber() throws XMLStreamException {
-        var number = parseNumber(xml.text());
-        if (number == null) throw xml.error(INVALID_WIRE, "Invalid XTF decimal value");
-        return number;
-    }
-
-    private TransferValue.NumberValue parseNumber(String lexeme) {
+    private TransferValue readNumber() throws XMLStreamException {
+        String lexeme = xml.text();
         if (lexeme.length() > Xtf23Lexemes.MAX_NUMERIC_LENGTH) {
             throw xml.error(LIMIT_EXCEEDED, "XTF numeric lexeme exceeds the numeric length limit");
         }
@@ -564,7 +558,7 @@ public final class Xtf23Reader extends TransferReader {
             if (Xtf23Lexemes.nonDecimalNumber(lexeme)) {
                 throw xml.error(UNSUPPORTED, "Nondecimal XTF numbers are unsupported");
             }
-            return null;
+            return invalid(lexeme, "Invalid XTF decimal value");
         }
         try {
             return Xtf23Lexemes.number(lexeme);
@@ -577,10 +571,10 @@ public final class Xtf23Reader extends TransferReader {
         return ValueLexemes.invalid(xml.cursor().getLocation(), lexeme, problem);
     }
 
-    private TransferGeometry readGeometry(TypeDescriptor type, String tag) throws XMLStreamException {
+    private TransferValue readGeometry(TypeDescriptor type, String tag) throws XMLStreamException {
         attributes(false);
         int token = xml.nextTag();
-        TransferGeometry geometry = switch (type) {
+        TransferValue geometry = switch (type) {
             case CoordinateType coordinate -> readCoordinate(token, layout.dimensions(coordinate));
             case GeometryType line -> {
                 var curve = layout.curveEncoding(line);
@@ -596,7 +590,7 @@ public final class Xtf23Reader extends TransferReader {
         return geometry;
     }
 
-    private TransferGeometry.Coordinate readCoordinate(int token, int dimensions) throws XMLStreamException {
+    private TransferValue readCoordinate(int token, int dimensions) throws XMLStreamException {
         require(START_ELEMENT, token, "COORD");
         attributes(false);
         var coordinate = readPosition("C", dimensions);
@@ -604,17 +598,17 @@ public final class Xtf23Reader extends TransferReader {
         return coordinate;
     }
 
-    private TransferGeometry.Coordinate readPosition(String prefix, int dimensions) throws XMLStreamException {
-        var ordinates = new ArrayList<TransferValue.NumberValue>(dimensions);
+    private TransferValue readPosition(String prefix, int dimensions) throws XMLStreamException {
+        var ordinates = new ArrayList<TransferValue>(dimensions);
         for (int axis = 1; axis <= dimensions; axis++) {
             require(START_ELEMENT, xml.nextTag(), prefix + axis);
             attributes(false);
             ordinates.add(readNumber());
         }
-        return new TransferGeometry.Coordinate(ordinates);
+        return GeometryParts.coordinate(ordinates);
     }
 
-    private TransferGeometry.Polyline readPolyline(int token, Xtf23Layout.CurveEncoding curve) throws XMLStreamException {
+    private TransferValue readPolyline(int token, Xtf23Layout.CurveEncoding curve) throws XMLStreamException {
         require(START_ELEMENT, token, "POLYLINE");
         attributes(false);
         token = xml.nextTag();
@@ -629,13 +623,13 @@ public final class Xtf23Reader extends TransferReader {
             rejectGeometryExtension(token);
         }
         var start = readCoordinate(token, curve.dimensions());
-        var segments = new ArrayList<TransferGeometry.Segment>();
+        var segments = new ArrayList<Object>();
         token = xml.nextTag();
         while (!is(END_ELEMENT, token, "POLYLINE")) {
             rejectGeometryExtension(token);
             String segment = elementName(token);
             segments.add(switch (segment) {
-                case "COORD" -> new TransferGeometry.Straight(readCoordinate(token, curve.dimensions()));
+                case "COORD" -> GeometryParts.straight(readCoordinate(token, curve.dimensions()));
                 case "ARC" -> readArc(curve.dimensions());
                 default -> throw xml.error(INVALID_WIRE, "Unexpected XTF line segment " + segment);
             });
@@ -644,46 +638,42 @@ public final class Xtf23Reader extends TransferReader {
         if (segments.isEmpty()) {
             throw xml.error(INVALID_WIRE, "XTF POLYLINE requires at least one segment after its start position");
         }
-        return new TransferGeometry.Polyline(List.of(new TransferGeometry.CurvePart(start, segments)), lineAttributes);
+        return GeometryParts.line(start, segments, lineAttributes);
     }
 
-    private TransferGeometry.Arc readArc(int dimensions) throws XMLStreamException {
+    private Object readArc(int dimensions) throws XMLStreamException {
         attributes(false);
         var end = readPosition("C", dimensions);
         var support = readPosition("A", 2);
-        Optional<TransferGeometry.ArcRadius> radius = Optional.empty();
+        TransferValue radius = null;
         int token = xml.nextTag();
         if (is(START_ELEMENT, token, "R")) {
             attributes(false);
-            var value = readNumber();
-            if (value.exactValue().signum() == 0) {
-                throw xml.error(INVALID_WIRE, "XTF ARC radius must be nonzero");
-            }
-            radius = Optional.of(new TransferGeometry.ArcRadius(value, TransferGeometry.RadiusConvention.SIGNED_CLOCKWISE));
+            radius = readNumber();
             token = xml.nextTag();
         }
         require(END_ELEMENT, token, "ARC");
-        return new TransferGeometry.Arc(support, end, radius);
+        return GeometryParts.arc(end, support, radius, TransferGeometry.RadiusConvention.SIGNED_CLOCKWISE);
     }
 
-    private TransferGeometry.Surface readSurface(int token, Xtf23Layout.CurveEncoding curve) throws XMLStreamException {
+    private TransferValue readSurface(int token, Xtf23Layout.CurveEncoding curve) throws XMLStreamException {
         require(START_ELEMENT, token, "SURFACE");
         attributes(false);
         var shell = readBoundary(xml.nextTag(), curve);
-        var holes = new ArrayList<TransferGeometry.Ring>();
+        var holes = new ArrayList<Object>();
         token = xml.nextTag();
         while (!is(END_ELEMENT, token, "SURFACE")) {
             holes.add(readBoundary(token, curve));
             token = xml.nextTag();
         }
-        return new TransferGeometry.Surface(shell, holes);
+        return GeometryParts.surface(shell, holes);
     }
 
-    private TransferGeometry.Ring readBoundary(int token, Xtf23Layout.CurveEncoding curve) throws XMLStreamException {
+    private Object readBoundary(int token, Xtf23Layout.CurveEncoding curve) throws XMLStreamException {
         rejectGeometryExtension(token);
         require(START_ELEMENT, token, "BOUNDARY");
         attributes(false);
-        var lines = new ArrayList<TransferGeometry.Polyline>();
+        var lines = new ArrayList<TransferValue>();
         token = xml.nextTag();
         while (!is(END_ELEMENT, token, "BOUNDARY")) {
             lines.add(readPolyline(token, curve));
@@ -692,7 +682,7 @@ public final class Xtf23Reader extends TransferReader {
         if (lines.isEmpty()) {
             throw xml.error(INVALID_WIRE, "XTF BOUNDARY requires at least one POLYLINE");
         }
-        return new TransferGeometry.Ring(lines);
+        return GeometryParts.ring(lines);
     }
 
     private void rejectGeometryExtension(int token) {

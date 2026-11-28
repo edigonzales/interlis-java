@@ -131,20 +131,21 @@ final class ExpressionEvaluator {
             });
             var purpose = standard == StandardFunctions.AREAS_WITHOUT_GAPS
                     ? GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS : GeometryEngine.CoveragePurpose.AREA;
+            var available = new GeometrySelection.Availability();
             var first = call.children().getFirst();
             if (program.nodes().get(first) instanceof ObjectSetExpression set
                     && plan.effectiveType(set.typeId()).orElse(null) instanceof ObjectArgumentType type) {
                 var population = frame.populations().apply(type, set.explicitSelection());
                 if (legacyArea && !selection.holders().isEmpty()) {
-                    return areaResult(population.checkAreaGroups(selection, geometry, control),
-                            MissingContext.POPULATION, evidence);
+                    return areaResult(population.checkAreaGroups(selection, geometry, control, available),
+                            MissingContext.POPULATION, evidence, available);
                 }
-                var source = population.geometries(selection);
+                var source = population.geometries(selection, available);
                 if (source.isEmpty()) {
                     return MissingContext.POPULATION;
                 }
                 return areaResult(geometry.checkCoverage(source.orElseThrow(), purpose, control),
-                        MissingContext.POPULATION, evidence);
+                        MissingContext.POPULATION, evidence, available);
             }
             var root = evaluate(first, frame);
             if (!(root instanceof Known known)) {
@@ -157,8 +158,8 @@ final class ExpressionEvaluator {
             if (known.referenceOrigin().isPresent()) {
                 start = start.withDataset(known.referenceOrigin().orElseThrow());
             }
-            return areaResult(selection.check(start, geometry, control, purpose, legacyArea),
-                    MissingContext.ATTRIBUTE_VALUE, evidence);
+            return areaResult(selection.check(start, geometry, control, purpose, legacyArea, available),
+                    MissingContext.ATTRIBUTE_VALUE, evidence, available);
         }
         if (standard == StandardFunctions.ELEMENT_COUNT && frame.row().isPresent()
                 && frame.row().orElseThrow().groupSize().isPresent()
@@ -217,11 +218,11 @@ final class ExpressionEvaluator {
     }
 
     private static EvaluationResult areaResult(GeometryEngine.Check check, MissingContext missing,
-                                               List<GeometryEvidence> evidence) {
+                                               List<GeometryEvidence> evidence, GeometrySelection.Availability available) {
         return switch (check) {
             case VALID -> bool(true);
             case INVALID -> bool(false, evidence.stream().findFirst());
-            case MISSING_PARAMETERS -> missing;
+            case MISSING_PARAMETERS -> available.malformed == null ? missing : new BlockedByViolation(available.malformed);
             case UNSUPPORTED, NUMERICALLY_UNDETERMINED -> Unsupported.INSTANCE;
         };
     }
@@ -458,6 +459,11 @@ final class ExpressionEvaluator {
         for (var step : expression.path().steps()) {
             context.visit().run();
             if (!(current instanceof Known known)) {
+                if (current instanceof BlockedByViolation blocked && step instanceof PathStep.IndexStep index
+                        && blocked.geometry().isPresent()) {
+                    current = damagedAxis(blocked, index.index(), frame.visit());
+                    continue;
+                }
                 return current;
             }
             if (step instanceof PathStep.ViewBaseStep base) {
@@ -601,7 +607,8 @@ final class ExpressionEvaluator {
             var slot = context.plan().ref(target);
             var stored = object.values().get(slot);
             if (stored != null) {
-                return stored instanceof TransferValue.Malformed ? blocked(context, List.of(new DataLocation.Slot(slot)))
+                return stored instanceof TransferValue.Malformed malformed
+                        ? blocked(context, List.of(new DataLocation.Slot(slot)), malformed)
                         : value(stored, false);
             }
             var attribute = context.plan().effectiveAttribute(view.view().id(), target);
@@ -616,8 +623,8 @@ final class ExpressionEvaluator {
         }
         var slot = field.slot().symbol();
         var found = object.values().get(slot);
-        if (found instanceof TransferValue.Malformed) {
-            return blocked(context, List.of(new DataLocation.Slot(slot)));
+        if (found instanceof TransferValue.Malformed malformed) {
+            return blocked(context, List.of(new DataLocation.Slot(slot)), malformed);
         }
         if (field.derived()) {
             return DerivedValueResolver.resolve(field.slot().attribute(), context.withCurrent(object));
@@ -653,16 +660,46 @@ final class ExpressionEvaluator {
         }
         int oneBased = position.intValueExact();
         var item = values.get(oneBased - 1);
-        return item instanceof TransferValue.Malformed ? blocked(frame, List.of(new DataLocation.Index(oneBased)))
+        return item instanceof TransferValue.Malformed malformed
+                ? blocked(frame, List.of(new DataLocation.Index(oneBased)), malformed)
                 : value(item, textType);
     }
 
+    private static EvaluationResult damagedAxis(BlockedByViolation blocked, PathIndex index, Runnable visit) {
+        if (index.kind() != PathIndex.Kind.POSITION) {
+            return blocked;
+        }
+        var position = index.position().orElseThrow();
+        TransferValue selected = null;
+        for (var part : blocked.geometry().orElseThrow().parts()) {
+            visit.run();
+            var path = part.path();
+            if (path.size() != 1 || path.getFirst().kind() != TransferValue.InvalidGeometry.Kind.AXIS) {
+                return blocked;
+            }
+            if (position.equals(BigInteger.valueOf(path.getFirst().position()))) {
+                selected = part.value();
+            }
+        }
+        if (selected instanceof TransferValue.NumberValue) {
+            return new Known(selected);
+        }
+        return blocked;
+    }
+
     private static EvaluationResult value(TransferValue value, boolean textType, EvaluationFrame frame) {
-        return value instanceof TransferValue.Malformed ? blocked(frame, List.of()) : value(value, textType);
+        return value instanceof TransferValue.Malformed malformed ? blocked(frame, List.of(), malformed) : value(value, textType);
     }
 
     private static BlockedByViolation blocked(EvaluationFrame frame, List<DataLocation.Step> path) {
         return new BlockedByViolation(frame.geometryLocation(path));
+    }
+
+    private static BlockedByViolation blocked(EvaluationFrame frame, List<DataLocation.Step> path,
+                                              TransferValue.Malformed value) {
+        var location = frame.geometryLocation(path);
+        return value instanceof TransferValue.InvalidGeometry geometry
+                ? new BlockedByViolation(location, Optional.of(geometry)) : new BlockedByViolation(location);
     }
 
     static EvaluationResult value(TransferValue value, boolean textType) {

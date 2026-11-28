@@ -13,6 +13,7 @@ import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TransferGeometry.*;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferValue;
+import guru.interlis.transfer.TransferValue.InvalidGeometry;
 import guru.interlis.transfer.TransferValue.NumberValue;
 
 import java.math.RoundingMode;
@@ -68,16 +69,24 @@ final class NumericRounding {
         switch (value) {
             case TransferValue.Structured structure -> {
                 var type = plan.object(structure.type());
-                var fields = new LinkedHashMap<SymbolRef, TransferValue>();
-                var changed = new boolean[1];
+                var replacements = new ArrayList<java.util.Map.Entry<SymbolRef, TransferValue>>();
                 children(structure.values().entrySet().iterator(), (entry, next) -> {
                     var rule = type == null ? null : plan.field(type, entry.getKey().symbol());
                     value(entry.getValue(), rule, 0, depth + 1, item -> {
-                        fields.put(entry.getKey(), item);
-                        changed[0] |= item != entry.getValue();
+                        if (item != entry.getValue()) {
+                            replacements.add(java.util.Map.entry(entry.getKey(), item));
+                        }
                         next.run();
                     });
-                }, () -> accept.accept(changed[0] ? new TransferValue.Structured(structure.type(), fields) : structure));
+                }, () -> {
+                    if (replacements.isEmpty()) {
+                        accept.accept(structure);
+                    } else {
+                        var fields = new LinkedHashMap<>(structure.values());
+                        replacements.forEach(entry -> fields.put(entry.getKey(), entry.getValue()));
+                        accept.accept(new TransferValue.Structured(structure.type(), fields));
+                    }
+                });
             }
             case TransferValue.Repeated repeated -> {
                 var items = new ArrayList<TransferValue>();
@@ -89,7 +98,7 @@ final class NumericRounding {
                         next.run();
                     }), () -> accept.accept(changed[0] ? new TransferValue.Repeated(repeated.kind(), items) : repeated));
             }
-            case TransferGeometry geometry -> {
+            case TransferGeometry _, InvalidGeometry _ -> {
                 var type = effectiveType(field, level);
                 var axes = switch (type) {
                     case CoordinateType coordinate -> coordinate;
@@ -98,9 +107,13 @@ final class NumericRounding {
                     case null, default -> null;
                 };
                 if (axes != null || type instanceof GeometryType curve && curve.lineAttributes().isPresent()) {
-                    geometry(geometry, axes, depth, accept);
+                    if (value instanceof TransferGeometry geometry) {
+                        geometry(geometry, axes, depth, accept);
+                    } else {
+                        damagedGeometry((InvalidGeometry) value, axes, depth, accept);
+                    }
                 } else {
-                    accept.accept(geometry);
+                    accept.accept(value);
                 }
             }
             case NumberValue number -> {
@@ -146,6 +159,24 @@ final class NumericRounding {
                     (surface, result) -> surface(surface, axes, depth, result),
                     surfaces -> accept.accept(new MultiSurface(surfaces)));
         }
+    }
+
+    private void damagedGeometry(InvalidGeometry damage, CoordinateType axes, int depth, Consumer<TransferValue> accept) {
+        mapChildren(damage.parts(), (part, result) -> {
+            visit();
+            var path = part.path();
+            boolean support = path.stream().anyMatch(step -> step.kind() == InvalidGeometry.Kind.SUPPORT);
+            Consumer<TransferValue> replace = item -> result.accept(new InvalidGeometry.Part(path, item));
+            switch (part.value()) {
+                case TransferGeometry geometry when !support -> geometry(geometry, axes, depth, replace);
+                case TransferValue.Structured attributes -> value(attributes, null, 0, depth + 1, replace);
+                case NumberValue number when !support && axes != null && !path.isEmpty()
+                        && path.getLast().kind() == InvalidGeometry.Kind.AXIS
+                        && path.getLast().position() <= axes.dimensions() ->
+                        replace.accept(number(number, axes.axes().get(path.getLast().position() - 1)));
+                default -> result.accept(part);
+            }
+        }, parts -> accept.accept(new InvalidGeometry(parts)));
     }
 
     private void surface(Surface surface, CoordinateType axes, int depth, Consumer<Surface> accept) {
@@ -194,11 +225,19 @@ final class NumericRounding {
         if (axes == null) {
             return coordinate;
         }
-        var ordinates = new ArrayList<>(coordinate.ordinates());
+        var ordinates = coordinate.ordinates();
+        ArrayList<NumberValue> rounded = null;
         for (int i = 0; i < Math.min(axes.dimensions(), ordinates.size()); i++) {
-            ordinates.set(i, number(ordinates.get(i), axes.axes().get(i)));
+            var original = ordinates.get(i);
+            var value = number(original, axes.axes().get(i));
+            if (value != original) {
+                if (rounded == null) {
+                    rounded = new ArrayList<>(ordinates);
+                }
+                rounded.set(i, value);
+            }
         }
-        return new Coordinate(ordinates);
+        return rounded == null ? coordinate : new Coordinate(rounded);
     }
 
     private static NumberValue number(NumberValue value, NumericRange range) {

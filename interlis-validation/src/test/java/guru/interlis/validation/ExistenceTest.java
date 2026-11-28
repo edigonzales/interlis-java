@@ -15,6 +15,37 @@ import static guru.interlis.validation.DatasetRuleTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ExistenceTest {
+    @Test
+    void checksUsableVerticesAndKeepsDamagedVerticesOpen() {
+        var plan = plan("""
+                DOMAIN Position = COORD 0..10, 0..10;
+                CLASS Target = point: Position; END Target;
+                CLASS Subject =
+                  line: POLYLINE WITH (STRAIGHTS) VERTEX Position;
+                  EXISTENCE CONSTRAINT line REQUIRED IN Target:point;
+                END Subject;
+                """);
+        var report = validate(plan, DatasetScope.SUPPLIED_DATASET, primary("primary", basket("data", """
+                <Target i:tid="marker"><point><g:coord><g:c1>1</g:c1><g:c2>1</g:c2></g:coord></point></Target>
+                <Subject i:tid="path"><line><g:polyline>
+                  <g:coord><g:c1>1</g:c1><g:c2>1</g:c2></g:coord>
+                  <g:coord><g:c1>abc</g:c1><g:c2>2</g:c2></g:coord>
+                  <g:coord><g:c1>3</g:c1><g:c2>3</g:c2></g:coord>
+                </g:polyline></line></Subject>
+                """)));
+        assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE, ValidationCode.EXISTENCE_TARGET_MISSING),
+                report.examples().stream().map(ValidationDiagnostic::code).toList());
+        var missing = report.examples().getLast();
+        assertEquals("path", missing.data().tid().orElseThrow().value());
+        assertEquals(List.of(new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.PART, 1),
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.SEGMENT, 2),
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.END, 1)),
+                missing.data().path().subList(1, missing.data().path().size()));
+        var coverage = report.coverage().datasetRules().getFirst();
+        assertEquals(DatasetRuleCoverage.Outcome.VIOLATED, coverage.outcome());
+        assertEquals(1, coverage.undecidedCandidates());
+    }
+
     private static final String MODEL = """
             CLASS Target = code: 0.00..20.00; END Target;
             CLASS Other = code: 0.00..20.00; END Other;

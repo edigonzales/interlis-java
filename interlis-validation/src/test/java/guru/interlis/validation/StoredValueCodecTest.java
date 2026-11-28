@@ -28,6 +28,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class StoredValueCodecTest {
     @Test
+    void retainsThePathsAndTypedComponentsOfDamagedGeometry() {
+        var broken = new InvalidGeometry(List.of(
+                new InvalidGeometry.Part(List.of(new InvalidGeometry.Step(InvalidGeometry.Kind.AXIS, 1)),
+                        new Invalid("abc", "Invalid ordinate", 7, 16)),
+                new InvalidGeometry.Part(List.of(new InvalidGeometry.Step(InvalidGeometry.Kind.AXIS, 2)),
+                        new NumberValue("1.0", new BigDecimal("1.0")))));
+        var codec = new StoredValueCodec(new SnapshotId("test"), 10_000);
+        assertEquals(broken, codec.decode(codec.encode(broken)));
+    }
+
+    @Test
     void readsTheObjectHeaderIndependentlyOfItsValues() {
         var snapshot = new SnapshotId("test");
         var codec = new StoredValueCodec(snapshot, 20_000);

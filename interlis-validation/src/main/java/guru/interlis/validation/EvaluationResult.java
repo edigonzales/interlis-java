@@ -32,6 +32,10 @@ sealed interface EvaluationResult {
         }
     }
     enum MissingContext implements EvaluationResult { POPULATION, OBJECT_TYPE, ATTRIBUTE_VALUE, PARAMETER, UNIT_CONVERSION, DERIVATION_CYCLE, DATASET_REFERENCE, STRUCTURE_PARENT, VIEW_ROW }
-    record BlockedByViolation(DataLocation cause) implements EvaluationResult { }
+    record BlockedByViolation(DataLocation cause, Optional<TransferValue.InvalidGeometry> geometry) implements EvaluationResult {
+        BlockedByViolation(DataLocation cause) {
+            this(cause, Optional.empty());
+        }
+    }
     enum Unsupported implements EvaluationResult { INSTANCE }
 }

@@ -95,6 +95,12 @@ selben Objekt werden mit `INVALID_WIRE` abgelehnt.
 Negative native 2.4-Radien werden gelesen und erhalten. Der Writer meldet dafür
 `UNSUPPORTED`, weil der neutrale Bogenwert sie nicht von der signierten
 Richtungsdarstellung aus XTF 2.3 unterscheiden kann. Nullradien bleiben erhalten.
+In XTF 2.3 prüft die Geometrieengine den gelieferten Nullradius bei der
+Topologieprüfung. Der XTF-2.3-Writer weist ihn zurück.
+Ein abgrenzbarer Fehler in einer Ordinate oder einem Radius wird in
+`TransferValue.InvalidGeometry` mit dem ursprünglichen Komponentenpfad
+erhalten. Der Reader liest weitere Komponenten und Linienattribute. Die
+exakten Geometrietypen bleiben für intakte Werte und intakte Teile verfügbar.
 
 Bei Mehrfachgeometrien folgt der Adapter der wiederholbaren EBNF der Norm und
 akzeptiert leere Mehrfachwerte. Die abweichende Maximalmultiplizität im publizierten
@@ -241,6 +247,11 @@ auswerten. Dynamische TEXT-Pfade mit `ALL` erscheinen als ungeprüfte Bedingunge
 Ohne Engine zeigt die Coverage die ausstehende Topologieprüfung. Externe
 Funktionen ohne Hostbindung und `UNIQUE` mit lokalem `WHERE` werden
 ebenfalls als ungeprüft ausgewiesen.
+
+Für beschädigte Geometrien prüft der Validator die weiterhin auswertbaren
+Ordinaten, Komponenten und Linienattribute. AREA verwendet intakte
+Flächen für nachweisbare Überlappungen. Wenn Flächen fehlen, bleiben
+die davon abhängigen Lückenaussagen offen.
 
 Der Bericht zählt alle erkannten Verstösse und behält standardmässig höchstens
 200 Beispiele mit Datenpfad und Modellherkunft. Die Standardbudgets pro Objekt

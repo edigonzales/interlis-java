@@ -38,6 +38,7 @@ import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TopicDescriptor;
 import guru.interlis.transfer.RoleSlot;
 import guru.interlis.transfer.TransferValue;
+import guru.interlis.transfer.TransferValue.InvalidGeometry;
 
 import java.math.BigInteger;
 import java.util.ArrayDeque;
@@ -474,7 +475,9 @@ public final class ValidationSession implements AutoCloseable {
             count(missingRuntime, pending, GEOMETRY_VALUES);
         }
         var effective = type.orElse(rules.type());
-        boolean malformed = actual instanceof TransferValue.Malformed;
+        boolean damagedGeometry = actual instanceof InvalidGeometry
+                && (effective instanceof CoordinateType || effective instanceof GeometryType);
+        boolean malformed = actual instanceof TransferValue.Malformed && !damagedGeometry;
         if (malformed) {
             count(incomplete, pending, switch (effective.kind()) {
                 case REFERENCE -> REFERENTIAL_INTEGRITY;
@@ -483,7 +486,7 @@ public final class ValidationSession implements AutoCloseable {
                 case NUMERIC, ENUMERATION, ALIGNMENT, FORMATTED, TEXT, CLASS_VALUE, ATTRIBUTE_PATH -> VALUE_RANGE;
                 default -> VALUE_FAMILY;
             });
-        } else {
+        } else if (!damagedGeometry) {
             switch (ValueFamilies.match(effective, actual)) {
                 case UNSUPPORTED -> {
                     count(unsupported, pending, VALUE_FAMILY);
@@ -516,11 +519,12 @@ public final class ValidationSession implements AutoCloseable {
         if (malformed) {
             return Optional.empty();
         }
-        if (actual instanceof TransferGeometry geometry) {
-            geometry(object, pending, effective, geometry, partial, type.isPresent(), context, budget);
-            if (effective instanceof GeometryType curve && GeometryRules.accepts(curve, geometry, partial)) {
+        if (actual instanceof TransferGeometry || damagedGeometry) {
+            geometry(object, pending, effective, actual, partial, type.isPresent(), context, budget);
+            if (effective instanceof GeometryType curve && (actual instanceof InvalidGeometry
+                    || GeometryRules.accepts(curve, (TransferGeometry) actual, partial))) {
                 var roots = curve.lineAttributes().stream().toList();
-                return Optional.of(GeometryRules.lineAttributes(geometry, pending.path(),
+                return Optional.of(GeometryRules.lineAttributes(actual, pending.path(),
                         budget.cancellation::throwIfCancellationRequested).flatMap(line -> {
                     var data = line.value();
                     var child = plan.object(data.type());
@@ -788,11 +792,12 @@ public final class ValidationSession implements AutoCloseable {
     }
 
     private void geometry(TransferObject object, PendingValue pending, TypeDescriptor type,
-                          TransferGeometry value, boolean partial, boolean concrete, BasketContext context, ObjectBudget budget) {
+                          TransferValue supplied, boolean partial, boolean concrete, BasketContext context, ObjectBudget budget) {
         final CoordinateType vertices;
         final List<String> forms;
+        var value = supplied instanceof TransferGeometry geometry ? geometry : null;
         if (type instanceof CoordinateType coordinate) {
-            if (coordinate.multiCoordinate() != (value instanceof TransferGeometry.MultiCoordinate)) {
+            if (value != null && coordinate.multiCoordinate() != (value instanceof TransferGeometry.MultiCoordinate)) {
                 violation(object, pending, pending.field().slot().attribute(), TYPE_MISMATCH,
                         List.of(coordinate.multiCoordinate() ? "MULTICOORD" : "COORD", value.getClass().getSimpleName()));
                 return;
@@ -800,7 +805,7 @@ public final class ValidationSession implements AutoCloseable {
             vertices = concrete ? coordinate : null;
             forms = List.of();
         } else if (type instanceof GeometryType geometry) {
-            if (!GeometryRules.accepts(geometry, value, partial)) {
+            if (value != null && !GeometryRules.accepts(geometry, value, partial)) {
                 violation(object, pending, pending.field().slot().attribute(), TYPE_MISMATCH,
                         List.of(geometry.geometryKind().name(), value.getClass().getSimpleName()));
                 return;
@@ -812,12 +817,32 @@ public final class ValidationSession implements AutoCloseable {
         }
         long before = violations;
         var rules = new GeometryRules(vertices, forms, budget::consume, (code, suffix, arguments) -> {
-            var path = pending.path();
-            for (var step : suffix) {
-                path = new ValuePath(path, step);
-            }
+            var path = geometryPath(pending.path(), suffix);
             violation(object, path, pending.field().slot().attribute(), code, arguments);
         }, plan.bindings().geometry().isPresent());
+        if (supplied instanceof InvalidGeometry damage) {
+            rules.check(damage);
+            count(incomplete, pending, GEOMETRY_VALUES);
+            if (type instanceof GeometryType geometry) {
+                count(incomplete, pending, TOPOLOGY);
+                for (var part : damage.parts()) {
+                    budget.consume();
+                    var fragment = part.value();
+                    boolean segment = !part.path().isEmpty()
+                            && part.path().getLast().kind() == InvalidGeometry.Kind.SEGMENT;
+                    if (fragment instanceof TransferGeometry.Surface
+                            || fragment instanceof TransferGeometry.Polyline && !part.path().isEmpty()
+                            && (segment || part.path().getLast().kind() == InvalidGeometry.Kind.LINE)) {
+                        checkTopology(geometry, (TransferGeometry) fragment,
+                                location(object, ValuePath.steps(geometryPath(pending.path(), GeometryRules.path(part.path())))),
+                                pending.field().slot().attribute(),
+                                new SlotKey(pending.owner(), pending.field().slot().symbol(), TOPOLOGY),
+                                partial, id -> effectiveCoordinate(id, context), budget::consume, segment);
+                    }
+                }
+            }
+            return;
+        }
         if (rules.check(value)) {
             count(checked, pending, GEOMETRY_VALUES);
         } else if (concrete) {
@@ -834,6 +859,13 @@ public final class ValidationSession implements AutoCloseable {
         }
     }
 
+    private static ValuePath geometryPath(ValuePath path, List<DataLocation.GeometryComponent> suffix) {
+        for (var step : suffix) {
+            path = new ValuePath(path, step);
+        }
+        return path;
+    }
+
     void geometryFinding(AttributeSymbol attribute, GeometryEngine.Finding finding) {
         if (!retainExample()) {
             return;
@@ -848,13 +880,21 @@ public final class ValidationSession implements AutoCloseable {
     private void checkTopology(GeometryType type, TransferGeometry value, DataLocation location, AttributeSymbol attribute,
                                SlotKey key, boolean partial, java.util.function.Function<SymbolId, CoordinateType> coordinates,
                                Runnable visit) {
+        checkTopology(type, value, location, attribute, key, partial, coordinates, visit, false);
+    }
+
+    private void checkTopology(GeometryType type, TransferGeometry value, DataLocation location, AttributeSymbol attribute,
+                               SlotKey key, boolean partial, java.util.function.Function<SymbolId, CoordinateType> coordinates,
+                               Runnable visit, boolean independentSegment) {
         var engine = plan.bindings().geometry();
         if (engine.isEmpty() || !GeometryRules.standardForms(GeometryRules.forms(plan, type))) {
             unsupported.merge(key, 1L, Math::addExact);
             return;
         }
         var input = GeometryParameters.input(value, type, location, attribute.languageVersion(), coordinates, partial);
-        var control = new GeometryEngine.Control(visit, finding -> geometryFinding(attribute, finding));
+        var control = new GeometryEngine.Control(visit, finding -> geometryFinding(attribute, independentSegment
+                ? new GeometryEngine.Finding(finding.location(), List.of(), finding.code(), finding.detail(),
+                        finding.relatedLocations(), finding.witness()) : finding));
         switch (engine.orElseThrow().checkValue(input, control)) {
             case VALID, INVALID -> checked.merge(key, 1L, Math::addExact);
             case MISSING_PARAMETERS -> (partial ? incomplete : missingRuntime).merge(key, 1L, Math::addExact);
@@ -1006,6 +1046,8 @@ public final class ValidationSession implements AutoCloseable {
                         reportMalformedValue(object, inputSource, input, path, component, invalid));
                 case TransferValue.Reference ref -> ref.invalidOrderPosition().ifPresent(invalid ->
                         reportMalformedValue(object, inputSource, input, path, "orderPosition", invalid));
+                case InvalidGeometry damage -> stack.push(damage.parts().stream().map(part ->
+                        new LocatedValue(part.value(), geometryPath(path, GeometryRules.path(part.path())))).iterator());
                 case TransferValue.Structured structure -> stack.push(structure.values().entrySet().stream()
                         .map(entry -> new LocatedValue(entry.getValue(),
                                 new ValuePath(path, new DataLocation.Slot(entry.getKey())))).iterator());
@@ -1055,6 +1097,7 @@ public final class ValidationSession implements AutoCloseable {
             case TransferValue.InvalidReference ref -> ref.components().values().iterator();
             case TransferValue.Reference ref when ref.invalidOrderPosition().isPresent() ->
                     ref.invalidOrderPosition().stream().iterator();
+            case InvalidGeometry damage -> damage.parts().stream().map(InvalidGeometry.Part::value).iterator();
             case TransferGeometry geometry -> GeometryRules.lineAttributes(geometry, null,
                             cancellation::throwIfCancellationRequested)
                     .map(GeometryRules.LineAttributes::value).iterator();
