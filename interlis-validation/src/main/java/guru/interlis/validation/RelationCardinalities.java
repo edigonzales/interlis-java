@@ -36,6 +36,8 @@ final class RelationCardinalities {
     private final CompositionGraph composition;
     private long remainingWork;
     private boolean hasMalformedLinks;
+    private long lastInputOrdinal;
+    private StoredValueCodec.StoredInput lastInput;
 
     RelationCardinalities(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec,
                           DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
@@ -421,7 +423,12 @@ final class RelationCardinalities {
     }
 
     private StoredValueCodec.StoredInput input(long ordinal) {
-        return codec.decodeInput(metadata.get(DatasetValidationSession.metadataKey((byte) 2, ordinal)).orElseThrow());
+        if (lastInput == null || lastInputOrdinal != ordinal) {
+            lastInput = codec.decodeInput(metadata.get(DatasetValidationSession.metadataKey((byte) 2, ordinal))
+                    .orElseThrow());
+            lastInputOrdinal = ordinal;
+        }
+        return lastInput;
     }
 
     private TransferEvent.StartBasket basket(long ordinal) {

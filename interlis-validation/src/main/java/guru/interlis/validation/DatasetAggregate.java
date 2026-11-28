@@ -34,7 +34,7 @@ final class DatasetAggregate {
         var where = set.where().flatMap(context::program);
         var condition = context.program(set.condition());
         boolean supported = where.isPresent() == set.where().isPresent() && condition.isPresent();
-        context.forObjects(occurrence -> {
+        context.forCandidates(rule, occurrence -> {
             if (!applicable(occurrence)) {
                 return;
             }
@@ -83,7 +83,7 @@ final class DatasetAggregate {
         var condition = context.program(plausibility.condition());
         var evidence = new ArrayList<GeometryEvidence>(1);
         boolean excess = plausibility.direction() == BinaryOperator.LTE;
-        context.forObjects(occurrence -> {
+        context.forCandidates(rule, occurrence -> {
             if (!applicable(occurrence)) {
                 return;
             }

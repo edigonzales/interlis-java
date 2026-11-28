@@ -23,6 +23,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -40,6 +41,8 @@ final class DatasetRuleContext {
     private final List<SymbolRef> primaryTopics;
     private final CancellationToken cancellation;
     private long remainingWork;
+    private long lastInputOrdinal;
+    private StoredValueCodec.StoredInput lastInput;
 
     DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec,
                        DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
@@ -112,20 +115,25 @@ final class DatasetRuleContext {
     }
 
     void forObjects(Consumer<Occurrence> consumer) {
-        forObjects(false, consumer);
+        forObjects(false, null, consumer);
+    }
+
+    void forCandidates(DatasetRulePlan rule, Consumer<Occurrence> consumer) {
+        forObjects(false, Set.copyOf(rule.candidateTypes()), consumer);
     }
 
     void forUniqueObjects(Consumer<Occurrence> consumer) {
-        forObjects(true, consumer);
+        forObjects(true, null, consumer);
     }
 
-    private void forObjects(boolean includeProjections, Consumer<Occurrence> consumer) {
+    private void forObjects(boolean includeProjections, Set<SymbolRef> types, Consumer<Occurrence> consumer) {
         try (var cursor = objects.scan()) {
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
                 visit();
                 var entry = next.orElseThrow();
-                var stored = objects.decodeRetained(entry);
-                if (includeProjections || !stored.projected()) {
+                var stored = types == null ? objects.decodeRetained(entry)
+                        : codec.decodeCandidateObject(entry.value(), types).orElse(null);
+                if (stored != null && (includeProjections || !stored.projected())) {
                     consumer.accept(occurrence(DatasetObjectStore.handle(entry), stored));
                 }
             }
@@ -149,8 +157,12 @@ final class DatasetRuleContext {
     }
 
     private StoredValueCodec.StoredInput input(long ordinal) {
-        return metadata.get(DatasetValidationSession.metadataKey((byte) 2, ordinal))
-                .map(codec::decodeInput).orElseThrow();
+        if (lastInput == null || lastInputOrdinal != ordinal) {
+            lastInput = codec.decodeInput(metadata.get(DatasetValidationSession.metadataKey((byte) 2, ordinal))
+                    .orElseThrow());
+            lastInputOrdinal = ordinal;
+        }
+        return lastInput;
     }
 
     void initializeScopes(DatasetRulePlan rule, boolean basketRule,

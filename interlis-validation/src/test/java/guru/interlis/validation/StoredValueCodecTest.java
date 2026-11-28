@@ -55,6 +55,19 @@ class StoredValueCodecTest {
     }
 
     @Test
+    void preservesSignedDecimalsAtStoredIntegerBoundaries() {
+        var codec = new StoredValueCodec(new SnapshotId("test"), 20_000);
+        for (var unscaled : List.of("-9223372036854775809", "-9223372036854775808", "-129", "-128", "-1",
+                "0", "127", "128", "255", "9223372036854775807", "9223372036854775808")) {
+            for (int scale : new int[]{-2, 0, 4}) {
+                var decimal = new BigDecimal(new BigInteger(unscaled), scale);
+                var value = new NumberValue(decimal.toString(), decimal);
+                assertEquals(value, codec.decode(codec.encode(value)));
+            }
+        }
+    }
+
+    @Test
     void readsTheObjectHeaderIndependentlyOfItsValues() {
         var snapshot = new SnapshotId("test");
         var codec = new StoredValueCodec(snapshot, 20_000);
