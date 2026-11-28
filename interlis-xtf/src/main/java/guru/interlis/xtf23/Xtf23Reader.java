@@ -4,6 +4,7 @@ import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.BlackboxType;
 import guru.interlis.model.CollectionType;
 import guru.interlis.model.CoordinateType;
+import guru.interlis.model.FormattedType;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.ModelSymbol;
@@ -33,13 +34,13 @@ import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferValue;
+import guru.interlis.xtf.internal.ValueLexemes;
 
 import javax.xml.XMLConstants;
 import javax.xml.stream.XMLStreamException;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -434,15 +435,17 @@ public final class Xtf23Reader extends TransferReader {
     private TransferValue readValue(TypeDescriptor type, String tag) throws XMLStreamException {
         return switch (type.kind()) {
             case TEXT -> readText(((TextType) type).textKind() == TextKind.MTEXT);
-            case FORMATTED -> readText(false);
+            case FORMATTED -> readFormatted((FormattedType) type);
             case BOOLEAN -> readBoolean();
             case ENUMERATION, ALIGNMENT -> readEnumeration();
             case NUMERIC -> {
                 attributes(false);
-                yield readNumber();
+                String lexeme = xml.text();
+                var number = parseNumber(lexeme);
+                yield number != null ? number : invalid(lexeme, "Invalid XTF decimal value");
             }
             case REFERENCE -> {
-                var result = reference(attributes(false, "REF", "BID"), ((ReferenceType) type).external(), false);
+                var result = reference(valueAttributes("REF", "BID"), ((ReferenceType) type).external(), false);
                 require(END_ELEMENT, xml.nextTag(), tag);
                 yield result;
             }
@@ -455,33 +458,36 @@ public final class Xtf23Reader extends TransferReader {
             case COLLECTION -> readCollection((CollectionType) type, tag);
             case BLACKBOX -> readBlackbox((BlackboxType) type, tag);
             case OID -> readOid((OidType) type, tag);
-            case CLASS_VALUE -> new TransferValue.ClassName(readModelPath(false));
-            case ATTRIBUTE_PATH -> new TransferValue.AttributePath(readModelPath(true));
+            case CLASS_VALUE -> readModelPath(false);
+            case ATTRIBUTE_PATH -> readModelPath(true);
             case COORDINATE, GEOMETRY -> readGeometry(type, tag);
             default -> throw xml.error(UNSUPPORTED, "Unsupported XTF type " + type.kind() + " for " + tag);
         };
     }
 
-    private TransferValue.Oid readOid(OidType type, String tag) throws XMLStreamException {
-        String value = identifier(required(attributes(false, "OID"), "OID"));
-        if (!Xtf23Lexemes.oidValue(type, value)) {
-            throw xml.error(INVALID_WIRE, "Invalid XTF OID value for " + type.oidKind());
+    private TransferValue readOid(OidType type, String tag) throws XMLStreamException {
+        String lexeme = required(valueAttributes("OID"), "OID");
+        String problem = identifierProblem(lexeme);
+        if (problem == null && !Xtf23Lexemes.oidValue(type, lexeme)) {
+            problem = "Invalid XTF OID value for " + type.oidKind();
         }
+        var value = problem == null ? new TransferValue.Oid(lexeme) : invalid(lexeme, problem);
         require(END_ELEMENT, xml.nextTag(), tag);
-        return new TransferValue.Oid(value);
+        return value;
     }
 
-    private QualifiedName readModelPath(boolean attribute) throws XMLStreamException {
+    private TransferValue readModelPath(boolean attribute) throws XMLStreamException {
         attributes(false);
-        String value = xml.text();
-        if (value.length() > Xtf23Lexemes.MAX_MODEL_PATH_LENGTH) {
+        String lexeme = xml.text();
+        if (lexeme.length() > Xtf23Lexemes.MAX_MODEL_PATH_LENGTH) {
             throw xml.error(LIMIT_EXCEEDED, "XTF model path exceeds the length limit");
         }
-        var segments = List.of(value.split("\\.", -1));
+        var segments = List.of(lexeme.split("\\.", -1));
         if (!Xtf23Lexemes.modelPath(segments, attribute)) {
-            throw xml.error(INVALID_WIRE, "Invalid qualified XTF model path");
+            return invalid(lexeme, "Invalid qualified XTF model path");
         }
-        return new QualifiedName(segments);
+        var path = new QualifiedName(segments);
+        return attribute ? new TransferValue.AttributePath(path) : new TransferValue.ClassName(path);
     }
 
     private TransferValue readBlackbox(BlackboxType type, String tag) throws XMLStreamException {
@@ -492,24 +498,9 @@ public final class Xtf23Reader extends TransferReader {
                 require(START_ELEMENT, token, "BINBLBOX");
                 attributes(false);
                 String encoded = xml.text();
-                var compact = new StringBuilder(encoded.length());
-                for (int i = 0; i < encoded.length(); i++) {
-                    char c = encoded.charAt(i);
-                    if (c != ' ' && c != '\r' && c != '\n' && c != '\t') {
-                        compact.append(c);
-                    }
-                }
-                String base64 = compact.toString();
-                byte[] decoded;
-                try {
-                    decoded = Base64.getDecoder().decode(base64);
-                } catch (IllegalArgumentException failure) {
-                    throw xml.error(INVALID_WIRE, "Invalid XTF BINBLBOX Base64");
-                }
-                if (!Base64.getEncoder().encodeToString(decoded).equals(base64)) {
-                    throw xml.error(INVALID_WIRE, "Invalid padding or unused bits in XTF BINBLBOX Base64");
-                }
-                yield new TransferValue.Binary(decoded);
+                byte[] decoded = ValueLexemes.binary(encoded);
+                yield decoded == null ? invalid(encoded, "Invalid XTF BINBLBOX Base64")
+                        : new TransferValue.Binary(decoded);
             }
             case XML -> {
                 require(START_ELEMENT, token, "XMLBLBOX");
@@ -521,49 +512,69 @@ public final class Xtf23Reader extends TransferReader {
         return value;
     }
 
-    private TransferValue.Text readText(boolean multiline) throws XMLStreamException {
+    private TransferValue readText(boolean multiline) throws XMLStreamException {
         attributes(false);
-        String value = xml.text();
-        if (!multiline && !Xtf23Lexemes.singleLine(value)) {
-            throw xml.error(INVALID_WIRE, "Expected single-line XTF text");
-        }
-        return new TransferValue.Text(value);
+        String lexeme = xml.text();
+        return multiline || Xtf23Lexemes.singleLine(lexeme) ? new TransferValue.Text(lexeme)
+                : invalid(lexeme, "Expected single-line XTF text");
     }
 
-    private TransferValue.BooleanValue readBoolean() throws XMLStreamException {
+    private TransferValue readFormatted(FormattedType type) throws XMLStreamException {
         attributes(false);
-        return switch (xml.text()) {
+        String lexeme = xml.text();
+        if (!Xtf23Lexemes.singleLine(lexeme)
+                || type.predefined().isPresent() && !ValueLexemes.formatted(type.predefined().orElseThrow(), lexeme, true)) {
+            return invalid(lexeme, "Invalid XTF formatted value syntax");
+        }
+        return new TransferValue.Text(lexeme);
+    }
+
+    private TransferValue readBoolean() throws XMLStreamException {
+        attributes(false);
+        String lexeme = xml.text();
+        return switch (lexeme) {
             case "true" -> new TransferValue.BooleanValue(true);
             case "false" -> new TransferValue.BooleanValue(false);
-            default -> throw xml.error(INVALID_WIRE, "Expected XTF BOOLEAN true or false");
+            default -> invalid(lexeme, "Expected XTF BOOLEAN true or false");
         };
     }
 
-    private TransferValue.Enumeration readEnumeration() throws XMLStreamException {
+    private TransferValue readEnumeration() throws XMLStreamException {
         attributes(false);
-        String value = xml.text();
-        if (!Xtf23Lexemes.enumeration(value)) {
-            throw xml.error(INVALID_WIRE, "Invalid XTF enumeration path");
+        String lexeme = xml.text();
+        if (lexeme.length() > Xtf23Lexemes.MAX_MODEL_PATH_LENGTH) {
+            throw xml.error(LIMIT_EXCEEDED, "XTF enumeration path exceeds the length limit");
         }
-        return new TransferValue.Enumeration(List.of(value.split("\\.")));
+        var path = List.of(lexeme.split("\\.", -1));
+        return Xtf23Lexemes.enumeration(path) ? new TransferValue.Enumeration(path)
+                : invalid(lexeme, "Invalid XTF enumeration path");
     }
 
     private TransferValue.NumberValue readNumber() throws XMLStreamException {
-        String value = xml.text();
-        if (value.length() > Xtf23Lexemes.MAX_NUMERIC_LENGTH) {
+        var number = parseNumber(xml.text());
+        if (number == null) throw xml.error(INVALID_WIRE, "Invalid XTF decimal value");
+        return number;
+    }
+
+    private TransferValue.NumberValue parseNumber(String lexeme) {
+        if (lexeme.length() > Xtf23Lexemes.MAX_NUMERIC_LENGTH) {
             throw xml.error(LIMIT_EXCEEDED, "XTF numeric lexeme exceeds the numeric length limit");
         }
-        if (Xtf23Lexemes.nonDecimalNumber(value)) {
-            throw xml.error(UNSUPPORTED, "Nondecimal XTF numbers are unsupported");
-        }
-        if (!Xtf23Lexemes.decimal(value)) {
-            throw xml.error(INVALID_WIRE, "Invalid XTF decimal value");
+        if (!Xtf23Lexemes.decimal(lexeme)) {
+            if (Xtf23Lexemes.nonDecimalNumber(lexeme)) {
+                throw xml.error(UNSUPPORTED, "Nondecimal XTF numbers are unsupported");
+            }
+            return null;
         }
         try {
-            return Xtf23Lexemes.number(value);
+            return Xtf23Lexemes.number(lexeme);
         } catch (NumberFormatException e) {
             throw xml.error(LIMIT_EXCEEDED, "XTF decimal exceeds the supported exact exponent range");
         }
+    }
+
+    private TransferValue.Invalid invalid(String lexeme, String problem) {
+        return ValueLexemes.invalid(xml.cursor().getLocation(), lexeme, problem);
     }
 
     private TransferGeometry readGeometry(TypeDescriptor type, String tag) throws XMLStreamException {
@@ -718,34 +729,41 @@ public final class Xtf23Reader extends TransferReader {
         return new TransferValue.Repeated(collection.collectionKind(), values);
     }
 
-    private TransferValue.Reference readRole(RoleSlot role, String tag) throws XMLStreamException {
-        var value = reference(attributes(false, "REF", "BID", "ORDER_POS"), role.role().external(), role.role().ordered());
+    private TransferValue readRole(RoleSlot role, String tag) throws XMLStreamException {
+        var value = reference(valueAttributes("REF", "BID", "ORDER_POS"), role.role().external(), role.role().ordered());
         require(END_ELEMENT, xml.nextTag(), tag);
         return value;
     }
 
     private TransferValue readEmbedded(Xtf23Layout.Field field, String tag) throws XMLStreamException {
-        var attributes = attributes(false, "REF", "BID", "ORDER_POS");
+        var attributes = valueAttributes("REF", "BID", "ORDER_POS");
         var variants = field.embeddings();
         var first = variants.getFirst();
         if (variants.stream().anyMatch(value -> !value.rootOpposite().symbol().equals(first.rootOpposite().symbol()))) {
             throw xml.error(UNSUPPORTED, "Ambiguous embedded XTF role " + tag);
         }
+        var firstRole = first.opposite().role();
+        var reference = reference(attributes, firstRole.external(), true);
         int token = xml.nextTag();
         if (is(END_ELEMENT, token, tag)) {
-            var role = first.opposite().role();
+            var role = firstRole;
             if (variants.stream().anyMatch(value -> value.opposite().role().external() != role.external()
                     || value.opposite().role().ordered() != role.ordered())) {
                 throw xml.error(UNSUPPORTED, "Embedded XTF role needs a concrete association tag: " + tag);
             }
-            return reference(attributes, role.external(), role.ordered());
+            checkOrdered(attributes.get("ORDER_POS"), role.ordered());
+            return reference;
         }
         String associationTag = elementName(token);
         var variant = variants.stream().filter(value -> value.association().name().declared().toString().equals(associationTag))
                 .findFirst().orElseThrow(() -> xml.error(INVALID_WIRE, "Unexpected embedded XTF association " + associationTag));
         attributes(false);
         var role = variant.opposite();
-        var reference = reference(attributes, role.role().external(), role.role().ordered());
+        checkOrdered(attributes.get("ORDER_POS"), role.role().ordered());
+        if (reference instanceof TransferValue.Reference target && target.external() != role.role().external()) {
+            reference = new TransferValue.Reference(target.target(), target.targetBasket(), role.role().external(),
+                    target.orderPosition(), target.invalidOrderPosition());
+        }
         var fields = readFields(variant.association(), associationTag, true);
         require(END_ELEMENT, xml.nextTag(), tag);
         var values = new LinkedHashMap<SymbolRef, TransferValue>();
@@ -754,24 +772,44 @@ public final class Xtf23Reader extends TransferReader {
         return new TransferValue.Structured(variant.association().symbol(), values);
     }
 
-    private TransferValue.Reference reference(Map<String, String> attributes, boolean external, boolean ordered) {
-        String ref = identifier(required(attributes, "REF"));
-        ObjectKey key = stableId(ref).<ObjectKey>map(ObjectOid::new).orElseGet(() -> new TransferId(ref, IdOrigin.SOURCE));
-        var targetBasket = Optional.ofNullable(attributes.get("BID")).map(this::basketId);
-        var position = Optional.ofNullable(attributes.get("ORDER_POS")).map(value -> {
-            if (value.length() > Xtf23Lexemes.MAX_NUMERIC_LENGTH) {
+    private TransferValue reference(Map<String, String> attributes, boolean external, boolean ordered) {
+        String ref = required(attributes, "REF");
+        String refProblem = identifierProblem(ref);
+        String bid = attributes.get("BID");
+        String bidProblem = bid == null ? null : identifierProblem(bid);
+        String order = attributes.get("ORDER_POS");
+        BigInteger position = null;
+        TransferValue.Invalid invalidPosition = null;
+        if (order != null) {
+            if (order.length() > Xtf23Lexemes.MAX_NUMERIC_LENGTH) {
                 throw xml.error(LIMIT_EXCEEDED, "XTF ORDER_POS exceeds the numeric length limit");
             }
-            if (!ordered || !Xtf23Lexemes.POSITION.matcher(value).matches()) {
-                throw xml.error(INVALID_WIRE, "ORDER_POS requires an ordered role and a positive integer");
+            checkOrdered(order, ordered);
+            if (Xtf23Lexemes.POSITION.matcher(order).matches()) {
+                position = new BigInteger(order);
             }
-            var parsed = new BigInteger(value);
-            if (parsed.signum() <= 0) {
-                throw xml.error(INVALID_WIRE, "ORDER_POS requires a positive integer");
+            if (position == null || position.signum() <= 0) {
+                position = null;
+                invalidPosition = invalid(order, "ORDER_POS requires a positive integer");
             }
-            return parsed;
-        });
-        return new TransferValue.Reference(key, targetBasket, external, position);
+        }
+        if (refProblem != null || bidProblem != null) {
+            var components = new LinkedHashMap<String, TransferValue.Invalid>();
+            if (refProblem != null) components.put("REF", invalid(ref, refProblem));
+            if (bidProblem != null) components.put("BID", invalid(bid, bidProblem));
+            if (invalidPosition != null) components.put("ORDER_POS", invalidPosition);
+            return new TransferValue.InvalidReference(components);
+        }
+        ObjectKey key = ref.indexOf(':') >= 0 ? new ObjectOid(ref) : new TransferId(ref, IdOrigin.SOURCE);
+        var targetBasket = bid == null ? Optional.<BasketId>empty() : Optional.of(new BasketId(bid, IdOrigin.SOURCE));
+        return new TransferValue.Reference(key, targetBasket, external, Optional.ofNullable(position),
+                Optional.ofNullable(invalidPosition));
+    }
+
+    private void checkOrdered(String position, boolean ordered) {
+        if (position != null && !ordered) {
+            throw xml.error(INVALID_WIRE, "ORDER_POS requires an ordered role");
+        }
     }
 
     private TopicDescriptor topic(String name) {
@@ -787,17 +825,21 @@ public final class Xtf23Reader extends TransferReader {
     }
 
     private String identifier(String value) {
+        String problem = identifierProblem(value);
+        if (problem != null) throw xml.error(INVALID_WIRE, problem);
+        return value;
+    }
+
+    private String identifierProblem(String value) {
         if (value.length() > MAX_IDENTIFIER) {
             throw xml.error(LIMIT_EXCEEDED, "XTF identifier exceeds " + MAX_IDENTIFIER + " characters");
         }
         if (!XML_ID.matcher(value).matches()) {
-            throw xml.error(INVALID_WIRE, "Invalid XTF identifier");
+            return "Invalid XTF identifier";
         }
         int separator = value.indexOf(':');
-        if (separator >= 0 && !oidSpaces.containsKey(value.substring(0, separator))) {
-            throw xml.error(INVALID_WIRE, "Unknown XTF OIDSPACE prefix");
-        }
-        return value;
+        return separator >= 0 && !oidSpaces.containsKey(value.substring(0, separator))
+                ? "Unknown XTF OIDSPACE prefix" : null;
     }
 
     static Optional<String> stableId(String value) {
@@ -832,10 +874,20 @@ public final class Xtf23Reader extends TransferReader {
     }
 
     private Map<String, String> attributes(boolean allowSchemaLocation, String... names) {
+        return attributes(allowSchemaLocation, false, names);
+    }
+
+    private Map<String, String> valueAttributes(String... names) {
+        return attributes(false, true, names);
+    }
+
+    private Map<String, String> attributes(boolean allowSchemaLocation, boolean valueAttributes, String... names) {
+        var cursor = xml.cursor();
+        int count = cursor.getAttributeCount();
+        if (count == 0) return Map.of();
         var allowed = List.of(names);
         var values = new HashMap<String, String>();
-        var cursor = xml.cursor();
-        for (int index = 0; index < cursor.getAttributeCount(); index++) {
+        for (int index = 0; index < count; index++) {
             var attribute = cursor.getAttributeName(index);
             String name = attribute.getLocalPart();
             String value = cursor.getAttributeValue(index);
@@ -849,7 +901,7 @@ public final class Xtf23Reader extends TransferReader {
             if (!attribute.getNamespaceURI().isEmpty() || !allowed.contains(name)) {
                 throw xml.error(INVALID_WIRE, "Unexpected XTF attribute " + attribute);
             }
-            if (!Xtf23Lexemes.singleLine(value)) {
+            if (!valueAttributes && !Xtf23Lexemes.singleLine(value)) {
                 throw xml.error(INVALID_WIRE, "XTF attribute " + name + " must be single-line text");
             }
             values.put(name, value);

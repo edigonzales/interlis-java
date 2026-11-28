@@ -85,6 +85,8 @@ public abstract class TransferReader implements AutoCloseable {
      * A cancellation already requested on entry leaves the reader at its current position.
      * If an exception occurs while reading, checking or observing an event, only close remains available.
      * Adapter errors are propagated as supplied by the adapter.
+     * An adapter can deliver a structurally decoded object with a {@link TransferValue.Malformed}
+     * field. The occurrence remains part of the event sequence.
      * @throws TransferProtocolException if the stream is incomplete, invalid, failed or closed
      * @throws guru.interlis.execution.OperationCancelledException on cancellation
      */

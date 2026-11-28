@@ -107,7 +107,11 @@ und `inputs`. Die Liste `inputs` nennt erkannte Dateien mit `path`, `role`
 und `format` (`xtf23` oder `xtf24`). Bei einem Datenlauf erscheint
 `scope` als `supplied-dataset` oder `partial-dataset`.
 `completed` bestätigt das Erreichen des Dateiendes aller Eingaben, den
-Datensatzabschluss und das Schliessen der Ressourcen. Nach abgeschlossenem
+Datensatzabschluss und das Schliessen der Ressourcen. Die Prüfung läuft bei
+abgrenzbaren Darstellungsfehlern in bekannten Feldern bis zum Ende weiter.
+Bei erreichtem Abschluss liefert sie Exitcode 1, `completed: true` und
+die festgestellten Wertbefunde. Offene Regelanwendungen erscheinen
+in `unchecked`. Nach abgeschlossenem
 Datenlauf folgen `objects` (geprüfte Primärobjekte), `violations`, `diagnosticsTruncated`,
 `diagnostics` und `unchecked`. Ein Diagnosebeispiel enthält den Code und die
 Meldung sowie bei Datenbefunden `arguments`, `location`, `ruleLocation` und

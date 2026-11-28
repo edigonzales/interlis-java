@@ -257,10 +257,53 @@ class Xtf24AssociationTest {
     }
 
     @Test
-    void rejectsStandaloneEmbeddedTypesAndInvalidOrderPositions() {
+    void readsMalformedReferencesAndKeepsUsableTargetsWithInvalidOrderPositions() {
+        var events = read(plan, transfer("""
+                <Item ili:tid="item">
+                  <details><Detail><owner ili:ref="bad/id"/></Detail></details>
+                  <parent ili:ref="bad id">
+                    <Note><remark>embedded payload</remark></Note>
+                  </parent>
+                </Item>
+                <Peer><left ili:ref="parent" ili:order_pos="abc"/><right ili:ref="item"/><remark>link</remark></Peer>
+                <Peer><left ili:ref="bad/id" ili:order_pos="0"/><right ili:ref="item"/></Peer>
+                <Parent ili:tid="parent"/>
+                """));
+        var item = assertInstanceOf(ObjectEvent.class, events.get(2)).object();
+        var details = assertInstanceOf(Structured.class, item.value(slot("Item", "details")).orElseThrow());
+        var owner = assertInstanceOf(TransferValue.InvalidReference.class,
+                details.value(slot("Detail", "owner")).orElseThrow()).components().get("ref");
+        assertEquals("bad/id", owner.lexeme());
+        assertEquals(5, owner.line());
+        var embedded = assertInstanceOf(Structured.class, item.value(slot("Note", "parent")).orElseThrow());
+        var parent = assertInstanceOf(TransferValue.InvalidReference.class,
+                embedded.value(slot("Note", "parent")).orElseThrow()).components().get("ref");
+        assertEquals("bad id", parent.lexeme());
+        assertEquals(6, parent.line());
+        assertTrue(parent.column() > 0);
+        assertEquals(new Text("embedded payload"), embedded.value(slot("Note", "remark")).orElseThrow());
+        var peer = assertInstanceOf(ObjectEvent.class, events.get(3)).object();
+        var left = assertInstanceOf(Reference.class, peer.value(slot("Peer", "left")).orElseThrow());
+        assertEquals("parent", left.target().value());
+        assertTrue(left.orderPosition().isEmpty());
+        assertEquals("abc", left.invalidOrderPosition().orElseThrow().lexeme());
+        assertEquals(new Text("link"), peer.value(slot("Peer", "remark")).orElseThrow());
+        var damaged = assertInstanceOf(ObjectEvent.class, events.get(4)).object();
+        var components = assertInstanceOf(TransferValue.InvalidReference.class,
+                damaged.value(slot("Peer", "left")).orElseThrow()).components();
+        assertEquals(List.of("ref", "order_pos"), List.copyOf(components.keySet()));
+        assertEquals("bad/id", components.get("ref").lexeme());
+        assertEquals("0", components.get("order_pos").lexeme());
+        assertEquals("parent", assertInstanceOf(ObjectEvent.class, events.get(5)).object().identity().tid().orElseThrow().value());
+        assertInstanceOf(TransferEvent.EndTransfer.class, events.getLast());
+    }
+
+    @Test
+    void rejectsInvalidAssociationStructureAndPositionsOnUnorderedRoles() {
         for (String data : List.of("<Note><parent ili:ref=\"one\"/><item ili:ref=\"two\"/></Note>",
-                "<Peer><left ili:ref=\"one\" ili:order_pos=\"0\"/></Peer>",
-                "<Peer><right ili:ref=\"one\" ili:order_pos=\"1\"/></Peer>")) {
+                "<Peer><left ili:ref=\"bad/id\"><child/></left></Peer>", "<Peer><left/></Peer>",
+                "<Peer><right ili:ref=\"one\" ili:order_pos=\"1\"/></Peer>",
+                "<Peer><right ili:ref=\"one\" ili:order_pos=\"abc\"/></Peer>")) {
             assertEquals(Xtf24Exception.Reason.INVALID_WIRE,
                     assertThrows(Xtf24Exception.class, () -> read(plan, transfer(data))).reason());
         }

@@ -70,7 +70,13 @@ keinen eigenen Transferdeskriptor.
 Die Codecs prüfen XML-/Protokollsyntax, Dekodierbarkeit, Reihenfolge und
 Ressourcenlimits. Modellbereiche, Pflichtwerte, Kardinalitäten, Zielobjektexistenz,
 Strukturzuweisbarkeit und Geometrietopologie gehören zur separaten Datenvalidierung.
-Dekodierbare fachlich ungültige Werte bleiben erhalten. Die handgeschriebenen
+Dekodierbare fachlich ungültige Werte bleiben typisiert erhalten. In XTF 2.3
+und 2.4 lesen die Reader bei einem abgrenzbaren Darstellungsfehler in einem
+bekannten Feld weiter. Das Objekt bleibt mit seinen Identitäten, Feldern
+und Sammlungspositionen erhalten. Abnehmer prüfen die gelieferte
+Fehlerdarstellung vor einer typabhängigen Verarbeitung. XML-, Struktur-,
+Protokoll-, Limit- und I/O-Fehler folgen weiterhin den Fehlerverträgen des Adapters.
+Die handgeschriebenen
 Beispiele unter `testdata/reference/iox/ili24` enthalten dafür einen bewusst
 ungültigen Transfer. Ausgewählte externe Referenzprüfungen stehen in der
 [IOX-Referenz](../reference/iox-legacy.md).
@@ -251,7 +257,9 @@ liefert eine oder mehrere vollständige Quellen mit jeweils einer eindeutigen
 Baskets und Eingaben ohne Basket. Jede Quelle wird bis zum bestätigten EOF
 gelesen. Referenzdaten erhalten `InputRole.REFERENCE` und können Zeugen
 liefern. Subjekte für lokale Regeln, SET und Prozentbedingungen stammen aus
-`PRIMARY`-Eingaben.
+`PRIMARY`-Eingaben. Darstellungsfehler erfasst der Datensatzlauf bereits
+bei der Aufnahme, auch in Referenzdaten und unabhängig von der Auswahl
+lokaler Regelanwendungen.
 
 ```java
 var projection = ValidationPlanner.plan(transferPlan, ValidationProfile.DATASET);

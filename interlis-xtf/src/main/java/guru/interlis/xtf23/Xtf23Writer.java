@@ -365,7 +365,7 @@ public final class Xtf23Writer extends TransferWriter {
 
     private void writeEnumeration(Enumeration enumeration) throws XMLStreamException {
         String path = String.join(".", enumeration.path());
-        if (!Xtf23Lexemes.enumeration(path) || !List.of(path.split("\\.")).equals(enumeration.path())) {
+        if (path.length() > Xtf23Lexemes.MAX_MODEL_PATH_LENGTH || !Xtf23Lexemes.enumeration(enumeration.path())) {
             throw error(INVALID_WIRE, "Invalid XTF enumeration path");
         }
         xml.text(path);
