@@ -21,7 +21,40 @@ public sealed interface TransferValue permits TransferValue.Text, TransferValue.
         TransferValue.Enumeration, TransferValue.NumberValue, TransferValue.Structured,
         TransferValue.Repeated, TransferValue.Reference, TransferValue.Binary, TransferValue.XmlFragment,
         TransferValue.Oid, TransferValue.ClassName, TransferValue.AttributePath,
-        TransferValue.Undefined, TransferGeometry {
+        TransferValue.Undefined, TransferValue.Malformed, TransferGeometry {
+
+    /** A supplied value that cannot be interpreted as a whole. */
+    sealed interface Malformed extends TransferValue permits Invalid, InvalidReference { }
+
+    /**
+     * Original lexical content of a supplied value whose interpretation failed.
+     * Line and column are one-based source positions, or {@code -1} when unavailable.
+     * The reason is a short description of the failed interpretation.
+     */
+    record Invalid(String lexeme, String reason, int line, int column) implements Malformed {
+        public Invalid {
+            Objects.requireNonNull(lexeme, "lexeme");
+            Objects.requireNonNull(reason, "reason");
+            if (reason.isBlank() || line < -1 || line == 0 || column < -1 || column == 0) {
+                throw new IllegalArgumentException("Invalid value failure provenance");
+            }
+        }
+    }
+
+    /**
+     * A reference whose target cannot be interpreted. Components are named by
+     * the source adapter and retained in the supplied iteration order.
+     */
+    record InvalidReference(Map<String, Invalid> components) implements Malformed {
+        public InvalidReference {
+            var copy = new LinkedHashMap<String, Invalid>();
+            components.forEach((name, value) -> copy.put(Objects.requireNonNull(name), Objects.requireNonNull(value)));
+            if (copy.isEmpty()) {
+                throw new IllegalArgumentException("Invalid reference needs a failed component");
+            }
+            components = Collections.unmodifiableMap(copy);
+        }
+    }
 
     /** Binary payload with content equality. The constructor and accessor copy the bytes. */
     record Binary(byte[] bytes) implements TransferValue {
@@ -155,9 +188,18 @@ public sealed interface TransferValue permits TransferValue.Text, TransferValue.
     /** Reference to an object identity. Basket and position are retained when supplied.
      * The external flag records the EXTERNAL reference semantics that permit a target in
      * another basket. The supplied target basket is independent of that flag. A position
-     * is absolute in the ordered relation within the transfer basket and is one-based. */
+     * is absolute in the ordered relation within the transfer basket and is one-based.
+     * An invalid supplied order position is carried separately from an absent
+     * position and leaves the target usable. The two position fields are mutually exclusive. */
     record Reference(TransferIdentity.ObjectKey target, Optional<TransferIdentity.BasketId> targetBasket,
-                     boolean external, Optional<BigInteger> orderPosition) implements TransferValue {
+                     boolean external, Optional<BigInteger> orderPosition,
+                     Optional<Invalid> invalidOrderPosition) implements TransferValue {
+        /** Creates a usable reference with a valid or absent order position. */
+        public Reference(TransferIdentity.ObjectKey target, Optional<TransferIdentity.BasketId> targetBasket,
+                         boolean external, Optional<BigInteger> orderPosition) {
+            this(target, targetBasket, external, orderPosition, Optional.empty());
+        }
+
         public Reference {
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(targetBasket, "targetBasket");
@@ -166,6 +208,10 @@ public sealed interface TransferValue permits TransferValue.Text, TransferValue.
                     throw new IllegalArgumentException("A reference position must be positive");
                 }
             });
+            if (Objects.requireNonNull(invalidOrderPosition, "invalidOrderPosition").isPresent()
+                    && orderPosition.isPresent()) {
+                throw new IllegalArgumentException("A reference has only one supplied order position");
+            }
         }
     }
 

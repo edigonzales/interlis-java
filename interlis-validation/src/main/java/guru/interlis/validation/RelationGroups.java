@@ -25,10 +25,15 @@ final class RelationGroups {
         table.putIfAbsent(key(role, counterparts, 0), new byte[0]);
     }
 
+    void markIncomplete(SymbolId role, List<ObjectHandle> counterparts) {
+        table.putIfAbsent(key(role, counterparts, -1), new byte[0]);
+    }
+
     void groups(CancellationToken cancellation, Consumer<Group> consumer) {
         try (var cursor = table.scan(new byte[]{0}, Optional.of(new byte[]{1}))) {
             GroupKey current = null;
             long targets = 0;
+            boolean complete = true;
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
                 cancellation.throwIfCancellationRequested();
                 var key = ByteBuffer.wrap(next.orElseThrow().key());
@@ -46,17 +51,21 @@ final class RelationGroups {
                 var group = new GroupKey(new SymbolId(role.toString()), List.copyOf(counterparts));
                 if (!group.equals(current)) {
                     if (current != null) {
-                        consumer.accept(new Group(current.role(), current.counterparts(), targets));
+                        consumer.accept(new Group(current.role(), current.counterparts(), targets, complete));
                     }
                     current = group;
                     targets = 0;
+                    complete = true;
                 }
-                if (key.getLong() != 0) {
+                long target = key.getLong();
+                if (target == -1) {
+                    complete = false;
+                } else if (target != 0) {
                     targets = Math.incrementExact(targets);
                 }
             }
             if (current != null) {
-                consumer.accept(new Group(current.role(), current.counterparts(), targets));
+                consumer.accept(new Group(current.role(), current.counterparts(), targets, complete));
             }
         }
     }
@@ -83,5 +92,5 @@ final class RelationGroups {
 
     private record GroupKey(SymbolId role, List<ObjectHandle> counterparts) { }
 
-    record Group(SymbolId role, List<ObjectHandle> counterparts, long targets) { }
+    record Group(SymbolId role, List<ObjectHandle> counterparts, long targets, boolean complete) { }
 }

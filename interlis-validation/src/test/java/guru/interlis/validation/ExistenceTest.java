@@ -3,8 +3,10 @@ package guru.interlis.validation;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.QualifiedName;
 import guru.interlis.source.SourceRevision;
+import guru.interlis.transfer.TransferValue;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -63,6 +65,34 @@ class ExistenceTest {
             assertEquals(0, report.detectedViolations());
             assertEquals(1, report.coverage().datasetRules().getFirst().evaluations());
             assertEquals(0, report.coverage().datasetRules().getFirst().undecidedCandidates());
+        }
+    }
+
+    @Test
+    void keepsAValidWitnessWhenAnotherReferenceKeyIsUnusable() {
+        var plan = plan("""
+                CLASS Target = code: 0..20; END Target;
+                CLASS Subject = code: 0..20; EXISTENCE CONSTRAINT code REQUIRED IN Target:code; END Subject;
+                """);
+        var token = CancellationToken.none();
+        var seven = new TransferValue.NumberValue("7", BigDecimal.valueOf(7));
+        var eight = new TransferValue.NumberValue("8", BigDecimal.valueOf(8));
+        try (var storage = new InMemoryValidationStorage(100, 100_000);
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reference = neutralReader(plan, "external", singleField(plan, "Target",
+                     new TransferValue.Invalid("abc", "Invalid number", -1, -1)), singleField(plan, "Target", seven));
+             var primary = neutralReader(plan, "data", singleField(plan, "Subject", seven), singleField(plan, "Subject", eight))) {
+            run.readInput(new InputDescriptor(new InputId("reference"), InputRole.REFERENCE), reference, token);
+            run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), primary, token);
+            var report = run.finish(token);
+            assertEquals(2, report.inspectedObjects());
+            assertEquals(1, report.detectedViolations());
+            assertEquals(ValidationCode.MALFORMED_TRANSFER_VALUE, report.examples().getFirst().code());
+            var exists = report.coverage().datasetRules().getFirst();
+            assertEquals(DatasetRuleCoverage.Outcome.UNDETERMINED, exists.outcome());
+            assertEquals(2, exists.candidates());
+            assertEquals(1, exists.evaluations());
+            assertEquals(1, exists.undecidedCandidates());
         }
     }
 

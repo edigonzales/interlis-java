@@ -69,6 +69,36 @@ class DatasetRetentionTest {
     }
 
     @Test
+    void preservesAnUnusableProjectedKeyAndStillFindsTheKnownDuplicate() {
+        var plan = plan("CLASS Item = key: 0..100; UNIQUE key; END Item;");
+        var invalid = new TransferValue.Invalid("abc", "Invalid number", 3, 12);
+        var valid = singleField(plan, "Item", new TransferValue.NumberValue("7", BigDecimal.valueOf(7)));
+        var bad = singleField(plan, "Item", invalid);
+        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reader = neutralReader(plan, "data", valid, bad, valid)) {
+            run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, TOKEN);
+            var codec = new StoredValueCodec(plan.snapshotId(), DatasetLimits.defaults().maxRecordBytes());
+            try (var cursor = storage.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
+                cursor.next().orElseThrow();
+                var stored = codec.decodeRetainedObject(cursor.next().orElseThrow().value());
+                assertTrue(stored.projected());
+                assertEquals("row2", stored.event().object().identity().tid().orElseThrow().value());
+                assertEquals(bad, stored.event().object().data());
+            }
+            var report = run.finish(TOKEN);
+            assertEquals(3, report.inspectedObjects());
+            assertEquals(2, report.detectedViolations());
+            assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE, ValidationCode.DATASET_UNIQUE_DUPLICATE),
+                    report.examples().stream().map(ValidationDiagnostic::code).toList());
+            var unique = report.coverage().datasetRules().getFirst();
+            assertEquals(DatasetRuleCoverage.Outcome.VIOLATED, unique.outcome());
+            assertEquals(2, unique.evaluations());
+            assertEquals(1, unique.undecidedCandidates());
+        }
+    }
+
+    @Test
     void keepsNestedReferencesAndAreaPayloadsForDatasetChecks() {
         var plan = plan("""
                 DOMAIN Point = COORD 0.000 .. 100.000, 0.000 .. 100.000;

@@ -59,6 +59,9 @@ final class Xtf24References {
 
     void write(Xtf24Output output, Reference reference, boolean external, boolean ordered, boolean stable)
             throws XMLStreamException {
+        if (reference.invalidOrderPosition().isPresent()) {
+            throw Xtf24Wire.failure(INVALID_WIRE, "Cannot write a malformed XTF order_pos");
+        }
         if (reference.targetBasket().isPresent()) {
             throw Xtf24Wire.failure(UNSUPPORTED, "XTF 2.4 has no target basket field");
         }

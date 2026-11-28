@@ -114,7 +114,15 @@ und der Anzahl eindeutiger IDs. Auch bei einer direkten Reader-Writer-Pipeline
 existieren die Identitätsindizes beider Instanzen. Die Limits sind Ressourcenbudgets
 und liefern keine feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.12. `TransferGeometry.Arc` speichert einen gelieferten
+Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.13. Ein
+`TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
+`TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
+Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe
+separat tragen. Validierungssitzungen zählen jeden Wertbefund bei der Aufnahme
+des jeweiligen Vorkommens. Abhängige Prüfungen bleiben gegebenenfalls offen.
+XTF-Writer weisen unbrauchbare Werte und Ordnungsangaben zurück.
+
+`TransferGeometry.Arc` speichert einen gelieferten
 Radius als `ArcRadius` mit exaktem Wert und Kodierungskonvention. Die
 Writer verlangen bei vorhandenem Radius die Konvention ihres Formats.
 `TransferValue.XmlFragment` erhält neben `xml` den Namespacekontext in
@@ -483,8 +491,9 @@ ORDER BY type_name
 `interlis-explorer` ist ein lokaler Java-25-Prototyp für einen XTF-2.4-FULL-Transfer
 pro DuckDB-Datei. Import und Export verwenden die Transferwerte und XTF-Codecs
 der Bibliothek. Die Transaktion wird nach `EndTransfer` und bestätigtem
-Quellenende abgeschlossen. Readerfehler und beobachteter Abbruch rollen den
-Import zurück. Für einen weiteren Transfer braucht es eine neue Datei.
+Quellenende abgeschlossen. Readerfehler, unbrauchbare Werte oder
+Referenzpositionen und beobachteter Abbruch rollen den Import zurück.
+Für einen weiteren Transfer braucht es eine neue Datei.
 Die fachliche Datenvalidierung bleibt Aufgabe des Validators.
 
 Der Host benötigt `requires guru.interlis.explorer;` und für den

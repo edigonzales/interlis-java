@@ -442,6 +442,9 @@ public final class Xtf23Writer extends TransferWriter {
     }
 
     private void writeReference(Reference reference, boolean external, boolean ordered) throws XMLStreamException {
+        if (reference.invalidOrderPosition().isPresent()) {
+            throw error(INVALID_WIRE, "Cannot write a malformed XTF ORDER_POS");
+        }
         var target = reference.target();
         String ref = identifier(target.value());
         if ((target instanceof ObjectOid) != Xtf23Reader.stableId(ref).isPresent()
@@ -589,7 +592,8 @@ public final class Xtf23Writer extends TransferWriter {
             throw error(UNSUPPORTED, "XTF has no explicit undefined value");
         }
         if (!expected.isInstance(value)) {
-            throw error(INVALID_WIRE, "XTF field requires " + expected.getSimpleName());
+            throw error(INVALID_WIRE, value instanceof TransferValue.Malformed
+                    ? "Cannot write a malformed XTF value" : "XTF field requires " + expected.getSimpleName());
         }
         return expected.cast(value);
     }

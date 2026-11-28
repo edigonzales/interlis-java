@@ -157,6 +157,17 @@ class Xtf24ValueTest {
     }
 
     @Test
+    void rejectsWritingMalformedCollectionElements() {
+        var events = read(plan, document(""));
+        var invalid = new TransferValue.Invalid("abc", "Expected decimal", 8, 4);
+        var collection = new Repeated(CollectionKind.LIST,
+                List.of(new NumberValue("1", BigDecimal.ONE), invalid));
+        var failure = assertThrows(Xtf24Exception.class, () -> write(plan, withValue(events, "order", collection)));
+        assertEquals(Xtf24Exception.Reason.INVALID_WIRE, failure.reason());
+        assertTrue(failure.getMessage().contains("Cannot write a malformed XTF value"), failure::getMessage);
+    }
+
+    @Test
     void rejectsWireGrammarAndAmbiguousMultiplicity() {
         for (String fields : List.of("<enabled>maybe</enabled>", "<exact>twelve</exact>", "<choice>root..a</choice>",
                 "<title>x</title><title>y</title>", "<enabled>true</enabled><title>out of order</title>",

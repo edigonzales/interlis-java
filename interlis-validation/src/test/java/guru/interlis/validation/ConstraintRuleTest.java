@@ -152,6 +152,51 @@ class ConstraintRuleTest {
     }
 
     @Test
+    void checksKnownListPositionsAndBooleanResultsWithMalformedOperands() {
+        var f = new Fixture(HEADER + """
+                TOPIC T =
+                  CLASS Item =
+                    values : LIST {3} OF 0..10;
+                    invalidFlag : BOOLEAN;
+                    yes : BOOLEAN;
+                    no : BOOLEAN;
+                    copied : 0..10 := values[2];
+                    supplied : 0..10 := values[3];
+                    MANDATORY CONSTRAINT Third: values[3] == 3;
+                    MANDATORY CONSTRAINT Second: values[2] == UNDEFINED;
+                    MANDATORY CONSTRAINT Derived: copied == 2;
+                    MANDATORY CONSTRAINT SuppliedValue: supplied == 3;
+                    MANDATORY CONSTRAINT RightDecision: invalidFlag OR yes;
+                    MANDATORY CONSTRAINT LeftDecision: yes OR invalidFlag;
+                    MANDATORY CONSTRAINT Implication: invalidFlag => yes;
+                    MANDATORY CONSTRAINT KnownFalse: invalidFlag AND no;
+                  END Item;
+                END T;
+                END Checks.
+                """);
+        var report = f.validate(Map.of(
+                "values", new TransferValue.Repeated(CollectionKind.LIST, List.of(number("1"),
+                        new TransferValue.Invalid("abc", "Invalid number", 5, 12), number("3"))),
+                "invalidFlag", new TransferValue.Invalid("unknown", "Invalid Boolean", 6, 12),
+                "yes", bool(true), "no", bool(false),
+                "supplied", new TransferValue.Invalid("xyz", "Invalid number", 7, 12)));
+        assertEquals(1, report.inspectedObjects());
+        assertEquals(4, report.detectedViolations());
+        assertEquals(3, report.examples().stream().filter(value -> value.code() == MALFORMED_TRANSFER_VALUE).count());
+        assertTrue(report.coverage().checked().stream().anyMatch(rule -> rule.slot().equals(f.field("values"))
+                && rule.family() == ValidationCoverage.RuleFamily.CARDINALITY && rule.occurrences() == 1));
+        var violation = report.examples().stream().filter(value -> value.code() == MANDATORY_CONSTRAINT_FALSE)
+                .findFirst().orElseThrow();
+        assertEquals(f.constraint("KnownFalse"), violation.rule().declaration());
+        for (var checked : List.of("Third", "RightDecision", "LeftDecision", "Implication", "KnownFalse")) {
+            assertEquals(CHECKED, f.status(report, checked), checked);
+        }
+        for (var blocked : List.of("Second", "Derived", "SuppliedValue")) {
+            assertEquals(INCOMPLETE_CONTEXT, f.status(report, blocked), blocked);
+        }
+    }
+
+    @Test
     void unknownFunctionRemainsUncheckedWhileDivisionAndReferenceAreEvaluated() {
         var f = new Fixture(HEADER + """
                 FUNCTION external(x: NUMERIC): BOOLEAN;

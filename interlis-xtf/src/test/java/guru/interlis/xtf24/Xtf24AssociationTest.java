@@ -131,6 +131,26 @@ class Xtf24AssociationTest {
     }
 
     @Test
+    void rejectsWritingAMalformedPositionOnAnOrderedRole() {
+        var events = new ArrayList<>(read(plan, transfer("""
+                <Peer><left ili:ref="parent" ili:order_pos="1"/><right ili:ref="item"/></Peer>
+                """)));
+        var occurrence = assertInstanceOf(ObjectEvent.class, events.get(2));
+        var peer = occurrence.object();
+        var left = slot("Peer", "left");
+        var fields = new LinkedHashMap<>(peer.data().values());
+        var original = assertInstanceOf(Reference.class, fields.get(left));
+        var malformed = new TransferValue.Invalid("abc", "Expected positive position", 8, 4);
+        fields.put(left, new Reference(original.target(), original.targetBasket(), original.external(),
+                Optional.empty(), Optional.of(malformed)));
+        events.set(2, new ObjectEvent(new TransferObject(peer.identity(), new Structured(peer.type(), fields)),
+                occurrence.operation(), occurrence.consistency()));
+        var failure = assertThrows(Xtf24Exception.class, () -> write(plan, events));
+        assertEquals(Xtf24Exception.Reason.INVALID_WIRE, failure.reason());
+        assertTrue(failure.getMessage().contains("Cannot write a malformed XTF order_pos"), failure::getMessage);
+    }
+
+    @Test
     void topicOidDomainDoesNotMakeAnAssociationRequireAnIdentifier() {
         var oidPlan = plan("""
                 INTERLIS 2.4;

@@ -68,7 +68,8 @@ final class Xtf24Scalars {
 
     static <T extends TransferValue> T require(TransferValue value, Class<T> expected) {
         if (!expected.isInstance(value)) {
-            throw invalid("Expected XTF value of kind " + expected.getSimpleName());
+            throw invalid(value instanceof Malformed ? "Cannot write a malformed XTF value"
+                    : "Expected XTF value of kind " + expected.getSimpleName());
         }
         return expected.cast(value);
     }

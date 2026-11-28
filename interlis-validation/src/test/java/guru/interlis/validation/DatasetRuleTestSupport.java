@@ -119,7 +119,7 @@ final class DatasetRuleTestSupport {
                 Optional.empty());
         var value = new TransferValue.Structured(type.symbol(),
                 Map.of(field, new TransferValue.Enumeration(List.of(label))));
-        var events = List.<TransferEvent>of(
+        return events(plan, List.of(
                 new TransferEvent.StartTransfer(Optional.empty(),
                         Optional.empty(), Optional.empty(), List.of(
                         new TransferEvent.ModelDeclaration(model.symbol(),
@@ -131,7 +131,35 @@ final class DatasetRuleTestSupport {
                 new TransferEvent.ObjectEvent(new TransferObject(identity, value),
                         Optional.empty(), TransferEvent.Consistency.COMPLETE),
                 new TransferEvent.EndBasket(basket),
-                new TransferEvent.EndTransfer()).iterator();
+                new TransferEvent.EndTransfer()));
+    }
+
+    static TransferReader neutralReader(ValidationPlan plan, String bid, TransferValue.Structured... rows) {
+        var model = plan.transferPlan().models().getFirst();
+        var basket = new TransferIdentity.BasketId(bid, TransferIdentity.IdOrigin.SOURCE);
+        var events = new ArrayList<TransferEvent>();
+        events.add(new TransferEvent.StartTransfer(Optional.empty(), Optional.empty(), Optional.empty(), List.of(
+                new TransferEvent.ModelDeclaration(model.symbol(), model.languageVersion(), Optional.empty(), Optional.empty()))));
+        events.add(new TransferEvent.StartBasket(basket, model.topics().getFirst(), List.of(), TransferEvent.BasketKind.FULL,
+                TransferEvent.Consistency.COMPLETE, Optional.empty(), Optional.empty(), Optional.empty(), List.of()));
+        for (int i = 0; i < rows.length; i++) {
+            var tid = new TransferIdentity.TransferId("row" + (i + 1), TransferIdentity.IdOrigin.SOURCE);
+            var identity = new TransferIdentity(basket, Optional.empty(), Optional.of(tid), Optional.empty(), Optional.empty());
+            events.add(new TransferEvent.ObjectEvent(new TransferObject(identity, rows[i]), Optional.empty(),
+                    TransferEvent.Consistency.COMPLETE));
+        }
+        events.add(new TransferEvent.EndBasket(basket));
+        events.add(new TransferEvent.EndTransfer());
+        return events(plan, events);
+    }
+
+    static TransferValue.Structured singleField(ValidationPlan plan, String className, TransferValue value) {
+        var type = type(plan, className);
+        return new TransferValue.Structured(type, Map.of(plan.object(type).fields().getFirst().slot().symbol(), value));
+    }
+
+    private static TransferReader events(ValidationPlan plan, List<TransferEvent> values) {
+        var events = values.iterator();
         return new TransferReader(plan.transferPlan()) {
             @Override
             protected Optional<TransferEvent> readEvent(

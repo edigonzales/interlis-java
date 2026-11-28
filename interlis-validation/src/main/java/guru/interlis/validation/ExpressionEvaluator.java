@@ -69,7 +69,8 @@ final class ExpressionEvaluator {
             case SymbolValueExpression symbol -> symbolValue(symbol, context);
             case DefinedExpression defined -> switch (evaluate(defined.operand(), context)) {
                 case Known _, KnownNumber _ -> bool(true);
-                case KnownObjects objects -> bool(!objects.firstTwo().get().isEmpty());
+                case KnownObjects objects -> !objects.firstTwo().get().isEmpty() ? bool(true)
+                        : objects.blocked().<EvaluationResult>map(blocked -> blocked).orElseGet(() -> bool(false));
                 case UndefinedByData _ -> bool(false);
                 case EvaluationResult result -> result;
             };
@@ -84,7 +85,7 @@ final class ExpressionEvaluator {
         var id = new SymbolRef(plan.snapshotId(), plan.canonical(expression.target()));
         if (plan.symbol(expression.target()).orElseThrow() instanceof ParameterSymbol) {
             var parameter = plan.bindings().parameters().get(id);
-            return parameter == null ? MissingContext.PARAMETER : value(parameter, false);
+            return parameter == null ? MissingContext.PARAMETER : value(parameter, false, frame);
         }
         if (plan.symbol(expression.target()).orElseThrow() instanceof guru.interlis.model.AttributeSymbol) {
             return Unsupported.INSTANCE;
@@ -192,7 +193,8 @@ final class ExpressionEvaluator {
         for (var child : call.children()) {
             var result = evaluate(child, frame);
             if (result instanceof KnownObjects objects && standard == StandardFunctions.OBJECT_COUNT) {
-                return StandardFunctions.count(objects.size().getAsLong());
+                return objects.blocked().<EvaluationResult>map(blocked -> blocked)
+                        .orElseGet(() -> StandardFunctions.count(objects.size().getAsLong()));
             }
             if (result instanceof Known known) {
                 args.add(known.value());
@@ -282,6 +284,14 @@ final class ExpressionEvaluator {
     }
 
     private EvaluationResult logical(BinaryExpression binary, EvaluationResult left, EvaluationFrame context) {
+        if (left instanceof BlockedByViolation) {
+            var right = evaluate(binary.right(), context);
+            if (right instanceof Known known && known.value() instanceof TransferValue.BooleanValue value
+                    && value.value() == (binary.operator() != BinaryOperator.AND)) {
+                return known;
+            }
+            return left;
+        }
         if (left instanceof UndefinedByData undefined && undefined.nullPartner()) {
             var right = logicalOperand(evaluate(binary.right(), context));
             if (right instanceof Known known && known.value() instanceof TransferValue.BooleanValue value) {
@@ -443,7 +453,7 @@ final class ExpressionEvaluator {
     }
 
     private static EvaluationResult readPath(PathExpression expression, EvaluationFrame context, boolean terminalIdentity) {
-        EvaluationResult current = value(context.current(), false);
+        EvaluationResult current = value(context.current(), false, context);
         var frame = context;
         for (var step : expression.path().steps()) {
             context.visit().run();
@@ -459,7 +469,7 @@ final class ExpressionEvaluator {
                     return new UndefinedByData(false, frame.row().orElseThrow().nullBases().contains(base.base()));
                 }
                 frame = frame.forBase(data);
-                current = value(data.value(), false);
+                current = value(data.value(), false, frame);
                 continue;
             }
             if (step instanceof PathStep.AssociationAccessStep || step instanceof PathStep.AssociationSourceStep
@@ -477,6 +487,9 @@ final class ExpressionEvaluator {
                     current = objects;
                     continue;
                 }
+                if (objects.blocked().isPresent()) {
+                    return objects.blocked().orElseThrow();
+                }
                 var handles = objects.firstTwo().get();
                 if (handles.isEmpty()) {
                     return new UndefinedByData(false);
@@ -487,7 +500,7 @@ final class ExpressionEvaluator {
                 var destination = frame.dataset().orElseThrow().target(handles.getFirst());
                 var object = destination.occurrence().object().data();
                 frame = frame.withDataset(destination).withCurrent(object);
-                current = value(object, false);
+                current = value(object, false, frame);
                 continue;
             }
             if (step instanceof PathStep.ParentStep
@@ -496,13 +509,13 @@ final class ExpressionEvaluator {
                     return MissingContext.STRUCTURE_PARENT;
                 }
                 frame = frame.ascend();
-                current = value(frame.current(), false);
+                current = value(frame.current(), false, frame);
                 continue;
             }
             current = switch (step) {
-                case PathStep.ThisStep _ -> value(frame.current(), false);
+                case PathStep.ThisStep _ -> value(frame.current(), false, frame);
                 case PathStep.AttributeStep attribute -> attribute(frame, known.value(), attribute.target());
-                case PathStep.IndexStep index -> index(known.value(), index.index(),
+                case PathStep.IndexStep index -> index(frame, known.value(), index.index(),
                         frame.plan().effectiveType(index.resultType()).map(type -> type.kind() == TypeKind.TEXT).orElse(false));
                 default -> throw new IllegalStateException("Unexpected compiled path step");
             };
@@ -523,7 +536,7 @@ final class ExpressionEvaluator {
                     frame = frame.withDataset(target);
                     var targetData = target.occurrence().object().data();
                     frame = frame.withCurrent(targetData);
-                    current = value(targetData, false);
+                    current = value(targetData, false, frame);
                 } else if (resolved instanceof ReferenceResolver.Ambiguous || resolved instanceof ReferenceResolver.InvalidTarget) {
                     return new BlockedByViolation(dataset.occurrence().location(
                             List.of(new DataLocation.Slot(frame.plan().ref(attribute.target())))));
@@ -556,12 +569,14 @@ final class ExpressionEvaluator {
                 if (implicit.isPresent()) {
                     yield new KnownObjects(List.of(implicit.orElseThrow()));
                 }
-                var ref = structure.value(roleRef).filter(TransferValue.Reference.class::isInstance)
-                        .map(TransferValue.Reference.class::cast);
-                if (ref.isEmpty()) {
+                var supplied = structure.values().get(roleRef);
+                if (supplied instanceof TransferValue.Malformed) {
+                    yield blocked(frame, List.of(new DataLocation.Slot(roleRef)));
+                }
+                if (!(supplied instanceof TransferValue.Reference reference)) {
                     yield new UndefinedByData(false);
                 }
-                var result = path.dataset().resolveRole(occurrence, ref.orElseThrow(), role);
+                var result = path.dataset().resolveRole(occurrence, reference, role);
                 yield switch (result) {
                     case ReferenceResolver.Found found -> new KnownObjects(List.of(found.target()));
                     case ReferenceResolver.Ambiguous _, ReferenceResolver.InvalidTarget _ ->
@@ -583,9 +598,11 @@ final class ExpressionEvaluator {
             if (view == null) {
                 return MissingContext.OBJECT_TYPE;
             }
-            var stored = object.value(context.plan().ref(target));
-            if (stored.isPresent()) {
-                return value(stored.orElseThrow(), false);
+            var slot = context.plan().ref(target);
+            var stored = object.values().get(slot);
+            if (stored != null) {
+                return stored instanceof TransferValue.Malformed ? blocked(context, List.of(new DataLocation.Slot(slot)))
+                        : value(stored, false);
             }
             var attribute = context.plan().effectiveAttribute(view.view().id(), target);
             return attribute == null ? MissingContext.ATTRIBUTE_VALUE
@@ -597,27 +614,26 @@ final class ExpressionEvaluator {
             return attribute != null && attribute.transientAttribute()
                     ? DerivedValueResolver.resolve(attribute, context.withCurrent(object)) : MissingContext.ATTRIBUTE_VALUE;
         }
-        var found = object.value(field.slot().symbol());
+        var slot = field.slot().symbol();
+        var found = object.values().get(slot);
+        if (found instanceof TransferValue.Malformed) {
+            return blocked(context, List.of(new DataLocation.Slot(slot)));
+        }
         if (field.derived()) {
             return DerivedValueResolver.resolve(field.slot().attribute(), context.withCurrent(object));
         }
         var effective = context.effectiveType(field.values().getFirst());
-        if (found.isEmpty() && context.partial() && effective.kind() == TypeKind.GEOMETRY) {
-            return MissingContext.ATTRIBUTE_VALUE;
+        if (found == null) {
+            return context.partial() && effective.kind() == TypeKind.GEOMETRY
+                    ? MissingContext.ATTRIBUTE_VALUE : new UndefinedByData(false);
         }
-        if (found.filter(item -> item != TransferValue.Undefined.INSTANCE
-                && ValueFamilies.match(effective, item) == ValueFamilies.Match.NO).isPresent()) {
-            var path = List.<DataLocation.Step>of(new DataLocation.Slot(field.slot().symbol()));
-            var location = context.dataset().map(dataset -> dataset.occurrence().location(path))
-                    .orElseGet(() -> new DataLocation(Optional.empty(), Optional.empty(), Optional.empty(),
-                            Optional.empty(), Optional.of(object.type()), path));
-            return new BlockedByViolation(location);
+        if (found != TransferValue.Undefined.INSTANCE && ValueFamilies.match(effective, found) == ValueFamilies.Match.NO) {
+            return blocked(context, List.of(new DataLocation.Slot(slot)));
         }
-        return found.map(item -> value(item, effective.kind() == TypeKind.TEXT))
-                .orElseGet(() -> new UndefinedByData(false));
+        return value(found, effective.kind() == TypeKind.TEXT);
     }
 
-    private static EvaluationResult index(TransferValue current, PathIndex index, boolean textType) {
+    private static EvaluationResult index(EvaluationFrame frame, TransferValue current, PathIndex index, boolean textType) {
         List<? extends TransferValue> values = switch (current) {
             case TransferValue.Repeated repeated when repeated.kind() == guru.interlis.model.CollectionKind.LIST ->
                     repeated.values();
@@ -635,7 +651,18 @@ final class ExpressionEvaluator {
         if (position.signum() <= 0 || position.compareTo(BigInteger.valueOf(values.size())) > 0) {
             return new UndefinedByData(false);
         }
-        return value(values.get(position.intValueExact() - 1), textType);
+        int oneBased = position.intValueExact();
+        var item = values.get(oneBased - 1);
+        return item instanceof TransferValue.Malformed ? blocked(frame, List.of(new DataLocation.Index(oneBased)))
+                : value(item, textType);
+    }
+
+    private static EvaluationResult value(TransferValue value, boolean textType, EvaluationFrame frame) {
+        return value instanceof TransferValue.Malformed ? blocked(frame, List.of()) : value(value, textType);
+    }
+
+    private static BlockedByViolation blocked(EvaluationFrame frame, List<DataLocation.Step> path) {
+        return new BlockedByViolation(frame.geometryLocation(path));
     }
 
     static EvaluationResult value(TransferValue value, boolean textType) {

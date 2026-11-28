@@ -1,7 +1,9 @@
 package guru.interlis.validation;
 
 import guru.interlis.execution.CancellationReason;
+import guru.interlis.execution.CancellationToken;
 import guru.interlis.execution.OperationCancelledException;
+import guru.interlis.model.CollectionKind;
 import guru.interlis.model.FunctionSymbol;
 import guru.interlis.model.QualifiedName;
 import guru.interlis.transfer.TransferValue;
@@ -59,12 +61,47 @@ class FunctionBindingTest {
         })));
     }
 
+    @Test
+    void doesNotInvokeHostFunctionWithAnUnusableNestedField() {
+        var plan = plan("""
+                INTERLIS 2.4;
+                MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
+                  STRUCTURE Part = amount: 0..10; END Part;
+                  FUNCTION estimate(parts: BAG OF Part): MANDATORY NUMERIC;
+                  TOPIC Data =
+                    CLASS Item =
+                      parts: BAG OF Part;
+                      MANDATORY CONSTRAINT INTERLIS.elementCount(parts) == 1;
+                      MANDATORY CONSTRAINT estimate(parts) > 0;
+                    END Item;
+                  END Data;
+                END Checks.
+                """, "estimate", (args, context, cancellation) -> fail("Host received an unusable field"));
+        var part = singleField(plan, "Part", new TransferValue.Invalid("abc", "Invalid number", -1, -1));
+        var item = singleField(plan, "Item", new TransferValue.Repeated(CollectionKind.BAG, List.of(part)));
+        var token = CancellationToken.none();
+        try (var storage = new InMemoryValidationStorage(100, 100_000);
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reader = neutralReader(plan, "data", item)) {
+            run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
+            var report = run.finish(token);
+            assertEquals(1, report.detectedViolations());
+            assertEquals(ValidationCode.MALFORMED_TRANSFER_VALUE, report.examples().getFirst().code());
+            assertEquals(List.of(ValidationCoverage.ConstraintStatus.CHECKED, ValidationCoverage.ConstraintStatus.INCOMPLETE_CONTEXT),
+                    report.coverage().constraints().stream().map(ValidationCoverage.ConstraintCount::status).toList());
+        }
+    }
+
     private static ValidationPlan plan(ValidationFunction implementation) {
-        var schema = compile(MODEL);
-        var ref = schema.queries().findQualifiedName(QualifiedName.of("Checks", "len")).getFirst();
+        return plan(MODEL, "len", implementation);
+    }
+
+    private static ValidationPlan plan(String model, String name, ValidationFunction implementation) {
+        var schema = compile(model);
+        var ref = schema.queries().findQualifiedName(QualifiedName.of("Checks", name)).getFirst();
         var signature = (FunctionSymbol) schema.queries().symbol(ref).known().orElseThrow();
         var bindings = implementation == null ? RuntimeBindings.empty()
-                : new RuntimeBindings(Map.of(), Map.of(ref, new FunctionBinding(signature, "host.len", "1", implementation)));
+                : new RuntimeBindings(Map.of(), Map.of(ref, new FunctionBinding(signature, "host." + name, "1", implementation)));
         return assertInstanceOf(ValidationPlanningResult.Ready.class,
                 ValidationPlanner.plan(transfer(schema), ValidationProfile.DATASET, bindings)).plan();
     }

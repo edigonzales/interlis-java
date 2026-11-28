@@ -16,7 +16,11 @@ sealed interface EvaluationResult {
         }
     }
     record KnownObjects(java.util.function.Supplier<java.util.List<ObjectHandle>> firstTwo,
-                        java.util.function.LongSupplier size) implements EvaluationResult {
+                        java.util.function.LongSupplier size, Optional<BlockedByViolation> blocked) implements EvaluationResult {
+        KnownObjects(java.util.function.Supplier<java.util.List<ObjectHandle>> firstTwo, java.util.function.LongSupplier size) {
+            this(firstTwo, size, Optional.empty());
+        }
+
         KnownObjects(java.util.List<ObjectHandle> handles) {
             this(() -> handles, handles::size);
         }

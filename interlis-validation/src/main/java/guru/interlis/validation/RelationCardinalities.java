@@ -35,6 +35,7 @@ final class RelationCardinalities {
     private final RelationPaths paths;
     private final CompositionGraph composition;
     private long remainingWork;
+    private boolean hasMalformedLinks;
 
     RelationCardinalities(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec,
                           DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
@@ -77,18 +78,21 @@ final class RelationCardinalities {
         var basket = basket(source.basket());
         var input = input(source.input());
         var endpoints = new ArrayList<ObjectHandle>();
+        boolean malformed = false;
         for (var endpoint : link.endpoints()) {
             spendWork(cancellation);
             var target = endpoint.implicitTarget();
-            if (target.isEmpty() && endpoint.reference().isPresent()) {
+            if (target.isEmpty() && endpoint.supplied().orElse(null) instanceof TransferValue.Reference reference) {
                 var role = (RoleSymbol) plan.symbol(endpoint.role().symbol()).orElseThrow();
                 var result = resolver.resolve(new BasketHandle(source.input(), source.basket()), basket,
-                        input.namespaces(), endpoint.reference().orElseThrow(), role.targetRoots(), role.external(), false);
+                        input.namespaces(), reference, role.targetRoots(), role.external(), false);
                 if (result instanceof ReferenceResolver.Found found) {
                     target = Optional.of(found.target());
                 }
             }
-            if (target.isEmpty()) {
+            if (endpoint.malformed()) {
+                malformed = true;
+            } else if (target.isEmpty()) {
                 temporary.put(DatasetValidationSession.metadataKey((byte) 4, source.basket()), new byte[0]);
             }
             endpoints.add(target.orElse(null));
@@ -101,6 +105,10 @@ final class RelationCardinalities {
             var roles = roles(descriptor);
             if (roles.size() != endpoints.size()) {
                 throw new ValidationStreamException("Association arity changed along its inheritance chain");
+            }
+            if (malformed) {
+                observeMalformed(link, occurrence, source, descriptor, roles, endpoints, cancellation);
+                continue;
             }
             if (endpoints.contains(null)) {
                 if (plan.hasRelationPaths()) {
@@ -124,7 +132,7 @@ final class RelationCardinalities {
                 groups.observe(role.id(), counterparts, target);
                 if (role.ordered()) {
                     ordering.observe(role, counterparts, source.basket(), link.source(), occurrence,
-                            link.endpoints().get(i).reference().flatMap(TransferValue.Reference::orderPosition));
+                            link.endpoints().get(i).orderPosition());
                 }
                 if (role.aggregation() == RoleAggregation.COMPOSITION) {
                     composition.observe(counterparts.getFirst(), target, role.id());
@@ -137,8 +145,7 @@ final class RelationCardinalities {
                         paths.observe(endpoints.get(sourceRole), roles.get(sourceRole).role().id(),
                                 roles.get(targetRole).role().id(), sourceRole == targetRole ? link.source()
                                         : endpoints.get(targetRole), occurrence,
-                                roles.get(targetRole).role().ordered() ? link.endpoints().get(targetRole).reference()
-                                        .flatMap(TransferValue.Reference::orderPosition) : Optional.empty());
+                                roles.get(targetRole).role().ordered() ? link.endpoints().get(targetRole).orderPosition() : Optional.empty());
                     }
                 }
             }
@@ -146,6 +153,57 @@ final class RelationCardinalities {
                 groups.observe(descriptor.symbol().symbol(), endpoints, occurrence);
             }
         }
+    }
+
+    private void observeMalformed(RelationProjector.Link link, ObjectHandle occurrence,
+                                  StoredValueCodec.StoredObjectHeader source, ObjectDescriptor association,
+                                  List<RoleSlot> roles, List<ObjectHandle> endpoints, CancellationToken cancellation) {
+        hasMalformedLinks = true;
+        var knownEndpoints = endpoints.stream().filter(java.util.Objects::nonNull).toList();
+        for (int i = 0; i < roles.size(); i++) {
+            spendWork(cancellation);
+            var role = roles.get(i).role();
+            var from = endpoints.get(i);
+            if (link.endpoints().get(i).malformed()) {
+                paths.markMalformedOrigin(role.external() ? 0 : source.basket(), role.id());
+            }
+            var counterparts = new ArrayList<>(endpoints);
+            counterparts.remove(i);
+            if (counterparts.contains(null)) {
+                reportBlocked(link.source(), knownEndpoints, role.id());
+                if (role.ordered()) {
+                    reportBlocked(link.source(), knownEndpoints, role.id());
+                }
+            } else {
+                groups.markIncomplete(role.id(), counterparts);
+                if (role.ordered()) {
+                    ordering.observe(role, counterparts, source.basket(), link.source(), occurrence, Optional.empty());
+                }
+            }
+            if (from == null || !plan.hasRelationPaths()) {
+                continue;
+            }
+            for (int j = 0; j < roles.size(); j++) {
+                spendWork(cancellation);
+                var targetRole = roles.get(j).role();
+                var target = i == j ? link.source() : endpoints.get(j);
+                if (target != null) {
+                    paths.observe(from, role.id(), targetRole.id(), target, occurrence,
+                            targetRole.ordered() ? link.endpoints().get(j).orderPosition() : Optional.empty());
+                } else if (link.endpoints().get(j).malformed()) {
+                    paths.markMalformedTarget(from, role.id(), targetRole.id());
+                } else {
+                    paths.markUnresolved(from, role.id(), targetRole.id());
+                }
+            }
+        }
+        if (association.associationCardinality().isPresent()) {
+            reportBlocked(link.source(), knownEndpoints, association.symbol().symbol());
+        }
+    }
+
+    private void reportBlocked(ObjectHandle source, List<ObjectHandle> knownEndpoints, SymbolId declaration) {
+        reportFinding(source, knownEndpoints, declaration, Optional.empty(), false, List.of());
     }
 
     private void seedGroups(CancellationToken cancellation) {
@@ -283,7 +341,10 @@ final class RelationCardinalities {
         Cardinality bounds = declaration instanceof RoleSymbol role
                 ? role.cardinality() : association.associationCardinality().orElseThrow();
         StoredValueCodec.StoredObjectHeader representative = null;
-        boolean complete = closedDelivery || roles(association).stream().noneMatch(slot -> slot.role().external());
+        boolean complete = group.complete()
+                && (closedDelivery || roles(association).stream().noneMatch(slot -> slot.role().external()));
+        var counterpartRoles = hasMalformedLinks ? roles(association).stream().map(slot -> slot.role().id())
+                .filter(role -> !role.equals(group.role())).iterator() : null;
         for (var counterpart : group.counterparts()) {
             var stored = objects.getHeader(counterpart);
             var input = input(stored.input());
@@ -293,6 +354,9 @@ final class RelationCardinalities {
                 representative = stored;
             }
             complete &= completeRelation(stored.basket(), basket);
+            if (counterpartRoles != null && paths.hasMalformedOrigin(stored.basket(), counterpartRoles.next())) {
+                complete = false;
+            }
         }
         if (representative == null) {
             return;
@@ -309,6 +373,16 @@ final class RelationCardinalities {
     private boolean completeOrderedRelation(long ordinal, SymbolId declaration) {
         var stored = codec.decodeBasket(metadata.get(DatasetValidationSession.metadataKey((byte) 3, ordinal))
                 .orElseThrow());
+        if (hasMalformedLinks) {
+            var role = (RoleSymbol) plan.symbol(declaration).orElseThrow();
+            var association = role.header().owner().map(plan::ref).flatMap(plan.transferPlan()::object).orElseThrow();
+            for (var counterpart : roles(association)) {
+                if (!counterpart.role().id().equals(declaration)
+                        && paths.hasMalformedOrigin(ordinal, counterpart.role().id())) {
+                    return false;
+                }
+            }
+        }
         return completeRelation(ordinal, stored.event());
     }
 
@@ -327,9 +401,12 @@ final class RelationCardinalities {
         var basket = basket(stored.basket());
         if (selected(input, basket, stored.type()) || counterparts.stream().anyMatch(this::selected)) {
             var id = stored.identity();
+            var declaration = plan.symbol(role).orElseThrow();
+            var path = declaration instanceof RoleSymbol ? List.<DataLocation.Step>of(new DataLocation.Slot(plan.ref(role)))
+                    : List.<DataLocation.Step>of();
             var data = new DataLocation(id.source().or(() -> input.header().source()), id.currentBasket(),
-                    id.tid(), id.oid(), Optional.of(stored.type()), List.of(new DataLocation.Slot(plan.ref(role))));
-            report.relationFinding(stored.type(), plan.symbol(role).orElseThrow(), data, violation, complete, arguments);
+                    id.tid(), id.oid(), Optional.of(stored.type()), path);
+            report.relationFinding(stored.type(), declaration, data, violation, complete, arguments);
         }
     }
 

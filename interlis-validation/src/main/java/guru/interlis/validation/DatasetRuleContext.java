@@ -30,6 +30,7 @@ final class DatasetRuleContext {
     final ValidationPlan plan;
     final ValidationTable keys;
     final ValidationTable temporary;
+    private final boolean hasMalformedLinks;
     private final DatasetObjectStore objects;
     private final ValidationTable metadata;
     private final StoredValueCodec codec;
@@ -46,6 +47,7 @@ final class DatasetRuleContext {
         this.plan = plan;
         this.keys = storage.table(StorageArea.RULE_KEYS);
         this.temporary = storage.table(StorageArea.TEMPORARY);
+        this.hasMalformedLinks = plan.hasRelationPaths() && new RelationPaths(temporary).hasMalformedLinks();
         this.metadata = storage.table(StorageArea.METADATA);
         this.codec = codec;
         this.objects = objects;
@@ -365,8 +367,9 @@ final class DatasetRuleContext {
         var rules = field.values().get(depth);
         var domain = rules.genericDomain().map(basket.domains()::get);
         var effective = domain.flatMap(plan::domainType).orElse(rules.type());
-        if (ValueFamilies.match(effective, value) != ValueFamilies.Match.YES
-                || value instanceof TransferValue.Text text && text.value().isEmpty()) {
+        if (!(value instanceof TransferValue.Malformed)
+                && (ValueFamilies.match(effective, value) != ValueFamilies.Match.YES
+                || value instanceof TransferValue.Text text && text.value().isEmpty())) {
             return;
         }
         for (var declaration : rules.constraints(domain)) {
@@ -417,8 +420,13 @@ final class DatasetRuleContext {
         if (source.partial() || external) {
             return EvaluationResult.MissingContext.POPULATION;
         }
+        boolean malformed = hasMalformedLinks && (paths.hasMalformedOrigin(source.stored().basket(), sourceRole)
+                || paths.hasMalformedTarget(source.handle(), sourceRole, targetRole));
         return new EvaluationResult.KnownObjects(() -> paths.firstTwo(source.handle(), sourceRole, targetRole, this::visit),
-                () -> paths.count(source.handle(), sourceRole, targetRole, this::visit));
+                () -> paths.count(source.handle(), sourceRole, targetRole, this::visit), malformed
+                        ? Optional.of(new EvaluationResult.BlockedByViolation(
+                                source.location(List.of(new DataLocation.Slot(plan.ref(sourceRole))))))
+                        : Optional.empty());
     }
 
     ReferenceResolver.Result resolveRole(Occurrence occurrence, TransferValue.Reference reference,

@@ -103,7 +103,11 @@ final class NumericRounding {
                     accept.accept(geometry);
                 }
             }
-            default -> accept.accept(scalar(value, effectiveType(field, level)));
+            case NumberValue number -> {
+                var type = effectiveType(field, level);
+                accept.accept(type instanceof NumericType numeric ? number(number, numeric.range()) : number);
+            }
+            default -> accept.accept(value);
         }
     }
 
@@ -126,11 +130,6 @@ final class NumericRounding {
         return rule.genericDomain().isPresent()
                 ? rule.genericDomain().map(basket.domains()::get).flatMap(plan::domainType).orElse(null)
                 : rule.type();
-    }
-
-    private TransferValue scalar(TransferValue value, TypeDescriptor type) {
-        return type instanceof NumericType numeric && value instanceof NumberValue number
-                ? number(number, numeric.range()) : value;
     }
 
     private void geometry(TransferGeometry value, CoordinateType axes, int depth, Consumer<TransferValue> accept) {

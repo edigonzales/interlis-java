@@ -139,8 +139,11 @@ final class ActiveCoverage {
             if (switch (rule.outcome()) {
                 case UNSUPPORTED, UNSUPPORTED_VALUE_SEMANTICS, UNDETERMINED -> true;
                 case NO_VIOLATION_IN_AVAILABLE_SCOPE -> scope == DatasetScope.SUPPLIED_DATASET;
+                case VIOLATED -> rule.undecidedCandidates() > 0;
                 default -> false;
-            }) gaps.add(rule.outcome() + " " + rule.rule().declaration().symbol().value());
+            }) gaps.add((rule.outcome() == DatasetRuleCoverage.Outcome.VIOLATED
+                    ? DatasetRuleCoverage.Outcome.UNDETERMINED : rule.outcome())
+                    + " " + rule.rule().declaration().symbol().value());
         }
         for (var constraint : coverage.constraints()) {
             switch (constraint.status()) {

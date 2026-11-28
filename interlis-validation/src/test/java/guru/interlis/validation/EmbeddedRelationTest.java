@@ -61,11 +61,11 @@ class EmbeddedRelationTest {
                     var link = codec.decodeLink(links.next().orElseThrow().value());
                     assertEquals(embedded, link.embeddedField().isPresent());
                     assertEquals(2, link.endpoints().size());
-                    assertEquals("p1", link.endpoints().getFirst().reference().orElseThrow().target().value());
+                    assertEquals("p1", link.endpoints().getFirst().supplied().map(guru.interlis.transfer.TransferValue.Reference.class::cast).orElseThrow().target().value());
                     if (embedded) {
                         assertEquals(Optional.of(link.source()), link.endpoints().getLast().implicitTarget());
                     } else {
-                        assertEquals("i1", link.endpoints().getLast().reference().orElseThrow().target().value());
+                        assertEquals("i1", link.endpoints().getLast().supplied().map(guru.interlis.transfer.TransferValue.Reference.class::cast).orElseThrow().target().value());
                     }
                     assertTrue(links.next().isEmpty());
                 }

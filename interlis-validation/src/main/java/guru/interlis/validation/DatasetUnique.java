@@ -125,7 +125,7 @@ final class DatasetUnique {
                                 default -> {
                                     var values = new LinkedHashMap<SymbolRef, TransferValue>();
                                     for (var endpoint : link.endpoints()) {
-                                        endpoint.reference().ifPresent(ref -> values.put(endpoint.role(), ref));
+                                        endpoint.supplied().ifPresent(value -> values.put(endpoint.role(), value));
                                     }
                                     yield new TransferValue.Structured(link.association(), values);
                                 }

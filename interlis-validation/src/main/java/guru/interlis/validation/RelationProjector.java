@@ -24,8 +24,7 @@ final class RelationProjector {
     Link standalone(ObjectHandle occurrence, TransferValue.Structured value) {
         var association = association(value.type()).orElseThrow();
         var endpoints = roles(association).stream().map(role ->
-                new Endpoint(role.symbol(), value.value(role.symbol())
-                        .filter(TransferValue.Reference.class::isInstance).map(TransferValue.Reference.class::cast),
+                new Endpoint(role.symbol(), value.value(role.symbol()).filter(RelationProjector::isReference),
                         Optional.empty())).toList();
         return new Link(occurrence, association.symbol(), Optional.empty(), endpoints);
     }
@@ -44,7 +43,7 @@ final class RelationProjector {
         List<ObjectDescriptor> candidates;
         if (value instanceof TransferValue.Structured payload) {
             candidates = association(payload.type()).stream().toList();
-        } else if (value instanceof TransferValue.Reference) {
+        } else if (isReference(value)) {
             var types = new LinkedHashSet<SymbolRef>();
             var topics = new ArrayList<>(basket.additionalTopics());
             topics.addFirst(basket.topic());
@@ -73,12 +72,9 @@ final class RelationProjector {
             if (!ModelValueRules.specializes(plan, ownerType, owning.role().targetRoots())) {
                 continue;
             }
-            var reference = switch (value) {
-                case TransferValue.Reference ref -> Optional.of(ref);
-                case TransferValue.Structured payload -> payload.value(opposite.symbol())
-                        .filter(TransferValue.Reference.class::isInstance).map(TransferValue.Reference.class::cast);
-                default -> Optional.<TransferValue.Reference>empty();
-            };
+            var reference = value instanceof TransferValue.Structured payload
+                    ? payload.value(opposite.symbol()).filter(RelationProjector::isReference)
+                    : Optional.of(value);
             var endpoints = roles.stream().map(role -> role.equals(owning)
                     ? new Endpoint(role.symbol(), Optional.empty(), Optional.of(owner))
                     : new Endpoint(role.symbol(), reference, Optional.empty())).toList();
@@ -88,6 +84,10 @@ final class RelationProjector {
             }
         }
         return matches.stream().findFirst();
+    }
+
+    private static boolean isReference(TransferValue value) {
+        return value instanceof TransferValue.Reference || value instanceof TransferValue.Malformed;
     }
 
     private Optional<ObjectDescriptor> association(SymbolRef type) {
@@ -105,6 +105,14 @@ final class RelationProjector {
         }
     }
 
-    record Endpoint(SymbolRef role, Optional<TransferValue.Reference> reference,
-                    Optional<ObjectHandle> implicitTarget) { }
+    record Endpoint(SymbolRef role, Optional<TransferValue> supplied, Optional<ObjectHandle> implicitTarget) {
+        Optional<java.math.BigInteger> orderPosition() {
+            return supplied.orElse(null) instanceof TransferValue.Reference reference
+                    ? reference.orderPosition() : Optional.empty();
+        }
+
+        boolean malformed() {
+            return supplied.orElse(null) instanceof TransferValue.Malformed;
+        }
+    }
 }
