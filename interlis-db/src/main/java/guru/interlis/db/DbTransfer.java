@@ -2034,16 +2034,22 @@ final class DbTransfer {
                 statement.setLong(index, basketId);
             }
             if (statement.executeUpdate() != 1) throw new DbException("Could not write object " + context + " in " + table.name());
+            writeSecondaryGeometries(table, object.data(), id, context, update, found);
+            return found.size();
+        }
+
+        private void writeSecondaryGeometries(Table table, Structured data, long id, String context, boolean update,
+                                              Set<SymbolRef> found) throws SQLException {
             for (var geometry : table.secondaryGeometries()) {
                 token.throwIfCancellationRequested();
-                if (!mapping.applies(geometry.column(), object.type())) continue;
-                var value = basketGeometry.active(geometry.column()) ? object.value(geometry.column().slot().symbol())
-                        : Optional.<TransferValue>empty();
-                if (value.isPresent()) found.add(geometry.column().slot().symbol());
-                var stored = storedGeometry(geometry.column(), value.filter(item -> item != Undefined.INSTANCE).orElse(null), context);
+                var column = geometry.column();
+                if (!mapping.applies(column, data.type())) continue;
+                var slot = column.slot().symbol();
+                var value = basketGeometry.active(column) ? data.value(slot) : Optional.<TransferValue>empty();
+                if (value.isPresent()) found.add(slot);
+                var stored = storedGeometry(column, value.filter(item -> item != Undefined.INSTANCE).orElse(null), context);
                 writeSecondaryGeometry(geometry, stored, id, context, update);
             }
-            return found.size();
         }
 
         private void writeSecondaryGeometry(SecondaryGeometry geometry, TransferGeometry value, long id,
@@ -2172,15 +2178,17 @@ final class DbTransfer {
             if (table.hasTidColumn()) statement.setNull(index++, Types.VARCHAR);
             statement.setInt(index++, sequence);
             statement.setLong(index++, ownerId);
-            int found = bindStructureFields(statement, index, table, structure, id, ownerTid, basket);
+            var fields = bindStructureFields(statement, index, table, structure, id, ownerTid, basket);
             statement.executeUpdate();
+            writeSecondaryGeometries(table, structure, id, ownerTid, false, fields);
+            int found = fields.size();
             for (var part : chain) {
                 if (!part.subtype()) continue;
                 token.throwIfCancellationRequested();
                 var fragment = insertStatement(part);
                 fragment.setLong(1, id);
                 found += bindStructureFields(fragment, bindBasketAndMetadata(fragment, 2, false),
-                        part, structure, id, ownerTid, basket);
+                        part, structure, id, ownerTid, basket).size();
                 fragment.executeUpdate();
             }
             var compositions = mapping.compositionsForObject(structure.type());
@@ -2194,8 +2202,8 @@ final class DbTransfer {
             insertCompositions(structure, compositions, id, ownerTid, basket);
         }
 
-        private int bindStructureFields(PreparedStatement statement, int index, Table table, Structured structure,
-                                        long id, String ownerTid, BasketId basket) throws SQLException {
+        private Set<SymbolRef> bindStructureFields(PreparedStatement statement, int index, Table table, Structured structure,
+                                                   long id, String ownerTid, BasketId basket) throws SQLException {
             var found = new HashSet<SymbolRef>();
             for (var column : table.columns()) {
                 var field = mapping.applies(column, structure.type())
@@ -2204,7 +2212,7 @@ final class DbTransfer {
                 var payload = field.filter(item -> item != Undefined.INSTANCE).orElse(null);
                 index = bindColumn(statement, index, table, column, id, ownerTid, basket, payload);
             }
-            return found.size();
+            return found;
         }
 
         private PreparedStatement insertStatement(Table table) throws SQLException {

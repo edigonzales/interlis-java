@@ -713,12 +713,9 @@ final class DbMapping {
         }
     }
 
-    static void checkStructureGeometry(ObjectDescriptor object, List<Column> columns, List<SecondaryGeometry> secondary,
-                                       Column next) {
-        if (object.kind() == SymbolKind.STRUCTURE && next.kind().geometry()
-                && Stream.concat(columns.stream(), secondary.stream().map(SecondaryGeometry::column))
-                        .anyMatch(previous -> previous.kind().geometry() && (previous.directGeometry() || next.directGeometry()))) {
-            throw unsupported("multiple geometries in a structure with a direct geometry at " + object.name().declared());
+    static void checkSecondaryGeometry(DbInheritance.Relation relation, Column column) {
+        if (relation.object().kind() == SymbolKind.STRUCTURE && relation.base().isPresent() && column.directGeometry()) {
+            throw unsupported("secondary geometry table for structure fragment at " + column.slot().name().declared());
         }
     }
 
@@ -949,10 +946,10 @@ final class DbMapping {
                             continue;
                         }
                         String storageName = multiSrs && binding.kind().geometry() ? attributeName + "_" + binding.epsgCode() : attributeName;
-                        if (splitGeometries) checkStructureGeometry(object, columns, secondary, binding);
                         boolean split = splitGeometries && geometrySeen && binding.kind().geometry();
+                        if (split) checkSecondaryGeometry(relation, binding);
                         String owner = split ? allocator.geometryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
-                                object.topic().flatMap(plan::topic).orElseThrow().name().declared().last(),
+                                object.topic().flatMap(plan::topic).map(topic -> topic.name().declared().last()).orElse(null),
                                 object.name().declared().last(), storageName) : name;
                         if (split && reservedTable(owner, gpkg)) {
                             throw unsupported("geometry " + attribute.name().declared() + " maps to technical table " + owner);

@@ -375,11 +375,8 @@ final class DbSchemaReader {
                         String attribute = Ili2dbLayout.geometryAttribute(path, described.epsgCode(), settings.multiSrs());
                         String owner = object.name().declared().toString();
                         String secondaryKey = Ili2dbLayout.secondaryClass(attribute, owner);
-                        if (settings.splitGeometries()) DbMapping.checkStructureGeometry(object, columns, secondary, described);
                         String table = settings.splitGeometries() && described.kind().geometry() ? classNames.remove(secondaryKey) : null;
-                        if (table != null && object.kind() == SymbolKind.STRUCTURE && described.directGeometry()) {
-                            throw unsupported("secondary geometry table for direct structure geometry " + path);
-                        }
+                        if (table != null) DbMapping.checkSecondaryGeometry(relation, described);
                         var mapping = attrNames.take(attribute, table == null ? parent.name() : table, null);
                         var column = described.withName(mapping.name()).withStrokeArcs(plan, settings.strokeArcs());
                         settings.enumOptions().checkAlignment(plan, column);

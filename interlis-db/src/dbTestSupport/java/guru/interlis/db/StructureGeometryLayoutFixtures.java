@@ -38,17 +38,19 @@ final class StructureGeometryLayoutFixtures {
         delivery = ModelFixtures.fixture(work, "structure-geometries/layout" + version + ".xtf");
     }
 
-    void schema(Target db) {
-        if (db.postgis()) {
-            assertSchemaWithIdentityColumns(db, model, source, "--create-geom-index");
-        } else {
-            assertSchemaWithIdentityColumns(db, model, source, "--create-geom-index", "--gpkg-multi-geom-per-table");
-        }
+    void schema(Target db, boolean split, String... flags) {
+        var options = new ArrayList<>(List.of("--create-geom-index"));
+        if (db.postgis() && split) options.add("--one-geom-per-table");
+        if (!db.postgis() && !split) options.add("--gpkg-multi-geom-per-table");
+        options.addAll(List.of(flags));
+        assertSchemaWithIdentityColumns(db, model, source, options.toArray(String[]::new));
     }
 
-    Path update() throws Exception {
+    Path update(boolean shortenList) throws Exception {
         var report = report(delivery);
-        var detail = transferredStructures(report, "Items").getFirst();
+        var items = transferredStructures(report, "Items");
+        var detail = items.getFirst();
+        if (shortenList) items.getLast().getParentNode().removeChild(items.getLast());
         var position = children(child(detail, "NearPoint")).getFirst();
         child(position, version == 23 ? "C1" : "c1").setTextContent("2600008");
         detail.removeChild(child(detail, "FarPoint"));
@@ -58,7 +60,7 @@ final class StructureGeometryLayoutFixtures {
         return output;
     }
 
-    void assertDelivery(Path path, boolean updated) throws Exception {
+    void assertDelivery(Path path, boolean updated, boolean shortened) throws Exception {
         var report = report(path);
         var main = transferredStructures(report, "Main");
         assertEquals(List.of("single"), labels(main));
@@ -67,7 +69,9 @@ final class StructureGeometryLayoutFixtures {
         assertNull(child(main.getFirst(), "Trace"));
 
         var items = transferredStructures(report, "Items");
-        assertEquals(List.of("all", "secondary only", "primary only", "absent"), labels(items));
+        var expectedLabels = shortened ? List.of("all", "secondary only", "primary only")
+                : List.of("all", "secondary only", "primary only", "absent");
+        assertEquals(expectedLabels, labels(items));
         var all = items.getFirst();
         assertPosition(all, "NearPoint", updated ? 2600008.0 : 2600001.0, 1200002.0);
         if (updated) assertNull(child(all, "FarPoint"));
@@ -89,10 +93,12 @@ final class StructureGeometryLayoutFixtures {
         assertPosition(primary, "NearPoint", 2600011.0, 1200012.0);
         assertNull(child(primary, "FarPoint"));
         assertNull(child(primary, "Trace"));
-        var absent = items.getLast();
-        assertNull(child(absent, "NearPoint"));
-        assertNull(child(absent, "FarPoint"));
-        assertNull(child(absent, "Trace"));
+        if (!shortened) {
+            var absent = items.getLast();
+            assertNull(child(absent, "NearPoint"));
+            assertNull(child(absent, "FarPoint"));
+            assertNull(child(absent, "Trace"));
+        }
     }
 
     private Element report(Path path) throws Exception {

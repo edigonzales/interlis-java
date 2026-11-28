@@ -265,7 +265,9 @@ späten Rollback die Flächenteile, Innenringe und räumlichen Treffer.
 `StructureLineStorageTest` prüft die Reihenfolge und räumlichen Treffer nach
 einem Linienupdate und einem Rollback. `StructureGeometryLayoutStorageTest`
 prüft das gezielte Ändern und Leeren von Geometriespalten derselben
-Strukturzeile.
+Strukturzeile. Für Hilfstabellen prüft er das Kürzen einer Liste,
+die Zuordnung der Hilfszeilen, räumliche Treffer, Rollback und den
+Erhalt der Exportdatei bei einer basketfremden Hilfszeile.
 `StructureSurfaceStorageTest` prüft die gespeicherten Ringe und räumlichen
 Treffer nach dem Ersetzen eines Strukturwerts und einem späten Rollback.
 
@@ -516,7 +518,9 @@ mit und ohne Innenring und eine fehlende Geometrie. `StrokeGeometryInteropTest`
 prüft die segmentierte XY-Linie und XY-Fläche in Strukturtabellen.
 `--tests '*StructureGeometryLayoutInteropTest'` prüft mehrere direkte
 Geometriespalten im PostGIS-Standardlayout und in GeoPackage mit
-`--gpkg-multi-geom-per-table`.
+`--gpkg-multi-geom-per-table`. Derselbe Datensatz prüft in beiden
+Werkzeugrichtungen das aufgeteilte Layout mit GeoPackage-Standardoptionen
+und mit PostGIS `--one-geom-per-table`.
 `--tests '*StructureCollectionInteropTest'` prüft den Katalog und den
 Werkzeugwechsel für XTF-2.4-Sammlungen in Strukturen. Bei `MULTICOORD`
 prüft er Punktfolge, Duplikat, XYZ-Höhen, SQL-`NULL` und Rückverweise.

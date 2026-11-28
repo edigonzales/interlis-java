@@ -145,6 +145,11 @@ final class DbDatasetWrite {
                     && !mapping.rootTable(table.object().symbol()).hasTidColumn();
             if (table.object().kind() != SymbolKind.STRUCTURE && !anonymousLink) continue;
             token.throwIfCancellationRequested();
+            checkGeometryFragments(db, mapping, table, "= ?", basket, token);
+            for (var geometry : table.secondaryGeometries()) {
+                token.throwIfCancellationRequested();
+                delete(db, "DELETE FROM " + db.table(geometry.table()) + " WHERE " + T_BASKET + " = ?", basket);
+            }
             delete(db, "DELETE FROM " + db.table(table.name()) + " WHERE " + T_BASKET + " = ?", basket);
         }
     }
@@ -333,44 +338,49 @@ final class DbDatasetWrite {
 
     private static void checkDatasetGeometryFragments(Database db, DbMapping mapping, long dataset,
                                                        CancellationToken token) throws SQLException {
-        String datasetBaskets = "(SELECT " + db.rowId() + " FROM " + db.technicalTable(BASKET) + " WHERE dataset = ?)";
+        String basketPredicate = "IN (SELECT " + db.rowId() + " FROM " + db.technicalTable(BASKET) + " WHERE dataset = ?)";
         for (var table : mapping.tables()) {
-            for (var geometry : table.secondaryGeometries()) {
-                token.throwIfCancellationRequested();
-                // Check both sides of the basket boundary. An orphan left by ili2db UPDATE has no owner
-                // row and can be removed by its own basket.
-                String from = db.table(table.name()) + " obj LEFT JOIN " + db.table(geometry.table())
-                        + " geom ON obj." + db.rowId() + " = geom." + db.rowId();
-                String problem = "(geom.t_basket IS NULL OR geom.t_basket <> obj.t_basket)";
-                var root = mapping.rootTable(table.object().symbol());
-                if (mapping.profile() != DbInheritance.Profile.NEW_CLASS && root.hasDiscriminator()) {
-                    var types = mapping.objectStorage().stream()
-                            .filter(binding -> binding.rows().contains(table)
-                                    && mapping.applies(geometry.column(), binding.object().symbol()))
-                            .map(DbMapping.ObjectStorage::discriminator)
-                            .map(type -> "'" + type.replace("'", "''") + "'").collect(Collectors.joining(", "));
-                    String typeAlias = "obj";
-                    if (!root.equals(table)) {
-                        from += " LEFT JOIN " + db.table(root.name()) + " root ON root." + db.rowId() + " = obj." + db.rowId();
-                        typeAlias = "root";
-                    }
-                    String applies = types.isEmpty() ? "FALSE" : typeAlias + ".t_type IN (" + types + ")";
-                    problem = "(CASE WHEN " + applies + " THEN " + problem + " ELSE geom." + db.rowId() + " IS NOT NULL END)";
+            checkGeometryFragments(db, mapping, table, basketPredicate, dataset, token);
+        }
+    }
+
+    private static void checkGeometryFragments(Database db, DbMapping mapping, Table table, String basketPredicate,
+                                               long selectionId, CancellationToken token) throws SQLException {
+        for (var geometry : table.secondaryGeometries()) {
+            token.throwIfCancellationRequested();
+            // Check both sides of the basket boundary. An orphan left by ili2db UPDATE has no owner
+            // row and can be removed by its own basket.
+            String from = db.table(table.name()) + " obj LEFT JOIN " + db.table(geometry.table())
+                    + " geom ON obj." + db.rowId() + " = geom." + db.rowId();
+            String problem = "(geom.t_basket IS NULL OR geom.t_basket <> obj.t_basket)";
+            var root = mapping.rootTable(table.object().symbol());
+            if (mapping.profile() != DbInheritance.Profile.NEW_CLASS && root.hasDiscriminator()) {
+                var types = mapping.objectStorage().stream()
+                        .filter(binding -> binding.rows().contains(table)
+                                && mapping.applies(geometry.column(), binding.object().symbol()))
+                        .map(DbMapping.ObjectStorage::discriminator)
+                        .map(type -> "'" + type.replace("'", "''") + "'").collect(Collectors.joining(", "));
+                String typeAlias = "obj";
+                if (!root.equals(table)) {
+                    from += " LEFT JOIN " + db.table(root.name()) + " root ON root." + db.rowId() + " = obj." + db.rowId();
+                    typeAlias = "root";
                 }
-                String sql = """
-                        SELECT obj.%1$s FROM %2$s
-                        WHERE (obj.t_basket IN %3$s AND %4$s)
-                           OR (geom.t_basket IN %3$s AND geom.t_basket <> obj.t_basket)
-                        LIMIT 1
-                        """.formatted(db.rowId(), from, datasetBaskets, problem);
-                try (var statement = db.connection().prepareStatement(sql)) {
-                    statement.setLong(1, dataset);
-                    statement.setLong(2, dataset);
-                    try (var rows = statement.executeQuery()) {
-                        if (rows.next()) {
-                            throw new DbException("Missing or basket-mismatched secondary geometry row for "
-                                    + geometry.column().slot().name().declared() + " at T_Id " + rows.getLong(1));
-                        }
+                String applies = types.isEmpty() ? "FALSE" : typeAlias + ".t_type IN (" + types + ")";
+                problem = "(CASE WHEN " + applies + " THEN " + problem + " ELSE geom." + db.rowId() + " IS NOT NULL END)";
+            }
+            String sql = """
+                    SELECT obj.%1$s FROM %2$s
+                    WHERE (obj.t_basket %3$s AND %4$s)
+                       OR (geom.t_basket %3$s AND geom.t_basket <> obj.t_basket)
+                    LIMIT 1
+                    """.formatted(db.rowId(), from, basketPredicate, problem);
+            try (var statement = db.connection().prepareStatement(sql)) {
+                statement.setLong(1, selectionId);
+                statement.setLong(2, selectionId);
+                try (var rows = statement.executeQuery()) {
+                    if (rows.next()) {
+                        throw new DbException("Missing or basket-mismatched secondary geometry row for "
+                                + geometry.column().slot().name().declared() + " at T_Id " + rows.getLong(1));
                     }
                 }
             }

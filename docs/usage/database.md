@@ -1131,6 +1131,11 @@ Eine Struktur ohne Vererbung kann XY- und XYZ-Punkte, `POLYLINE`- und
 und mit GeoPackage `--gpkg-multi-geom-per-table` können mehrere solche
 Attribute in derselben Strukturtabelle liegen. Rückverweis, `T_Basket`
 und `T_Seq` stehen in derselben Zeile.
+Im GeoPackage-Standardlayout und mit PostGIS `--one-geom-per-table`
+liegt die erste Geometrie in der Strukturtabelle. Weitere Attribute
+liegen in Hilfstabellen. Jede Hilfszeile teilt `T_Id` und `T_Basket`
+der Strukturzeile. Ein fehlender Geometriewert ergibt SQL `NULL` in
+der Hilfszeile. Rückverweis und `T_Seq` bleiben auf der Strukturtabelle.
 In XTF 2.4 kann eine solche Spalte `MULTICOORD` in XY oder XYZ als
 `MULTIPOINT` speichern. Alle Punkte des Werts liegen in derselben Spalte.
 `MULTIPOLYLINE` speichert alle Linienteile als `MULTICURVE` und mit
