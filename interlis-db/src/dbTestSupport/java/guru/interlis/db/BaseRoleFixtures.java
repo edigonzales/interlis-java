@@ -79,6 +79,19 @@ final class BaseRoleFixtures {
         assertNull(child(object(projected, "ServiceTicket", "ticket-unassigned"), "Candidate"));
     }
 
+    void assertAlternativeOwnerProjection(Path output, boolean permitSitePresent) throws Exception {
+        assertAlternativeOwners(basket(readDataSection(output, version), version, base + ".Data", "work"), permitSitePresent);
+    }
+
+    private void assertAlternativeOwners(Element projected, boolean permitSitePresent) {
+        object(projected, "Location", "public-site");
+        assertLocalReference(object(projected, "RouteTicket", "route-ticket"), "Site", version, "public-site");
+        var permit = object(projected, "Permit", "permit-site");
+        if (permitSitePresent) assertLocalReference(permit, "Site", version, "public-site");
+        else assertNull(child(permit, "Site"));
+        assertNull(child(object(projected, "Permit", "permit-empty"), "Site"));
+    }
+
     void assertProjection(Path output, boolean positions) throws Exception {
         var data = readDataSection(output, version);
         assertEquals(List.of(base), headerModels(data, version));
@@ -117,6 +130,7 @@ final class BaseRoleFixtures {
         assertPosition(links.get("unassigned"), "ObservedCourse", version, "course", "");
         assertPosition(links.get("unassigned"), "ObservingSurvey", version, "unassigned", positions ? "2" : "");
         assertAlternativeTargets(projected);
+        assertAlternativeOwners(projected, true);
     }
 
     private Element object(Element basket, String type, String tid) {
@@ -160,6 +174,20 @@ final class BaseRoleFixtures {
                             + " WHERE b.t_ili_tid='" + bid + "'"
                             + " AND (t.candidate_station IS NULL OR s.t_id IS NOT NULL)"
                             + " AND (t.candidate_landmark IS NULL OR l.t_id IS NOT NULL)"));
+        }
+    }
+
+    void assertStoredAlternativeOwners(Target db) throws Exception {
+        try (var sql = db.connect()) {
+            String location = db.table("location");
+            assertEquals(Set.of("route-ticket:public-site"),
+                    catalogKeys(sql, "SELECT t.t_ili_tid || ':' || l.t_ili_tid FROM " + db.table("routeticket")
+                            + " t JOIN " + location + " l ON t.site=l.t_id AND t.t_basket=l.t_basket"));
+            assertEquals(Set.of("permit-site:public-site"),
+                    catalogKeys(sql, "SELECT p.t_ili_tid || ':' || l.t_ili_tid FROM " + db.table("permit")
+                            + " p JOIN " + location + " l ON p.site=l.t_id AND p.t_basket=l.t_basket"));
+            assertEquals(Set.of("permit-empty"),
+                    catalogKeys(sql, "SELECT t_ili_tid FROM " + db.table("permit") + " WHERE site IS NULL"));
         }
     }
 

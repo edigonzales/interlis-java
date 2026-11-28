@@ -67,6 +67,22 @@ final class BaseRoleStorageTest {
 
     @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
     @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
+    void omitsClearedRoleOnSecondAlternativeOwner(int version, Backend backend) throws Exception {
+        var fixture = new BaseRoleFixtures(work, version);
+        var db = POSTGIS.target(work.resolve("alternative-owner.gpkg"), backend);
+        fixture.createExtension(db);
+        assertCliSuccess(db, "import", fixture.extension, "roles", fixture.delivery);
+        fixture.assertStoredAlternativeOwners(db);
+        try (var sql = db.connect()) {
+            execute(sql, "UPDATE " + db.table("permit") + " SET site=NULL WHERE t_ili_tid='permit-site'");
+        }
+        var output = work.resolve("base.xtf");
+        assertCliSuccess(db, "export", fixture.extension, "roles", output, "--export-model", fixture.base);
+        fixture.assertAlternativeOwnerProjection(output, false);
+    }
+
+    @ParameterizedTest(name = "{displayName} [XTF {0}, {1}]")
+    @CsvSource({"23, GEOPACKAGE", "24, GEOPACKAGE", "23, POSTGIS", "24, POSTGIS"})
     void rejectsAttributedRoleWhenProjectionDropsTarget(int version, Backend backend) throws Exception {
         var fixture = new BaseRoleFixtures(work, version);
         var db = POSTGIS.target(work.resolve("filing.gpkg"), backend);

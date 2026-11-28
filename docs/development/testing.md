@@ -633,7 +633,10 @@ Fremdschlüsselspalten nach dem Reimport. Ein Untertyp der zweiten
 Alternative wird von ili2db importiert, mit `interlis-db` projiziert und
 von ili2db ins Basisschema übernommen. `BaseRoleStorageTest` prüft die
 bytegenau erhaltene Zieldatei, wenn das zweite Ziel bei der Projektion
-entfällt.
+entfällt. Bei alternativen Eigentümern prüfen die Mischläufe die Rolle
+an beiden projizierten Klassen. Der eigene DB-Test leert den Verweis
+auf dem zweiten Eigentümer und prüft die ausgelassene Rolle sowie den
+erhaltenen Verweis auf dem ersten Eigentümer.
 
 `--tests '*TopicRefinementInteropTest'` vergleicht Enum-,
 Text-, Ganzzahl- und Festkommaverfeinerungen im abgeleiteten Topic in beiden Werkzeugrichtungen.

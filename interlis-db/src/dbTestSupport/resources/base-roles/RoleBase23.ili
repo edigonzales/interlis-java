@@ -19,6 +19,13 @@ MODEL RoleBase23 AT "https://example.org/interlis/db" VERSION "1" =
       Priority : 0 .. 99;
     END Filing;
     CLASS Course = END Course;
+    CLASS RouteTicket = END RouteTicket;
+    CLASS Permit = END Permit;
+    CLASS Location = END Location;
+    ASSOCIATION SiteSelection =
+      Site -- {0..1} Location;
+      Holder -- {0..*} RouteTicket OR Permit;
+    END SiteSelection;
     ASSOCIATION Route =
       Follows -- {0..1} Course;
       Stages (ORDERED) -- {0..*} Survey;

@@ -470,8 +470,10 @@ die bestehende Exportdatei erhalten. Klassen ohne übertragbare Basisklasse
 entfallen.
 
 Im nullable `newClass`-Profil erhält der Basismodellexport auch lokale,
-ungeordnete 1:n-Rollen ohne eigene Attribute mit zwei Zielalternativen
-(`OR`). Der ausgegebene Zieltyp muss zu einer der Alternativen passen.
+ungeordnete 1:n-Rollen ohne eigene Attribute mit zwei Ziel- oder
+Eigentümeralternativen (`OR`). Der ausgegebene Typ muss zu einer der
+Alternativen passen. Bei alternativen Eigentümern erscheint die Rolle am
+jeweiligen projizierten Objekt.
 ili2db 5.5.2 kann einen Untertyp der zweiten Alternative importieren,
 meldet dafür aber beim normalen Export und bei `--exportModels`
 `dangling references`. Den von `interlis-db` auf den Basistyp projizierten

@@ -18,6 +18,10 @@
       </RoleBase23.Data.Document>
       <RoleBase23.Data.Document TID="direct"><FiledAt REF="archive" ORDER_POS="18"/></RoleBase23.Data.Document>
       <RoleBase23.Data.Document TID="unfiled"/>
+      <RoleExtension23.Work.LocalRouteTicket TID="route-ticket"><Site REF="public-site"/></RoleExtension23.Work.LocalRouteTicket>
+      <RoleExtension23.Work.LocalPermit TID="permit-site"><Site REF="public-site"/></RoleExtension23.Work.LocalPermit>
+      <RoleExtension23.Work.LocalPermit TID="permit-empty"/>
+      <RoleExtension23.Work.LocalLocation TID="public-site"/>
       <RoleBase23.Data.MainArchive TID="archive"/>
       <RoleBase23.Data.Observation>
         <ObservedCourse REF="course" ORDER_POS="3"/><ObservingSurvey REF="survey" ORDER_POS="12"/>

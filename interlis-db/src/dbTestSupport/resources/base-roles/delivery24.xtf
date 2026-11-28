@@ -18,6 +18,10 @@
       </b:Document>
       <b:Document i:tid="direct"><b:FiledAt i:ref="archive" i:order_pos="18"/></b:Document>
       <b:Document i:tid="unfiled"/>
+      <e:LocalRouteTicket i:tid="route-ticket"><b:Site i:ref="public-site"/></e:LocalRouteTicket>
+      <e:LocalPermit i:tid="permit-site"><b:Site i:ref="public-site"/></e:LocalPermit>
+      <e:LocalPermit i:tid="permit-empty"/>
+      <e:LocalLocation i:tid="public-site"/>
       <b:MainArchive i:tid="archive"/>
       <b:Observation>
         <b:ObservedCourse i:ref="course" i:order_pos="3"/><b:ObservingSurvey i:ref="survey" i:order_pos="12"/>

@@ -56,7 +56,6 @@ final class DbBaseProjection {
             var target = association.targetRole();
             if ((!association.linkTable() || !owner.single() && hasOnlyScalarAttributes(plan, association))
                     && target.single()
-                    && owner.targets().size() == 1
                     && !owner.external() && (!target.external() || supportsExternalTarget(association))
                     && association.object().baseType().isEmpty()
                     && association.object().topic().filter(declared -> belongsTo(plan, declared, topic)).isPresent()) {
@@ -179,17 +178,16 @@ final class DbBaseProjection {
             }
             return Optional.of(new TransferObject(object.identity(), new Structured(target.symbol(), values)));
         }
-        if (checksTargets) {
-            var targetType = target.symbol();
-            object.identity().tid().ifPresent(tid -> projectedObjects.put(tid.value(), targetType));
-        }
+        var projectedType = target.symbol();
+        if (checksTargets) object.identity().tid().ifPresent(tid -> projectedObjects.put(tid.value(), projectedType));
         for (var entry : object.data().values().entrySet()) {
             var field = plan.symbol(entry.getKey()).known().orElseThrow();
             if (field.kind() == SymbolKind.ROLE && field.owner().map(owner -> new SymbolRef(plan.snapshotId(), owner))
                     .flatMap(plan::object).flatMap(association -> association.topic())
                     .filter(declared -> belongsTo(plan, declared, topic)).isPresent()) {
                 var association = roles.get(entry.getKey());
-                if (association == null || !mapping.isAssignableTo(target.symbol(), association.owner())) {
+                if (association == null || association.owners().stream()
+                        .noneMatch(owner -> mapping.isAssignableTo(projectedType, owner))) {
                     throw DbMapping.unsupported("base-model export of role " + field.header().name());
                 }
                 var reference = embeddedReference(association, entry.getValue());
