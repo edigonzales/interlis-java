@@ -37,6 +37,7 @@ import java.util.function.Supplier;
 /** Disposable JVM byte store. Use it from a single caller and close it after the run. */
 public final class MvStoreValidationStorage implements ValidationStorage {
     private static final String FILE_NAME = "validation.mv";
+    private static final byte[] EMPTY_VALUE = {};
     private final Path directory;
     private final Path file;
     private final Object directoryKey;
@@ -344,7 +345,7 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         private void write(byte[] key, byte[] value, byte[] previous) {
             long growth = previous == null ? (long) key.length + value.length : (long) value.length - previous.length;
             requireCapacity(previous == null, growth);
-            values.put(key.clone(), value.clone());
+            values.put(key.clone(), value.length == 0 ? EMPTY_VALUE : value.clone());
             bytes += growth;
             if (previous == null) {
                 entries++;

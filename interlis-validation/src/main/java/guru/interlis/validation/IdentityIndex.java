@@ -14,8 +14,7 @@ final class IdentityIndex {
     }
 
     void addTemporary(long input, String tid, ObjectHandle handle) {
-        var key = temporary(input, tid, Long.BYTES).putLong(handle.ordinal()).array();
-        table.putIfAbsent(key, EMPTY_VALUE);
+        table.putIfAbsent(temporary(input, tid, handle), EMPTY_VALUE);
     }
 
     void addStable(String namespace, String value, ObjectHandle handle) {
@@ -24,7 +23,7 @@ final class IdentityIndex {
     }
 
     Lookup temporaryTarget(long input, String tid) {
-        return lookup(temporary(input, tid, 0).array());
+        return lookup(temporary(input, tid, null));
     }
 
     Lookup stableTarget(String namespace, String value) {
@@ -78,11 +77,18 @@ final class IdentityIndex {
         return Arrays.copyOf(next, last + 1);
     }
 
-    private static ByteBuffer temporary(long input, String value, int suffixBytes) {
-        var key = ByteBuffer.allocate(Math.addExact(1 + Long.BYTES + suffixBytes, stringSize(value)));
-        key.put((byte) 0).putLong(input);
-        writeString(key, value);
-        return key;
+    private static byte[] temporary(long input, String value, ObjectHandle handle) {
+        int fixed = 1 + Long.BYTES + Integer.BYTES + (handle == null ? 0 : Long.BYTES);
+        int largest = Math.addExact(fixed, Math.multiplyExact(Character.BYTES, value.length()));
+        var key = new StoredValueCodec.RecordOutput(largest, fixed + value.length());
+        key.writeByte(0);
+        key.writeLong(input);
+        // Temporary identities are addressed by exact prefix. Stable collision scans retain their legacy order.
+        key.writeText(value);
+        if (handle != null) {
+            key.writeLong(handle.ordinal());
+        }
+        return key.toByteArray();
     }
 
     private static ByteBuffer stable(String namespace, String value, int suffixBytes) {

@@ -723,7 +723,7 @@ final class StoredValueCodec {
         return in.readBoolean() ? Optional.of(read.get()) : Optional.empty();
     }
 
-    private static final class RecordOutput {
+    static final class RecordOutput {
         private final int limit;
         private byte[] data;
         private int position;
