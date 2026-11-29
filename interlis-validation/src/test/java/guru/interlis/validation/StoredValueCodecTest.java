@@ -28,6 +28,46 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class StoredValueCodecTest {
     @Test
+    void retainsThePathsAndTypedComponentsOfDamagedGeometry() {
+        var broken = new InvalidGeometry(List.of(
+                new InvalidGeometry.Part(List.of(new InvalidGeometry.Step(InvalidGeometry.Kind.AXIS, 1)),
+                        new Invalid("abc", "Invalid ordinate", 7, 16)),
+                new InvalidGeometry.Part(List.of(new InvalidGeometry.Step(InvalidGeometry.Kind.AXIS, 2)),
+                        new NumberValue("1.0", new BigDecimal("1.0")))));
+        var codec = new StoredValueCodec(new SnapshotId("test"), 10_000);
+        assertEquals(broken, codec.decode(codec.encode(broken)));
+    }
+
+    @Test
+    void preservesEveryUtf16CodeUnitAndRejectsTruncatedText() {
+        var codec = new StoredValueCodec(new SnapshotId("test"), 20_000);
+        for (var text : List.of("", "A\0Z", "café ÿ", "漢字€", "\uD83D\uDE80", "\uD800x", "x\uDC00")) {
+            var value = new Text(text);
+            assertEquals(value, codec.decode(codec.encode(value)));
+        }
+
+        byte[] encoded = {1, 0, 0, 0, 2, 0, (byte) 0xe9, 0x6f, 0x22};
+        assertArrayEquals(encoded, codec.encode(new Text("é漢")));
+        assertEquals(new Text("é漢"), codec.decode(encoded));
+        var failure = assertThrows(UncheckedIOException.class,
+                () -> codec.decode(Arrays.copyOf(encoded, encoded.length - 1)));
+        assertEquals("Truncated stored text", failure.getCause().getMessage());
+    }
+
+    @Test
+    void preservesSignedDecimalsAtStoredIntegerBoundaries() {
+        var codec = new StoredValueCodec(new SnapshotId("test"), 20_000);
+        for (var unscaled : List.of("-9223372036854775809", "-9223372036854775808", "-129", "-128", "-1",
+                "0", "127", "128", "255", "9223372036854775807", "9223372036854775808")) {
+            for (int scale : new int[]{-2, 0, 4}) {
+                var decimal = new BigDecimal(new BigInteger(unscaled), scale);
+                var value = new NumberValue(decimal.toString(), decimal);
+                assertEquals(value, codec.decode(codec.encode(value)));
+            }
+        }
+    }
+
+    @Test
     void readsTheObjectHeaderIndependentlyOfItsValues() {
         var snapshot = new SnapshotId("test");
         var codec = new StoredValueCodec(snapshot, 20_000);
@@ -59,6 +99,43 @@ class StoredValueCodecTest {
         assertThrows(UncheckedIOException.class, () -> codec.decodeObjectHeader(wrongRoot));
         assertThrows(ValidationLimitException.class,
                 () -> new StoredValueCodec(snapshot, encoded.length - 1).decodeObjectHeader(encoded));
+    }
+
+    @Test
+    void retainsMalformedOccurrencesInProjectedObjectsAndLinkEndpoints() {
+        var snapshot = new SnapshotId("test");
+        var codec = new StoredValueCodec(snapshot, 20_000);
+        var type = new SymbolRef(snapshot, new SymbolId("object"));
+        var measures = new SymbolRef(snapshot, new SymbolId("measures"));
+        var role = new SymbolRef(snapshot, new SymbolId("role"));
+        var invalid = new Invalid("aßc", "Expected decimal", 23, 5);
+        var number = new NumberValue("1.25", new BigDecimal("1.25"));
+        var values = new Repeated(CollectionKind.LIST, List.of(number, invalid, number));
+        var invalidOrder = new Invalid("-0", "Expected positive position", 35, 16);
+        var reference = new Reference(new TransferId("target", IdOrigin.SOURCE), Optional.empty(),
+                false, Optional.empty(), Optional.of(invalidOrder));
+        var data = new Structured(type, Map.of(measures, values, role, reference));
+        var identity = new TransferIdentity(new BasketId("b", IdOrigin.SOURCE), Optional.empty(),
+                Optional.of(new TransferId("source", IdOrigin.SOURCE)), Optional.empty(), Optional.empty());
+        var event = new TransferEvent.ObjectEvent(new TransferObject(identity, data), Optional.empty(),
+                TransferEvent.Consistency.COMPLETE);
+        var stored = new StoredValueCodec.StoredObject(1, 2, event);
+        assertEquals(stored, codec.decodeObject(codec.encodeObject(stored)));
+        var projected = codec.decodeRetainedObject(codec.encodeProjection(stored, java.util.Set.of(measures, role)));
+        assertTrue(projected.projected());
+        assertEquals(event, projected.event());
+
+        var components = new LinkedHashMap<String, Invalid>();
+        components.put("REF", new Invalid("bad/id", "Invalid reference target", 35, 16));
+        components.put("ORDER_POS", invalidOrder);
+        var invalidReference = new InvalidReference(components);
+        for (var endpoint : List.<TransferValue>of(invalidReference, reference)) {
+            var link = new RelationProjector.Link(new ObjectHandle(3), type, Optional.empty(),
+                    List.of(new RelationProjector.Endpoint(role, Optional.of(endpoint), Optional.empty())));
+            assertEquals(link, codec.decodeLink(codec.encodeLink(link)));
+        }
+        var decodedReference = assertInstanceOf(InvalidReference.class, codec.decode(codec.encode(invalidReference)));
+        assertEquals(List.of("REF", "ORDER_POS"), List.copyOf(decodedReference.components().keySet()));
     }
 
     @Test

@@ -27,6 +27,10 @@ public interface GeometryEngine {
      * divided by the square root of two. The other overlap values are exact decimals.
      * {@code xtfAreaEncoding} is supplied for transferred native AREA values whose encoding is known.
      * When present, coverage also checks the XTF identity of shared boundaries.
+     * A local value check can receive an intact line or segment of a damaged boundary.
+     * Its location names the original component and its type supplies the enclosing
+     * declaration and tolerance. The engine can check conclusions supported by the
+     * supplied fragment, without assuming the rest of the boundary is available.
      */
     record Input(TransferGeometry value, GeometryType type, DataLocation location, LanguageVersion language,
                  Optional<BigDecimal> quantum, Optional<BigDecimal> overlap, boolean partial,

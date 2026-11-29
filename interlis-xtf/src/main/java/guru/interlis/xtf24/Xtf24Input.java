@@ -266,17 +266,31 @@ final class Xtf24Input implements AutoCloseable {
     }
 
     String text() throws XMLStreamException {
-        var value = new StringBuilder();
+        String first = null;
+        StringBuilder joined = null;
+        int used = 0;
         while (true) {
             int token = next();
             switch (token) {
-                case END_ELEMENT -> { return value.toString(); }
+                case END_ELEMENT -> {
+                    if (joined != null) return joined.toString();
+                    return first == null ? "" : first;
+                }
                 case COMMENT, PROCESSING_INSTRUCTION -> { }
                 case CHARACTERS, CDATA, SPACE -> {
-                    if (xml.getTextLength() > limits.maxScalarCodeUnits() - value.length()) {
+                    int length = xml.getTextLength();
+                    if (length > limits.maxScalarCodeUnits() - used) {
                         throw error(LIMIT_EXCEEDED, "XTF text value exceeds " + limits.maxScalarCodeUnits() + " UTF-16 units");
                     }
-                    value.append(xml.getTextCharacters(), xml.getTextStart(), xml.getTextLength());
+                    used += length;
+                    if (first == null) {
+                        first = xml.getText();
+                    } else {
+                        if (joined == null) {
+                            joined = new StringBuilder(first);
+                        }
+                        joined.append(xml.getTextCharacters(), xml.getTextStart(), length);
+                    }
                 }
                 default -> throw error(INVALID_WIRE, "Expected text without child elements");
             }

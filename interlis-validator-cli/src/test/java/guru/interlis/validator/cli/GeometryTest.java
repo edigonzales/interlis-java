@@ -25,6 +25,53 @@ class GeometryTest {
     @TempDir Path directory;
 
     @Test
+    void keepsMixedMalformedValuesAndAreaCoverageAcrossAllStorageBackends() throws IOException {
+        var input = fixtures("malformed-area", "Recovery.ili", "primary.xtf");
+        fixtures("malformed-area", "Recovery.ili", "reference.xtf");
+        JsonObject expected = null;
+        for (var backend : List.of("memory", "mvstore", "file-pool")) {
+            var run = run(input, "--offline", "--json", "--storage", backend, "primary.xtf", "--refdata", "reference.xtf");
+            assertEquals(1, run.exit(), run::description);
+            var result = run.json();
+            if (expected != null) {
+                assertEquals(expected, result, backend);
+            } else {
+                expected = result;
+            }
+        }
+        assertTrue(expected.get("completed").getAsBoolean(), expected::toString);
+        assertEquals(3, expected.get("objects").getAsInt());
+        assertEquals(7, expected.get("violations").getAsInt(), expected::toString);
+        var diagnostics = expected.getAsJsonArray("diagnostics").asList().stream()
+                .map(value -> value.getAsJsonObject()).toList();
+        var codes = diagnostics.stream().map(value -> value.get("code").getAsString()).sorted().toList();
+        assertEquals(List.of("DATASET_UNIQUE_DUPLICATE", "GEOMETRY_AREA_OVERLAP", "GEOMETRY_AREA_OVERLAP",
+                "MALFORMED_TRANSFER_VALUE", "MALFORMED_TRANSFER_VALUE", "MALFORMED_TRANSFER_VALUE",
+                "MALFORMED_TRANSFER_VALUE"), codes);
+        var locations = diagnostics.stream().filter(value -> value.get("code").getAsString().equals("MALFORMED_TRANSFER_VALUE"))
+                .map(value -> value.getAsJsonObject("location")).toList();
+        assertEquals(List.of("second", "third", "third"),
+                locations.stream().filter(location -> !location.has("oid"))
+                        .map(location -> location.get("tid").getAsString()).sorted().toList());
+        assertEquals("72929271-14fb-45fd-bde0-b80bd63d4241", locations.stream().filter(location -> location.has("oid"))
+                .findFirst().orElseThrow().get("oid").getAsString());
+        assertEquals(List.of(shape(1, 3) + "/END[1]/AXIS[2]", "/shape/RING[1]/LINE[1]/PART[1]/START[1]/AXIS[1]"),
+                locations.stream().filter(location -> location.has("tid") && location.get("tid").getAsString().equals("third"))
+                        .map(location -> location.get("path").getAsString()).sorted().toList());
+        assertEquals(List.of(29, 32), locations.stream()
+                .filter(location -> location.has("tid") && location.get("tid").getAsString().equals("third"))
+                .map(location -> location.get("line").getAsInt()).toList());
+        var unchecked = expected.getAsJsonArray("unchecked").asList().stream().map(value -> value.getAsString()).toList();
+        // UNIQUE, EXISTENCE and AREA each retain unknown candidates, and just the code constraint is blocked.
+        assertEquals(3, unchecked.stream().filter(value -> value.startsWith("UNDETERMINED ")).count(),
+                expected::toString);
+        assertEquals(1, unchecked.stream().filter(value -> value.startsWith("INCOMPLETE_CONTEXT ")).count(),
+                expected::toString);
+        assertFalse(unchecked.stream().anyMatch(value -> value.startsWith("MISSING_RUNTIME_CONTEXT ")),
+                expected::toString);
+    }
+
+    @Test
     void distinguishesGeometricArcIdentityFromNativeXtfAreaIdentity() throws IOException {
         String group = "area-arc-24";
         // INTERLIS 2.4 §4.3.11.15. The same upper semicircle has supports (5,10) and (2,9).

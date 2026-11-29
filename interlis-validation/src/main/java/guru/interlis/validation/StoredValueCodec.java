@@ -34,6 +34,10 @@ import java.util.Set;
 final class StoredValueCodec {
     private static final int STRUCTURED_TAG = 10;
     private static final int PROJECTED_OBJECT_TAG = 19;
+    private static final int INVALID_TAG = 20;
+    private static final int INVALID_REFERENCE_TAG = 21;
+    private static final int INVALID_ORDER_REFERENCE_TAG = 22;
+    private static final int INVALID_GEOMETRY_TAG = 23;
     static final int MAX_DEPTH = 128;
     private final SnapshotId snapshot;
     private final int maxBytes;
@@ -57,7 +61,7 @@ final class StoredValueCodec {
             optional(out, link.embeddedField(), field -> symbol(out, field));
             list(out, link.endpoints(), endpoint -> {
                 symbol(out, endpoint.role());
-                optional(out, endpoint.reference(), reference -> write(out, reference, 0));
+                optional(out, endpoint.supplied(), value -> write(out, value, 0));
                 optional(out, endpoint.implicitTarget(), target -> out.writeLong(target.ordinal()));
             });
         });
@@ -69,7 +73,7 @@ final class StoredValueCodec {
             var association = symbol(in);
             var field = optional(in, () -> symbol(in));
             var endpoints = list(in, () -> new RelationProjector.Endpoint(symbol(in),
-                    optional(in, () -> (Reference) read(in, 0)),
+                    optional(in, () -> read(in, 0)),
                     optional(in, () -> new ObjectHandle(in.readLong()))));
             return new RelationProjector.Link(source, association, field, endpoints);
         });
@@ -215,10 +219,23 @@ final class StoredValueCodec {
     }
 
     private StoredObject decodeStoredObject(byte[] bytes, boolean allowProjection) {
+        return decodeStoredObject(bytes, allowProjection, null);
+    }
+
+    /** Reads a full payload only when its stored type is a candidate for the rule. */
+    Optional<StoredObject> decodeCandidateObject(byte[] bytes, Set<SymbolRef> types) {
+        return Optional.ofNullable(decodeStoredObject(bytes, true, types));
+    }
+
+    private StoredObject decodeStoredObject(byte[] bytes, boolean allowProjection, Set<SymbolRef> candidateTypes) {
         return decodeRecord(bytes, in -> {
             var header = readObjectHeader(in);
             if (header.projected() && !allowProjection) {
                 throw new ValidationStreamException("Full dataset object payload was not retained");
+            }
+            if (candidateTypes != null && (header.projected() || !candidateTypes.contains(header.type()))) {
+                in.skipNBytes(in.available());
+                return null;
             }
             var data = header.projected() && in.available() == 0
                     ? new Structured(header.type(), Map.of()) : readStructured(in, header.type(), 0);
@@ -362,19 +379,43 @@ final class StoredValueCodec {
                 text(out, v.kind().name());
                 list(out, v.values(), x -> write(out, x, depth + 1));
             }
+            case Invalid v -> {
+                out.writeByte(INVALID_TAG);
+                writeInvalid(out, v);
+            }
+            case InvalidReference v -> {
+                out.writeByte(INVALID_REFERENCE_TAG);
+                out.writeInt(v.components().size());
+                for (var component : v.components().entrySet()) {
+                    text(out, component.getKey());
+                    writeInvalid(out, component.getValue());
+                }
+            }
+            case InvalidGeometry v -> {
+                out.writeByte(INVALID_GEOMETRY_TAG);
+                list(out, v.parts(), part -> {
+                    list(out, part.path(), step -> {
+                        text(out, step.kind().name());
+                        out.writeInt(step.position());
+                    });
+                    write(out, part.value(), depth + 1);
+                });
+            }
             case Reference v -> {
-                out.writeByte(12);
+                boolean invalidOrder = v.invalidOrderPosition().isPresent();
+                out.writeByte(invalidOrder ? INVALID_ORDER_REFERENCE_TAG : 12);
                 out.writeBoolean(v.target() instanceof TransferId);
                 text(out, v.target().value());
                 if (v.target() instanceof TransferId tid) {
                     text(out, tid.origin().name());
                 }
-                optional(out, v.targetBasket(), x -> {
-                    text(out, x.value());
-                    text(out, x.origin().name());
-                });
+                optional(out, v.targetBasket(), x -> basket(out, x));
                 out.writeBoolean(v.external());
-                optional(out, v.orderPosition(), x -> bytes(out, x.toByteArray()));
+                if (invalidOrder) {
+                    writeInvalid(out, v.invalidOrderPosition().orElseThrow());
+                } else {
+                    optional(out, v.orderPosition(), x -> bytes(out, x.toByteArray()));
+                }
             }
             case Coordinate v -> { out.writeByte(13); list(out, v.ordinates(), x -> write(out, x, depth + 1)); }
             case MultiCoordinate v -> { out.writeByte(14); list(out, v.coordinates(), x -> write(out, x, depth + 1)); }
@@ -412,7 +453,7 @@ final class StoredValueCodec {
             case 0 -> Undefined.INSTANCE;
             case 1 -> new Text(text(in));
             case 2 -> new BooleanValue(in.readBoolean());
-            case 3 -> new NumberValue(text(in), new BigDecimal(new BigInteger(bytes(in)), in.readInt()));
+            case 3 -> new NumberValue(text(in), decimal(in));
             case 4 -> new Enumeration(list(in, () -> text(in)));
             case 5 -> new Binary(bytes(in));
             case 6 -> {
@@ -428,13 +469,19 @@ final class StoredValueCodec {
             case 9 -> new AttributePath(new QualifiedName(list(in, () -> text(in))));
             case STRUCTURED_TAG -> readStructured(in, symbol(in), depth);
             case 11 -> new Repeated(CollectionKind.valueOf(text(in)), list(in, () -> read(in, depth + 1)));
-            case 12 -> {
-                boolean transferId = in.readBoolean();
-                var key = text(in);
-                ObjectKey target = transferId ? new TransferId(key, IdOrigin.valueOf(text(in))) : new ObjectOid(key);
-                var basket = optional(in, () -> new BasketId(text(in), IdOrigin.valueOf(text(in))));
-                yield new Reference(target, basket, in.readBoolean(), optional(in, () -> new BigInteger(bytes(in))));
+            case 12 -> readReference(in, false);
+            case INVALID_TAG -> readInvalid(in);
+            case INVALID_REFERENCE_TAG -> {
+                var components = new LinkedHashMap<String, Invalid>();
+                for (int n = length(in); n > 0; n--) {
+                    components.put(text(in), readInvalid(in));
+                }
+                yield new InvalidReference(components);
             }
+            case INVALID_GEOMETRY_TAG -> new InvalidGeometry(list(in, () -> new InvalidGeometry.Part(
+                    list(in, () -> new InvalidGeometry.Step(InvalidGeometry.Kind.valueOf(text(in)), in.readInt())),
+                    read(in, depth + 1))));
+            case INVALID_ORDER_REFERENCE_TAG -> readReference(in, true);
             case 13 -> new Coordinate(list(in, () -> (NumberValue) read(in, depth + 1)));
             case 14 -> new MultiCoordinate(list(in, () -> (Coordinate) read(in, depth + 1)));
             case 15 -> new Polyline(list(in, () -> {
@@ -454,6 +501,28 @@ final class StoredValueCodec {
             case 18 -> new MultiSurface(list(in, () -> (Surface) read(in, depth + 1)));
             default -> throw new IOException("Unknown stored value tag");
         };
+    }
+
+    private static void writeInvalid(DataOutputStream out, Invalid invalid) throws IOException {
+        text(out, invalid.lexeme());
+        text(out, invalid.reason());
+        out.writeInt(invalid.line());
+        out.writeInt(invalid.column());
+    }
+
+    private static Invalid readInvalid(DataInputStream in) throws IOException {
+        return new Invalid(text(in), text(in), in.readInt(), in.readInt());
+    }
+
+    private static Reference readReference(DataInputStream in, boolean invalidOrder) throws IOException {
+        boolean transferId = in.readBoolean();
+        var key = text(in);
+        ObjectKey target = transferId ? new TransferId(key, IdOrigin.valueOf(text(in))) : new ObjectOid(key);
+        var targetBasket = optional(in, () -> basket(in));
+        boolean external = in.readBoolean();
+        return invalidOrder
+                ? new Reference(target, targetBasket, external, Optional.empty(), Optional.of(readInvalid(in)))
+                : new Reference(target, targetBasket, external, optional(in, () -> new BigInteger(bytes(in))));
     }
 
     private Structured readStructured(DataInputStream in, SymbolRef type, int depth) throws IOException {
@@ -515,6 +584,19 @@ final class StoredValueCodec {
 
     private static byte[] bytes(DataInputStream in) throws IOException {
         return in.readNBytes(length(in));
+    }
+
+    private static BigDecimal decimal(DataInputStream in) throws IOException {
+        int size = length(in);
+        if (size == 0 || size > Long.BYTES) {
+            var unscaled = new BigInteger(in.readNBytes(size));
+            return new BigDecimal(unscaled, in.readInt());
+        }
+        long unscaled = in.readByte();
+        for (int i = 1; i < size; i++) {
+            unscaled = (unscaled << Byte.SIZE) | in.readUnsignedByte();
+        }
+        return BigDecimal.valueOf(unscaled, in.readInt());
     }
 
     private static int length(DataInputStream in) throws IOException {

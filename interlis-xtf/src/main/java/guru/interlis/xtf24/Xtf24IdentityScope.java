@@ -30,12 +30,16 @@ final class Xtf24IdentityScope {
     }
 
     static void requireIdentifier(String id, int limit) {
+        if (!isIdentifier(id, limit)) {
+            throw Xtf24Wire.failure(INVALID_WIRE, "Expected an INTERLIS XML-ID");
+        }
+    }
+
+    static boolean isIdentifier(String id, int limit) {
         if (id.length() > limit) {
             throw Xtf24Wire.failure(LIMIT_EXCEEDED, "XTF 2.4 identifier is too long");
         }
-        if (!XML_ID.matcher(id).matches()) {
-            throw Xtf24Wire.failure(INVALID_WIRE, "Expected an INTERLIS XML-ID");
-        }
+        return XML_ID.matcher(id).matches();
     }
 
     void clear() {

@@ -34,7 +34,7 @@ final class DatasetAggregate {
         var where = set.where().flatMap(context::program);
         var condition = context.program(set.condition());
         boolean supported = where.isPresent() == set.where().isPresent() && condition.isPresent();
-        context.forObjects(occurrence -> {
+        context.forCandidates(rule, occurrence -> {
             if (!applicable(occurrence)) {
                 return;
             }
@@ -83,7 +83,7 @@ final class DatasetAggregate {
         var condition = context.program(plausibility.condition());
         var evidence = new ArrayList<GeometryEvidence>(1);
         boolean excess = plausibility.direction() == BinaryOperator.LTE;
-        context.forObjects(occurrence -> {
+        context.forCandidates(rule, occurrence -> {
             if (!applicable(occurrence)) {
                 return;
             }
@@ -123,11 +123,12 @@ final class DatasetAggregate {
                         return explicit ? context.countPopulation(ordinal, type) : count;
                     }
 
-                    @Override public java.util.Optional<GeometryEngine.Source> geometries(GeometrySelection paths) {
-                        var incomplete = new boolean[]{!complete(population)};
+                    @Override public java.util.Optional<GeometryEngine.Source> geometries(
+                            GeometrySelection paths, GeometrySelection.Availability availability) {
+                        availability.missing |= !complete(population);
                         return java.util.Optional.of(new GeometryEngine.Source() {
                             @Override public boolean complete() {
-                                return !incomplete[0];
+                                return !availability.missing;
                             }
 
                             @Override public boolean reportLocalFindings() {
@@ -135,26 +136,31 @@ final class DatasetAggregate {
                             }
 
                             @Override public GeometryEngine.Cursor open() {
-                                return context.geometryCursor(occurrence -> selects(occurrence, incomplete)
-                                        ? paths.from(context, occurrence, incomplete) : List.of());
+                                return context.geometryCursor(occurrence -> selects(occurrence, availability)
+                                        ? paths.from(context, occurrence, availability) : List.of());
                             }
                         });
                     }
 
                     @Override public GeometryEngine.Check checkAreaGroups(GeometrySelection paths, GeometryEngine engine,
-                                                                          GeometryEngine.Control control) {
-                        var incomplete = new boolean[]{!complete(population)};
+                                                                          GeometryEngine.Control control,
+                                                                          GeometrySelection.Availability availability) {
+                        availability.missing |= !complete(population);
                         var check = new GeometryEngine.Check[]{GeometryEngine.Check.VALID};
                         context.forObjects(occurrence -> {
-                            if (check[0] != GeometryEngine.Check.INVALID && selects(occurrence, incomplete)) {
-                                check[0] = GeometrySelection.combine(check[0], paths.check(context, occurrence, engine, control));
+                            if (check[0] != GeometryEngine.Check.INVALID && selects(occurrence, availability)) {
+                                var group = new GeometrySelection.Availability();
+                                check[0] = GeometrySelection.combine(check[0], paths.check(context, occurrence, engine, control, group));
+                                if (group.malformed != null) {
+                                    availability.omit(group.malformed);
+                                }
                             }
                         });
-                        return GeometrySelection.combine(check[0], incomplete[0]
+                        return GeometrySelection.combine(check[0], availability.missing
                                 ? GeometryEngine.Check.MISSING_PARAMETERS : GeometryEngine.Check.VALID);
                     }
 
-                    private boolean selects(DatasetRuleContext.Occurrence occurrence, boolean[] incomplete) {
+                    private boolean selects(DatasetRuleContext.Occurrence occurrence, GeometrySelection.Availability availability) {
                         if (occurrence.input().descriptor().role() != InputRole.PRIMARY || !occurrence.selected()
                                 || ordinal != 0 && occurrence.stored().basket() != ordinal
                                 || (explicit ? !roots.isEmpty() && roots.stream().noneMatch(root ->
@@ -170,7 +176,10 @@ final class DatasetAggregate {
                             return value.value();
                         }
                         if (!(filter instanceof EvaluationResult.UndefinedByData)) {
-                            incomplete[0] = true;
+                            availability.missing = true;
+                            if (filter instanceof EvaluationResult.BlockedByViolation blocked) {
+                                availability.omit(blocked.cause());
+                            }
                         }
                         return false;
                     }

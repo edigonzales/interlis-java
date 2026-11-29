@@ -45,10 +45,14 @@ Der Transferkern prüft die Integrität seiner neutralen Ereignisfolge.
 Formatadapter verwenden Modell und Transferplan für das Wire-Layout und
 melden nicht unterstützte Kodierungen explizit. Modellbasierte Datenvalidierung
 ist eine separate Aufgabe; dekodierbare Verstösse bleiben als Transferwerte erhalten.
+`interlis-xtf` erhält auch abgrenzbare Darstellungsfehler in bekannten
+Feldern als Wertzustand und setzt die Ereignisfolge fort.
 `interlis-validation` bindet Regeln an denselben Schema-Snapshot und prüft
 neutrale Transferereignisse. Der Plan ist unveränderlich. Die lokale Sitzung
 hält Basketkontext, Zähler und begrenzte Diagnosebeispiele. Die
-Datensatzsitzung verwendet einen vom Host bereitgestellten Byte-Speicher.
+Datensatzsitzung erfasst Darstellungsfehler bei der Aufnahme vor der
+Auswahl der gespeicherten Werte. Sie verwendet einen vom Host
+bereitgestellten Byte-Speicher.
 Der Regelplan verweist auf die Revision des gebundenen Schemas.
 Bei einer Einzelobjektprüfung liefert der Host das Objekt mit dem originalen
 Basketkontext. Der Explorer führt die lokale Prüfung mit der JTS-Engine

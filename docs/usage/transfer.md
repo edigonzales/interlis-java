@@ -70,7 +70,13 @@ keinen eigenen Transferdeskriptor.
 Die Codecs prüfen XML-/Protokollsyntax, Dekodierbarkeit, Reihenfolge und
 Ressourcenlimits. Modellbereiche, Pflichtwerte, Kardinalitäten, Zielobjektexistenz,
 Strukturzuweisbarkeit und Geometrietopologie gehören zur separaten Datenvalidierung.
-Dekodierbare fachlich ungültige Werte bleiben erhalten. Die handgeschriebenen
+Dekodierbare fachlich ungültige Werte bleiben typisiert erhalten. In XTF 2.3
+und 2.4 lesen die Reader bei einem abgrenzbaren Darstellungsfehler in einem
+bekannten Feld weiter. Das Objekt bleibt mit seinen Identitäten, Feldern
+und Sammlungspositionen erhalten. Abnehmer prüfen die gelieferte
+Fehlerdarstellung vor einer typabhängigen Verarbeitung. XML-, Struktur-,
+Protokoll-, Limit- und I/O-Fehler folgen weiterhin den Fehlerverträgen des Adapters.
+Die handgeschriebenen
 Beispiele unter `testdata/reference/iox/ili24` enthalten dafür einen bewusst
 ungültigen Transfer. Ausgewählte externe Referenzprüfungen stehen in der
 [IOX-Referenz](../reference/iox-legacy.md).
@@ -89,6 +95,12 @@ selben Objekt werden mit `INVALID_WIRE` abgelehnt.
 Negative native 2.4-Radien werden gelesen und erhalten. Der Writer meldet dafür
 `UNSUPPORTED`, weil der neutrale Bogenwert sie nicht von der signierten
 Richtungsdarstellung aus XTF 2.3 unterscheiden kann. Nullradien bleiben erhalten.
+In XTF 2.3 prüft die Geometrieengine den gelieferten Nullradius bei der
+Topologieprüfung. Der XTF-2.3-Writer weist ihn zurück.
+Ein abgrenzbarer Fehler in einer Ordinate oder einem Radius wird in
+`TransferValue.InvalidGeometry` mit dem ursprünglichen Komponentenpfad
+erhalten. Der Reader liest weitere Komponenten und Linienattribute. Die
+exakten Geometrietypen bleiben für intakte Werte und intakte Teile verfügbar.
 
 Bei Mehrfachgeometrien folgt der Adapter der wiederholbaren EBNF der Norm und
 akzeptiert leere Mehrfachwerte. Die abweichende Maximalmultiplizität im publizierten
@@ -114,7 +126,15 @@ und der Anzahl eindeutiger IDs. Auch bei einer direkten Reader-Writer-Pipeline
 existieren die Identitätsindizes beider Instanzen. Die Limits sind Ressourcenbudgets
 und liefern keine feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.12. `TransferGeometry.Arc` speichert einen gelieferten
+Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.13. Ein
+`TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
+`TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
+Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe
+separat tragen. Validierungssitzungen zählen jeden Wertbefund bei der Aufnahme
+des jeweiligen Vorkommens. Abhängige Prüfungen bleiben gegebenenfalls offen.
+XTF-Writer weisen unbrauchbare Werte und Ordnungsangaben zurück.
+
+`TransferGeometry.Arc` speichert einen gelieferten
 Radius als `ArcRadius` mit exaktem Wert und Kodierungskonvention. Die
 Writer verlangen bei vorhandenem Radius die Konvention ihres Formats.
 `TransferValue.XmlFragment` erhält neben `xml` den Namespacekontext in
@@ -228,6 +248,11 @@ Ohne Engine zeigt die Coverage die ausstehende Topologieprüfung. Externe
 Funktionen ohne Hostbindung und `UNIQUE` mit lokalem `WHERE` werden
 ebenfalls als ungeprüft ausgewiesen.
 
+Für beschädigte Geometrien prüft der Validator die weiterhin auswertbaren
+Ordinaten, Komponenten und Linienattribute. AREA verwendet intakte
+Flächen für nachweisbare Überlappungen. Wenn Flächen fehlen, bleiben
+die davon abhängigen Lückenaussagen offen.
+
 Der Bericht zählt alle erkannten Verstösse und behält standardmässig höchstens
 200 Beispiele mit Datenpfad und Modellherkunft. Die Standardbudgets pro Objekt
 sind 128 Ebenen und eine Million Wertbesuche, Slotprüfungen und Ausdrucksschritte
@@ -243,7 +268,9 @@ liefert eine oder mehrere vollständige Quellen mit jeweils einer eindeutigen
 Baskets und Eingaben ohne Basket. Jede Quelle wird bis zum bestätigten EOF
 gelesen. Referenzdaten erhalten `InputRole.REFERENCE` und können Zeugen
 liefern. Subjekte für lokale Regeln, SET und Prozentbedingungen stammen aus
-`PRIMARY`-Eingaben.
+`PRIMARY`-Eingaben. Darstellungsfehler erfasst der Datensatzlauf bereits
+bei der Aufnahme, auch in Referenzdaten und unabhängig von der Auswahl
+lokaler Regelanwendungen.
 
 ```java
 var projection = ValidationPlanner.plan(transferPlan, ValidationProfile.DATASET);
@@ -483,8 +510,9 @@ ORDER BY type_name
 `interlis-explorer` ist ein lokaler Java-25-Prototyp für einen XTF-2.4-FULL-Transfer
 pro DuckDB-Datei. Import und Export verwenden die Transferwerte und XTF-Codecs
 der Bibliothek. Die Transaktion wird nach `EndTransfer` und bestätigtem
-Quellenende abgeschlossen. Readerfehler und beobachteter Abbruch rollen den
-Import zurück. Für einen weiteren Transfer braucht es eine neue Datei.
+Quellenende abgeschlossen. Readerfehler, unbrauchbare Werte oder
+Referenzpositionen und beobachteter Abbruch rollen den Import zurück.
+Für einen weiteren Transfer braucht es eine neue Datei.
 Die fachliche Datenvalidierung bleibt Aufgabe des Validators.
 
 Der Host benötigt `requires guru.interlis.explorer;` und für den

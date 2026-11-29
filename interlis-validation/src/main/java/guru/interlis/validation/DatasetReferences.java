@@ -33,7 +33,7 @@ final class DatasetReferences {
     private final IdentityIndex identities;
     private final RelationProjector relations;
     private final ValidationTable links;
-    private final ValidationTable incompleteLinks;
+    private final ValidationTable temporary;
     private long linkOrdinal;
 
     DatasetReferences(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec,
@@ -50,7 +50,7 @@ final class DatasetReferences {
         this.identities = identities;
         this.relations = new RelationProjector(plan);
         this.links = storage.table(StorageArea.LINKS);
-        this.incompleteLinks = storage.table(StorageArea.TEMPORARY);
+        this.temporary = storage.table(StorageArea.TEMPORARY);
     }
 
     void check(boolean hasReferencesOrLinks, CancellationToken cancellation) {
@@ -128,8 +128,10 @@ final class DatasetReferences {
             var link = relations.embedded(handle, type, field.getKey(), field.getValue(), context.header());
             link.ifPresent(this::storeLink);
             if (link.isEmpty() && (field.getValue() instanceof TransferValue.Reference
-                    || field.getValue() instanceof TransferValue.Structured)) {
-                incompleteLinks.put(DatasetValidationSession.metadataKey((byte) 4, context.basket().ordinal()), new byte[0]);
+                    || field.getValue() instanceof TransferValue.Structured
+                    || field.getValue() instanceof TransferValue.Malformed)) {
+                // An unprojected link leaves relationship counts incomplete, independent of object identities.
+                temporary.put(DatasetValidationSession.metadataKey((byte) 4, context.basket().ordinal()), new byte[0]);
             }
             if (selected && field.getValue() instanceof TransferValue.Reference reference) {
                 var path = List.<DataLocation.Step>of(new DataLocation.Slot(field.getKey()));
@@ -138,12 +140,16 @@ final class DatasetReferences {
                     report.referenceResult(object, role, location(context, path), ReferenceResolver.Missing.OPEN);
                 } else {
                     for (var endpoint : link.orElseThrow().endpoints()) {
-                        if (endpoint.reference().isPresent()) {
+                        if (endpoint.supplied().orElse(null) instanceof TransferValue.Reference) {
                             var role = (RoleSymbol) plan.symbol(endpoint.role().symbol()).orElseThrow();
                             resolve(context, reference, role, role.targetRoots(), role.external(), path);
                         }
                     }
                 }
+            } else if (selected && field.getValue() instanceof TransferValue.Malformed) {
+                var role = plan.symbol(field.getKey().symbol()).orElseThrow();
+                report.referenceResult(object, role, location(context, List.of(new DataLocation.Slot(field.getKey()))),
+                        ReferenceResolver.Missing.OPEN);
             }
         }
     }
@@ -158,7 +164,7 @@ final class DatasetReferences {
         for (var entry : structured.values().entrySet()) {
             context.cancellation().throwIfCancellationRequested();
             var field = entry.getKey();
-            if (entry.getValue() instanceof TransferValue.Reference
+            if ((entry.getValue() instanceof TransferValue.Reference || entry.getValue() instanceof TransferValue.Malformed)
                     && descriptor.slots().stream().noneMatch(slot -> slot.symbol().equals(field))) {
                 continue;
             }
@@ -183,15 +189,14 @@ final class DatasetReferences {
                     resolve(context, reference, slot, target.targetRoots(), target.external(), path);
                 }
             }
-            case TransferValue.Structured structured -> fields(context, structured, path);
-            case TransferGeometry geometry -> {
+            case TransferGeometry _, TransferValue.InvalidGeometry _ -> {
                 if (type.orElse(null) instanceof GeometryType curve && curve.lineAttributes().isPresent()) {
                     var roots = curve.lineAttributes().stream().toList();
                     ValuePath parent = null;
                     for (var step : path) {
                         parent = new ValuePath(parent, step);
                     }
-                    GeometryRules.lineAttributes(geometry, parent, context.cancellation()::throwIfCancellationRequested)
+                    GeometryRules.lineAttributes(value, parent, context.cancellation()::throwIfCancellationRequested)
                             .forEach(line -> {
                                 var child = plan.object(line.value().type());
                                 if (child != null && plan.assignable(roots, child)) {
@@ -200,6 +205,12 @@ final class DatasetReferences {
                             });
                 }
             }
+            case TransferValue.Malformed ignored -> {
+                if (slot instanceof RoleSymbol || type.orElse(null) instanceof ReferenceType) {
+                    report.referenceResult(context.object(), slot, location(context, path), ReferenceResolver.Missing.OPEN);
+                }
+            }
+            case TransferValue.Structured structured -> fields(context, structured, path);
             case TransferValue.Repeated repeated -> {
                 var element = type.filter(CollectionType.class::isInstance).map(CollectionType.class::cast)
                         .flatMap(collection -> plan.effectiveType(collection.elementType()));
@@ -216,7 +227,7 @@ final class DatasetReferences {
     private void resolve(Context context, TransferValue.Reference reference, Symbol slot, List<SymbolId> roots,
                          boolean external, List<DataLocation.Step> path) {
         boolean closed = context.header().consistency() == TransferEvent.Consistency.COMPLETE
-                && incompleteLinks.get(DatasetValidationSession.metadataKey((byte) 9, context.basket().ordinal())).isEmpty()
+                && temporary.get(DatasetValidationSession.metadataKey((byte) 9, context.basket().ordinal())).isEmpty()
                 && (!external || completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET);
         var result = resolver.resolve(context.basket(), context.header(), context.input().namespaces(),
                 reference, roots, external, closed);

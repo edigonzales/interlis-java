@@ -38,6 +38,7 @@ import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TopicDescriptor;
 import guru.interlis.transfer.RoleSlot;
 import guru.interlis.transfer.TransferValue;
+import guru.interlis.transfer.TransferValue.InvalidGeometry;
 
 import java.math.BigInteger;
 import java.util.ArrayDeque;
@@ -313,11 +314,12 @@ public final class ValidationSession implements AutoCloseable {
     }
 
     private void inspectObject(TransferEvent.ObjectEvent event, CancellationToken cancellation, boolean prepared) {
-        inspect(prepared ? event : NumericRounding.prepare(event, plan, basket, options, cancellation), cancellation);
+        inspect(prepared ? event : NumericRounding.prepare(event, plan, basket, options, cancellation),
+                cancellation, !prepared);
         objects = Math.incrementExact(objects);
     }
 
-    private void inspect(TransferEvent.ObjectEvent event, CancellationToken cancellation) {
+    private void inspect(TransferEvent.ObjectEvent event, CancellationToken cancellation, boolean reportMalformed) {
         var object = event.object();
         if (!object.identity().currentBasket().equals(basket.start().id())) {
             throw new ValidationStreamException("Object does not belong to the active basket");
@@ -327,7 +329,7 @@ public final class ValidationSession implements AutoCloseable {
             throw new ValidationStreamException("Object type does not belong to the validation plan");
         }
         checkObjectIdentity(object, objectPlan);
-        var budget = new ObjectBudget(cancellation, checkValueBudget(object, cancellation));
+        var budget = new ObjectBudget(cancellation, checkValueBudget(object, cancellation, reportMalformed));
         var stack = new ArrayDeque<Iterator<PendingValue>>();
         stack.push(fields(objectPlan, object.data(), null, List.of()).iterator());
         boolean delete = event.operation().orElse(null) == TransferEvent.Operation.DELETE;
@@ -379,10 +381,15 @@ public final class ValidationSession implements AutoCloseable {
                 }
                 continue;
             }
+            var supplied = value.orElseThrow();
+            if (supplied instanceof TransferValue.Malformed) {
+                this.incomplete.merge(new SlotKey(object.type(), role.symbol(), REFERENTIAL_INTEGRITY), 1L, Math::addExact);
+                continue;
+            }
             checked.merge(new SlotKey(object.type(), role.symbol(), VALUE_FAMILY), 1L, Math::addExact);
-            if (!(value.orElseThrow() instanceof TransferValue.Reference)) {
+            if (!(supplied instanceof TransferValue.Reference)) {
                 violation(object, new ValuePath(null, new DataLocation.Slot(role.symbol())), role.role(), TYPE_MISMATCH,
-                        List.of("REFERENCE", value.orElseThrow().getClass().getSimpleName()));
+                        List.of("REFERENCE", supplied.getClass().getSimpleName()));
             }
         }
     }
@@ -468,18 +475,31 @@ public final class ValidationSession implements AutoCloseable {
             count(missingRuntime, pending, GEOMETRY_VALUES);
         }
         var effective = type.orElse(rules.type());
-        switch (ValueFamilies.match(effective, actual)) {
-            case UNSUPPORTED -> {
-                count(unsupported, pending, VALUE_FAMILY);
-                return Optional.empty();
+        boolean damagedGeometry = actual instanceof InvalidGeometry
+                && (effective instanceof CoordinateType || effective instanceof GeometryType);
+        boolean malformed = actual instanceof TransferValue.Malformed && !damagedGeometry;
+        if (malformed) {
+            count(incomplete, pending, switch (effective.kind()) {
+                case REFERENCE -> REFERENTIAL_INTEGRITY;
+                case COLLECTION -> CARDINALITY;
+                case OID -> IDENTITY;
+                case NUMERIC, ENUMERATION, ALIGNMENT, FORMATTED, TEXT, CLASS_VALUE, ATTRIBUTE_PATH -> VALUE_RANGE;
+                default -> VALUE_FAMILY;
+            });
+        } else if (!damagedGeometry) {
+            switch (ValueFamilies.match(effective, actual)) {
+                case UNSUPPORTED -> {
+                    count(unsupported, pending, VALUE_FAMILY);
+                    return Optional.empty();
+                }
+                case NO -> {
+                    count(checked, pending, VALUE_FAMILY);
+                    violation(object, pending, field.slot().attribute(), TYPE_MISMATCH,
+                            List.of(effective.kind().name(), actual.getClass().getSimpleName()));
+                    return Optional.empty();
+                }
+                case YES -> count(checked, pending, VALUE_FAMILY);
             }
-            case NO -> {
-                count(checked, pending, VALUE_FAMILY);
-                violation(object, pending, field.slot().attribute(), TYPE_MISMATCH,
-                        List.of(effective.kind().name(), actual.getClass().getSimpleName()));
-                return Optional.empty();
-            }
-            case YES -> count(checked, pending, VALUE_FAMILY);
         }
         if (type.isPresent()) {
             concreteDomain.ifPresent(domain -> {
@@ -496,11 +516,15 @@ public final class ValidationSession implements AutoCloseable {
                 }
             }
         }
-        if (actual instanceof TransferGeometry geometry) {
-            geometry(object, pending, effective, geometry, partial, type.isPresent(), context, budget);
-            if (effective instanceof GeometryType curve && GeometryRules.accepts(curve, geometry, partial)) {
+        if (malformed) {
+            return Optional.empty();
+        }
+        if (actual instanceof TransferGeometry || damagedGeometry) {
+            geometry(object, pending, effective, actual, partial, type.isPresent(), context, budget);
+            if (effective instanceof GeometryType curve && (actual instanceof InvalidGeometry
+                    || GeometryRules.accepts(curve, (TransferGeometry) actual, partial))) {
                 var roots = curve.lineAttributes().stream().toList();
-                return Optional.of(GeometryRules.lineAttributes(geometry, pending.path(),
+                return Optional.of(GeometryRules.lineAttributes(actual, pending.path(),
                         budget.cancellation::throwIfCancellationRequested).flatMap(line -> {
                     var data = line.value();
                     var child = plan.object(data.type());
@@ -629,11 +653,18 @@ public final class ValidationSession implements AutoCloseable {
         var rules = pending.field().values().getFirst();
         var supplied = pending.value();
         var key = new SlotKey(pending.owner(), slot.symbol(), VALUE_RANGE);
+        if (supplied.orElse(null) instanceof TransferValue.Malformed) {
+            incomplete.merge(key, 1L, Math::addExact);
+            return Optional.empty();
+        }
         var computed = switch (result) {
             case EvaluationResult.Known known -> known.value();
             case EvaluationResult.KnownNumber number -> number.value().asValue();
             case EvaluationResult.UndefinedByData ignored -> TransferValue.Undefined.INSTANCE;
-            case EvaluationResult.BlockedByViolation ignored -> null;
+            case EvaluationResult.BlockedByViolation ignored -> {
+                incomplete.merge(key, 1L, Math::addExact);
+                yield null;
+            }
             case EvaluationResult.Unsupported _, EvaluationResult.KnownObjects _ -> {
                 unsupported.merge(key, 1L, Math::addExact);
                 yield null;
@@ -761,11 +792,12 @@ public final class ValidationSession implements AutoCloseable {
     }
 
     private void geometry(TransferObject object, PendingValue pending, TypeDescriptor type,
-                          TransferGeometry value, boolean partial, boolean concrete, BasketContext context, ObjectBudget budget) {
+                          TransferValue supplied, boolean partial, boolean concrete, BasketContext context, ObjectBudget budget) {
         final CoordinateType vertices;
         final List<String> forms;
+        var value = supplied instanceof TransferGeometry geometry ? geometry : null;
         if (type instanceof CoordinateType coordinate) {
-            if (coordinate.multiCoordinate() != (value instanceof TransferGeometry.MultiCoordinate)) {
+            if (value != null && coordinate.multiCoordinate() != (value instanceof TransferGeometry.MultiCoordinate)) {
                 violation(object, pending, pending.field().slot().attribute(), TYPE_MISMATCH,
                         List.of(coordinate.multiCoordinate() ? "MULTICOORD" : "COORD", value.getClass().getSimpleName()));
                 return;
@@ -773,7 +805,7 @@ public final class ValidationSession implements AutoCloseable {
             vertices = concrete ? coordinate : null;
             forms = List.of();
         } else if (type instanceof GeometryType geometry) {
-            if (!GeometryRules.accepts(geometry, value, partial)) {
+            if (value != null && !GeometryRules.accepts(geometry, value, partial)) {
                 violation(object, pending, pending.field().slot().attribute(), TYPE_MISMATCH,
                         List.of(geometry.geometryKind().name(), value.getClass().getSimpleName()));
                 return;
@@ -785,12 +817,32 @@ public final class ValidationSession implements AutoCloseable {
         }
         long before = violations;
         var rules = new GeometryRules(vertices, forms, budget::consume, (code, suffix, arguments) -> {
-            var path = pending.path();
-            for (var step : suffix) {
-                path = new ValuePath(path, step);
-            }
+            var path = geometryPath(pending.path(), suffix);
             violation(object, path, pending.field().slot().attribute(), code, arguments);
         }, plan.bindings().geometry().isPresent());
+        if (supplied instanceof InvalidGeometry damage) {
+            rules.check(damage);
+            count(incomplete, pending, GEOMETRY_VALUES);
+            if (type instanceof GeometryType geometry) {
+                count(incomplete, pending, TOPOLOGY);
+                for (var part : damage.parts()) {
+                    budget.consume();
+                    var fragment = part.value();
+                    boolean segment = !part.path().isEmpty()
+                            && part.path().getLast().kind() == InvalidGeometry.Kind.SEGMENT;
+                    if (fragment instanceof TransferGeometry.Surface
+                            || fragment instanceof TransferGeometry.Polyline && !part.path().isEmpty()
+                            && (segment || part.path().getLast().kind() == InvalidGeometry.Kind.LINE)) {
+                        checkTopology(geometry, (TransferGeometry) fragment,
+                                location(object, ValuePath.steps(geometryPath(pending.path(), GeometryRules.path(part.path())))),
+                                pending.field().slot().attribute(),
+                                new SlotKey(pending.owner(), pending.field().slot().symbol(), TOPOLOGY),
+                                partial, id -> effectiveCoordinate(id, context), budget::consume, segment);
+                    }
+                }
+            }
+            return;
+        }
         if (rules.check(value)) {
             count(checked, pending, GEOMETRY_VALUES);
         } else if (concrete) {
@@ -807,6 +859,13 @@ public final class ValidationSession implements AutoCloseable {
         }
     }
 
+    private static ValuePath geometryPath(ValuePath path, List<DataLocation.GeometryComponent> suffix) {
+        for (var step : suffix) {
+            path = new ValuePath(path, step);
+        }
+        return path;
+    }
+
     void geometryFinding(AttributeSymbol attribute, GeometryEngine.Finding finding) {
         if (!retainExample()) {
             return;
@@ -821,13 +880,21 @@ public final class ValidationSession implements AutoCloseable {
     private void checkTopology(GeometryType type, TransferGeometry value, DataLocation location, AttributeSymbol attribute,
                                SlotKey key, boolean partial, java.util.function.Function<SymbolId, CoordinateType> coordinates,
                                Runnable visit) {
+        checkTopology(type, value, location, attribute, key, partial, coordinates, visit, false);
+    }
+
+    private void checkTopology(GeometryType type, TransferGeometry value, DataLocation location, AttributeSymbol attribute,
+                               SlotKey key, boolean partial, java.util.function.Function<SymbolId, CoordinateType> coordinates,
+                               Runnable visit, boolean independentSegment) {
         var engine = plan.bindings().geometry();
         if (engine.isEmpty() || !GeometryRules.standardForms(GeometryRules.forms(plan, type))) {
             unsupported.merge(key, 1L, Math::addExact);
             return;
         }
         var input = GeometryParameters.input(value, type, location, attribute.languageVersion(), coordinates, partial);
-        var control = new GeometryEngine.Control(visit, finding -> geometryFinding(attribute, finding));
+        var control = new GeometryEngine.Control(visit, finding -> geometryFinding(attribute, independentSegment
+                ? new GeometryEngine.Finding(finding.location(), List.of(), finding.code(), finding.detail(),
+                        finding.relatedLocations(), finding.witness()) : finding));
         switch (engine.orElseThrow().checkValue(input, control)) {
             case VALID, INVALID -> checked.merge(key, 1L, Math::addExact);
             case MISSING_PARAMETERS -> (partial ? incomplete : missingRuntime).merge(key, 1L, Math::addExact);
@@ -922,10 +989,11 @@ public final class ValidationSession implements AutoCloseable {
         counts.merge(new SlotKey(pending.owner(), pending.field().slot().symbol(), family), 1L, Math::addExact);
     }
 
-    private long checkValueBudget(TransferObject object, CancellationToken cancellation) {
+    private long checkValueBudget(TransferObject object, CancellationToken cancellation, boolean reportMalformed) {
         var stack = new ArrayDeque<Iterator<? extends TransferValue>>();
         stack.push(object.data().values().values().iterator());
         long visited = 0;
+        boolean malformed = false;
         while (!stack.isEmpty()) {
             cancellation.throwIfCancellationRequested();
             var current = stack.peek();
@@ -935,7 +1003,10 @@ public final class ValidationSession implements AutoCloseable {
             }
             visited = visit(visited);
             var value = current.next();
-            var children = valueChildren(value, options, cancellation);
+            if (reportMalformed && !malformed) {
+                malformed = hasMalformedValue(value);
+            }
+            var children = valueChildren(value, cancellation);
             if (children != null && (!(value instanceof TransferGeometry) || children.hasNext())) {
                 if (stack.size() > options.maxNestedDepth()) {
                     throw new ValidationLimitException("Maximum value depth exceeded");
@@ -943,17 +1014,93 @@ public final class ValidationSession implements AutoCloseable {
                 stack.push(children);
             }
         }
+        if (malformed) {
+            reportMalformedValues(object, source, Optional.empty(), cancellation);
+        }
         return visited;
     }
 
-    static Iterator<? extends TransferValue> valueChildren(TransferValue value, ValidationOptions options,
-                                                            CancellationToken cancellation) {
+    static boolean hasMalformedValue(TransferValue value) {
+        return value instanceof TransferValue.Malformed
+                || value instanceof TransferValue.Reference ref && ref.invalidOrderPosition().isPresent();
+    }
+
+    /** Visits occurrences after the same children have passed the object budgets. */
+    void reportMalformedValues(TransferObject object, Optional<SourceId> inputSource, Optional<InputId> input,
+                               CancellationToken cancellation) {
+        var stack = new ArrayDeque<Iterator<LocatedValue>>();
+        stack.push(List.of(new LocatedValue(object.data(), null)).iterator());
+        while (!stack.isEmpty()) {
+            cancellation.throwIfCancellationRequested();
+            var iterator = stack.peek();
+            if (!iterator.hasNext()) {
+                stack.pop();
+                continue;
+            }
+            var found = iterator.next();
+            var path = found.path();
+            switch (found.value()) {
+                case TransferValue.Invalid invalid ->
+                        reportMalformedValue(object, inputSource, input, path, null, invalid);
+                case TransferValue.InvalidReference ref -> ref.components().forEach((component, invalid) ->
+                        reportMalformedValue(object, inputSource, input, path, component, invalid));
+                case TransferValue.Reference ref -> ref.invalidOrderPosition().ifPresent(invalid ->
+                        reportMalformedValue(object, inputSource, input, path, "orderPosition", invalid));
+                case InvalidGeometry damage -> stack.push(damage.parts().stream().map(part ->
+                        new LocatedValue(part.value(), geometryPath(path, GeometryRules.path(part.path())))).iterator());
+                case TransferValue.Structured structure -> stack.push(structure.values().entrySet().stream()
+                        .map(entry -> new LocatedValue(entry.getValue(),
+                                new ValuePath(path, new DataLocation.Slot(entry.getKey())))).iterator());
+                case TransferValue.Repeated repeated -> stack.push(java.util.stream.IntStream.range(0, repeated.values().size())
+                        .mapToObj(index -> new LocatedValue(repeated.values().get(index),
+                                new ValuePath(path, new DataLocation.Index(index + 1)))).iterator());
+                case TransferGeometry geometry -> stack.push(GeometryRules.lineAttributes(geometry, path,
+                                cancellation::throwIfCancellationRequested)
+                        .map(attributes -> new LocatedValue(attributes.value(), attributes.path())).iterator());
+                default -> { }
+            }
+        }
+    }
+
+    private void reportMalformedValue(TransferObject object, Optional<SourceId> inputSource, Optional<InputId> input,
+                                      ValuePath path, String component, TransferValue.Invalid invalid) {
+        if (!retainExample()) {
+            return;
+        }
+        var identity = object.identity();
+        var data = new DataLocation(identity.source().or(() -> inputSource), Optional.of(identity.currentBasket()),
+                identity.tid(), identity.oid(), Optional.of(object.type()), ValuePath.steps(path),
+                Optional.of(new DataLocation.WireLocation(input, invalid.line(), invalid.column(),
+                        Optional.ofNullable(component))));
+        SymbolRef declaration = object.type();
+        for (var at = path; at != null; at = at.parent()) {
+            if (at.step() instanceof DataLocation.Slot slot) {
+                declaration = slot.symbol();
+                break;
+            }
+        }
+        var symbol = plan.symbol(declaration.symbol()).orElseThrow();
+        var lexeme = invalid.lexeme();
+        if (lexeme.length() > 120) {
+            lexeme = lexeme.substring(0, 120) + "…";
+        }
+        examples.add(new ValidationDiagnostic(MALFORMED_TRANSFER_VALUE, Severity.ERROR, data,
+                ruleLocation(declaration, symbol.origin()), List.of(invalid.reason(), lexeme)));
+    }
+
+    private record LocatedValue(TransferValue value, ValuePath path) { }
+
+    static Iterator<? extends TransferValue> valueChildren(TransferValue value, CancellationToken cancellation) {
         return switch (value) {
             case TransferValue.Structured structure -> structure.values().values().iterator();
             case TransferValue.Repeated repeated -> repeated.values().iterator();
+            case TransferValue.InvalidReference ref -> ref.components().values().iterator();
+            case TransferValue.Reference ref when ref.invalidOrderPosition().isPresent() ->
+                    ref.invalidOrderPosition().stream().iterator();
+            case InvalidGeometry damage -> damage.parts().stream().map(InvalidGeometry.Part::value).iterator();
             case TransferGeometry geometry -> GeometryRules.lineAttributes(geometry, null,
                             cancellation::throwIfCancellationRequested)
-                    .limit(options.maxValuesPerObject()).map(GeometryRules.LineAttributes::value).iterator();
+                    .map(GeometryRules.LineAttributes::value).iterator();
             default -> null;
         };
     }

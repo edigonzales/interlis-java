@@ -26,9 +26,9 @@ class RelationGroupsTest {
             groups.expect(role, List.of(a, d));
             var observed = new ArrayList<RelationGroups.Group>();
             groups.groups(CancellationToken.none(), observed::add);
-            assertEquals(List.of(new RelationGroups.Group(role, List.of(a, b), 2),
-                    new RelationGroups.Group(role, List.of(a, c), 1),
-                    new RelationGroups.Group(role, List.of(a, d), 0)), observed);
+            assertEquals(List.of(new RelationGroups.Group(role, List.of(a, b), 2, true),
+                    new RelationGroups.Group(role, List.of(a, c), 1, true),
+                    new RelationGroups.Group(role, List.of(a, d), 0, true)), observed);
         }
     }
 }

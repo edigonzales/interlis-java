@@ -616,6 +616,51 @@ class ValidatorCommandTest {
     }
 
     @Test
+    void completesMalformedValueInputWithBoundedDiagnosticsAndUncheckedRules() throws Exception {
+        model(directory, "2.3", """
+                amount : MANDATORY 0..10;
+                flag : BOOLEAN;
+                MANDATORY CONSTRAINT amount >= 0;
+                UNIQUE amount;
+                """);
+        var transfer = legacy("<name>first</name><amount>abc</amount><flag>maybe</flag>")
+                .replace("</Checks.Data.Item></Checks.Data>", """
+                        </Checks.Data.Item>
+                        <Checks.Data.Item TID="two"><name>second</name><amount>7</amount></Checks.Data.Item>
+                        <Checks.Data.Item TID="three"><name>third</name><amount>7</amount></Checks.Data.Item>
+                        </Checks.Data>
+                        """);
+        write("malformed-values.xtf", transfer);
+        var result = run("--offline", "--json", "--max-diagnostics", "1", "malformed-values.xtf");
+        assertEquals(1, result.exit(), result.output());
+        var json = result.json();
+        assertEquals(1, json.get("exitCode").getAsInt());
+        assertEquals("rejected", json.get("status").getAsString());
+        assertTrue(json.get("completed").getAsBoolean());
+        assertEquals(3, json.get("objects").getAsLong());
+        assertEquals(3, json.get("violations").getAsLong());
+        assertTrue(json.get("diagnosticsTruncated").getAsBoolean());
+        var diagnostics = json.getAsJsonArray("diagnostics");
+        assertEquals(1, diagnostics.size());
+        var diagnostic = diagnostics.get(0).getAsJsonObject();
+        assertEquals("MALFORMED_TRANSFER_VALUE", diagnostic.get("code").getAsString());
+        assertEquals("abc", diagnostic.getAsJsonArray("arguments").get(1).getAsString());
+        var location = diagnostic.getAsJsonObject("location");
+        assertEquals("basket", location.get("bid").getAsString());
+        assertEquals("one", location.get("tid").getAsString());
+        assertEquals("/amount", location.get("path").getAsString());
+        assertTrue(location.get("input").getAsString().endsWith("/malformed-values.xtf"), location.toString());
+        assertEquals(location.get("source").getAsString(), location.get("input").getAsString());
+        int line = location.get("line").getAsInt();
+        var fieldLine = transfer.lines().toList().get(line - 1);
+        assertTrue(fieldLine.contains("<amount>abc</amount>"), fieldLine);
+        assertTrue(location.get("column").getAsInt() > fieldLine.indexOf("<amount>"), location.toString());
+        var unchecked = json.getAsJsonArray("unchecked").asList().stream().map(value -> value.getAsString()).toList();
+        assertTrue(unchecked.stream().anyMatch(value -> value.startsWith("INCOMPLETE_CONTEXT ")), unchecked.toString());
+        assertTrue(unchecked.stream().anyMatch(value -> value.startsWith("UNDETERMINED ")), unchecked.toString());
+    }
+
+    @Test
     void globalUniqueProducesTheSameBoundedJsonWithAllStores() throws Exception {
         model(directory, "2.3", "UNIQUE name;");
         write("first file.xtf", legacy("<name>alpha</name>").replace("BID=\"basket\"", "BID=\"first\""));

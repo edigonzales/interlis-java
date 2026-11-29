@@ -107,11 +107,18 @@ und `inputs`. Die Liste `inputs` nennt erkannte Dateien mit `path`, `role`
 und `format` (`xtf23` oder `xtf24`). Bei einem Datenlauf erscheint
 `scope` als `supplied-dataset` oder `partial-dataset`.
 `completed` bestätigt das Erreichen des Dateiendes aller Eingaben, den
-Datensatzabschluss und das Schliessen der Ressourcen. Nach abgeschlossenem
+Datensatzabschluss und das Schliessen der Ressourcen. Die Prüfung läuft bei
+abgrenzbaren Darstellungsfehlern in bekannten Feldern bis zum Ende weiter.
+Bei erreichtem Abschluss liefert sie Exitcode 1, `completed: true` und
+die festgestellten Wertbefunde. Offene Regelanwendungen erscheinen
+in `unchecked`. Nach abgeschlossenem
 Datenlauf folgen `objects` (geprüfte Primärobjekte), `violations`, `diagnosticsTruncated`,
 `diagnostics` und `unchecked`. Ein Diagnosebeispiel enthält den Code und die
 Meldung sowie bei Datenbefunden `arguments`, `location`, `ruleLocation` und
-`relatedLocations`. Ein räumlich belegter Geometriebefund ergänzt
+`relatedLocations`. Ein `MALFORMED_TRANSFER_VALUE`-Befund nennt in
+`location` die Eingabe als `input`, verfügbare XML-Positionen als `line`
+und `column` und gegebenenfalls die betroffene Referenzkomponente als
+`component`. Ein räumlich belegter Geometriebefund ergänzt
 `geometryEvidence` mit `code`, `detail`, `location`, `relatedLocations` und
 `witness`. Bei einem Lückenbefund enthält `relatedLocations` die weiteren
 beteiligten Flächen mit ihren Randpfaden, einschliesslich eingeschlossener

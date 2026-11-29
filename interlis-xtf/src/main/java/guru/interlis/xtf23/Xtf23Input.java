@@ -192,17 +192,26 @@ final class Xtf23Input {
     }
 
     String text() throws XMLStreamException {
-        var value = new StringBuilder();
+        String first = null;
+        StringBuilder chunks = null;
+        int remaining = MAX_TEXT;
         while (true) {
             int token = next();
             switch (token) {
-                case END_ELEMENT -> { return value.toString(); }
+                case END_ELEMENT -> { return chunks != null ? chunks.toString() : Objects.toString(first, ""); }
                 case COMMENT, PROCESSING_INSTRUCTION -> { }
                 case CHARACTERS, CDATA, SPACE -> {
-                    if (xml.getTextLength() > MAX_TEXT - value.length()) {
+                    int units = xml.getTextLength();
+                    if (units > remaining) {
                         throw error(LIMIT_EXCEEDED, "XTF text value exceeds " + MAX_TEXT + " UTF-16 units");
                     }
-                    value.append(xml.getTextCharacters(), xml.getTextStart(), xml.getTextLength());
+                    remaining -= units;
+                    if (first == null) {
+                        first = xml.getText();
+                    } else {
+                        if (chunks == null) chunks = new StringBuilder(first);
+                        chunks.append(xml.getTextCharacters(), xml.getTextStart(), units);
+                    }
                 }
                 default -> throw error(INVALID_WIRE, "Expected text without child elements");
             }

@@ -8,8 +8,10 @@ import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolKind;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.model.UniquenessConstraint;
+import guru.interlis.source.SourceId;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferGeometry;
+import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferValue;
 
@@ -144,6 +146,7 @@ public final class DatasetValidationSession implements AutoCloseable {
                            CancellationToken cancellation) {
         return switch (event) {
             case TransferEvent.StartTransfer start -> {
+                context.source = start.source();
                 for (var declaration : start.models()) {
                     requireSnapshot(declaration.model());
                     var model = plan.transferPlan().model(declaration.model()).orElseThrow(
@@ -201,7 +204,7 @@ public final class DatasetValidationSession implements AutoCloseable {
                     throw new ValidationStreamException("Dataset object is outside the plan or basket");
                 }
                 boolean selected = plan.subjects().selects(descriptor.role(), context.basket);
-                var projection = checkHandles(object.data(), selected, cancellation);
+                var projection = checkHandles(object, selected, descriptor.id(), context.source, cancellation);
                 deliveredObjectTypes.add(object.type());
                 if (selected) {
                     selectedObjectTypes.add(object.type());
@@ -235,12 +238,15 @@ public final class DatasetValidationSession implements AutoCloseable {
         };
     }
 
-    private Set<SymbolRef> checkHandles(TransferValue.Structured root, boolean selected, CancellationToken cancellation) {
+    private Set<SymbolRef> checkHandles(TransferObject object, boolean selected, InputId input,
+                                       Optional<SourceId> source, CancellationToken cancellation) {
+        var root = object.data();
         var projection = options.localOptions().maxNestedDepth() <= StoredValueCodec.MAX_DEPTH
                 ? plan.retention().slots(root.type()) : null;
         var pending = new ArrayDeque<java.util.Iterator<? extends TransferValue>>();
         pending.push(List.of(root).iterator());
         long visits = 0;
+        boolean malformed = false;
         while (!pending.isEmpty()) {
             cancellation.throwIfCancellationRequested();
             var iterator = pending.peek();
@@ -253,6 +259,9 @@ public final class DatasetValidationSession implements AutoCloseable {
                 throw new ValidationLimitException("Dataset value traversal budget exceeded");
             }
             var value = iterator.next();
+            if (!malformed) {
+                malformed = ValidationSession.hasMalformedValue(value);
+            }
             if (value instanceof TransferValue.Structured data) {
                 requireSnapshot(data.type());
                 var type = plan.object(data.type());
@@ -272,7 +281,7 @@ public final class DatasetValidationSession implements AutoCloseable {
                     cancellation.throwIfCancellationRequested();
                     var slot = field.getKey();
                     requireSnapshot(slot);
-                    if (type.descriptor().slots().stream().noneMatch(candidate -> candidate.symbol().equals(slot))) {
+                    if (!hasSlot(type, slot)) {
                         if (!embeddedField(slot, field.getValue())) {
                             throw new ValidationStreamException("Dataset value slot is outside its type");
                         }
@@ -280,26 +289,36 @@ public final class DatasetValidationSession implements AutoCloseable {
                         projection = null;
                     }
                 }
-            } else if (value instanceof TransferValue.Reference) {
+            } else if (value instanceof TransferValue.Reference || value instanceof TransferValue.InvalidReference) {
                 hasReferencesOrLinks = true;
                 projection = null;
             }
-            var children = ValidationSession.valueChildren(value, options.localOptions(), cancellation);
+            var children = ValidationSession.valueChildren(value, cancellation);
             if (children != null) {
                 // The stored geometry format also nests curve parts and their ordinates.
-                if (projection != null && value instanceof TransferGeometry
+                if (projection != null && (value instanceof TransferGeometry || value instanceof TransferValue.InvalidGeometry)
                         && (pending.size() > StoredValueCodec.MAX_DEPTH - 4 || children.hasNext())) {
                     projection = null;
                 }
                 pending.push(children);
             }
         }
+        if (malformed) {
+            local.reportMalformedValues(object, source, Optional.of(input), cancellation);
+        }
         return projection;
+    }
+
+    private static boolean hasSlot(ObjectValidationPlan type, SymbolRef slot) {
+        for (var candidate : type.descriptor().slots()) {
+            if (candidate.symbol().equals(slot)) return true;
+        }
+        return false;
     }
 
     private boolean embeddedField(SymbolRef slot, TransferValue value) {
         return plan.symbol(slot.symbol()).orElse(null) instanceof guru.interlis.model.RoleSymbol
-                && (value instanceof TransferValue.Reference
+                && (value instanceof TransferValue.Reference || value instanceof TransferValue.Malformed
                     || value instanceof TransferValue.Structured structure
                         && plan.object(structure.type()) != null
                         && plan.object(structure.type()).descriptor().kind() == guru.interlis.model.SymbolKind.ASSOCIATION);
@@ -423,6 +442,7 @@ public final class DatasetValidationSession implements AutoCloseable {
     }
 
     private static final class InputState {
+        Optional<SourceId> source = Optional.empty();
         private TransferEvent.StartBasket basket;
         private ValidationSession.BasketContext validationBasket;
         private long basketOrdinal;

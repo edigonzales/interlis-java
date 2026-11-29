@@ -34,7 +34,7 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.12` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.13` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
 | Bridge | `interlis.compiler/2.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Quellformatierung | `2.0` | Formatierungsoptionen und Ergebnisvertrag |
@@ -46,6 +46,21 @@ Versionsmanifest stimmen in den gemeinsamen Feldern überein. Snapshot-
 und Schemahandles gehören zu ihrer Sitzung und Generation. Sie werden
 weder persistiert noch zwischen Clients übertragen.
 
+
+Die Java-API 0.13 erweitert die versiegelte Hierarchie `TransferValue` um
+gelieferte Werte, deren Interpretation fehlgeschlagen ist. Erschöpfende
+Switch-Ausdrücke über `TransferValue` müssen diese Fälle behandeln.
+`Reference` kann zusätzlich ein fehlerhaftes Ordnungslexem tragen. Der
+bisherige Konstruktor bleibt verfügbar. `DataLocation` kann Eingabe,
+Referenzkomponente und XML-Position eines Wertbefunds liefern.
+`ValidationCode.MALFORMED_TRANSFER_VALUE` bezeichnet diesen Befund.
+Zu den neuen Fällen gehört `InvalidGeometry` mit ursprünglichen
+Komponentenpfaden und brauchbaren Teilwerten. Geometriepfade in
+`DataLocation` können zusätzlich `GeometryComponent.Kind.RADIUS` enthalten.
+Erschöpfende Switch-Ausdrücke über diese Komponenten benötigen den neuen Fall.
+Lokale Aufrufe an eine `GeometryEngine` können einen intakten Teil eines
+beschädigten Randes mit der ursprünglichen Position und der Deklaration
+des umgebenden Attributs liefern.
 
 Die Validator-CLI kann dem bestehenden Datensatzplan primäre Modellwurzeln
 aus einer gemeinsamen Closure übergeben. Die bisherigen Aufrufe des

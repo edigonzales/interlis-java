@@ -105,6 +105,9 @@ final class ValueSemantics {
         if (value == TransferValue.Undefined.INSTANCE) {
             return Gap.UNDEFINED;
         }
+        if (value instanceof TransferValue.Malformed) {
+            return Gap.INVALID_VALUE;
+        }
         if (type == null) {
             return Gap.UNSUPPORTED;
         }
@@ -277,7 +280,11 @@ final class ValueSemantics {
                 continue;
             }
             if (!(result instanceof EvaluationResult.Known known)) {
-                return result instanceof EvaluationResult.MissingContext ? Gap.MISSING_CONTEXT : Gap.UNSUPPORTED;
+                return switch (result) {
+                    case EvaluationResult.MissingContext ignored -> Gap.MISSING_CONTEXT;
+                    case EvaluationResult.BlockedByViolation ignored -> Gap.INVALID_VALUE;
+                    default -> Gap.UNSUPPORTED;
+                };
             }
             var fieldType = plan.effectiveType(field.effectiveType().type()).orElse(null);
             switch (encode(known.value(), fieldType, depth + 1)) {

@@ -8,6 +8,8 @@ import guru.interlis.model.PathStep;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.transfer.TransferGeometry;
+import guru.interlis.transfer.TransferValue;
+import guru.interlis.transfer.TransferValue.InvalidGeometry;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -85,10 +87,15 @@ final class DatasetExistence {
         var type = context.valueType(program, occurrence);
         var path = sourcePath(program);
         var semantics = context.semantics(occurrence);
-        if (type instanceof GeometryType geometry && result instanceof EvaluationResult.Known known
-                && known.value() instanceof TransferGeometry value) {
-            checkVertices(occurrence, path, semantics, geometry, value);
-            return;
+        if (type instanceof GeometryType geometry) {
+            if (result instanceof EvaluationResult.Known known && known.value() instanceof TransferGeometry value) {
+                checkVertices(occurrence, path, semantics, geometry, value);
+                return;
+            }
+            if (result instanceof EvaluationResult.BlockedByViolation blocked && blocked.geometry().isPresent()) {
+                checkVertices(occurrence, path, semantics, geometry, blocked.geometry().orElseThrow());
+                return;
+            }
         }
         switch (semantics.existenceKey(result, type)) {
             case ValueSemantics.Gap.UNDEFINED -> counts.evaluations++;
@@ -99,15 +106,16 @@ final class DatasetExistence {
     }
 
     private void checkVertices(DatasetRuleContext.Occurrence occurrence, List<DataLocation.Step> path,
-                               ValueSemantics semantics, GeometryType type, TransferGeometry geometry) {
+                               ValueSemantics semantics, GeometryType type, TransferValue geometry) {
         var forms = GeometryRules.forms(context.plan, type);
-        if (!GeometryRules.standardForms(forms) || !GeometryRules.accepts(type, geometry, occurrence.partial())
+        if (!GeometryRules.standardForms(forms)
+                || geometry instanceof TransferGeometry intact && !GeometryRules.accepts(type, intact, occurrence.partial())
                 || alternatives.stream().noneMatch(Alternative::coordinate)) {
             unsupportedValue();
             return;
         }
         var result = new VertexResult();
-        GeometryRules.vertices(geometry, forms, context::visit, (coordinate, suffix) -> {
+        java.util.function.BiConsumer<TransferGeometry.Coordinate, List<DataLocation.GeometryComponent>> check = (coordinate, suffix) -> {
             var witness = find(semantics.coordinate(coordinate), true);
             if (witness == Witness.DEFINITELY_MISSING) {
                 if (result.firstMissing == null) {
@@ -121,10 +129,19 @@ final class DatasetExistence {
                 result.unsupportedExpression |= witness == Witness.UNSUPPORTED_EXPRESSION;
                 result.unsupportedValue |= witness == Witness.UNSUPPORTED_VALUE;
             }
-        });
+        };
+        if (geometry instanceof InvalidGeometry damage) {
+            result.unknown = true;
+            GeometryRules.vertices(damage, forms, context::visit, check);
+        } else {
+            GeometryRules.vertices((TransferGeometry) geometry, forms, context::visit, check);
+        }
         if (result.missing > 0) {
             counts.evaluations++;
             counts.violations++;
+            if (geometry instanceof InvalidGeometry) {
+                counts.undecided++;
+            }
             report.datasetViolation(rule.declaration(), ValidationCode.EXISTENCE_TARGET_MISSING,
                     occurrence.location(result.firstMissing), List.of(Long.toString(result.missing)));
         } else if (result.unsupportedValue) {

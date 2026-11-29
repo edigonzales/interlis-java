@@ -23,6 +23,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -30,6 +31,7 @@ final class DatasetRuleContext {
     final ValidationPlan plan;
     final ValidationTable keys;
     final ValidationTable temporary;
+    private final boolean hasMalformedLinks;
     private final DatasetObjectStore objects;
     private final ValidationTable metadata;
     private final StoredValueCodec codec;
@@ -39,6 +41,8 @@ final class DatasetRuleContext {
     private final List<SymbolRef> primaryTopics;
     private final CancellationToken cancellation;
     private long remainingWork;
+    private long lastInputOrdinal;
+    private StoredValueCodec.StoredInput lastInput;
 
     DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec,
                        DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
@@ -46,6 +50,7 @@ final class DatasetRuleContext {
         this.plan = plan;
         this.keys = storage.table(StorageArea.RULE_KEYS);
         this.temporary = storage.table(StorageArea.TEMPORARY);
+        this.hasMalformedLinks = plan.hasRelationPaths() && new RelationPaths(temporary).hasMalformedLinks();
         this.metadata = storage.table(StorageArea.METADATA);
         this.codec = codec;
         this.objects = objects;
@@ -110,20 +115,25 @@ final class DatasetRuleContext {
     }
 
     void forObjects(Consumer<Occurrence> consumer) {
-        forObjects(false, consumer);
+        forObjects(false, null, consumer);
+    }
+
+    void forCandidates(DatasetRulePlan rule, Consumer<Occurrence> consumer) {
+        forObjects(false, Set.copyOf(rule.candidateTypes()), consumer);
     }
 
     void forUniqueObjects(Consumer<Occurrence> consumer) {
-        forObjects(true, consumer);
+        forObjects(true, null, consumer);
     }
 
-    private void forObjects(boolean includeProjections, Consumer<Occurrence> consumer) {
+    private void forObjects(boolean includeProjections, Set<SymbolRef> types, Consumer<Occurrence> consumer) {
         try (var cursor = objects.scan()) {
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
                 visit();
                 var entry = next.orElseThrow();
-                var stored = objects.decodeRetained(entry);
-                if (includeProjections || !stored.projected()) {
+                var stored = types == null ? objects.decodeRetained(entry)
+                        : codec.decodeCandidateObject(entry.value(), types).orElse(null);
+                if (stored != null && (includeProjections || !stored.projected())) {
                     consumer.accept(occurrence(DatasetObjectStore.handle(entry), stored));
                 }
             }
@@ -147,8 +157,12 @@ final class DatasetRuleContext {
     }
 
     private StoredValueCodec.StoredInput input(long ordinal) {
-        return metadata.get(DatasetValidationSession.metadataKey((byte) 2, ordinal))
-                .map(codec::decodeInput).orElseThrow();
+        if (lastInput == null || lastInputOrdinal != ordinal) {
+            lastInput = codec.decodeInput(metadata.get(DatasetValidationSession.metadataKey((byte) 2, ordinal))
+                    .orElseThrow());
+            lastInputOrdinal = ordinal;
+        }
+        return lastInput;
     }
 
     void initializeScopes(DatasetRulePlan rule, boolean basketRule,
@@ -365,8 +379,9 @@ final class DatasetRuleContext {
         var rules = field.values().get(depth);
         var domain = rules.genericDomain().map(basket.domains()::get);
         var effective = domain.flatMap(plan::domainType).orElse(rules.type());
-        if (ValueFamilies.match(effective, value) != ValueFamilies.Match.YES
-                || value instanceof TransferValue.Text text && text.value().isEmpty()) {
+        if (!(value instanceof TransferValue.Malformed)
+                && (ValueFamilies.match(effective, value) != ValueFamilies.Match.YES
+                || value instanceof TransferValue.Text text && text.value().isEmpty())) {
             return;
         }
         for (var declaration : rules.constraints(domain)) {
@@ -386,10 +401,11 @@ final class DatasetRuleContext {
                         repeated.values().get(index), new ValuePath(path, new DataLocation.Index(index + 1)));
             }
         } else if (effective instanceof GeometryType curve
-                && value instanceof TransferGeometry geometry
-                && curve.lineAttributes().isPresent() && GeometryRules.accepts(curve, geometry, occurrence.partial())) {
+                && curve.lineAttributes().isPresent()
+                && (value instanceof TransferValue.InvalidGeometry
+                || value instanceof TransferGeometry geometry && GeometryRules.accepts(curve, geometry, occurrence.partial()))) {
             var roots = curve.lineAttributes().stream().toList();
-            GeometryRules.lineAttributes(geometry, path, this::visit).forEach(line -> {
+            GeometryRules.lineAttributes(value, path, this::visit).forEach(line -> {
                 var child = line.value();
                 var type = plan.object(child.type());
                 if (type != null && plan.assignable(roots, type)) {
@@ -417,8 +433,13 @@ final class DatasetRuleContext {
         if (source.partial() || external) {
             return EvaluationResult.MissingContext.POPULATION;
         }
+        boolean malformed = hasMalformedLinks && (paths.hasMalformedOrigin(source.stored().basket(), sourceRole)
+                || paths.hasMalformedTarget(source.handle(), sourceRole, targetRole));
         return new EvaluationResult.KnownObjects(() -> paths.firstTwo(source.handle(), sourceRole, targetRole, this::visit),
-                () -> paths.count(source.handle(), sourceRole, targetRole, this::visit));
+                () -> paths.count(source.handle(), sourceRole, targetRole, this::visit), malformed
+                        ? Optional.of(new EvaluationResult.BlockedByViolation(
+                                source.location(List.of(new DataLocation.Slot(plan.ref(sourceRole))))))
+                        : Optional.empty());
     }
 
     ReferenceResolver.Result resolveRole(Occurrence occurrence, TransferValue.Reference reference,

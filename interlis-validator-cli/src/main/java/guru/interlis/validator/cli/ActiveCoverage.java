@@ -97,6 +97,7 @@ final class ActiveCoverage {
                 structure.values().values().forEach(child -> collect(child, token));
             }
             case TransferValue.Repeated repeated -> repeated.values().forEach(child -> collect(child, token));
+            case TransferValue.InvalidGeometry geometry -> geometry.parts().forEach(part -> collect(part.value(), token));
             case TransferGeometry.Polyline line -> line.lineAttributes().ifPresent(child -> collect(child, token));
             case TransferGeometry.MultiPolyline multi -> multi.lines().forEach(child -> collect(child, token));
             case TransferGeometry.Surface surface -> {
@@ -139,8 +140,11 @@ final class ActiveCoverage {
             if (switch (rule.outcome()) {
                 case UNSUPPORTED, UNSUPPORTED_VALUE_SEMANTICS, UNDETERMINED -> true;
                 case NO_VIOLATION_IN_AVAILABLE_SCOPE -> scope == DatasetScope.SUPPLIED_DATASET;
+                case VIOLATED -> rule.undecidedCandidates() > 0;
                 default -> false;
-            }) gaps.add(rule.outcome() + " " + rule.rule().declaration().symbol().value());
+            }) gaps.add((rule.outcome() == DatasetRuleCoverage.Outcome.VIOLATED
+                    ? DatasetRuleCoverage.Outcome.UNDETERMINED : rule.outcome())
+                    + " " + rule.rule().declaration().symbol().value());
         }
         for (var constraint : coverage.constraints()) {
             switch (constraint.status()) {
