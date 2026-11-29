@@ -1,9 +1,13 @@
 package guru.interlis.validation.mvstore;
 
 /**
- * Positive limits for a disposable store. Logical bytes count keys and values.
- * Disk bytes cap the file's logical length. Cache and write buffer configure
- * MVStore in MiB and KiB respectively.
+ * Positive limits for a disposable store.
+ *
+ * @param maxEntries maximum logical entries, counting each object key once
+ * @param maxBytes maximum accounted bytes for retained keys and values, including payload keys
+ * @param maxDiskBytes maximum file length in bytes
+ * @param cacheMiB MVStore cache size in MiB
+ * @param writeBufferKiB MVStore write buffer size in KiB
  */
 public record MvStoreOptions(long maxEntries, long maxBytes, long maxDiskBytes,
                              int cacheMiB, int writeBufferKiB) {

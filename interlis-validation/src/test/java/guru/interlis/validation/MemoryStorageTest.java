@@ -10,7 +10,7 @@ class MemoryStorageTest {
     @Test
     void ordersBytesAndOwnsStoredAndReturnedArrays() {
         try (var storage = new InMemoryValidationStorage(3, 6)) {
-            var table = storage.table(StorageArea.OBJECTS);
+            var table = storage.table(StorageArea.RULE_KEYS);
             byte[] key = {(byte) 0xff};
             byte[] value = {42};
             table.put(key, value);
@@ -36,7 +36,7 @@ class MemoryStorageTest {
     @Test
     void rejectsOverBudgetWritesWithoutReplacingExistingValues() {
         try (var storage = new InMemoryValidationStorage(1, 4)) {
-            var table = storage.table(StorageArea.OBJECTS);
+            var table = storage.table(StorageArea.RULE_KEYS);
             byte[] key = {1};
             assertTrue(table.putIfAbsent(key, new byte[]{7, 8}).isEmpty());
             assertArrayEquals(new byte[]{7, 8}, table.putIfAbsent(key, new byte[]{9}).orElseThrow());

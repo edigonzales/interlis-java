@@ -4,6 +4,7 @@ import guru.interlis.validation.EntryCursor;
 import guru.interlis.validation.StorageArea;
 import guru.interlis.validation.StorageUsage;
 import guru.interlis.validation.ValidationLimitException;
+import guru.interlis.validation.ValidationObjectTable;
 import guru.interlis.validation.ValidationStorage;
 import guru.interlis.validation.ValidationTable;
 
@@ -36,6 +37,7 @@ public final class FilePoolValidationStorage implements ValidationStorage {
     private final FileChannel channel;
     private final MvStoreOptions options;
     private final Map<StorageArea, Table> tables = new EnumMap<>(StorageArea.class);
+    private final ObjectTable objects = new ObjectTable();
     private final Set<Scan> scans = new HashSet<>();
     private long entries;
     private long bytes;
@@ -103,6 +105,12 @@ public final class FilePoolValidationStorage implements ValidationStorage {
     }
 
     @Override
+    public ValidationObjectTable objects() {
+        requireOpen();
+        return objects;
+    }
+
+    @Override
     public void checkpoint() {
         requireOpen();
         try {
@@ -146,6 +154,7 @@ public final class FilePoolValidationStorage implements ValidationStorage {
         Set.copyOf(scans).forEach(Scan::close);
         tables.values().forEach(table -> table.values.clear());
         tables.clear();
+        objects.headers.values.clear();
         IOException failure = null;
         try {
             channel.close();
@@ -197,14 +206,14 @@ public final class FilePoolValidationStorage implements ValidationStorage {
         Files.delete(directory);
     }
 
-    private record Value(long offset, int length) { }
+    private record Value(long offset, int length, int payloadLength) { }
 
-    private byte[] read(Value reference) {
-        var data = new byte[reference.length()];
+    private byte[] read(long offset, int length) {
+        var data = new byte[length];
         var buffer = ByteBuffer.wrap(data);
         try {
             while (buffer.hasRemaining()) {
-                if (channel.read(buffer, reference.offset() + buffer.position()) <= 0) {
+                if (channel.read(buffer, offset + buffer.position()) <= 0) {
                     throw new IOException("Cannot read a complete validation file pool record");
                 }
             }
@@ -214,16 +223,29 @@ public final class FilePoolValidationStorage implements ValidationStorage {
         }
     }
 
-    private void append(byte[] data) {
+    private void append(byte[] data, byte[] payload) {
         var buffer = ByteBuffer.wrap(data);
         try {
-            while (buffer.hasRemaining()) {
-                if (channel.write(buffer, fileBytes + buffer.position()) <= 0) {
-                    throw new IOException("Cannot append a complete validation file pool record");
+            // Reads are positional. Only appends advance the shared channel position.
+            if (payload == null || payload.length == 0) {
+                while (buffer.hasRemaining()) {
+                    requireWriteProgress(channel.write(buffer));
+                }
+            } else {
+                var tail = ByteBuffer.wrap(payload);
+                var parts = new ByteBuffer[]{buffer, tail};
+                while (buffer.hasRemaining() || tail.hasRemaining()) {
+                    requireWriteProgress(channel.write(parts));
                 }
             }
         } catch (IOException problem) {
             throw fail(problem);
+        }
+    }
+
+    private static void requireWriteProgress(long written) throws IOException {
+        if (written <= 0) {
+            throw new IOException("Cannot append a complete validation file pool record");
         }
     }
 
@@ -234,7 +256,8 @@ public final class FilePoolValidationStorage implements ValidationStorage {
         @Override
         public Optional<byte[]> get(byte[] key) {
             requireOpen();
-            return Optional.ofNullable(values.get(key)).map(FilePoolValidationStorage.this::read);
+            var value = values.get(key);
+            return value == null ? Optional.empty() : Optional.of(read(value.offset(), value.length()));
         }
 
         @Override
@@ -243,9 +266,9 @@ public final class FilePoolValidationStorage implements ValidationStorage {
             Objects.requireNonNull(value, "value");
             var previous = values.get(key);
             if (previous != null) {
-                return Optional.of(read(previous));
+                return Optional.of(read(previous.offset(), previous.length()));
             }
-            write(key, value, null);
+            write(key, value, null, null);
             return Optional.empty();
         }
 
@@ -253,30 +276,32 @@ public final class FilePoolValidationStorage implements ValidationStorage {
         public void put(byte[] key, byte[] value) {
             requireOpen();
             Objects.requireNonNull(value, "value");
-            write(key, value, values.get(key));
+            write(key, value, null, values.get(key));
         }
 
-        private void write(byte[] key, byte[] data, Value previous) {
+        private void write(byte[] key, byte[] data, byte[] payload, Value previous) {
             Objects.requireNonNull(key, "key");
             if (openCursors != 0) {
                 throw new IllegalStateException("Cannot mutate a table during a scan");
             }
-            long growth = previous == null ? (long) key.length + data.length : (long) data.length - previous.length();
+            int payloadLength = payload == null ? -1 : payload.length;
+            long size = (long) data.length + Math.max(0, payloadLength);
+            long growth = previous == null ? key.length + size : size - previous.length();
             if (previous == null && entries == options.maxEntries() || growth > options.maxBytes() - bytes) {
                 throw new ValidationLimitException("File pool logical validation storage budget exceeded");
             }
-            if (data.length > options.maxDiskBytes() - fileBytes) {
+            if (size > options.maxDiskBytes() - fileBytes) {
                 throw new ValidationLimitException("Validation file pool temporary file quota exceeded");
             }
-            var reference = new Value(fileBytes, data.length);
-            append(data);
+            var reference = new Value(fileBytes, data.length, payloadLength);
+            append(data, payload);
             if (previous == null) {
                 values.put(key.clone(), reference);
                 entries++;
             } else {
                 values.replace(key, reference);
             }
-            fileBytes += data.length;
+            fileBytes += size;
             bytes += growth;
         }
 
@@ -293,10 +318,46 @@ public final class FilePoolValidationStorage implements ValidationStorage {
         }
     }
 
+    private final class ObjectTable implements ValidationObjectTable {
+        private final Table headers = new Table();
+
+        @Override
+        public boolean putIfAbsent(byte[] key, byte[] header, Optional<byte[]> payload) {
+            requireOpen();
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(header, "header");
+            var data = payload.orElse(null);
+            if (headers.values.containsKey(key)) {
+                return false;
+            }
+            headers.write(key, header, data, null);
+            return true;
+        }
+
+        @Override
+        public Optional<byte[]> getHeader(byte[] key) {
+            return headers.get(key);
+        }
+
+        @Override
+        public Optional<byte[]> getPayload(byte[] key) {
+            requireOpen();
+            var value = headers.values.get(key);
+            if (value == null || value.payloadLength() < 0) {
+                return Optional.empty();
+            }
+            return Optional.of(read(value.offset() + value.length(), value.payloadLength()));
+        }
+
+        @Override
+        public EntryCursor scanHeaders(byte[] inclusiveLower, Optional<byte[]> exclusiveUpper) {
+            return headers.scan(inclusiveLower, exclusiveUpper);
+        }
+    }
+
     private final class Scan implements EntryCursor {
         private final Table table;
-        private final Iterator<Map.Entry<byte[], Value>> iterator;
-        private boolean closed;
+        private Iterator<Map.Entry<byte[], Value>> iterator;
 
         private Scan(Table table, Iterator<Map.Entry<byte[], Value>> iterator) {
             this.table = table;
@@ -306,20 +367,21 @@ public final class FilePoolValidationStorage implements ValidationStorage {
         @Override
         public Optional<Entry> next() {
             requireOpen();
-            if (closed) {
+            if (iterator == null) {
                 throw new IllegalStateException("Validation cursor is closed");
             }
             if (!iterator.hasNext()) {
                 return Optional.empty();
             }
             var entry = iterator.next();
-            return Optional.of(new Entry(entry.getKey().clone(), read(entry.getValue())));
+            var value = entry.getValue();
+            return Optional.of(new Entry(entry.getKey().clone(), read(value.offset(), value.length())));
         }
 
         @Override
         public void close() {
-            if (!closed) {
-                closed = true;
+            if (iterator != null) {
+                iterator = null;
                 scans.remove(this);
                 table.openCursors--;
             }

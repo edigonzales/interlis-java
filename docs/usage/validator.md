@@ -59,6 +59,11 @@ offenbleiben. Nachweisbare Verletzungen werden in beiden Modi gemeldet.
 und 256 MiB logische Daten im Arbeitsspeicher. `--storage mvstore` und
 `--storage file-pool` verwenden ein privates Laufverzeichnis mit bis zu
 50 Millionen Einträgen und je 4 GiB für logische Daten und Dateigrösse.
+Ein Objekt belegt einen logischen Speichereintrag mit separat lesbarem
+Objektkopf und optionaler Nutzlast. Das Bytebudget erfasst alle gespeicherten
+Schlüssel und Werte. Bei MVStore zählt dazu auch der Schlüssel der separat
+adressierten Nutzlast. Das Recordbudget pro Objekt gilt für die Summe aus
+kodiertem Kopf und kodierter Nutzlast.
 Der File-Pool hält Schlüssel und Dateipositionen im JVM-Heap. Er hängt Werte
 auch beim Überschreiben an die Datei an. Dadurch zählen frühere Werte
 bis zum Schliessen zur Dateigrösse. Alle Speicher unterliegen den Datensatzlimits

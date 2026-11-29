@@ -57,7 +57,7 @@ class EmbeddedRelationTest {
                 assertEquals(List.of(ValidationCode.TEXT_TOO_LONG),
                         report.examples().stream().map(ValidationDiagnostic::code).toList());
                 try (var links = store.table(StorageArea.LINKS).scan(new byte[0], Optional.empty())) {
-                    var codec = new StoredValueCodec(plan.snapshotId(), 100_000);
+                    var codec = new StoredValueCodec(plan, 100_000);
                     var link = codec.decodeLink(links.next().orElseThrow().value());
                     assertEquals(embedded, link.embeddedField().isPresent());
                     assertEquals(2, link.endpoints().size());

@@ -20,7 +20,9 @@ import guru.interlis.validation.InputDescriptor;
 import guru.interlis.validation.InputId;
 import guru.interlis.validation.InputRole;
 import guru.interlis.validation.StorageArea;
+import guru.interlis.validation.StorageUsage;
 import guru.interlis.validation.ValidationCode;
+import guru.interlis.validation.ValidationLimitException;
 import guru.interlis.validation.ValidationPlan;
 import guru.interlis.validation.ValidationPlanner;
 import guru.interlis.validation.ValidationPlanningResult;
@@ -88,7 +90,7 @@ class StorageParityTest {
                 var memoryReport = validate(fixture, memory, content);
                 var diskReport = validate(fixture, disk, content);
                 assertEquals(memoryReport, diskReport);
-                assertEquals(memory.usage(), disk.usage());
+                assertMvStoreAccountsForPayloadKeys(memory, disk);
                 assertTrue(disk.diskBytes() > 0);
                 if (content.equals(DATA)) {
                     assertEquals(List.of(ValidationCode.REFERENCE_TARGET_MISSING, ValidationCode.DATASET_UNIQUE_DUPLICATE),
@@ -103,7 +105,7 @@ class StorageParityTest {
     @Test
     void preservesUnsignedOrderingAndOwnsArraysAcrossACheckpointWithACursor() {
         try (var disk = MvStoreValidationStorage.open(directory, new MvStoreOptions(50, 100_000, 1_000_000, 1, 1))) {
-            var table = disk.table(StorageArea.OBJECTS);
+            var table = disk.table(StorageArea.RULE_KEYS);
             byte[] key = {(byte) 0xff};
             byte[] value = {10};
             assertTrue(table.putIfAbsent(key, value).isEmpty());
@@ -125,6 +127,72 @@ class StorageParityTest {
             prior[0] = 0;
             assertArrayEquals(new byte[]{10}, table.get(new byte[]{(byte) 0xff}).orElseThrow());
         }
+    }
+
+    @Test
+    void countsEachObjectOnceAndChargesAllOfItsKeyAndValueBytes() {
+        try (var memory = new InMemoryValidationStorage(2, 7);
+             var pool = FilePoolValidationStorage.open(directory, new MvStoreOptions(2, 7, 4, 1, 1));
+             var disk = MvStoreValidationStorage.open(directory, new MvStoreOptions(2, 9, 1_000_000, 1, 1))) {
+            for (var storage : List.of(memory, pool, disk)) {
+                var objects = storage.objects();
+                byte[] key = {0, 1};
+                byte[] header = {2};
+                byte[] payload = {3, 4, 5};
+                assertThrows(ValidationLimitException.class,
+                        () -> objects.putIfAbsent(key, header, Optional.of(new byte[8])));
+                assertEquals(new StorageUsage(0, 0), storage.usage());
+                assertTrue(objects.getHeader(key).isEmpty());
+                assertTrue(objects.getPayload(key).isEmpty());
+
+                assertTrue(objects.putIfAbsent(key, header, Optional.of(payload)));
+                key[0] = 9;
+                header[0] = 9;
+                payload[0] = 9;
+                var retainedKey = new byte[]{0, 1};
+                assertArrayEquals(new byte[]{2}, objects.getHeader(retainedKey).orElseThrow());
+                var returnedPayload = objects.getPayload(retainedKey).orElseThrow();
+                assertArrayEquals(new byte[]{3, 4, 5}, returnedPayload);
+                returnedPayload[0] = 9;
+
+                try (var headers = objects.scanHeaders(new byte[0], Optional.empty())) {
+                    assertFalse(objects.putIfAbsent(retainedKey, new byte[]{9}, Optional.empty()));
+                    assertThrows(IllegalStateException.class,
+                            () -> objects.putIfAbsent(new byte[]{1}, new byte[0], Optional.empty()));
+                    var entry = headers.next().orElseThrow();
+                    assertArrayEquals(retainedKey, entry.key());
+                    assertArrayEquals(new byte[]{2}, entry.value());
+                    entry.key()[0] = 9;
+                    entry.value()[0] = 9;
+                    assertTrue(headers.next().isEmpty());
+                }
+                assertArrayEquals(new byte[]{2}, objects.getHeader(retainedKey).orElseThrow());
+                assertArrayEquals(new byte[]{3, 4, 5}, objects.getPayload(retainedKey).orElseThrow());
+                assertTrue(objects.putIfAbsent(new byte[]{1}, new byte[0], Optional.empty()));
+                assertArrayEquals(new byte[0], objects.getHeader(new byte[]{1}).orElseThrow());
+                assertTrue(objects.getPayload(new byte[]{1}).isEmpty());
+                assertThrows(ValidationLimitException.class,
+                        () -> objects.putIfAbsent(new byte[0], new byte[0], Optional.empty()));
+                storage.checkpoint();
+                assertEquals(new StorageUsage(2, storage == disk ? 9 : 7), storage.usage());
+            }
+        }
+    }
+
+    static void assertMvStoreAccountsForPayloadKeys(ValidationStorage singleKeyStorage,
+                                                     MvStoreValidationStorage mvstore) {
+        var objects = mvstore.objects();
+        long payloadKeyBytes = 0;
+        try (var cursor = objects.scanHeaders(new byte[0], Optional.empty())) {
+            for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
+                var key = next.orElseThrow().key();
+                if (objects.getPayload(key).isPresent()) {
+                    payloadKeyBytes += key.length;
+                }
+            }
+        }
+        var usage = singleKeyStorage.usage();
+        assertEquals(new StorageUsage(usage.entries(), usage.bytes() + payloadKeyBytes), mvstore.usage());
     }
 
     static Fixture fixture() {

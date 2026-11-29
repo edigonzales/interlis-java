@@ -34,10 +34,7 @@ final class DatasetAggregate {
         var where = set.where().flatMap(context::program);
         var condition = context.program(set.condition());
         boolean supported = where.isPresent() == set.where().isPresent() && condition.isPresent();
-        context.forCandidates(rule, occurrence -> {
-            if (!applicable(occurrence)) {
-                return;
-            }
+        context.forPrimaryCandidates(rule, occurrence -> {
             long ordinal = basket ? occurrence.stored().basket() : 0;
             var scope = scopes.get(ordinal);
             if (scope == null) {
@@ -81,10 +78,7 @@ final class DatasetAggregate {
         var condition = context.program(plausibility.condition());
         var evidence = new ArrayList<GeometryEvidence>(1);
         boolean excess = plausibility.direction() == BinaryOperator.LTE;
-        context.forCandidates(rule, occurrence -> {
-            if (!applicable(occurrence)) {
-                return;
-            }
+        context.forPrimaryCandidates(rule, occurrence -> {
             counts.candidates++;
             if (condition.isEmpty()) {
                 counts.undecided++;
@@ -134,7 +128,8 @@ final class DatasetAggregate {
                             }
 
                             @Override public GeometryEngine.Cursor open() {
-                                return context.geometryCursor(occurrence -> selects(occurrence, availability)
+                                return context.geometryCursor(header -> acceptsGeometry(header),
+                                        occurrence -> whereMatches(occurrence, availability)
                                         ? paths.from(context, occurrence, availability) : List.of());
                             }
                         });
@@ -145,8 +140,9 @@ final class DatasetAggregate {
                                                                           GeometrySelection.Availability availability) {
                         availability.missing |= !complete(population);
                         var check = new GeometryEngine.Check[]{GeometryEngine.Check.VALID};
-                        context.forObjects(occurrence -> {
-                            if (check[0] != GeometryEngine.Check.INVALID && selects(occurrence, availability)) {
+                        context.forObjects(header -> check[0] != GeometryEngine.Check.INVALID && acceptsGeometry(header),
+                                occurrence -> {
+                            if (whereMatches(occurrence, availability)) {
                                 var group = new GeometrySelection.Availability();
                                 check[0] = GeometrySelection.combine(check[0], paths.check(context, occurrence, engine, control, group));
                                 if (group.malformed != null) {
@@ -158,13 +154,18 @@ final class DatasetAggregate {
                                 ? GeometryEngine.Check.MISSING_PARAMETERS : GeometryEngine.Check.VALID);
                     }
 
-                    private boolean selects(DatasetRuleContext.Occurrence occurrence, GeometrySelection.Availability availability) {
-                        if (occurrence.input().descriptor().role() != InputRole.PRIMARY || !occurrence.selected()
-                                || ordinal != 0 && occurrence.stored().basket() != ordinal
-                                || (explicit ? !roots.isEmpty() && roots.stream().noneMatch(root ->
-                                        context.target(context.plan.ref(root), occurrence)) : !applicable(occurrence))) {
+                    private boolean acceptsGeometry(StoredValueCodec.StoredObjectHeader header) {
+                        if (ordinal != 0 && header.basket() != ordinal) {
                             return false;
                         }
+                        var basket = context.basket(header);
+                        return basket.selected() && (explicit ? roots.isEmpty() || roots.stream().anyMatch(root ->
+                                context.target(context.plan.ref(root), header.type()))
+                                : context.candidate(rule, basket.event(), header.type()));
+                    }
+
+                    private boolean whereMatches(DatasetRuleContext.Occurrence occurrence,
+                                                 GeometrySelection.Availability availability) {
                         if (explicit || where.isEmpty()) {
                             return true;
                         }
@@ -227,10 +228,6 @@ final class DatasetAggregate {
     private void initialize(boolean basket) {
         context.initializeScopes(rule, basket, (ordinal, completeness) ->
                 scopes.put(ordinal, new Scope(completeness, new DatasetScopeCounts())));
-    }
-
-    private boolean applicable(DatasetRuleContext.Occurrence occurrence) {
-        return occurrence.input().descriptor().role() == InputRole.PRIMARY && context.candidate(rule, occurrence);
     }
 
     private boolean complete(Scope scope) {

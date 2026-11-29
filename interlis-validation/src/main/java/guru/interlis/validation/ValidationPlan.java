@@ -23,6 +23,7 @@ import guru.interlis.model.SnapshotId;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferPlan;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,8 @@ import java.util.Set;
 
 /** Immutable and shareable rules for one checked schema revision. */
 public final class ValidationPlan {
+    private static final SymbolRef[] NO_STORED_SYMBOLS = {};
+
     private final TransferPlan transferPlan;
     private final SubjectSelection subjects;
     private final SemanticGraph graph;
@@ -50,6 +53,8 @@ public final class ValidationPlan {
     private final Map<SymbolId, SymbolId> originals;
     private final Map<TypeId, TypeId> originalEnumerations;
     private final DatasetRetention retention;
+    private final Map<SymbolId, Integer> storedSymbolIds;
+    private final SymbolRef[] storedSymbols;
 
     ValidationPlan(TransferPlan transferPlan, SemanticGraph graph, Map<SymbolRef, ObjectValidationPlan> objects,
                    List<UncheckedRuleInfo> uncheckedRules, Map<ExpressionId, Optional<ExpressionProgram>> expressions,
@@ -70,9 +75,24 @@ public final class ValidationPlan {
             this.expressions.values().stream().flatMap(Optional::stream)
                     .filter(program -> requiresDataset(program, new java.util.HashSet<>()))
                     .forEach(program -> deferred.add(program.root()));
-            graph.symbols().stream().filter(AttributeSymbol.class::isInstance).map(Symbol::id)
-                    .filter(id -> attributeDependsOnDataset(id, new java.util.HashSet<>()))
-                    .forEach(attributes::add);
+            var symbols = graph.symbols();
+            var ids = new HashMap<SymbolId, Integer>();
+            var snapshot = snapshotId();
+            this.storedSymbols = new SymbolRef[symbols.size()];
+            int ordinal = 0;
+            for (var symbol : symbols) {
+                var id = symbol.id();
+                ids.put(id, ordinal);
+                storedSymbols[ordinal] = new SymbolRef(snapshot, id);
+                ordinal++;
+                if (symbol instanceof AttributeSymbol && attributeDependsOnDataset(id, new java.util.HashSet<>())) {
+                    attributes.add(id);
+                }
+            }
+            this.storedSymbolIds = Map.copyOf(ids);
+        } else {
+            this.storedSymbolIds = Map.of();
+            this.storedSymbols = NO_STORED_SYMBOLS;
         }
         this.deferredExpressions = Set.copyOf(deferred);
         this.deferredAttributes = Set.copyOf(attributes);
@@ -174,6 +194,32 @@ public final class ValidationPlan {
 
     SymbolRef ref(SymbolId id) {
         return new SymbolRef(snapshotId(), id);
+    }
+
+    /**
+     * Returns this dataset plan's store ordinal for the exact declaration.
+     * @throws IllegalArgumentException for a foreign snapshot or absent declaration
+     */
+    int storedSymbolId(SymbolRef ref) {
+        if (!snapshotId().equals(ref.snapshot())) {
+            throw new IllegalArgumentException("Stored symbol belongs to another snapshot");
+        }
+        var id = storedSymbolIds.get(ref.symbol());
+        if (id == null) {
+            throw new IllegalArgumentException("Stored symbol is outside the dataset plan");
+        }
+        return id;
+    }
+
+    /**
+     * Returns the immutable handle shared by all decodes of this plan-local ordinal.
+     * @throws IOException if the stored ordinal is outside this dataset plan's index
+     */
+    SymbolRef storedSymbol(int id) throws IOException {
+        if (id < 0 || id >= storedSymbols.length) {
+            throw new IOException("Invalid stored symbol id: " + id);
+        }
+        return storedSymbols[id];
     }
 
     SymbolId canonical(SymbolId id) {

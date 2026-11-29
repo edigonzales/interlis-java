@@ -123,6 +123,27 @@ class DatasetStreamingTest {
                 logicalBytes += bytes;
                 System.out.printf("area=%s entries=%d bytes=%d%n", area, entries, bytes);
             }
+            var objects = storage.objects();
+            long headerEntries = 0;
+            long headerBytes = 0;
+            long payloadEntries = 0;
+            long payloadBytes = 0;
+            try (var cursor = objects.scanHeaders(new byte[0], Optional.empty())) {
+                for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
+                    var header = next.orElseThrow();
+                    headerEntries++;
+                    headerBytes += (long) header.key().length + header.value().length;
+                    var payload = objects.getPayload(header.key());
+                    if (payload.isPresent()) {
+                        payloadEntries++;
+                        payloadBytes += (long) header.key().length + payload.orElseThrow().length;
+                    }
+                }
+            }
+            System.out.printf("area=OBJECT_HEADERS entries=%d bytes=%d%n", headerEntries, headerBytes);
+            System.out.printf("area=OBJECT_PAYLOADS entries=%d bytes=%d%n", payloadEntries, payloadBytes);
+            logicalBytes += headerBytes + payloadBytes;
+            assertEquals(rows + 1L, headerEntries);
             assertEquals(storage.usage().bytes(), logicalBytes);
             long peak = storage.peakDiskBytes();
             assertTrue(storage.diskBytes() > 0 && peak >= storage.diskBytes() && peak <= options.maxDiskBytes());

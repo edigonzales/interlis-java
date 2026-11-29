@@ -53,6 +53,11 @@ final class DatasetRuleTestSupport {
                 .findFirst().orElseThrow().symbol();
     }
 
+    static DatasetObjectStore objectStore(ValidationPlan plan, ValidationStorage storage) {
+        var codec = new StoredValueCodec(plan, DatasetLimits.defaults().maxRecordBytes());
+        return new DatasetObjectStore(storage, codec, new DatasetMetadata(storage, codec, plan.subjects()));
+    }
+
     static String basket(String id, String data) {
         return "<Data i:bid=\"%s\">%s</Data>".formatted(id, data);
     }

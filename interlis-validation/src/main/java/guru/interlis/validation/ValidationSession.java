@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static guru.interlis.validation.ValidationCode.*;
@@ -185,7 +186,8 @@ public final class ValidationSession implements AutoCloseable {
         return completedReport(coverage, Optional.of(scope));
     }
 
-    void relationCardinality(SymbolRef type, Symbol declaration, DataLocation data, long targets,
+    /** Evaluates the location synchronously, only for a violation. */
+    void relationCardinality(SymbolRef type, Symbol declaration, Supplier<DataLocation> location, long targets,
                              guru.interlis.model.Cardinality bounds, boolean complete) {
         var actual = BigInteger.valueOf(targets);
         var upper = bounds.upper();
@@ -197,17 +199,17 @@ public final class ValidationSession implements AutoCloseable {
         }
         checked.merge(key, 1L, Math::addExact);
         if (over || actual.compareTo(bounds.lower()) < 0) {
-            diagnostic(CARDINALITY_VIOLATION, data, ruleLocation(plan.ref(declaration.id()), declaration.origin()),
+            diagnostic(CARDINALITY_VIOLATION, location.get(), ruleLocation(plan.ref(declaration.id()), declaration.origin()),
                     List.of(actual.toString(), bounds.lower().toString(),
                             upper instanceof CardinalityUpper.Finite maximum ? maximum.value().toString() : "*"));
         }
     }
 
-    void relationFinding(SymbolRef type, Symbol declaration, DataLocation data,
+    void relationFinding(SymbolRef type, Symbol declaration, Supplier<DataLocation> location,
                          Optional<ValidationCode> violation, boolean complete, List<String> arguments) {
         var key = new SlotKey(type, plan.ref(declaration.id()), CARDINALITY);
         if (violation.isPresent()) {
-            diagnostic(violation.orElseThrow(), data,
+            diagnostic(violation.orElseThrow(), location.get(),
                     ruleLocation(plan.ref(declaration.id()), declaration.origin()), arguments);
         }
         (complete || violation.isPresent() ? checked : missingRuntime).merge(key, 1L, Math::addExact);
@@ -235,23 +237,33 @@ public final class ValidationSession implements AutoCloseable {
                 ruleLocation(type, declaration.origin()), origins, Optional.of(related));
     }
 
-    void referenceResult(TransferObject object, Symbol slot, DataLocation data, ReferenceResolver.Result result) {
-        var key = new SlotKey(object.type(), plan.ref(slot.id()), REFERENTIAL_INTEGRITY);
+    /** Evaluates the location synchronously while the occurrence's path is current. */
+    void referenceResult(TransferObject object, Symbol slot, Supplier<DataLocation> location, ReferenceResolver.Result result) {
+        var ref = plan.ref(slot.id());
+        var key = new SlotKey(object.type(), ref, REFERENTIAL_INTEGRITY);
         if (result == ReferenceResolver.Missing.OPEN) {
             missingRuntime.merge(key, 1L, Math::addExact);
             return;
         }
         checked.merge(key, 1L, Math::addExact);
-        var rule = ruleLocation(plan.ref(slot.id()), slot.origin());
+        ValidationCode code;
+        List<String> arguments;
         switch (result) {
-            case ReferenceResolver.Found ignored -> { }
-            case ReferenceResolver.Missing ignored -> diagnostic(REFERENCE_TARGET_MISSING, data, rule, List.of());
-            case ReferenceResolver.InvalidTarget invalid -> diagnostic(
-                    invalid.reason() == ReferenceResolver.Reason.TYPE ? REFERENCE_TARGET_TYPE : REFERENCE_TARGET_BASKET,
-                    data, rule, List.of(Long.toString(invalid.target().ordinal())));
-            case ReferenceResolver.Ambiguous ambiguous -> diagnostic(AMBIGUOUS_OBJECT_IDENTITY, data, rule,
-                    List.of(Long.toString(ambiguous.first().ordinal()), Long.toString(ambiguous.second().ordinal())));
+            case ReferenceResolver.Found ignored -> { return; }
+            case ReferenceResolver.Missing ignored -> {
+                code = REFERENCE_TARGET_MISSING;
+                arguments = List.of();
+            }
+            case ReferenceResolver.InvalidTarget invalid -> {
+                code = invalid.reason() == ReferenceResolver.Reason.TYPE ? REFERENCE_TARGET_TYPE : REFERENCE_TARGET_BASKET;
+                arguments = List.of(Long.toString(invalid.target().ordinal()));
+            }
+            case ReferenceResolver.Ambiguous ambiguous -> {
+                code = AMBIGUOUS_OBJECT_IDENTITY;
+                arguments = List.of(Long.toString(ambiguous.first().ordinal()), Long.toString(ambiguous.second().ordinal()));
+            }
         }
+        diagnostic(code, location.get(), ruleLocation(ref, slot.origin()), arguments);
     }
 
     DatasetValidationSession.Findings findings() {

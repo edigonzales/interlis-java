@@ -27,7 +27,7 @@ final class DatasetMetadata {
     StoredValueCodec.StoredInput input(long ordinal) {
         if (lastInput == null || lastInputOrdinal != ordinal) {
             lastInput = codec.decodeInput(records.get(DatasetValidationSession.metadataKey((byte) 2, ordinal))
-                    .orElseThrow());
+                    .orElseThrow(() -> new ValidationStreamException("Missing stored input metadata")));
             lastInputOrdinal = ordinal;
         }
         return lastInput;
@@ -35,7 +35,8 @@ final class DatasetMetadata {
 
     Basket basket(long ordinal) {
         if (lastBasket == null || lastBasket.handle().ordinal() != ordinal) {
-            return remember(ordinal, records.get(DatasetValidationSession.metadataKey((byte) 3, ordinal)).orElseThrow());
+            return remember(ordinal, records.get(DatasetValidationSession.metadataKey((byte) 3, ordinal))
+                    .orElseThrow(() -> new ValidationStreamException("Missing stored basket metadata")));
         }
         return lastBasket;
     }
@@ -67,6 +68,12 @@ final class DatasetMetadata {
             lastClosedBasketOrdinal = ordinal;
         }
         return lastBasketClosed;
+    }
+
+    void clear() {
+        lastBasket = null;
+        lastInput = null;
+        lastClosedBasketOrdinal = 0;
     }
 
     record Basket(BasketHandle handle, TransferEvent.StartBasket event, StoredValueCodec.StoredInput input,

@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 final class DatasetRuleContext {
     final ValidationPlan plan;
@@ -35,7 +36,6 @@ final class DatasetRuleContext {
     private final boolean hasMalformedLinks;
     private final DatasetObjectStore objects;
     private final DatasetMetadata metadata;
-    private final StoredValueCodec codec;
     private final ReferenceResolver resolver;
     private final DatasetOptions options;
     private final boolean closedDelivery;
@@ -44,7 +44,7 @@ final class DatasetRuleContext {
     private final CancellationToken cancellation;
     private long remainingWork;
 
-    DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec, DatasetMetadata metadata,
+    DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, DatasetMetadata metadata,
                        DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
                        boolean completeDelivery, List<SymbolRef> primaryTopics, Set<SymbolRef> deliveredTypes,
                        CancellationToken cancellation) {
@@ -53,9 +53,8 @@ final class DatasetRuleContext {
         this.temporary = storage.table(StorageArea.TEMPORARY);
         this.hasMalformedLinks = plan.hasRelationPaths() && new RelationPaths(temporary).hasMalformedLinks();
         this.metadata = metadata;
-        this.codec = codec;
         this.objects = objects;
-        this.resolver = new ReferenceResolver(plan, identities, objects);
+        this.resolver = new ReferenceResolver(plan, identities, objects, metadata);
         this.options = options;
         this.closedDelivery = completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET;
         this.primaryTopics = primaryTopics;
@@ -89,7 +88,8 @@ final class DatasetRuleContext {
         }
     }
 
-    GeometryEngine.Cursor geometryCursor(java.util.function.Function<Occurrence, List<GeometryEngine.Input>> select) {
+    GeometryEngine.Cursor geometryCursor(Predicate<StoredValueCodec.StoredObjectHeader> accepts,
+                                         java.util.function.Function<Occurrence, List<GeometryEngine.Input>> select) {
         var entries = objects.scan();
         return new GeometryEngine.Cursor() {
             private java.util.Iterator<GeometryEngine.Input> values = java.util.Collections.emptyIterator();
@@ -102,9 +102,10 @@ final class DatasetRuleContext {
                     }
                     visit();
                     var value = entry.orElseThrow();
-                    var stored = objects.decodeRetained(value);
-                    if (!stored.projected()) {
-                        values = select.apply(occurrence(DatasetObjectStore.handle(value), stored)).iterator();
+                    var header = objects.decodeHeader(value);
+                    if (!header.projected() && accepts.test(header)) {
+                        var stored = objects.decodeRetained(value, header);
+                        values = select.apply(new Occurrence(header.handle(), stored)).iterator();
                     }
                 }
                 return Optional.of(values.next());
@@ -116,49 +117,63 @@ final class DatasetRuleContext {
         };
     }
 
-    void forObjects(Consumer<Occurrence> consumer) {
-        forObjects(false, null, consumer);
+    void forObjects(Predicate<StoredValueCodec.StoredObjectHeader> accepts, Consumer<Occurrence> consumer) {
+        forObjects(false, accepts, consumer);
     }
 
-    void forCandidates(DatasetRulePlan rule, Consumer<Occurrence> consumer) {
-        forCandidates(Set.copyOf(rule.candidateTypes()), consumer);
+    void forPrimaryCandidates(DatasetRulePlan rule, Consumer<Occurrence> consumer) {
+        forCandidates(Set.copyOf(rule.candidateTypes()), header -> {
+            var basket = basket(header);
+            return basket.input().descriptor().role() == InputRole.PRIMARY
+                    && candidate(rule, basket.event(), header.type());
+        }, consumer);
     }
 
     void forCandidates(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
+        forCandidates(types, header -> true, consumer);
+    }
+
+    void forCandidates(Set<SymbolRef> types, Predicate<StoredValueCodec.StoredObjectHeader> accepts,
+                       Consumer<Occurrence> consumer) {
         if (!Collections.disjoint(types, deliveredTypes)) {
-            forObjects(false, types, consumer);
+            forObjects(header -> types.contains(header.type()) && accepts.test(header), consumer);
         }
     }
 
     void forUniqueObjects(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
-        forObjects(true, types, consumer);
+        forObjects(true, header -> types.contains(header.type()), consumer);
     }
 
-    private void forObjects(boolean includeProjections, Set<SymbolRef> types, Consumer<Occurrence> consumer) {
+    private void forObjects(boolean includeProjections, Predicate<StoredValueCodec.StoredObjectHeader> accepts,
+                            Consumer<Occurrence> consumer) {
+        forHeaders((entry, header) -> {
+            if ((includeProjections || !header.projected()) && accepts.test(header)) {
+                var stored = objects.decodeRetained(entry, header);
+                consumer.accept(new Occurrence(header.handle(), stored));
+            }
+        });
+    }
+
+    private void forHeaders(BiConsumer<EntryCursor.Entry, StoredValueCodec.StoredObjectHeader> consumer) {
         try (var cursor = objects.scan()) {
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
                 visit();
                 var entry = next.orElseThrow();
-                var stored = types == null ? objects.decodeRetained(entry)
-                        : codec.decodeCandidateObject(entry.value(), types, includeProjections).orElse(null);
-                if (stored != null && (includeProjections || !stored.projected())) {
-                    consumer.accept(occurrence(DatasetObjectStore.handle(entry), stored));
-                }
+                consumer.accept(entry, objects.decodeHeader(entry));
             }
         }
     }
 
+    DatasetMetadata.Basket basket(StoredValueCodec.StoredObjectHeader header) {
+        return metadata.basket(header.basket());
+    }
+
     Occurrence occurrence(ObjectHandle handle) {
-        return occurrence(handle, objects.get(handle));
+        return new Occurrence(handle, objects.get(handle));
     }
 
     Occurrence retainedOccurrence(ObjectHandle handle) {
-        return occurrence(handle, objects.getRetained(handle));
-    }
-
-    private Occurrence occurrence(ObjectHandle handle, StoredValueCodec.StoredObject stored) {
-        var basket = metadata.basket(stored.basket());
-        return new Occurrence(handle, stored, basket.event(), basket.input(), basket.selected());
+        return new Occurrence(handle, objects.getRetained(handle));
     }
 
     void initializeScopes(DatasetRulePlan rule, boolean basketRule,
@@ -232,27 +247,27 @@ final class DatasetRuleContext {
             return java.util.OptionalLong.empty();
         }
         var counts = new DatasetScopeCounts();
-        forObjects(occurrence -> {
-            if (occurrence.input().descriptor().role() == InputRole.PRIMARY && occurrence.selected()
-                    && (basketOrdinal == 0 || occurrence.stored().basket() == basketOrdinal)
-                    && (roots.isEmpty() || roots.stream().anyMatch(root -> target(root, occurrence)))) {
+        forHeaders((entry, header) -> {
+            if (!header.projected() && (basketOrdinal == 0 || header.basket() == basketOrdinal)
+                    && basket(header).selected()
+                    && (roots.isEmpty() || roots.stream().anyMatch(root -> target(root, header.type())))) {
                 counts.candidates++;
             }
         });
         return java.util.OptionalLong.of(counts.candidates);
     }
 
-    boolean candidate(DatasetRulePlan rule, Occurrence occurrence) {
-        return candidate(rule, occurrence, occurrence.object().type());
+    boolean candidate(DatasetRulePlan rule, Occurrence occurrence, SymbolRef type) {
+        return candidate(rule, occurrence.basket(), type);
     }
 
-    boolean candidate(DatasetRulePlan rule, Occurrence occurrence, SymbolRef type) {
+    boolean candidate(DatasetRulePlan rule, TransferEvent.StartBasket basket, SymbolRef type) {
         if (!rule.candidateTypes().contains(type)) {
             return false;
         }
         return rule.declaration().target().isEmpty()
                 || rule.declaration().owner().map(plan::ref).filter(topic -> plan.transferPlan().topic(topic).isPresent())
-                    .map(topic -> topicActive(occurrence.basket(), topic)).orElse(true);
+                    .map(topic -> topicActive(basket, topic)).orElse(true);
     }
 
     boolean target(SymbolRef root, Occurrence occurrence) {
@@ -306,11 +321,7 @@ final class DatasetRuleContext {
             return;
         }
         var relations = new RelationProjector(plan);
-        forObjects(occurrence -> {
-            if (!occurrence.selected() || occurrence.input().descriptor().role() != InputRole.PRIMARY
-                    || occurrence.stored().event().operation().orElse(null) == TransferEvent.Operation.DELETE) {
-                return;
-            }
+        forObjects(header -> basket(header).selected(), occurrence -> {
             var root = occurrence.object().data();
             var object = plan.object(root.type());
             var basket = ValidationSession.BasketContext.of(occurrence.basket(), plan);
@@ -441,14 +452,12 @@ final class DatasetRuleContext {
     ReferenceResolver.Result resolveRole(Occurrence occurrence, TransferValue.Reference reference,
                                          guru.interlis.model.RoleSymbol role) {
         visit();
-        return resolver.resolve(new BasketHandle(occurrence.stored().input(), occurrence.stored().basket()),
-                occurrence.basket(), occurrence.input().namespaces(), reference, role.targetRoots(), role.external(), false);
+        return resolver.resolve(occurrence.stored().context(), reference, role.targetRoots(), role.external());
     }
 
     ReferenceResolver.Result resolve(Occurrence occurrence, TransferValue.Reference reference, ReferenceType type) {
         visit();
-        return resolver.resolve(new BasketHandle(occurrence.stored().input(), occurrence.stored().basket()),
-                occurrence.basket(), occurrence.input().namespaces(), reference, type.targetRoots(), type.external(), false);
+        return resolver.resolve(occurrence.stored().context(), reference, type.targetRoots(), type.external());
     }
 
     guru.interlis.execution.CancellationToken cancellation() {
@@ -491,9 +500,7 @@ final class DatasetRuleContext {
                     if (!(type instanceof ReferenceType target)) {
                         return Optional.empty();
                     }
-                    var result = resolver.resolve(new BasketHandle(occurrence.stored().input(),
-                                    occurrence.stored().basket()), occurrence.basket(), occurrence.input().namespaces(),
-                            reference, target.targetRoots(), target.external(), false);
+                    var result = resolver.resolve(occurrence.stored().context(), reference, target.targetRoots(), target.external());
                     if (result instanceof ReferenceResolver.Ambiguous || result instanceof ReferenceResolver.InvalidTarget) {
                         return Optional.empty();
                     }
@@ -514,26 +521,29 @@ final class DatasetRuleContext {
                 .put(tag).putInt(rule).putLong(scope).put(value).array();
     }
 
-    record Occurrence(ObjectHandle handle, StoredValueCodec.StoredObject stored,
-                      TransferEvent.StartBasket basket, StoredValueCodec.StoredInput input, boolean selected) {
+    record Occurrence(ObjectHandle handle, StoredValueCodec.StoredObject stored) {
+        TransferEvent.StartBasket basket() { return stored.context().event(); }
+        StoredValueCodec.StoredInput input() { return stored.context().input(); }
+        boolean selected() { return stored.context().selected(); }
+
         TransferObject object() {
             return stored.event().object();
         }
 
         boolean partial() {
-            return basket.consistency() != TransferEvent.Consistency.COMPLETE
+            return basket().consistency() != TransferEvent.Consistency.COMPLETE
                     || stored.event().consistency() != TransferEvent.Consistency.COMPLETE;
         }
 
         DataLocation location(List<DataLocation.Step> path) {
             var id = object().identity();
-            return new DataLocation(id.source().or(() -> input.header().source()), id.currentBasket(),
+            return new DataLocation(id.source().or(() -> input().header().source()), id.currentBasket(),
                     id.tid(), id.oid(), Optional.of(object().type()), path);
         }
 
         List<String> witness() {
             var id = object().identity();
-            return List.of(input.descriptor().id().value(), id.currentBasket().value(),
+            return List.of(input().descriptor().id().value(), id.currentBasket().value(),
                     id.oid().map(oid -> oid.value()).or(() -> id.tid().map(tid -> tid.value())).orElse(""));
         }
     }
