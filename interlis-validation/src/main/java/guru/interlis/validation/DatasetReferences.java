@@ -9,7 +9,6 @@ import guru.interlis.model.Symbol;
 import guru.interlis.model.SymbolId;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.transfer.AttributeSlot;
-import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferValue;
 import guru.interlis.transfer.TransferGeometry;
@@ -23,11 +22,10 @@ import java.util.Set;
 /** Visits the retained values once all input identities are known. */
 final class DatasetReferences {
     private final ValidationPlan plan;
-    private final ValidationTable metadata;
+    private final DatasetMetadata metadata;
     private final StoredValueCodec codec;
     private final DatasetObjectStore objects;
-    private final DatasetOptions options;
-    private final boolean completeDelivery;
+    private final boolean closedDelivery;
     private final ValidationSession report;
     private final ReferenceResolver resolver;
     private final IdentityIndex identities;
@@ -36,15 +34,14 @@ final class DatasetReferences {
     private final ValidationTable temporary;
     private long linkOrdinal;
 
-    DatasetReferences(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec,
+    DatasetReferences(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec, DatasetMetadata metadata,
                       DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
                       boolean completeDelivery, ValidationSession report) {
         this.plan = plan;
-        this.metadata = storage.table(StorageArea.METADATA);
+        this.metadata = metadata;
         this.codec = codec;
         this.objects = objects;
-        this.options = options;
-        this.completeDelivery = completeDelivery;
+        this.closedDelivery = completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET;
         this.report = report;
         this.resolver = new ReferenceResolver(plan, identities, objects);
         this.identities = identities;
@@ -58,10 +55,6 @@ final class DatasetReferences {
         if (!hasReferencesOrLinks) {
             return;
         }
-        long lastInput = 0;
-        long lastBasket = 0;
-        StoredValueCodec.StoredInput input = null;
-        TransferEvent.StartBasket basket = null;
         try (var cursor = objects.scan()) {
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
                 cancellation.throwIfCancellationRequested();
@@ -70,22 +63,11 @@ final class DatasetReferences {
                 if (stored.projected()) {
                     continue;
                 }
-                if (stored.input() != lastInput) {
-                    lastInput = stored.input();
-                    input = readInput(lastInput);
-                }
-                if (stored.basket() != lastBasket) {
-                    lastBasket = stored.basket();
-                    basket = codec.decodeBasket(metadata.get(DatasetValidationSession.metadataKey((byte) 3, lastBasket))
-                            .orElseThrow()).event();
-                }
+                var basket = metadata.basket(stored.basket());
                 var object = stored.event().object();
-                var role = input.descriptor().role();
-                var currentBasket = basket;
-                boolean selected = plan.subjects().selects(role, basket);
-                var context = new Context(new BasketHandle(lastInput, lastBasket), input, currentBasket, object, cancellation);
-                projectLinks(DatasetObjectStore.handle(entry), context, selected);
-                if (selected) {
+                var context = new Context(basket, object, cancellation);
+                projectLinks(DatasetObjectStore.handle(entry), context);
+                if (basket.selected()) {
                     fields(context, object.data(), new ArrayList<>());
                 }
             }
@@ -95,8 +77,8 @@ final class DatasetReferences {
     private void identityConflict(ObjectHandle first, ObjectHandle duplicate) {
         var original = objects.getHeader(first);
         var stored = objects.getHeader(duplicate);
-        var input = readInput(stored.input());
-        var other = readInput(original.input());
+        var input = metadata.input(stored.input());
+        var other = metadata.input(original.input());
         report.identityConflict(stored.type(), identityLocation(stored, input),
                 List.of(other.descriptor().id().value(), original.identity().currentBasket().value(),
                         input.descriptor().id().value(), stored.identity().currentBasket().value()),
@@ -110,12 +92,9 @@ final class DatasetReferences {
                 id.tid(), id.oid(), Optional.of(object.type()), List.of());
     }
 
-    private StoredValueCodec.StoredInput readInput(long ordinal) {
-        return codec.decodeInput(metadata.get(DatasetValidationSession.metadataKey((byte) 2, ordinal)).orElseThrow());
-    }
-
-    private void projectLinks(ObjectHandle handle, Context context, boolean selected) {
+    private void projectLinks(ObjectHandle handle, Context context) {
         var object = context.object();
+        var basket = context.basket();
         var type = plan.transferPlan().object(object.type()).orElseThrow();
         if (type.kind() == guru.interlis.model.SymbolKind.ASSOCIATION) {
             storeLink(relations.standalone(handle, object.data()));
@@ -125,15 +104,15 @@ final class DatasetReferences {
             if (type.slots().stream().anyMatch(slot -> slot.symbol().equals(field.getKey()))) {
                 continue;
             }
-            var link = relations.embedded(handle, type, field.getKey(), field.getValue(), context.header());
+            var link = relations.embedded(handle, type, field.getKey(), field.getValue(), basket.event());
             link.ifPresent(this::storeLink);
             if (link.isEmpty() && (field.getValue() instanceof TransferValue.Reference
                     || field.getValue() instanceof TransferValue.Structured
                     || field.getValue() instanceof TransferValue.Malformed)) {
                 // An unprojected link leaves relationship counts incomplete, independent of object identities.
-                temporary.put(DatasetValidationSession.metadataKey((byte) 4, context.basket().ordinal()), new byte[0]);
+                temporary.put(DatasetValidationSession.metadataKey((byte) 4, basket.handle().ordinal()), new byte[0]);
             }
-            if (selected && field.getValue() instanceof TransferValue.Reference reference) {
+            if (basket.selected() && field.getValue() instanceof TransferValue.Reference reference) {
                 var path = List.<DataLocation.Step>of(new DataLocation.Slot(field.getKey()));
                 if (link.isEmpty()) {
                     var role = plan.symbol(field.getKey().symbol()).orElseThrow();
@@ -146,7 +125,7 @@ final class DatasetReferences {
                         }
                     }
                 }
-            } else if (selected && field.getValue() instanceof TransferValue.Malformed) {
+            } else if (basket.selected() && field.getValue() instanceof TransferValue.Malformed) {
                 var role = plan.symbol(field.getKey().symbol()).orElseThrow();
                 report.referenceResult(object, role, location(context, List.of(new DataLocation.Slot(field.getKey()))),
                         ReferenceResolver.Missing.OPEN);
@@ -226,20 +205,18 @@ final class DatasetReferences {
 
     private void resolve(Context context, TransferValue.Reference reference, Symbol slot, List<SymbolId> roots,
                          boolean external, List<DataLocation.Step> path) {
-        boolean closed = context.header().consistency() == TransferEvent.Consistency.COMPLETE
-                && temporary.get(DatasetValidationSession.metadataKey((byte) 9, context.basket().ordinal())).isEmpty()
-                && (!external || completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET);
-        var result = resolver.resolve(context.basket(), context.header(), context.input().namespaces(),
+        var basket = context.basket();
+        boolean closed = metadata.basketClosed(basket.handle().ordinal()) && (!external || closedDelivery);
+        var result = resolver.resolve(basket.handle(), basket.event(), basket.input().namespaces(),
                 reference, roots, external, closed);
         report.referenceResult(context.object(), slot, location(context, path), result);
     }
 
     private static DataLocation location(Context context, List<DataLocation.Step> path) {
         var id = context.object().identity();
-        return new DataLocation(id.source().or(() -> context.input().header().source()),
+        return new DataLocation(id.source().or(() -> context.basket().input().header().source()),
                 id.currentBasket(), id.tid(), id.oid(), Optional.of(context.object().type()), path);
     }
 
-    private record Context(BasketHandle basket, StoredValueCodec.StoredInput input, TransferEvent.StartBasket header,
-                           TransferObject object, CancellationToken cancellation) { }
+    private record Context(DatasetMetadata.Basket basket, TransferObject object, CancellationToken cancellation) { }
 }

@@ -64,6 +64,55 @@ class DatasetUniqueTest {
     }
 
     @Test
+    void keepsBasketCoverageWhenReturningToEarlierScopesForDuplicates() {
+        var plan = plan("CLASS Item = code: TEXT*20; UNIQUE (BASKET) code; END Item;");
+        var first = primary("first-file", basket("shared", """
+                <Item i:tid='east-first'><code>east</code></Item>
+                <Item i:tid='east-second'><code>east</code></Item>
+                <Item i:tid='west-first'><code>west</code></Item>
+                <Item i:tid='west-second'><code>west</code></Item>
+                """) + basket("empty", "") + """
+                <Data i:bid='open' i:consistency='INCOMPLETE'>
+                  <Item i:tid='open-east'><code>east</code></Item>
+                </Data>
+                """);
+        var second = primary("second-file", basket("shared", """
+                <Item i:tid='single-east'><code>east</code></Item>
+                <Item i:tid='north-first'><code>north</code></Item>
+                <Item i:tid='north-second'><code>north</code></Item>
+                """));
+        var support = reference("support", basket("shared", """
+                <Item i:tid='reference-east-one'><code>east</code></Item>
+                <Item i:tid='reference-east-two'><code>east</code></Item>
+                """));
+
+        var report = validate(plan, DatasetScope.PARTIAL_DATASET, first, second, support);
+
+        assertEquals(3, report.detectedViolations());
+        var examples = report.examples();
+        assertEquals(List.of("east-first", "west-first", "north-first"), examples.stream()
+                .map(diagnostic -> diagnostic.data().tid().orElseThrow().value()).toList());
+        assertTrue(examples.stream().allMatch(diagnostic -> diagnostic.code() == ValidationCode.DATASET_UNIQUE_DUPLICATE
+                && diagnostic.data().basket().orElseThrow().value().equals("shared")));
+        assertEquals(List.of(List.of("first-file", "shared", "east-second", "2"),
+                        List.of("first-file", "shared", "west-second", "2"),
+                        List.of("second-file", "shared", "north-second", "2")),
+                examples.stream().map(ValidationDiagnostic::arguments).toList());
+        assertEquals(List.of("east-second", "west-second", "north-second"), examples.stream()
+                .map(diagnostic -> diagnostic.relatedData().orElseThrow().tid().orElseThrow().value()).toList());
+
+        var rule = plan.datasetRules().getFirst().key();
+        var kind = DatasetRuleCoverage.ScopeKind.BASKET;
+        assertEquals(List.of(
+                new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.VIOLATED, 2, 7, 7, 3, 0),
+                new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.SATISFIED, 1, 0, 0, 0, 0),
+                new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.NO_VIOLATION_IN_AVAILABLE_SCOPE,
+                        1, 1, 1, 0, 0),
+                new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.NOT_APPLICABLE, 1, 2, 2, 0, 0)),
+                report.coverage().datasetRules());
+    }
+
+    @Test
     void excludesFalseAndUndefinedWhereAndUndefinedKeysButRetainsExactText() {
         var plan = plan("""
                 CLASS Item =

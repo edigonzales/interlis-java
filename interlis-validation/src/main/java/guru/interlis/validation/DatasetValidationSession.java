@@ -177,7 +177,8 @@ public final class DatasetValidationSession implements AutoCloseable {
                 if (baskets == options.limits().maxBaskets()) {
                     throw new ValidationLimitException("Dataset basket budget exceeded");
                 }
-                if (plan.subjects().selects(descriptor.role(), start)) {
+                context.selectedBasket = plan.subjects().selects(descriptor.role(), start);
+                if (context.selectedBasket) {
                     primaryTopics.add(start.topic());
                     primaryTopics.addAll(start.additionalTopics());
                 }
@@ -203,7 +204,7 @@ public final class DatasetValidationSession implements AutoCloseable {
                 if (context.basket == null || plan.object(object.type()) == null) {
                     throw new ValidationStreamException("Dataset object is outside the plan or basket");
                 }
-                boolean selected = plan.subjects().selects(descriptor.role(), context.basket);
+                boolean selected = context.selectedBasket;
                 var projection = checkHandles(object, selected, descriptor.id(), context.source, cancellation);
                 deliveredObjectTypes.add(object.type());
                 if (selected) {
@@ -334,11 +335,12 @@ public final class DatasetValidationSession implements AutoCloseable {
                 throw new ValidationStreamException("Dataset requires a primary input");
             }
             storage.checkpoint();
-            new DatasetReferences(plan, storage, codec, objectStore, identities, options, completeDelivery, local)
+            var metadata = new DatasetMetadata(storage, codec, plan.subjects());
+            new DatasetReferences(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
                     .check(hasReferencesOrLinks, cancellation);
-            new RelationCardinalities(plan, storage, codec, objectStore, identities, options, completeDelivery, local)
+            new RelationCardinalities(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
                     .check(hasRequiredAssociations, cancellation);
-            var context = new DatasetRuleContext(plan, storage, codec, objectStore, identities, options,
+            var context = new DatasetRuleContext(plan, storage, codec, metadata, objectStore, identities, options,
                     completeDelivery, List.copyOf(primaryTopics), cancellation);
             if (hasDeferredChecks) {
                 context.checkDeferredConstraints(local);
@@ -445,6 +447,7 @@ public final class DatasetValidationSession implements AutoCloseable {
         Optional<SourceId> source = Optional.empty();
         private TransferEvent.StartBasket basket;
         private ValidationSession.BasketContext validationBasket;
+        private boolean selectedBasket;
         private long basketOrdinal;
         private boolean ended;
         private Map<String, guru.interlis.model.QualifiedName> namespaces = Map.of();

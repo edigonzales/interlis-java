@@ -73,7 +73,7 @@ final class DatasetUnique {
         boolean globalComplete = !basket && context.declaredComplete(rule.key().applicationRoot());
         for (var binding : bindings) {
             context.initializeScopes(binding.rule(), basket, (ordinal, completeness) -> {
-                if (scopes.get(ordinal).isEmpty()) {
+                if (scopes.get(ordinal) == null) {
                     var counts = new DatasetScopeCounts();
                     counts.selected = true;
                     counts.unsupported = binding.supported() ? 0 : 1;
@@ -141,10 +141,12 @@ final class DatasetUnique {
     private void inspect(DatasetRuleContext.Occurrence occurrence, EvaluationFrame frame, int field,
                          boolean globalComplete, Binding binding) {
         long scopeId = basket ? occurrence.stored().basket() : 0;
-        var scope = scopes.get(scopeId).orElseGet(() -> new Scope(
-                basket ? occurrence.basket().consistency() == TransferEvent.Consistency.COMPLETE
-                        ? CLOSED_BY_TRANSFER : OPEN : globalComplete ? CLOSED_DELIVERY : OPEN,
-                new DatasetScopeCounts()));
+        var scope = scopes.get(scopeId);
+        if (scope == null) {
+            scope = new Scope(basket ? occurrence.basket().consistency() == TransferEvent.Consistency.COMPLETE
+                    ? CLOSED_BY_TRANSFER : OPEN : globalComplete ? CLOSED_DELIVERY : OPEN, new DatasetScopeCounts());
+            scopes.put(scopeId, scope);
+        }
         var counts = scope.counts();
         counts.candidates++;
         counts.selected |= occurrence.selected();
@@ -154,7 +156,6 @@ final class DatasetUnique {
         } else {
             observe(occurrence, frame, field, scopeId, counts, binding.where(), binding.fields());
         }
-        scopes.put(scopeId, scope);
     }
 
     private void observe(DatasetRuleContext.Occurrence occurrence, EvaluationFrame frame, int slotIndex, long scope, DatasetScopeCounts counts,
@@ -211,6 +212,7 @@ final class DatasetUnique {
     }
 
     private void reportDuplicates() {
+        scopes.flush();
         byte[] lower = ByteBuffer.allocate(1 + Integer.BYTES).put(TAG).putInt(ordinal).array();
         byte[] upper = ByteBuffer.allocate(1 + Integer.BYTES).put(TAG).putInt(Math.incrementExact(ordinal)).array();
         try (var cursor = context.keys.scan(lower, Optional.of(upper))) {
@@ -227,9 +229,11 @@ final class DatasetUnique {
                         ? group.second() : group.first()));
                 var arguments = new ArrayList<>(witness.witness());
                 arguments.add(Long.toString(group.size()));
-                var scopeData = scopes.get(scope).orElseThrow();
+                var scopeData = scopes.get(scope);
+                if (scopeData == null) {
+                    throw new ValidationStreamException("Unknown dataset uniqueness scope");
+                }
                 scopeData.counts().violations++;
-                scopes.put(scope, scopeData);
                 var type = selected.object().type();
                 List<DataLocation.Step> path = List.of();
                 if (group.selectedSlot() >= 0) {
