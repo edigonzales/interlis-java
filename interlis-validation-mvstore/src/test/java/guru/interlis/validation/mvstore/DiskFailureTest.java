@@ -104,13 +104,15 @@ class DiskFailureTest {
                      """)) {
             var objects = disk.objects();
             var store = underlyingStore(disk);
+            assertTrue(objects.getPayload(new byte[]{1}).isEmpty());
+            assertFalse(store.getMapNames().contains("OBJECT_PAYLOADS"));
             var headers = store.<byte[], byte[]>openMap("OBJECT_HEADERS");
-            var payloads = store.<byte[], byte[]>openMap("OBJECT_PAYLOADS");
             // Reads on the closed H2 map still work. Its next write must fail.
             store.removeMap(headers);
             var failure = assertThrows(UncheckedIOException.class, () ->
                     run.readInput(new InputDescriptor(new InputId("p"), InputRole.PRIMARY), input, token));
 
+            var payloads = store.<byte[], byte[]>openMap("OBJECT_PAYLOADS");
             assertEquals(1, payloads.sizeAsLong());
             assertTrue(headers.isEmpty());
             var key = payloads.firstKey();

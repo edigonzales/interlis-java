@@ -30,6 +30,8 @@ import java.util.TreeMap;
 
 /** Disposable single-caller byte store with ordered heap keys and append-only file values. */
 public final class FilePoolValidationStorage implements ValidationStorage {
+    private static final Value EMPTY_VALUE = new Value(0, 0, -1);
+
     private final Path directory;
     private final Path file;
     private final Object directoryKey;
@@ -210,6 +212,9 @@ public final class FilePoolValidationStorage implements ValidationStorage {
 
     private byte[] read(long offset, int length) {
         var data = new byte[length];
+        if (length == 0) {
+            return data;
+        }
         var buffer = ByteBuffer.wrap(data);
         try {
             while (buffer.hasRemaining()) {
@@ -286,15 +291,18 @@ public final class FilePoolValidationStorage implements ValidationStorage {
             }
             int payloadLength = payload == null ? -1 : payload.length;
             long size = (long) data.length + Math.max(0, payloadLength);
-            long growth = previous == null ? key.length + size : size - previous.length();
+            long growth = previous == null ? key.length + size
+                    : size - previous.length() - Math.max(0, previous.payloadLength());
             if (previous == null && entries == options.maxEntries() || growth > options.maxBytes() - bytes) {
                 throw new ValidationLimitException("File pool logical validation storage budget exceeded");
             }
             if (size > options.maxDiskBytes() - fileBytes) {
                 throw new ValidationLimitException("Validation file pool temporary file quota exceeded");
             }
-            var reference = new Value(fileBytes, data.length, payloadLength);
-            append(data, payload);
+            var reference = size == 0 && payload == null ? EMPTY_VALUE : new Value(fileBytes, data.length, payloadLength);
+            if (size != 0) {
+                append(data, payload);
+            }
             if (previous == null) {
                 values.put(key.clone(), reference);
                 entries++;

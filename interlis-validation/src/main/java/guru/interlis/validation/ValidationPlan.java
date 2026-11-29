@@ -24,6 +24,8 @@ import guru.interlis.model.SymbolRef;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferPlan;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,7 +77,10 @@ public final class ValidationPlan {
             this.expressions.values().stream().flatMap(Optional::stream)
                     .filter(program -> requiresDataset(program, new java.util.HashSet<>()))
                     .forEach(program -> deferred.add(program.root()));
-            var symbols = graph.symbols();
+            var symbols = new ArrayList<>(graph.symbols());
+            // Retain the old relation-key order of length followed by UTF-16 code units.
+            symbols.sort(Comparator.comparingInt((Symbol symbol) -> symbol.id().value().length())
+                    .thenComparing(symbol -> symbol.id().value()));
             var ids = new HashMap<SymbolId, Integer>();
             var snapshot = snapshotId();
             this.storedSymbols = new SymbolRef[symbols.size()];
@@ -204,7 +209,12 @@ public final class ValidationPlan {
         if (!snapshotId().equals(ref.snapshot())) {
             throw new IllegalArgumentException("Stored symbol belongs to another snapshot");
         }
-        var id = storedSymbolIds.get(ref.symbol());
+        return storedSymbolId(ref.symbol());
+    }
+
+    /** Returns the store ordinal of an exact declaration already bound to this plan. */
+    int storedSymbolId(SymbolId symbol) {
+        var id = storedSymbolIds.get(symbol);
         if (id == null) {
             throw new IllegalArgumentException("Stored symbol is outside the dataset plan");
         }

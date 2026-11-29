@@ -313,6 +313,11 @@ public final class DatasetValidationSession implements AutoCloseable {
     }
 
     private static boolean hasSlot(ObjectValidationPlan type, SymbolRef slot) {
+        var field = type.field(slot.symbol());
+        if (field != null && field.slot().symbol().equals(slot)) {
+            return true;
+        }
+        // The path index also has declaration aliases and omits non-attribute slots.
         for (var candidate : type.descriptor().slots()) {
             if (candidate.symbol().equals(slot)) return true;
         }

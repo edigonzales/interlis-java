@@ -52,8 +52,8 @@ final class RelationCardinalities {
         this.resolver = new ReferenceResolver(plan, identities, objects, metadata);
         this.closedDelivery = completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET;
         this.report = report;
-        this.groups = new RelationGroups(storage);
-        this.ordering = new RelationOrdering(storage);
+        this.groups = new RelationGroups(storage, plan);
+        this.ordering = new RelationOrdering(storage, plan);
         this.paths = new RelationPaths(temporary);
         this.composition = new CompositionGraph(storage);
         this.remainingWork = options.limits().maxRelationWork();

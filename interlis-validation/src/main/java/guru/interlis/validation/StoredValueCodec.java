@@ -197,24 +197,40 @@ final class StoredValueCodec {
         }
         var id = object.identity();
         int source = id.source().isEmpty() ? NO_SOURCE : id.source().equals(inputSource) ? INPUT_SOURCE : INLINE_SOURCE;
+        var originalBasket = id.originalBasket().orElse(null);
+        var tid = id.tid().orElse(null);
+        var oid = id.oid().orElse(null);
+        String inlineSource = source == INLINE_SOURCE ? id.source().orElseThrow().value() : null;
         int flags = state | (source << SOURCE_SHIFT) | (event.consistency().ordinal() << CONSISTENCY_SHIFT);
-        if (id.originalBasket().isPresent()) flags |= HAS_ORIGINAL_BASKET;
-        if (id.oid().isPresent()) flags |= HAS_OID;
-        if (id.tid().isPresent()) {
-            flags |= HAS_TID;
-            if (id.tid().orElseThrow().origin() == IdOrigin.SYNTHETIC) flags |= SYNTHETIC_TID;
+        long headerSize = 1 + HEADER_PREFIX + minimumTextBytes(inlineSource);
+        if (originalBasket != null) {
+            flags |= HAS_ORIGINAL_BASKET;
+            headerSize += minimumTextBytes(originalBasket.value()) + 1;
         }
-        int storedFlags = flags;
-        var header = encodeRecord(OBJECT, out -> {
-            out.writeLong(handle.ordinal());
-            out.writeLong(basket);
-            symbol(out, object.type());
-            out.writeShort(storedFlags);
-            id.originalBasket().ifPresent(value -> basket(out, value));
-            id.tid().ifPresent(tid -> out.writeText(tid.value()));
-            id.oid().ifPresent(oid -> out.writeText(oid.value()));
-            if (source == INLINE_SOURCE) out.writeText(id.source().orElseThrow().value());
-        });
+        if (tid != null) {
+            flags |= HAS_TID;
+            if (tid.origin() == IdOrigin.SYNTHETIC) flags |= SYNTHETIC_TID;
+            headerSize += minimumTextBytes(tid.value());
+        }
+        if (oid != null) {
+            flags |= HAS_OID;
+            headerSize += minimumTextBytes(oid.value());
+        }
+        if (headerSize > maxBytes) {
+            throw new ValidationLimitException("Stored value exceeds the byte budget");
+        }
+        // Latin-1 identifiers fit exactly; wider UTF-16 text can still grow within the record budget.
+        var head = new RecordOutput(maxBytes, (int) headerSize);
+        head.writeByte(OBJECT);
+        head.writeLong(handle.ordinal());
+        head.writeLong(basket);
+        symbol(head, object.type());
+        head.writeShort(flags);
+        if (originalBasket != null) basket(head, originalBasket);
+        if (tid != null) head.writeText(tid.value());
+        if (oid != null) head.writeText(oid.value());
+        if (inlineSource != null) head.writeText(inlineSource);
+        var header = head.toByteArray();
         if (state == HEADER_ONLY) {
             return new EncodedObject(header, Optional.empty());
         }
@@ -233,6 +249,10 @@ final class StoredValueCodec {
     }
 
     record EncodedObject(byte[] header, Optional<byte[]> payload) { }
+
+    private static long minimumTextBytes(String text) {
+        return text == null ? 0 : (long) Integer.BYTES + text.length();
+    }
 
     StoredObjectHeader decodeObjectHeader(ObjectHandle handle, byte[] bytes) {
         return decodeRecord(OBJECT, bytes, in -> {
@@ -709,8 +729,12 @@ final class StoredValueCodec {
         private int position;
 
         RecordOutput(int limit) {
+            this(limit, Math.min(limit, 128));
+        }
+
+        RecordOutput(int limit, int initialSize) {
             this.limit = limit;
-            data = new byte[Math.min(limit, 128)];
+            data = new byte[initialSize];
         }
 
         private int reserve(int length) {

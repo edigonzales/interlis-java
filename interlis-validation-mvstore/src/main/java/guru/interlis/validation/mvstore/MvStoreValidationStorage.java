@@ -96,7 +96,7 @@ public final class MvStoreValidationStorage implements ValidationStorage {
             for (var area : StorageArea.values()) {
                 tables.put(area, new Table(openMap(area.name())));
             }
-            objects = new ObjectTable(new Table(openMap("OBJECT_HEADERS")), openMap("OBJECT_PAYLOADS"));
+            objects = new ObjectTable(new Table(openMap("OBJECT_HEADERS")));
             checkpoint();
         } catch (IOException | RuntimeException error) {
             var original = remember(error);
@@ -318,11 +318,15 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         @Override
         public Optional<byte[]> putIfAbsent(byte[] key, byte[] value) {
             Objects.requireNonNull(value, "value");
-            var previous = get(key);
-            if (previous.isEmpty()) {
-                put(key, value);
-            }
-            return previous;
+            return access(() -> {
+                var previous = values.get(Objects.requireNonNull(key, "key"));
+                if (previous != null) {
+                    return Optional.of(previous.clone());
+                }
+                requireWritable();
+                write(key, value, null);
+                return Optional.empty();
+            });
         }
 
         @Override
@@ -332,16 +336,19 @@ public final class MvStoreValidationStorage implements ValidationStorage {
             Objects.requireNonNull(value, "value");
             requireWritable();
             access(() -> {
-                var previous = values.get(key);
-                long growth = previous == null ? (long) key.length + value.length : (long) value.length - previous.length;
-                requireCapacity(previous == null, growth);
-                values.put(key.clone(), value.clone());
-                bytes += growth;
-                if (previous == null) {
-                    entries++;
-                }
+                write(key, value, values.get(key));
                 return null;
             });
+        }
+
+        private void write(byte[] key, byte[] value, byte[] previous) {
+            long growth = previous == null ? (long) key.length + value.length : (long) value.length - previous.length;
+            requireCapacity(previous == null, growth);
+            values.put(key.clone(), value.clone());
+            bytes += growth;
+            if (previous == null) {
+                entries++;
+            }
         }
 
         private void requireWritable() {
@@ -376,9 +383,8 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         private final Table headers;
         private MVMap<byte[], byte[]> payloads;
 
-        private ObjectTable(Table headers, MVMap<byte[], byte[]> payloads) {
+        private ObjectTable(Table headers) {
             this.headers = headers;
-            this.payloads = payloads;
         }
 
         @Override
@@ -400,6 +406,9 @@ public final class MvStoreValidationStorage implements ValidationStorage {
                 var storedHeader = header.clone();
                 try {
                     if (data != null) {
+                        if (payloads == null) {
+                            payloads = openMap("OBJECT_PAYLOADS");
+                        }
                         payloads.put(storedKey, data.clone());
                     }
                     headers.values.put(storedKey, storedHeader);
@@ -420,7 +429,10 @@ public final class MvStoreValidationStorage implements ValidationStorage {
 
         @Override
         public Optional<byte[]> getPayload(byte[] key) {
-            return access(() -> Optional.ofNullable(payloads.get(key)).map(byte[]::clone));
+            return access(() -> {
+                Objects.requireNonNull(key, "key");
+                return payloads == null ? Optional.empty() : Optional.ofNullable(payloads.get(key)).map(byte[]::clone);
+            });
         }
 
         @Override

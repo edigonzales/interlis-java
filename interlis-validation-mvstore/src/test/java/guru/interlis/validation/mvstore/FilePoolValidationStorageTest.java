@@ -112,6 +112,33 @@ class FilePoolValidationStorageTest {
             pool.checkpoint();
             assertEquals(3, Files.size(poolFile()));
             assertEquals(new StorageUsage(2, 4), pool.usage());
+
+            assertArrayEquals(new byte[0], table.putIfAbsent(new byte[]{2}, new byte[]{5}).orElseThrow());
+            table.put(key, new byte[0]);
+            assertEquals(new StorageUsage(2, 2), pool.usage());
+            table.put(key, new byte[]{5});
+            assertArrayEquals(new byte[]{5}, table.get(key).orElseThrow());
+            pool.checkpoint();
+            assertEquals(4, Files.size(poolFile()));
+            assertEquals(new StorageUsage(2, 3), pool.usage());
+        }
+    }
+
+    @Test
+    void distinguishesAnEmptyPayloadFromAnAbsentPayload() throws IOException {
+        try (var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024))) {
+            var objects = pool.objects();
+            var missing = new byte[]{1};
+            var empty = new byte[]{2};
+            assertTrue(objects.putIfAbsent(missing, new byte[0], Optional.empty()));
+            assertTrue(objects.putIfAbsent(empty, new byte[0], Optional.of(new byte[0])));
+            assertArrayEquals(new byte[0], objects.getHeader(missing).orElseThrow());
+            assertArrayEquals(new byte[0], objects.getHeader(empty).orElseThrow());
+            assertTrue(objects.getPayload(missing).isEmpty());
+            assertArrayEquals(new byte[0], objects.getPayload(empty).orElseThrow());
+            pool.checkpoint();
+            assertEquals(0, Files.size(poolFile()));
+            assertEquals(new StorageUsage(2, 2), pool.usage());
         }
     }
 

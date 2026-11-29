@@ -6,6 +6,7 @@ import java.util.Optional;
 
 /** Retains every occurrence of an identity in the selected storage backend. */
 final class IdentityIndex {
+    private static final byte[] EMPTY_VALUE = {};
     private final ValidationTable table;
 
     IdentityIndex(ValidationStorage storage) {
@@ -13,19 +14,21 @@ final class IdentityIndex {
     }
 
     void addTemporary(long input, String tid, ObjectHandle handle) {
-        add(temporary(input, tid), handle);
+        var key = temporary(input, tid, Long.BYTES).putLong(handle.ordinal()).array();
+        table.putIfAbsent(key, EMPTY_VALUE);
     }
 
     void addStable(String namespace, String value, ObjectHandle handle) {
-        add(stable(namespace, value), handle);
+        var key = stable(namespace, value, Long.BYTES).putLong(handle.ordinal()).array();
+        table.putIfAbsent(key, EMPTY_VALUE);
     }
 
     Lookup temporaryTarget(long input, String tid) {
-        return lookup(temporary(input, tid));
+        return lookup(temporary(input, tid, 0).array());
     }
 
     Lookup stableTarget(String namespace, String value) {
-        return lookup(stable(namespace, value));
+        return lookup(stable(namespace, value, 0).array());
     }
 
     void checkStableCollisions(guru.interlis.execution.CancellationToken cancellation,
@@ -47,12 +50,6 @@ final class IdentityIndex {
                 }
             }
         }
-    }
-
-    private void add(byte[] prefix, ObjectHandle handle) {
-        var key = ByteBuffer.allocate(Math.addExact(prefix.length, Long.BYTES))
-                .put(prefix).putLong(handle.ordinal()).array();
-        table.putIfAbsent(key, new byte[0]);
     }
 
     private Lookup lookup(byte[] prefix) {
@@ -81,19 +78,19 @@ final class IdentityIndex {
         return Arrays.copyOf(next, last + 1);
     }
 
-    private static byte[] temporary(long input, String value) {
-        var key = ByteBuffer.allocate(Math.addExact(1 + Long.BYTES, stringSize(value)));
+    private static ByteBuffer temporary(long input, String value, int suffixBytes) {
+        var key = ByteBuffer.allocate(Math.addExact(1 + Long.BYTES + suffixBytes, stringSize(value)));
         key.put((byte) 0).putLong(input);
         writeString(key, value);
-        return key.array();
+        return key;
     }
 
-    private static byte[] stable(String namespace, String value) {
-        var key = ByteBuffer.allocate(Math.addExact(1, Math.addExact(stringSize(namespace), stringSize(value))));
+    private static ByteBuffer stable(String namespace, String value, int suffixBytes) {
+        var key = ByteBuffer.allocate(Math.addExact(1 + suffixBytes, Math.addExact(stringSize(namespace), stringSize(value))));
         key.put((byte) 1);
         writeString(key, namespace);
         writeString(key, value);
-        return key.array();
+        return key;
     }
 
     private static int stringSize(String value) {
