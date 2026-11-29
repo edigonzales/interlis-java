@@ -26,6 +26,9 @@ import jdk.jfr.consumer.RecordingFile;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -42,7 +45,11 @@ class ValidatorBenchmarkProbe {
             return;
         }
         if (args[0].equals("controls")) {
-            verifyControls(Path.of(args[1]));
+            verifyControls(Path.of(args[1]), args.length == 2 || args[2].equals("B C"));
+            return;
+        }
+        if (args[0].equals("pairs")) {
+            if (!summarizePairs(Path.of(args[1]), args[2].equals("geology-rss"))) System.exit(1);
             return;
         }
         var token = CancellationToken.none();
@@ -83,13 +90,15 @@ class ValidatorBenchmarkProbe {
                 args[0], elapsed, allocated, report.inspectedObjects(), report.detectedViolations(), checked);
     }
 
-    private static void verifyControls(Path directory) throws Exception {
+    private static void verifyControls(Path directory, boolean paired) throws Exception {
         for (var kind : List.of("scalar-23", "scalar-24", "area", "surface")) {
             var baseline = readReport(directory.resolve(kind + "-B.json"));
-            var candidate = readReport(directory.resolve(kind + "-C.json"));
-            for (var key : List.of("completed", "objects", "violations", "diagnostics", "unchecked")) {
-                if (!baseline.get(key).equals(candidate.get(key))) {
-                    throw new IllegalStateException(kind + " B/C reports differ in " + key);
+            if (paired) {
+                var candidate = readReport(directory.resolve(kind + "-C.json"));
+                for (var key : List.of("completed", "objects", "violations", "diagnostics", "unchecked")) {
+                    if (!baseline.get(key).equals(candidate.get(key))) {
+                        throw new IllegalStateException(kind + " B/C reports differ in " + key);
+                    }
                 }
             }
             var diagnostics = baseline.getAsJsonArray("diagnostics");
@@ -116,7 +125,10 @@ class ValidatorBenchmarkProbe {
         System.out.println("workload\tbackend\tpair\tlane\tcommit\tseconds\trss_bytes\texit\tobjects"
                 + "\tviolations\tcompleted\tvalid\tobjects_per_second");
         boolean allValid = true;
-        for (var row : Files.readAllLines(directory.resolve("timing.tsv")).stream().skip(1).toList()) {
+        var expectedReports = new HashMap<List<String>, JsonObject>();
+        var rows = Files.readAllLines(directory.resolve("timing.tsv"));
+        if (rows.size() <= 1) throw new IllegalArgumentException("No measurements in " + directory);
+        for (var row : rows.subList(1, rows.size())) {
             var fields = row.split("\t", -1);
             var path = directory.resolve(fields[0] + "-" + fields[1])
                     .resolve(fields[2] + "-" + fields[3]).resolve("report.json");
@@ -131,12 +143,17 @@ class ValidatorBenchmarkProbe {
                 objects = report.get("objects").getAsLong();
                 violations = report.get("violations").getAsLong();
                 seconds = Double.parseDouble(fields[5]);
-                valid = completed && seconds > 0 && Long.parseLong(fields[6]) > 0
+                String status = fields[9].equals("0") ? "passed" : "rejected";
+                report.remove("version");
+                var expected = expectedReports.putIfAbsent(List.of(fields[0], fields[12]), report);
+                valid = completed && Double.isFinite(seconds) && seconds > 0 && Long.parseLong(fields[6]) > 0
                         && Boolean.parseBoolean(fields[8]) && fields[7].equals(fields[9])
                         && fields[9].equals(report.get("exitCode").getAsString())
+                        && status.equals(report.get("status").getAsString())
                         && Long.parseLong(fields[10]) == objects && Long.parseLong(fields[11]) == violations
-                        && examplesMatch(report, fields[12]);
-            } catch (RuntimeException exception) {
+                        && examplesMatch(report, fields[12])
+                        && (expected == null || expected.equals(report));
+            } catch (java.io.IOException | RuntimeException exception) {
                 System.err.println(path + ": " + exception);
                 valid = false;
             }
@@ -147,6 +164,101 @@ class ValidatorBenchmarkProbe {
                     seconds > 0 ? objects / seconds : 0);
         }
         return allValid;
+    }
+
+    private static boolean summarizePairs(Path runs, boolean geologyRss) throws java.io.IOException {
+        var cells = new LinkedHashMap<List<String>, Sample[][]>();
+        for (var row : Files.readAllLines(runs).stream().skip(1).toList()) {
+            var fields = row.split("\t", -1);
+            var key = List.of(fields[0], fields[1]);
+            var cell = cells.computeIfAbsent(key, ignored -> new Sample[22][2]);
+            int pair = Integer.parseInt(fields[2]) - 1;
+            int lane = switch (fields[3]) {
+                case "B" -> 0;
+                case "C" -> 1;
+                default -> throw new IllegalArgumentException("Unexpected measurement lane " + fields[3]);
+            };
+            if (pair < 0 || pair >= cell.length || cell[pair][lane] != null || !fields[11].equals("true")) {
+                throw new IllegalArgumentException("Invalid paired run " + row);
+            }
+            int firstLane = pair % 2;
+            if (lane != firstLane && cell[pair][firstLane] == null) {
+                throw new IllegalArgumentException("Unexpected lane order in " + row);
+            }
+            cell[pair][lane] = new Sample(Double.parseDouble(fields[5]), Long.parseLong(fields[6]) / 1048576.0);
+        }
+        int expectedCells = geologyRss ? 1 : 20;
+        if (cells.size() != expectedCells || geologyRss && !cells.containsKey(List.of("so-geology", "mvstore"))) {
+            throw new IllegalArgumentException("Expected " + expectedCells + " cells, got " + cells.size());
+        }
+        System.out.println("| Workload / storage | Baseline time s | Candidate time s | Time R [L, U] | Time decision"
+                + " | Baseline peak RSS MiB | Candidate peak RSS MiB | RSS R [L, U] | RSS decision |");
+        System.out.println("| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |");
+        boolean passed = true;
+        for (var entry : cells.entrySet()) {
+            var name = entry.getKey();
+            var cell = entry.getValue();
+            for (var pair : cell) {
+                if (pair[0] == null || pair[1] == null) {
+                    throw new IllegalArgumentException("Missing sample in " + name);
+                }
+            }
+            var time = comparison(cell, Sample::seconds);
+            var rss = comparison(cell, Sample::rssMiB);
+            boolean filePool = name.get(1).equals("file-pool");
+            double timeTarget = 1;
+            double upperTarget = 1;
+            if (!filePool && name.getFirst().equals("unique-four-23")) {
+                timeTarget = 0.65;
+                upperTarget = 0.75;
+            } else if (name.getFirst().equals("unique-text-23") || name.getFirst().equals("unique-composite-24")) {
+                timeTarget = 0.80;
+                upperTarget = 0.90;
+            }
+            boolean timePass = time.ratio() <= timeTarget && time.upper() <= upperTarget;
+            boolean rssProven = rss.ratio() <= 1 && rss.upper() <= 1;
+            String timeDecision = timePass ? "Passed" : time.lower() > 1 ? "Regression"
+                    : timeTarget < 1 ? "Target missed" : "Inconclusive";
+            String rssDecision = rssProven ? "Passed" : rss.lower() > 1 ? "Regression"
+                    : rss.ratio() > 1 ? "Open" : "Inconclusive";
+            passed &= geologyRss ? rssProven : timePass && rss.ratio() <= 1;
+            System.out.printf(Locale.ROOT, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |%n",
+                    String.join(" / ", name), time.baseline(), time.candidate(), time.interval(), timeDecision,
+                    rss.baseline(), rss.candidate(), rss.interval(), rssDecision);
+        }
+        return passed;
+    }
+
+    private static Comparison comparison(Sample[][] cell, java.util.function.ToDoubleFunction<Sample> metric) {
+        int count = cell.length - 2;
+        var baseline = new double[count];
+        var candidate = new double[count];
+        var ratios = new double[count];
+        for (int i = 0; i < count; i++) {
+            baseline[i] = metric.applyAsDouble(cell[i + 2][0]);
+            candidate[i] = metric.applyAsDouble(cell[i + 2][1]);
+            ratios[i] = Math.log(candidate[i] / baseline[i]);
+        }
+        double mean = Arrays.stream(ratios).average().orElseThrow();
+        double squares = Arrays.stream(ratios).map(z -> (z - mean) * (z - mean)).sum();
+        double margin = 2.093024054408263 * Math.sqrt(squares / (count - 1) / count);
+        return new Comparison(Math.exp(mean), Math.exp(mean - margin), Math.exp(mean + margin),
+                spread(baseline), spread(candidate));
+    }
+
+    private static String spread(double[] values) {
+        Arrays.sort(values);
+        int middle = values.length / 2;
+        double median = (values[middle - 1] + values[middle]) / 2;
+        return String.format(Locale.ROOT, "%.2f [%.2f, %.2f]", median, values[0], values[values.length - 1]);
+    }
+
+    private record Sample(double seconds, double rssMiB) { }
+
+    private record Comparison(double ratio, double lower, double upper, String baseline, String candidate) {
+        String interval() {
+            return String.format(Locale.ROOT, "%.9f [%.9f, %.9f]", ratio, lower, upper);
+        }
     }
 
     private static JsonObject readReport(Path path) throws java.io.IOException {
@@ -178,9 +290,34 @@ class ValidatorBenchmarkProbe {
                         && malformed(diagnostics.get(0).getAsJsonObject(), "b", "1", "/shape/RING[1]/LINE[1]", "false", 16, "area-damaged.xtf", 1)
                         && malformed(diagnostics.get(1).getAsJsonObject(), "b", "1", "/shape/RING[1]/LINE[1]", "abc", 23, "area-damaged.xtf", 2)
                         && unchecked.asList().stream().anyMatch(gap -> gap.getAsString().startsWith("UNDETERMINED "));
+            case "few-errors":
+                return diagnostics.size() == 3 && !truncated
+                        && malformed(diagnostics.get(0).getAsJsonObject(), "basket", "o8", "/number", "invalid", 10, "few-errors.xtf", 0)
+                        && malformed(diagnostics.get(1).getAsJsonObject(), "basket", "o8", "/active", "invalid", 10, "few-errors.xtf", 0)
+                        && duplicate(diagnostics.get(2).getAsJsonObject(), "o7", "o9")
+                        && unchecked.asList().stream().anyMatch(gap -> gap.getAsString().startsWith("UNDETERMINED "));
+            case "frequent-errors":
+                if (diagnostics.size() != 16 || !truncated
+                        || unchecked.asList().stream().noneMatch(gap -> gap.getAsString().startsWith("UNDETERMINED "))) return false;
+                for (int i = 0; i < diagnostics.size(); i++) {
+                    int item = 10 * i;
+                    if (!malformed(diagnostics.get(i).getAsJsonObject(), "basket", "o" + item,
+                            "/number", "invalid", item + 2, "frequent-errors.xtf", 0)) return false;
+                }
+                return true;
+            case "duplicate":
+                return diagnostics.size() == 1 && !truncated && unchecked.isEmpty()
+                        && duplicate(diagnostics.get(0).getAsJsonObject(), "entry-1", "entry-2");
             default:
                 throw new IllegalArgumentException("Unknown damaged input " + variant);
         }
+    }
+
+    private static boolean duplicate(JsonObject diagnostic, String subject, String witness) {
+        return diagnostic.get("code").getAsString().equals("DATASET_UNIQUE_DUPLICATE")
+                && diagnostic.getAsJsonObject("location").get("tid").getAsString().equals(subject)
+                && diagnostic.getAsJsonArray("relatedLocations").get(0).getAsJsonObject()
+                       .get("tid").getAsString().equals(witness);
     }
 
     private static boolean malformed(JsonObject diagnostic, String basket, String object, String path,
@@ -200,6 +337,8 @@ class ValidatorBenchmarkProbe {
     private static void summarize(Path file) throws Exception {
         long allocated = 0;
         long heap = 0;
+        long committedHeap = 0;
+        long postGcHeap = 0;
         long collections = 0;
         long pauseNanos = 0;
         long gcCpuNanos = 0;
@@ -209,7 +348,12 @@ class ValidatorBenchmarkProbe {
                 var event = recording.readEvent();
                 switch (event.getEventType().getName()) {
                     case "jdk.ObjectAllocationSample" -> allocated += event.getLong("weight");
-                    case "jdk.GCHeapSummary" -> heap = Math.max(heap, event.getLong("heapUsed"));
+                    case "jdk.GCHeapSummary" -> {
+                        long used = event.getLong("heapUsed");
+                        heap = Math.max(heap, used);
+                        committedHeap = Math.max(committedHeap, event.getLong("heapSpace.committedSize"));
+                        if (event.getString("when").equals("After GC")) postGcHeap = Math.max(postGcHeap, used);
+                    }
                     case "jdk.GarbageCollection" -> {
                         collections++;
                         pauseNanos += event.getDuration("sumOfPauses").toNanos();
@@ -222,8 +366,9 @@ class ValidatorBenchmarkProbe {
             }
         }
         long objects = readReport(file.resolveSibling("report.json")).get("objects").getAsLong();
-        System.out.printf(Locale.ROOT, "%s/%s\t%d\t%d\t%.2f\t%d\t%d\t%d\t%d\t%d%n",
+        System.out.printf(Locale.ROOT, "%s/%s\t%d\t%d\t%.2f\t%d\t%d\t%d\t%d\t%d\t%d\t%d%n",
                 file.getParent().getParent().getFileName(), file.getParent().getFileName(), objects, allocated,
-                (double) allocated / objects, heap, collections, pauseNanos, gcCpuNanos, exceptions);
+                (double) allocated / objects, heap, collections, pauseNanos, gcCpuNanos, exceptions,
+                committedHeap, postGcHeap);
     }
 }

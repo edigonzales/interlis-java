@@ -182,11 +182,10 @@ final class StoredValueCodec {
             }
             if (fields != 0) {
                 out.writeInt(fields);
-                for (var slot : slots) {
-                    var value = values.get(slot);
-                    if (value != null) {
-                        symbol(out, slot);
-                        write(out, value, 1);
+                for (var field : values.entrySet()) {
+                    if (slots.contains(field.getKey())) {
+                        symbol(out, field.getKey());
+                        write(out, field.getValue(), 1);
                     }
                 }
             }
@@ -219,21 +218,23 @@ final class StoredValueCodec {
     }
 
     private StoredObject decodeStoredObject(byte[] bytes, boolean allowProjection) {
-        return decodeStoredObject(bytes, allowProjection, null);
+        return decodeStoredObject(bytes, allowProjection, null, false);
     }
 
     /** Reads a full payload only when its stored type is a candidate for the rule. */
-    Optional<StoredObject> decodeCandidateObject(byte[] bytes, Set<SymbolRef> types) {
-        return Optional.ofNullable(decodeStoredObject(bytes, true, types));
+    Optional<StoredObject> decodeCandidateObject(byte[] bytes, Set<SymbolRef> types, boolean includeProjections) {
+        return Optional.ofNullable(decodeStoredObject(bytes, true, types, includeProjections));
     }
 
-    private StoredObject decodeStoredObject(byte[] bytes, boolean allowProjection, Set<SymbolRef> candidateTypes) {
+    private StoredObject decodeStoredObject(byte[] bytes, boolean allowProjection, Set<SymbolRef> candidateTypes,
+                                            boolean includeProjections) {
         return decodeRecord(bytes, in -> {
             var header = readObjectHeader(in);
             if (header.projected() && !allowProjection) {
                 throw new ValidationStreamException("Full dataset object payload was not retained");
             }
-            if (candidateTypes != null && (header.projected() || !candidateTypes.contains(header.type()))) {
+            if (candidateTypes != null && (header.projected() && !includeProjections
+                    || !candidateTypes.contains(header.type()))) {
                 in.skipNBytes(in.available());
                 return null;
             }

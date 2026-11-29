@@ -9,7 +9,9 @@ import guru.interlis.transfer.TransferValue;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
@@ -26,18 +28,19 @@ final class DatasetUnique {
     private final DatasetRulePlan rule;
     private final Map<SymbolRef, List<Binding>> byType;
     private final boolean basket;
+    private final boolean globalComplete;
     private final List<Binding> bindings;
     private final int ordinal;
     private final DatasetScopeStore scopes;
-    private final RelationProjector relations;
+    private boolean hasReportableDuplicates;
 
     DatasetUnique(DatasetRuleContext context, ValidationSession report, List<DatasetRulePlan> equivalents,
                   int ordinal) {
         this.context = context;
-        this.relations = new RelationProjector(context.plan);
         this.report = report;
         this.rule = equivalents.getFirst();
         this.basket = ((UniquenessConstraint) rule.declaration().definition()).basket();
+        this.globalComplete = !basket && context.declaredComplete(rule.key().applicationRoot());
         this.ordinal = ordinal;
         this.scopes = new DatasetScopeStore(context.temporary, ordinal);
         var byType = new LinkedHashMap<SymbolRef, List<Binding>>();
@@ -63,17 +66,10 @@ final class DatasetUnique {
                 .filter(binding -> context.candidate(binding.rule(), occurrence, type)).findFirst();
     }
 
-    private Optional<RelationProjector.Link> embedded(DatasetRuleContext.Occurrence occurrence,
-                                                       SymbolRef slot, TransferValue value) {
-        return relations.embedded(occurrence.handle(),
-                context.plan.object(occurrence.object().type()).descriptor(), slot, value, occurrence.basket());
-    }
-
-    List<DatasetRuleCoverage> check(Set<SymbolRef> deliveredTypes, boolean hasReferencesOrLinks) {
-        boolean globalComplete = !basket && context.declaredComplete(rule.key().applicationRoot());
+    private void initialize() {
         for (var binding : bindings) {
             context.initializeScopes(binding.rule(), basket, (ordinal, completeness) -> {
-                if (scopes.get(ordinal).isEmpty()) {
+                if (scopes.get(ordinal) == null) {
                     var counts = new DatasetScopeCounts();
                     counts.selected = true;
                     counts.unsupported = binding.supported() ? 0 : 1;
@@ -82,10 +78,10 @@ final class DatasetUnique {
                 }
             });
         }
-        boolean hasAssociation = byType.keySet().stream().anyMatch(type ->
-                context.plan.object(type).descriptor().kind() == SymbolKind.ASSOCIATION);
-        if (!Collections.disjoint(byType.keySet(), deliveredTypes) || hasAssociation && hasReferencesOrLinks) {
-            checkObjects(hasAssociation, globalComplete);
+    }
+
+    List<DatasetRuleCoverage> finish() {
+        if (hasReportableDuplicates) {
             reportDuplicates();
         }
         var coverage = new DatasetScopeCounts.Coverage();
@@ -98,53 +94,98 @@ final class DatasetUnique {
                 DatasetRuleCoverage.Outcome.NOT_APPLICABLE, 0, 0, 0, 0, 0)) : reports;
     }
 
-    private void checkObjects(boolean hasAssociation, boolean globalComplete) {
-        context.forUniqueObjects(occurrence -> {
+    static void collect(DatasetRuleContext context, Collection<DatasetUnique> groups,
+                        Set<SymbolRef> deliveredTypes, boolean hasReferencesOrLinks) {
+        var groupsByType = new HashMap<SymbolRef, List<DatasetUnique>>();
+        for (var group : groups) {
+            context.cancellation().throwIfCancellationRequested();
+            group.initialize();
+            for (var type : group.byType.keySet()) {
+                if (deliveredTypes.contains(type) || hasReferencesOrLinks
+                        && context.plan.object(type).descriptor().kind() == SymbolKind.ASSOCIATION) {
+                    groupsByType.computeIfAbsent(type, ignored -> new ArrayList<>()).add(group);
+                }
+            }
+        }
+        var relations = new RelationProjector(context.plan);
+        var embeddedOwners = new HashSet<SymbolRef>();
+        if (hasReferencesOrLinks) {
+            var associations = groupsByType.keySet().stream().map(type -> context.plan.object(type).descriptor())
+                    .filter(type -> type.kind() == SymbolKind.ASSOCIATION).toList();
+            if (!associations.isEmpty()) {
+                for (var type : deliveredTypes) {
+                    context.cancellation().throwIfCancellationRequested();
+                    var owner = context.plan.object(type).descriptor();
+                    if (associations.stream().anyMatch(association -> relations.mayOwnEmbeddedLink(owner, association))) {
+                        embeddedOwners.add(type);
+                    }
+                }
+            }
+        }
+        var rootTypes = new HashSet<>(groupsByType.keySet());
+        rootTypes.retainAll(deliveredTypes);
+        rootTypes.addAll(embeddedOwners);
+        if (rootTypes.isEmpty()) {
+            return;
+        }
+        context.forUniqueObjects(rootTypes, occurrence -> {
             var root = occurrence.object().data();
             var frame = new EvaluationFrame(context.plan, root, occurrence.partial(), context::visit,
                     java.util.OptionalLong.empty(), context.cancellation())
                     .withDataset(new DatasetPathContext(context, occurrence));
-            binding(occurrence, root.type()).ifPresent(binding -> {
-                if (occurrence.stored().projected() && !context.plan.retention().supportsUnique(
-                        binding.rule().key(), root.type())) {
-                    throw new ValidationStreamException("Dataset UNIQUE requires a full payload");
-                }
-                inspect(occurrence, frame, -1, globalComplete, binding);
-            });
-            if (!hasAssociation || occurrence.stored().projected()) {
+            for (var group : groupsByType.getOrDefault(root.type(), List.of())) {
+                group.inspectCandidate(occurrence, frame, root.type(), -1);
+            }
+            if (!embeddedOwners.contains(root.type()) || occurrence.stored().projected()) {
                 return;
             }
+            var owner = context.plan.object(root.type()).descriptor();
             int field = 0;
             for (var entry : root.values().entrySet()) {
                 context.visit();
                 int index = field++;
-                embedded(occurrence, entry.getKey(), entry.getValue()).ifPresent(link ->
-                        binding(occurrence, link.association()).ifPresent(binding -> {
-                            var payload = switch (entry.getValue()) {
-                                case TransferValue.Structured structure -> structure;
-                                default -> {
-                                    var values = new LinkedHashMap<SymbolRef, TransferValue>();
-                                    for (var endpoint : link.endpoints()) {
-                                        endpoint.supplied().ifPresent(value -> values.put(endpoint.role(), value));
-                                    }
-                                    yield new TransferValue.Structured(link.association(), values);
-                                }
-                            };
-                            var path = new DatasetPathContext(context, occurrence, payload, link);
-                            inspect(occurrence, frame.withDataset(path).descend(root, payload),
-                                    index, globalComplete, binding);
-                        }));
+                var link = relations.embedded(occurrence.handle(), owner, entry.getKey(), entry.getValue(),
+                        occurrence.basket()).orElse(null);
+                var targets = link == null ? null : groupsByType.get(link.association());
+                if (targets == null) {
+                    continue;
+                }
+                var payload = switch (entry.getValue()) {
+                    case TransferValue.Structured structure -> structure;
+                    default -> {
+                        var values = new LinkedHashMap<SymbolRef, TransferValue>();
+                        for (var endpoint : link.endpoints()) {
+                            endpoint.supplied().ifPresent(value -> values.put(endpoint.role(), value));
+                        }
+                        yield new TransferValue.Structured(link.association(), values);
+                    }
+                };
+                var path = new DatasetPathContext(context, occurrence, payload, link);
+                var embeddedFrame = frame.withDataset(path).descend(root, payload);
+                for (var group : targets) {
+                    group.inspectCandidate(occurrence, embeddedFrame, link.association(), index);
+                }
             }
         });
     }
 
-    private void inspect(DatasetRuleContext.Occurrence occurrence, EvaluationFrame frame, int field,
-                         boolean globalComplete, Binding binding) {
+    private void inspectCandidate(DatasetRuleContext.Occurrence occurrence, EvaluationFrame frame,
+                                  SymbolRef type, int field) {
+        context.cancellation().throwIfCancellationRequested();
+        var binding = binding(occurrence, type).orElse(null);
+        if (binding == null) {
+            return;
+        }
+        if (field == -1 && occurrence.stored().projected() && context.plan.retention().slots(type) == null) {
+            throw new ValidationStreamException("Dataset UNIQUE requires a full payload");
+        }
         long scopeId = basket ? occurrence.stored().basket() : 0;
-        var scope = scopes.get(scopeId).orElseGet(() -> new Scope(
-                basket ? occurrence.basket().consistency() == TransferEvent.Consistency.COMPLETE
-                        ? CLOSED_BY_TRANSFER : OPEN : globalComplete ? CLOSED_DELIVERY : OPEN,
-                new DatasetScopeCounts()));
+        var scope = scopes.get(scopeId);
+        if (scope == null) {
+            scope = new Scope(basket ? occurrence.basket().consistency() == TransferEvent.Consistency.COMPLETE
+                    ? CLOSED_BY_TRANSFER : OPEN : globalComplete ? CLOSED_DELIVERY : OPEN, new DatasetScopeCounts());
+            scopes.put(scopeId, scope);
+        }
         var counts = scope.counts();
         counts.candidates++;
         counts.selected |= occurrence.selected();
@@ -154,7 +195,6 @@ final class DatasetUnique {
         } else {
             observe(occurrence, frame, field, scopeId, counts, binding.where(), binding.fields());
         }
-        scopes.put(scopeId, scope);
     }
 
     private void observe(DatasetRuleContext.Occurrence occurrence, EvaluationFrame frame, int slotIndex, long scope, DatasetScopeCounts counts,
@@ -207,10 +247,13 @@ final class DatasetUnique {
         boolean select = group.selected() == 0 && occurrence.selected();
         var updated = new Group(group.size() + 1, group.first(), group.size() == 1 ? handle : group.second(),
                 select ? handle : group.selected(), select ? slotIndex : group.selectedSlot());
+        hasReportableDuplicates |= updated.size() > 1 && updated.selected() != 0;
         context.keys.put(key, updated.bytes());
     }
 
     private void reportDuplicates() {
+        scopes.flush();
+        var relations = new RelationProjector(context.plan);
         byte[] lower = ByteBuffer.allocate(1 + Integer.BYTES).put(TAG).putInt(ordinal).array();
         byte[] upper = ByteBuffer.allocate(1 + Integer.BYTES).put(TAG).putInt(Math.incrementExact(ordinal)).array();
         try (var cursor = context.keys.scan(lower, Optional.of(upper))) {
@@ -227,15 +270,19 @@ final class DatasetUnique {
                         ? group.second() : group.first()));
                 var arguments = new ArrayList<>(witness.witness());
                 arguments.add(Long.toString(group.size()));
-                var scopeData = scopes.get(scope).orElseThrow();
+                var scopeData = scopes.get(scope);
+                if (scopeData == null) {
+                    throw new ValidationStreamException("Unknown dataset uniqueness scope");
+                }
                 scopeData.counts().violations++;
-                scopes.put(scope, scopeData);
                 var type = selected.object().type();
                 List<DataLocation.Step> path = List.of();
                 if (group.selectedSlot() >= 0) {
                     var field = selected.object().data().values().entrySet().stream()
                             .skip(group.selectedSlot()).findFirst().orElseThrow();
-                    type = embedded(selected, field.getKey(), field.getValue()).orElseThrow().association();
+                    var owner = context.plan.object(type).descriptor();
+                    type = relations.embedded(selected.handle(), owner, field.getKey(), field.getValue(),
+                            selected.basket()).orElseThrow().association();
                     path = List.of(new DataLocation.Slot(field.getKey()));
                 }
                 report.datasetViolation(binding(selected, type).orElseThrow().rule().declaration(),

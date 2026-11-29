@@ -3,9 +3,11 @@ package guru.interlis.validation;
 import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.CollectionType;
 import guru.interlis.model.ExistenceConstraint;
+import guru.interlis.model.ExpressionId;
+import guru.interlis.model.FunctionCallExpression;
 import guru.interlis.model.GeometryKind;
 import guru.interlis.model.GeometryType;
-import guru.interlis.model.NumericType;
+import guru.interlis.model.PathExpression;
 import guru.interlis.model.PathStep;
 import guru.interlis.model.ReferenceType;
 import guru.interlis.model.RoleSymbol;
@@ -25,12 +27,9 @@ import java.util.Set;
 /** Proves which payloads can be reduced before the complete dataset is available. */
 final class DatasetRetention {
     private final Map<SymbolRef, Set<SymbolRef>> projections;
-    private final Map<RuleKey, Set<SymbolRef>> projectedUnique;
 
-    private DatasetRetention(Map<SymbolRef, Set<SymbolRef>> projections,
-                             Map<RuleKey, Set<SymbolRef>> projectedUnique) {
+    private DatasetRetention(Map<SymbolRef, Set<SymbolRef>> projections) {
         this.projections = Map.copyOf(projections);
-        this.projectedUnique = Map.copyOf(projectedUnique);
     }
 
     static DatasetRetention compile(ValidationPlan plan) {
@@ -42,7 +41,7 @@ final class DatasetRetention {
                     case ExistenceConstraint ignored -> false;
                     default -> true;
                 })) {
-            return new DatasetRetention(Map.of(), Map.of());
+            return new DatasetRetention(Map.of());
         }
         var targets = plan.hasDeferredPaths() ? possiblePathTargets(plan) : List.<List<SymbolId>>of();
         var projections = new HashMap<SymbolRef, Set<SymbolRef>>();
@@ -53,7 +52,6 @@ final class DatasetRetention {
                 projections.put(descriptor.symbol(), new HashSet<>());
             }
         }
-        var projectedUnique = new HashMap<RuleKey, Set<SymbolRef>>();
         for (var rule : plan.datasetRules()) {
             if (rule.declaration().definition() instanceof ExistenceConstraint existence) {
                 var targetsOfExistence = existence.targets().stream()
@@ -63,31 +61,21 @@ final class DatasetRetention {
                                 plan.transferPlan().object(type).orElseThrow(), targetsOfExistence));
                 continue;
             }
+            var unique = (UniquenessConstraint) rule.declaration().definition();
             for (var type : rule.candidateTypes()) {
-                if (!projections.containsKey(type)) {
-                    continue;
-                }
-                var slot = uniqueSlot(plan, rule, plan.object(type));
-                if (slot == null) {
+                var slots = projections.get(type);
+                if (slots != null && !addUniqueSlots(plan, unique, plan.object(type), slots)) {
                     projections.remove(type);
-                } else {
-                    projections.get(type).add(slot);
-                    projectedUnique.computeIfAbsent(rule.key(), ignored -> new HashSet<>()).add(type);
                 }
             }
         }
         projections.replaceAll((type, slots) -> Set.copyOf(slots));
-        projectedUnique.replaceAll((rule, types) -> Set.copyOf(types));
-        return new DatasetRetention(projections, projectedUnique);
+        return new DatasetRetention(projections);
     }
 
     /** Null means the full payload is needed. An empty set means the header suffices. */
     Set<SymbolRef> slots(SymbolRef type) {
         return projections.get(type);
-    }
-
-    boolean supportsUnique(RuleKey rule, SymbolRef type) {
-        return projectedUnique.getOrDefault(rule, Set.of()).contains(type);
     }
 
     private static boolean local(ValidationPlan plan, ObjectValidationPlan object) {
@@ -133,28 +121,49 @@ final class DatasetRetention {
         return List.copyOf(targets);
     }
 
-    private static SymbolRef uniqueSlot(ValidationPlan plan, DatasetRulePlan rule, ObjectValidationPlan object) {
-        var definition = (UniquenessConstraint) rule.declaration().definition();
-        if (object.descriptor().kind() != SymbolKind.CLASS || definition.basket() || definition.where().isPresent()
-                || !definition.localKeys().isEmpty() || definition.keys().size() != 1) {
-            return null;
+    private static boolean addUniqueSlots(ValidationPlan plan, UniquenessConstraint rule,
+                                          ObjectValidationPlan object, Set<SymbolRef> slots) {
+        if (object.descriptor().kind() != SymbolKind.CLASS || !rule.localKeys().isEmpty()) {
+            return false;
         }
-        var expression = definition.keys().getFirst();
-        var path = plan.boundPath(expression);
-        if (path.isEmpty() || plan.datasetExpression(expression).isEmpty()) {
-            return null;
+        for (var key : rule.keys()) {
+            if (!addExpressionSlots(plan, key, object, slots)) {
+                return false;
+            }
         }
-        var steps = path.orElseThrow().path().steps();
-        boolean direct = steps.size() == 1 || steps.size() == 2 && steps.getFirst() instanceof PathStep.ThisStep;
-        if (!direct || !(steps.getLast() instanceof PathStep.AttributeStep attribute)) {
-            return null;
+        return rule.where().isEmpty() || addExpressionSlots(plan, rule.where().orElseThrow(), object, slots);
+    }
+
+    private static boolean addExpressionSlots(ValidationPlan plan, ExpressionId expression, ObjectValidationPlan object,
+                                              Set<SymbolRef> slots) {
+        var program = plan.datasetExpression(expression).orElse(null);
+        if (program == null || plan.requiresDataset(program) || program.requirements().populationRequired()) {
+            return false;
         }
-        var field = plan.field(object, attribute.target());
-        if (field == null || field.derived() || field.values().size() != 1
-                || field.values().getFirst().genericDomain().isPresent()
-                || !(field.values().getFirst().type() instanceof NumericType)) {
-            return null;
+        for (var node : program.nodes().values()) {
+            if (node instanceof FunctionCallExpression call && !call.argumentPaths().isEmpty()) {
+                return false;
+            }
+            if (!(node instanceof PathExpression path)) {
+                continue;
+            }
+            var steps = path.path().steps();
+            int first = steps.getFirst() instanceof PathStep.ThisStep ? 1 : 0;
+            if (first == steps.size() || !(steps.get(first) instanceof PathStep.AttributeStep attribute)) {
+                return false;
+            }
+            var field = plan.field(object, attribute.target());
+            if (field == null || field.derived()) {
+                return false;
+            }
+            // Keep the entire first field for paths into a retained structure or collection.
+            for (int i = first + 1; i < steps.size(); i++) {
+                if (!(steps.get(i) instanceof PathStep.AttributeStep || steps.get(i) instanceof PathStep.IndexStep)) {
+                    return false;
+                }
+            }
+            slots.add(field.slot().symbol());
         }
-        return field.slot().symbol();
+        return true;
     }
 }

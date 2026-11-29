@@ -10,6 +10,7 @@ import guru.interlis.transfer.TransferValue;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -45,6 +46,37 @@ class FunctionBindingTest {
         assertTrue(bound.coverage().notChecked().isEmpty());
         assertEquals(0, bound.detectedViolations());
         assertEquals(ValidationCoverage.ConstraintStatus.CHECKED, bound.coverage().constraints().getFirst().status());
+    }
+
+    @Test
+    void invokesHostPredicatesInUniqueRuleOrder() {
+        var calls = new ArrayList<String>();
+        var plan = plan("""
+                INTERLIS 2.4;
+                MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
+                  FUNCTION includeValue(value: TEXT): MANDATORY BOOLEAN;
+                  TOPIC Data =
+                    CLASS Item =
+                      label: TEXT*20;
+                      serial: TEXT*20;
+                      UNIQUE ByLabel: WHERE includeValue(label): label;
+                      UNIQUE BySerial: WHERE includeValue(serial): serial;
+                    END Item;
+                  END Data;
+                END Checks.
+                """, "includeValue", (arguments, context, cancellation) -> {
+            calls.add(assertInstanceOf(TransferValue.Text.class, arguments.getFirst()).value());
+            return new TransferValue.BooleanValue(true);
+        });
+        var report = validate(plan, DatasetScope.SUPPLIED_DATASET, primary("delivery", basket("data", """
+                <Item i:tid='first'><label>label-a</label><serial>serial-a</serial></Item>
+                <Item i:tid='second'><label>label-b</label><serial>serial-b</serial></Item>
+                """)));
+
+        assertEquals(List.of("label-a", "label-b", "serial-a", "serial-b"), calls);
+        assertEquals(0, report.detectedViolations());
+        assertEquals(List.of(2L, 2L), report.coverage().datasetRules().stream()
+                .map(DatasetRuleCoverage::evaluations).toList());
     }
 
     @Test

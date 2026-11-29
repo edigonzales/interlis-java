@@ -64,6 +64,55 @@ class DatasetUniqueTest {
     }
 
     @Test
+    void keepsBasketCoverageWhenReturningToEarlierScopesForDuplicates() {
+        var plan = plan("CLASS Item = code: TEXT*20; UNIQUE (BASKET) code; END Item;");
+        var first = primary("first-file", basket("shared", """
+                <Item i:tid='east-first'><code>east</code></Item>
+                <Item i:tid='east-second'><code>east</code></Item>
+                <Item i:tid='west-first'><code>west</code></Item>
+                <Item i:tid='west-second'><code>west</code></Item>
+                """) + basket("empty", "") + """
+                <Data i:bid='open' i:consistency='INCOMPLETE'>
+                  <Item i:tid='open-east'><code>east</code></Item>
+                </Data>
+                """);
+        var second = primary("second-file", basket("shared", """
+                <Item i:tid='single-east'><code>east</code></Item>
+                <Item i:tid='north-first'><code>north</code></Item>
+                <Item i:tid='north-second'><code>north</code></Item>
+                """));
+        var support = reference("support", basket("shared", """
+                <Item i:tid='reference-east-one'><code>east</code></Item>
+                <Item i:tid='reference-east-two'><code>east</code></Item>
+                """));
+
+        var report = validate(plan, DatasetScope.PARTIAL_DATASET, first, second, support);
+
+        assertEquals(3, report.detectedViolations());
+        var examples = report.examples();
+        assertEquals(List.of("east-first", "west-first", "north-first"), examples.stream()
+                .map(diagnostic -> diagnostic.data().tid().orElseThrow().value()).toList());
+        assertTrue(examples.stream().allMatch(diagnostic -> diagnostic.code() == ValidationCode.DATASET_UNIQUE_DUPLICATE
+                && diagnostic.data().basket().orElseThrow().value().equals("shared")));
+        assertEquals(List.of(List.of("first-file", "shared", "east-second", "2"),
+                        List.of("first-file", "shared", "west-second", "2"),
+                        List.of("second-file", "shared", "north-second", "2")),
+                examples.stream().map(ValidationDiagnostic::arguments).toList());
+        assertEquals(List.of("east-second", "west-second", "north-second"), examples.stream()
+                .map(diagnostic -> diagnostic.relatedData().orElseThrow().tid().orElseThrow().value()).toList());
+
+        var rule = plan.datasetRules().getFirst().key();
+        var kind = DatasetRuleCoverage.ScopeKind.BASKET;
+        assertEquals(List.of(
+                new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.VIOLATED, 2, 7, 7, 3, 0),
+                new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.SATISFIED, 1, 0, 0, 0, 0),
+                new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.NO_VIOLATION_IN_AVAILABLE_SCOPE,
+                        1, 1, 1, 0, 0),
+                new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.NOT_APPLICABLE, 1, 2, 2, 0, 0)),
+                report.coverage().datasetRules());
+    }
+
+    @Test
     void excludesFalseAndUndefinedWhereAndUndefinedKeysButRetainsExactText() {
         var plan = plan("""
                 CLASS Item =
@@ -103,6 +152,74 @@ class DatasetUniqueTest {
         assertEquals(1, report.detectedViolations());
         assertEquals("subject", report.examples().getFirst().data().tid().orElseThrow().value());
         assertEquals(List.of("ref", "refBasket", "ref1", "3"), report.examples().getFirst().arguments());
+    }
+
+    @Test
+    void retainsRuleOrderedExamplesWhenSeveralUniqueRulesFindDuplicates() {
+        var plan = plan("""
+                CLASS Catalogue = entry: TEXT*20; END Catalogue;
+                CLASS Item =
+                  code: TEXT*20;
+                  catalogue: TEXT*20;
+                  amount: 0.00..10.00;
+                  active: BOOLEAN;
+                  UNIQUE GlobalCode: code;
+                  EXISTENCE CONSTRAINT catalogue REQUIRED IN Catalogue:entry;
+                  UNIQUE (BASKET) BasketAmount: WHERE active: amount;
+                END Item;
+                CLASS Survey EXTENDS Item = END Survey;
+                """);
+        var support = reference("support", basket("reference", """
+                <Item i:tid='match'><code>match</code></Item>
+                <Catalogue i:tid='known'><entry>known</entry></Catalogue>
+                """));
+        var subject = primary("subject", basket("delivery", """
+                <Item i:tid='early'><catalogue>missing</catalogue><amount>7.0</amount><active>true</active></Item>
+                <Survey i:tid='matched'><code>match</code><catalogue>known</catalogue><amount>7.00</amount><active>true</active></Survey>
+                <Survey i:tid='filtered'><code>solo</code><catalogue>known</catalogue><amount>7.000</amount><active>false</active></Survey>
+                """));
+        var rules = plan.datasetRules().stream().map(DatasetRulePlan::key).toList();
+        var token = CancellationToken.none();
+        for (var scope : DatasetScope.values()) {
+            var options = new DatasetOptions(new ValidationOptions(2, 128, 1_000_000), DatasetLimits.defaults(), scope);
+            ValidationReport report;
+            try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+                 var run = DatasetValidator.session(plan, options, storage);
+                 var referenceReader = reader(plan, support.baskets());
+                 var primaryReader = reader(plan, subject.baskets())) {
+                run.readInput(support.descriptor(), referenceReader, token);
+                run.readInput(subject.descriptor(), primaryReader, token);
+                report = run.finish(token);
+            }
+
+            boolean supplied = scope == DatasetScope.SUPPLIED_DATASET;
+            assertEquals(3, report.inspectedObjects());
+            assertEquals(supplied ? 3 : 2, report.detectedViolations());
+            assertEquals(List.of(ValidationCode.DATASET_UNIQUE_DUPLICATE,
+                            supplied ? ValidationCode.EXISTENCE_TARGET_MISSING : ValidationCode.DATASET_UNIQUE_DUPLICATE),
+                    report.examples().stream().map(ValidationDiagnostic::code).toList());
+            assertEquals(List.of(rules.get(0).declaration(), rules.get(supplied ? 1 : 2).declaration()),
+                    report.examples().stream().map(example -> example.rule().declaration()).toList());
+            assertEquals(List.of("matched", "early"), report.examples().stream()
+                    .map(example -> example.data().tid().orElseThrow().value()).toList());
+            assertEquals(List.of("support", "reference", "match", "2"), report.examples().getFirst().arguments());
+            if (!supplied) {
+                assertEquals(List.of("subject", "delivery", "matched", "2"), report.examples().getLast().arguments());
+            }
+
+            var coverage = report.coverage().datasetRules();
+            var dataset = DatasetRuleCoverage.ScopeKind.DATASET;
+            var basket = DatasetRuleCoverage.ScopeKind.BASKET;
+            var violated = DatasetRuleCoverage.Outcome.VIOLATED;
+            assertEquals(List.of(new DatasetRuleCoverage(rules.get(0), dataset, violated, 1, 4, 4, 1, 0),
+                            supplied ? new DatasetRuleCoverage(rules.get(1), dataset, violated, 1, 3, 3, 1, 0)
+                                    : new DatasetRuleCoverage(rules.get(1), dataset,
+                                            DatasetRuleCoverage.Outcome.UNDETERMINED, 1, 3, 2, 0, 1),
+                            new DatasetRuleCoverage(rules.get(2), basket,
+                                    DatasetRuleCoverage.Outcome.NOT_APPLICABLE, 1, 1, 1, 0, 0),
+                            new DatasetRuleCoverage(rules.get(2), basket, violated, 1, 3, 3, 1, 0)),
+                    coverage);
+        }
     }
 
     @Test

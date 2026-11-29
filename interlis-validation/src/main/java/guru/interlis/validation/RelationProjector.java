@@ -94,6 +94,12 @@ final class RelationProjector {
         return plan.transferPlan().object(type).filter(descriptor -> descriptor.kind() == SymbolKind.ASSOCIATION);
     }
 
+    boolean mayOwnEmbeddedLink(ObjectDescriptor owner, ObjectDescriptor association) {
+        var roles = roles(association);
+        return roles.size() == 2 && roles.stream()
+                .anyMatch(role -> ModelValueRules.specializes(plan, owner, role.role().targetRoots()));
+    }
+
     private static List<RoleSlot> roles(ObjectDescriptor type) {
         return type.slots().stream().filter(RoleSlot.class::isInstance).map(RoleSlot.class::cast).toList();
     }

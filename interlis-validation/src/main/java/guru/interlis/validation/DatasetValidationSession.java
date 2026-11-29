@@ -177,7 +177,8 @@ public final class DatasetValidationSession implements AutoCloseable {
                 if (baskets == options.limits().maxBaskets()) {
                     throw new ValidationLimitException("Dataset basket budget exceeded");
                 }
-                if (plan.subjects().selects(descriptor.role(), start)) {
+                context.selectedBasket = plan.subjects().selects(descriptor.role(), start);
+                if (context.selectedBasket) {
                     primaryTopics.add(start.topic());
                     primaryTopics.addAll(start.additionalTopics());
                 }
@@ -203,7 +204,7 @@ public final class DatasetValidationSession implements AutoCloseable {
                 if (context.basket == null || plan.object(object.type()) == null) {
                     throw new ValidationStreamException("Dataset object is outside the plan or basket");
                 }
-                boolean selected = plan.subjects().selects(descriptor.role(), context.basket);
+                boolean selected = context.selectedBasket;
                 var projection = checkHandles(object, selected, descriptor.id(), context.source, cancellation);
                 deliveredObjectTypes.add(object.type());
                 if (selected) {
@@ -334,12 +335,13 @@ public final class DatasetValidationSession implements AutoCloseable {
                 throw new ValidationStreamException("Dataset requires a primary input");
             }
             storage.checkpoint();
-            new DatasetReferences(plan, storage, codec, objectStore, identities, options, completeDelivery, local)
+            var metadata = new DatasetMetadata(storage, codec, plan.subjects());
+            new DatasetReferences(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
                     .check(hasReferencesOrLinks, cancellation);
-            new RelationCardinalities(plan, storage, codec, objectStore, identities, options, completeDelivery, local)
+            new RelationCardinalities(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
                     .check(hasRequiredAssociations, cancellation);
-            var context = new DatasetRuleContext(plan, storage, codec, objectStore, identities, options,
-                    completeDelivery, List.copyOf(primaryTopics), cancellation);
+            var context = new DatasetRuleContext(plan, storage, codec, metadata, objectStore, identities, options,
+                    completeDelivery, List.copyOf(primaryTopics), deliveredObjectTypes, cancellation);
             if (hasDeferredChecks) {
                 context.checkDeferredConstraints(local);
             }
@@ -362,28 +364,44 @@ public final class DatasetValidationSession implements AutoCloseable {
     }
 
     private List<DatasetRuleCoverage> checkDatasetRules(DatasetRuleContext context) {
-        var uniqueGroups = new LinkedHashMap<SymbolId, List<DatasetRulePlan>>();
+        var uniqueGroups = new LinkedHashMap<SymbolId, UniqueGroup>();
+        int ruleOrdinal = 0;
         for (var rule : plan.datasetRules()) {
             context.visit();
+            int ordinal = ruleOrdinal++;
             if (rule.declaration().definition() instanceof UniquenessConstraint) {
                 var canonical = plan.canonical(rule.key().declaration().symbol());
-                uniqueGroups.computeIfAbsent(canonical, ignored -> new ArrayList<>()).add(rule);
+                uniqueGroups.computeIfAbsent(canonical, ignored -> new UniqueGroup(ordinal, new ArrayList<>()))
+                        .rules().add(rule);
             }
         }
+        var uniqueChecks = new LinkedHashMap<RuleKey, DatasetUnique>();
+        for (var group : uniqueGroups.values()) {
+            uniqueChecks.put(group.rules().getFirst().key(), new DatasetUnique(context, local, group.rules(), group.ordinal()));
+        }
+        // The SDK permits host functions with observable call order, including through derivations.
+        boolean shared = plan.bindings().functions().isEmpty();
+        if (shared && !uniqueChecks.isEmpty()) {
+            DatasetUnique.collect(context, uniqueChecks.values(), deliveredObjectTypes, hasReferencesOrLinks);
+        }
         var coverage = new HashMap<RuleKey, List<DatasetRuleCoverage>>();
-        int ruleOrdinal = 0;
+        ruleOrdinal = 0;
         for (var rule : plan.datasetRules()) {
             context.visit();
             int ordinal = ruleOrdinal++;
             switch (rule.declaration().definition()) {
                 case UniquenessConstraint ignored -> {
-                    var group = uniqueGroups.remove(plan.canonical(rule.key().declaration().symbol()));
-                    if (group != null) {
-                        coverage.put(rule.key(), new DatasetUnique(context, local, group, ordinal).check(deliveredObjectTypes, hasReferencesOrLinks));
+                    var check = uniqueChecks.remove(rule.key());
+                    if (check != null) {
+                        if (!shared) {
+                            DatasetUnique.collect(context, List.of(check), deliveredObjectTypes, hasReferencesOrLinks);
+                        }
+                        coverage.put(rule.key(), check.finish());
                     }
                 }
                 case ExistenceConstraint existence -> coverage.put(rule.key(),
-                        List.of(new DatasetExistence(context, local, rule, existence, ordinal).check()));
+                        List.of(new DatasetExistence(context, local, rule, existence, ordinal)
+                                .check(selectedObjectTypes, deliveredObjectTypes)));
                 default -> { }
             }
         }
@@ -400,6 +418,8 @@ public final class DatasetValidationSession implements AutoCloseable {
         }
         return plan.datasetRules().stream().flatMap(rule -> coverage.getOrDefault(rule.key(), List.of()).stream()).toList();
     }
+
+    private record UniqueGroup(int ordinal, List<DatasetRulePlan> rules) { }
 
     private void requireTopic(SymbolRef topic) {
         requireSnapshot(topic);
@@ -445,6 +465,7 @@ public final class DatasetValidationSession implements AutoCloseable {
         Optional<SourceId> source = Optional.empty();
         private TransferEvent.StartBasket basket;
         private ValidationSession.BasketContext validationBasket;
+        private boolean selectedBasket;
         private long basketOrdinal;
         private boolean ended;
         private Map<String, guru.interlis.model.QualifiedName> namespaces = Map.of();

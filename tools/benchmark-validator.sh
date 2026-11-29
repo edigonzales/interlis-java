@@ -7,6 +7,8 @@ inputs="$root/continue-inputs"
 export LC_ALL=C TZ=UTC
 export JAVA_OPTS="-Xms256m -Xmx2g -XX:+UseG1GC"
 unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS INTERLIS_VALIDATOR_OPTS
+# Keep timeouts outside the validator and use the same limit for every lane.
+timeout_seconds=300
 
 prepare() {
     source_dir=${1:-"$root/inputs"}
@@ -141,6 +143,7 @@ MODEL
             ' > "$directory/$values.xtf"
         done
     done
+    sh tools/verification/prepare-validator-dataset.sh "$temporary"
     (
         cd "$temporary"
         find . -type f | sort | while IFS= read -r file; do
@@ -166,22 +169,24 @@ measure() {
             set -- "$@" --model Fruchtfolgeflaechen_LV95_V1 --model Fruchtfolgeflaechen_LV03_V1 \
                 --model AreaBoundaryRadius --model SurfaceArcBoundary \
                 "$directory/fff-ag.xtf" "$directory/${area:-area}.xtf" "$directory/surface.xtf" ;;
-        *) set -- "$@" "$directory/data.xtf" ;;
+        *) set -- "$@" "$directory/${values:-data}.xtf" ;;
     esac
     if [ "$mode" = profile ] || [ "$mode" = damaged-profile ]; then
-        INTERLIS_VALIDATOR_OPTS="-XX:StartFlightRecording=settings=profile,filename=$sample/run.jfr,dumponexit=true"
+        INTERLIS_VALIDATOR_OPTS="-XX:StartFlightRecording=settings=profile,filename=$sample/run.jfr,dumponexit=true -Xlog:gc*,safepoint:file=$sample/gc.log:uptimemillis,level,tags"
         export INTERLIS_VALIDATOR_OPTS
         # Keep JFR startup output out of the JSON report.
         INTERLIS_VALIDATOR_OPTS="$INTERLIS_VALIDATOR_OPTS -Xlog:jfr+startup=off"
     fi
-    printf '%s\n' "$executable" "$@" > "$sample/command.txt" || exit 1
+    printf '%s\n' "$executable" "$@" > "$sample/command.txt"
+    # The launcher execs Java. Keep the alarm and RSS measurement on that process.
+    set -- perl -e 'alarm shift; exec @ARGV or die $!' "$timeout_seconds" "$executable" "$@"
     exit_code=0
     if [ "$os" = Darwin ]; then
-        /usr/bin/time -lp -o "$sample/time.txt" "$executable" "$@" \
+        /usr/bin/time -lp -o "$sample/time.txt" "$@" \
             > "$sample/report.json" 2> "$sample/stderr.log" || exit_code=$?
         rss=$(awk '/maximum resident set size$/ { print $1 }' "$sample/time.txt")
     else
-        /usr/bin/time -f 'real %e\nrss_kib %M' -o "$sample/time.txt" "$executable" "$@" \
+        /usr/bin/time -f 'real %e\nrss_kib %M' -o "$sample/time.txt" "$@" \
             > "$sample/report.json" 2> "$sample/stderr.log" || exit_code=$?
         rss=$(awk '/^rss_kib / { printf "%.0f\n", $2 * 1024 }' "$sample/time.txt")
     fi
@@ -191,14 +196,39 @@ measure() {
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$workload" "$backend" "$pair" "$lane" "$revision" "$elapsed" "$rss" "$exit_code" "$cleaned" \
         "$expected_exit" "$expected_objects" "$expected_violations" "${values:-${area:-}}" >> "$output/timing.tsv"
+    case $mode in
+        profile|damaged-profile) [ -s "$sample/run.jfr" ] && [ -s "$sample/gc.log" ] ;;
+    esac
+}
 
+measure_damaged() {
+    measure B "$baseline" "$baseline_sha"
+    if [ "$baseline_tree" != "$candidate_tree" ]; then
+        measure C "$candidate" "$candidate_sha"
+    fi
+}
+
+verify_inputs() {
+    (
+        cd "$inputs"
+        [ -z "$(find . -type l -print)" ]
+        files=$(find . -type f -print | sort)
+        expected=$(sed 's/^[^ ]*  //' "$root/continue-inputs.sha256")
+        if [ "$files" != "$expected" ]; then
+            printf 'Input file set differs from the frozen manifest\n' >&2
+            exit 1
+        fi
+        shasum -c "$root/continue-inputs.sha256"
+    ) > "$output/inputs-check.txt"
 }
 
 cell() {
     workload=$1 backend=$2 expected_objects=$3 expected_exit=0 expected_violations=0 values= area=
     printf '%s / %s\n' "$workload" "$backend" >&2
     for pair in $(seq "$pairs"); do
-        if [ "$((pair % 2))" = 1 ]; then
+        if [ "$mode" = baseline ] || { [ "$mode" = profile ] && [ "$baseline_tree" = "$candidate_tree" ]; }; then
+            measure B "$baseline" "$baseline_sha"
+        elif [ "$((pair % 2))" = 1 ]; then
             measure B "$baseline" "$baseline_sha"
             measure C "$candidate" "$candidate_sha"
         else
@@ -234,18 +264,17 @@ run() {
             pmset -g batt
             vm_stat
         fi
-        printf 'Baseline: %s (%s)\nCandidate: %s (%s)\nJAVA_OPTS=%s\n' \
-            "$baseline_sha" "$baseline_tree" "$candidate_sha" "$candidate_tree" "$JAVA_OPTS"
+        printf 'Baseline: %s (%s)\nCandidate: %s (%s)\nJAVA_OPTS=%s\nTimeout: %ss\nTemp roots: %s\n' \
+            "$baseline_sha" "$baseline_tree" "$candidate_sha" "$candidate_tree" "$JAVA_OPTS" "$timeout_seconds" "$output"
         "${JAVA_HOME:?Set JAVA_HOME to Java 25}/bin/java" -XshowSettings:properties -version 2>&1 \
             | awk '/java.home =|java.runtime.version =|java.vendor =|vm version/'
     } > "$output/environment.txt"
-    if [ "$mode" != probe ]; then
-        (cd "$inputs" && shasum -c "$root/continue-inputs.sha256") > "$output/inputs-check.txt"
-        git -C "$candidate_tree" diff --quiet HEAD
-    fi
+    verify_inputs
     if [ "$mode" = probe ]; then
         git -C "$candidate_tree" status --porcelain > "$output/candidate-status.txt"
         git -C "$candidate_tree" diff --binary HEAD > "$output/candidate.diff"
+    else
+        git -C "$candidate_tree" diff --quiet HEAD
     fi
     for lane in B C; do
         install=$baseline
@@ -256,31 +285,56 @@ run() {
     printf 'workload\tbackend\tpair\tlane\tcommit\tseconds\trss_bytes\texit\tcleaned\texpected_exit\texpected_objects\texpected_violations\tinput_variant\n' \
         > "$output/timing.tsv"
     case $mode in
-        main) pairs=22 ;;
+        main|geology-rss) pairs=22 ;;
+        baseline) pairs=4 ;;
         probe) pairs=2 ;;
         profile) pairs=1 ;;
         damaged|damaged-profile)
             backend=memory expected_exit=1
             workload=scalar-23 expected_objects=60036
             pair=1 values=mixed expected_violations=3
-            measure C "$candidate" "$candidate_sha"
+            measure_damaged
             pair=2 values=frequent expected_violations=30000
-            measure C "$candidate" "$candidate_sha"
+            measure_damaged
             workload=geometry expected_objects=2005
             pair=1 values= area=area-damaged expected_violations=2
-            measure C "$candidate" "$candidate_sha"
+            measure_damaged
+            workload=unique-four-23 expected_objects=50000 area=
+            pair=1 values=few-errors expected_violations=3
+            measure_damaged
+            pair=2 values=frequent-errors expected_violations=10900
+            measure_damaged
+            workload=unique-reference-24 expected_objects=2000
+            pair=1 values=duplicate expected_violations=1
+            measure_damaged
             verify_reports
             if [ "$mode" = damaged-profile ]; then summarize_recordings; fi
             return ;;
     esac
     selection=all
-    if [ "$mode" = probe ]; then selection=${5:-all}; fi
+    case $mode in
+        probe|profile|baseline) selection=${5:-all} ;;
+        geology-rss) selection=geology-rss ;;
+    esac
     case $selection in
         scalar)
             cell scalar-23 memory 60036
             cell scalar-24 memory 60036 ;;
         geometry) cell geometry memory 2005 ;;
-        all)
+        geology-rss) cell so-geology mvstore 15195 ;;
+        dataset)
+            cell unique-four-23 memory 50000
+            cell unique-four-23 mvstore 50000
+            cell unique-composite-24 mvstore 50000 ;;
+        cores)
+            cell scalar-23 memory 60036
+            cell unique-four-23 memory 50000
+            cell unique-composite-24 mvstore 50000
+            cell so-geology mvstore 15195 ;;
+        reference-scalar)
+            cell unique-none-23 memory 50000
+            cell unique-number-23 memory 50000 ;;
+        all|historical)
             for backend in memory mvstore file-pool; do
                 cell scalar-23 "$backend" 60036
                 cell scalar-24 "$backend" 60036
@@ -289,54 +343,25 @@ run() {
             for backend in mvstore file-pool; do
                 cell so-buildings "$backend" 112210
                 cell so-geology "$backend" 15195
-            done ;;
+            done
+            if [ "$selection" = all ]; then
+                for backend in memory mvstore file-pool; do
+                    cell unique-four-23 "$backend" 50000
+                done
+                for backend in memory mvstore; do
+                    cell unique-text-23 "$backend" 50000
+                    cell unique-composite-24 "$backend" 50000
+                done
+            fi ;;
         *) printf 'Unknown probe selection %s\n' "$selection" >&2; exit 2 ;;
     esac
     failed=0
     verify_reports || failed=1
     if [ "$mode" = profile ]; then summarize_recordings; fi
-    if [ "$mode" = main ]; then
-        awk -F '\t' '
-            NR > 1 {
-                cell = $1 " / " $2
-                if (!seen[cell]++) order[++cells] = cell
-                if ($12 != "true" || ++rows[cell,$3,$4] != 1 || $3 < 1 || $3 > 22 || $4 !~ /^[BC]$/) failed[cell] = 1
-                side[cell,$3,$4] = $6
-                rss[cell,$3,$4] = $7
-            }
-            END {
-                print "| Workload / Storage | R | L | U | Time decision | Mean peak RSS B MiB | Mean peak RSS C MiB |"
-                print "| --- | ---: | ---: | ---: | --- | ---: | ---: |"
-                if (cells != 13) { print "Incomplete matrix: " cells " of 13 cells"; status = 1 }
-                for (k = 1; k <= cells; k++) {
-                    cell = order[k]
-                    for (i = 1; i <= 22; i++) {
-                        if (rows[cell,i,"B"] != 1 || rows[cell,i,"C"] != 1) failed[cell] = 1
-                    }
-                    if (failed[cell]) {
-                        printf "| %s | — | — | — | Failed or incomplete run | — | — |\n", cell
-                        status = 1
-                        continue
-                    }
-                    sum = 0; squares = 0; bRss = 0; cRss = 0
-                    for (i = 3; i <= 22; i++) {
-                        z[i] = log(side[cell,i,"C"] / side[cell,i,"B"])
-                        sum += z[i]
-                        bRss += rss[cell,i,"B"]
-                        cRss += rss[cell,i,"C"]
-                    }
-                    mean = sum / 20
-                    for (i = 3; i <= 22; i++) squares += (z[i] - mean)^2
-                    margin = 2.093024054408263 * sqrt(squares / 19 / 20)
-                    ratio = exp(mean); lower = exp(mean - margin); upper = exp(mean + margin)
-                    decision = upper <= 1 && ratio <= 1 ? "Passed" : lower > 1 ? "Regression" : "Inconclusive"
-                    if (decision != "Passed") status = 1
-                    printf "| %s | %.9f | %.9f | %.9f | %s | %.1f | %.1f |\n", \
-                        cell, ratio, lower, upper, decision, bRss / 20 / 1048576, cRss / 20 / 1048576
-                }
-                exit status
-            }
-        ' "$output/runs.tsv" > "$output/results.md" || failed=1
+    if [ "$mode" = main ] || [ "$mode" = geology-rss ]; then
+        "$JAVA_HOME/bin/java" -cp "${candidate%/bin/interlis-validator}/lib/*" \
+            tools/verification/ValidatorBenchmarkProbe.java pairs "$output/runs.tsv" "$mode" \
+            > "$output/results.md" || failed=1
     fi
     return "$failed"
 }
@@ -347,11 +372,11 @@ verify_reports() {
 }
 
 summarize_recordings() {
-    printf 'sample\tobjects\tallocation_estimated_bytes\tallocation_estimated_bytes_per_object\tpeak_heap_observed_at_gc_bytes\tcollections\tgc_pause_ns\tgc_cpu_ns\tthrowables_sampled\n' \
+    printf 'sample\tobjects\tallocation_estimated_bytes\tallocation_estimated_bytes_per_object\tpeak_heap_observed_at_gc_bytes\tcollections\tgc_pause_ns\tgc_cpu_ns\tthrowables_sampled\tpeak_committed_at_gc_bytes\tpeak_heap_after_gc_bytes\n' \
         > "$output/profile.tsv"
     "$JAVA_HOME/bin/java" -cp "${candidate%/bin/interlis-validator}/lib/*" \
         tools/verification/ValidatorBenchmarkProbe.java jfr "$output"/*/*/run.jfr >> "$output/profile.tsv"
-    if [ "$mode" = profile ]; then
+    if [ "$mode" = profile ] && [ "$baseline_tree" != "$candidate_tree" ]; then
         awk -F '\t' '
             BEGIN { print "cell\tB_bytes_per_object\tC_bytes_per_object\tB_peak_heap_at_gc_bytes\tC_peak_heap_at_gc_bytes" }
             NR > 1 {
@@ -372,6 +397,7 @@ controls() {
     candidate_tree=$(cd "$2" && pwd)
     output="$root/$3"
     mkdir "$output"
+    verify_inputs
     for version in 23 24; do
         awk '
             /[Tt][Ii][Dd]="item-2"/ { sub(/<sample>2[.]00</, "<sample>1.00<") }
@@ -389,7 +415,9 @@ controls() {
             !second { print }
         ' "$inputs/geometry/$scope.xtf" > "$output/$scope.xtf"
     done
-    for lane in B C; do
+    lanes="B C"
+    if [ "$baseline_tree" = "$candidate_tree" ]; then lanes=B; fi
+    for lane in $lanes; do
         tree=$baseline_tree
         if [ "$lane" = C ]; then tree=$candidate_tree; fi
         cli="$tree/interlis-validator-cli/build/install/interlis-validator/bin/interlis-validator"
@@ -403,7 +431,7 @@ controls() {
         done
     done
     "$JAVA_HOME/bin/java" -cp "$candidate_tree/interlis-validator-cli/build/install/interlis-validator/lib/*" \
-        tools/verification/ValidatorBenchmarkProbe.java controls "$output"
+        tools/verification/ValidatorBenchmarkProbe.java controls "$output" "$lanes"
 }
 
 singlepass() {
@@ -411,14 +439,17 @@ singlepass() {
     candidate_tree=$(cd "$2" && pwd)
     output="$root/$3"
     mkdir "$output"
+    verify_inputs
     printf 'pair\tlane\tcommit\tversion\tnanoseconds\tallocated_bytes\tobjects\tviolations\tlocal_checks\n' \
         > "$output/runs.tsv"
     for version in 23 24; do
         for pair in $(seq "${4:-2}"); do
-            case $((pair % 2)) in
+            if [ "$baseline_tree" = "$candidate_tree" ]; then
+                order=B
+            else case $((pair % 2)) in
                 1) order="B C" ;;
                 0) order="C B" ;;
-            esac
+            esac; fi
             for lane in $order; do
                 tree=$baseline_tree
                 if [ "$lane" = C ]; then tree=$candidate_tree; fi
@@ -431,17 +462,21 @@ singlepass() {
             done
         done
     done
+    awk -F '\t' 'NR > 1 {
+        if ($4 in checks && checks[$4] != $9) exit 1
+        checks[$4] = $9
+    }' "$output/runs.tsv"
 }
 
 case ${1:-} in
     prepare) shift; prepare "$@" ;;
-    main|probe|profile|damaged|damaged-profile) run "$@" ;;
+    main|geology-rss|baseline|probe|profile|damaged|damaged-profile) run "$@" ;;
     controls) shift; controls "$@" ;;
     singlepass) shift; singlepass "$@" ;;
     *)
         printf '%s\n' "Usage: $0 prepare [prepared-real-input-directory]" \
-            "       $0 main|profile|damaged|damaged-profile BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
-            "       $0 probe BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [scalar|geometry]" \
+            "       $0 main|geology-rss|damaged|damaged-profile BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
+            "       $0 baseline|probe|profile BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [scalar|geometry|geology-rss|dataset|cores|reference-scalar|historical|all]" \
             "       $0 controls BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
             "       $0 singlepass BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [PAIRS]" >&2
         exit 2 ;;

@@ -39,11 +39,10 @@ final class DatasetAggregate {
                 return;
             }
             long ordinal = basket ? occurrence.stored().basket() : 0;
-            var entry = scopes.get(ordinal);
-            if (entry.isEmpty()) {
+            var scope = scopes.get(ordinal);
+            if (scope == null) {
                 return;
             }
-            var scope = entry.orElseThrow();
             var counts = scope.counts();
             if (!supported) {
                 counts.undecided++;
@@ -60,7 +59,6 @@ final class DatasetAggregate {
                     default -> counts.undecided++;
                 }
             }
-            scopes.put(ordinal, scope);
         });
         var result = new DatasetScopeCounts.Coverage();
         scopes.forScopes((ordinal, scope) -> {
@@ -74,11 +72,11 @@ final class DatasetAggregate {
 
     List<DatasetRuleCoverage> check(PlausibilityConstraint plausibility) {
         initialize(false);
-        var entry = scopes.get(0);
-        if (entry.isEmpty()) {
+        var population = scopes.get(0);
+        if (population == null) {
             return List.of(empty(false));
         }
-        var population = entry.orElseThrow();
+        scopes.flush();
         var counts = population.counts();
         var condition = context.program(plausibility.condition());
         var evidence = new ArrayList<GeometryEvidence>(1);

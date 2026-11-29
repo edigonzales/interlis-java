@@ -21,6 +21,7 @@ import guru.interlis.validation.ValidationSession.ValuePath;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -33,31 +34,32 @@ final class DatasetRuleContext {
     final ValidationTable temporary;
     private final boolean hasMalformedLinks;
     private final DatasetObjectStore objects;
-    private final ValidationTable metadata;
+    private final DatasetMetadata metadata;
     private final StoredValueCodec codec;
     private final ReferenceResolver resolver;
     private final DatasetOptions options;
     private final boolean closedDelivery;
     private final List<SymbolRef> primaryTopics;
+    private final Set<SymbolRef> deliveredTypes;
     private final CancellationToken cancellation;
     private long remainingWork;
-    private long lastInputOrdinal;
-    private StoredValueCodec.StoredInput lastInput;
 
-    DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec,
+    DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec, DatasetMetadata metadata,
                        DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
-                       boolean completeDelivery, List<SymbolRef> primaryTopics, CancellationToken cancellation) {
+                       boolean completeDelivery, List<SymbolRef> primaryTopics, Set<SymbolRef> deliveredTypes,
+                       CancellationToken cancellation) {
         this.plan = plan;
         this.keys = storage.table(StorageArea.RULE_KEYS);
         this.temporary = storage.table(StorageArea.TEMPORARY);
         this.hasMalformedLinks = plan.hasRelationPaths() && new RelationPaths(temporary).hasMalformedLinks();
-        this.metadata = storage.table(StorageArea.METADATA);
+        this.metadata = metadata;
         this.codec = codec;
         this.objects = objects;
         this.resolver = new ReferenceResolver(plan, identities, objects);
         this.options = options;
         this.closedDelivery = completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET;
         this.primaryTopics = primaryTopics;
+        this.deliveredTypes = deliveredTypes;
         this.cancellation = cancellation;
         this.remainingWork = options.limits().maxConstraintWork();
     }
@@ -119,11 +121,17 @@ final class DatasetRuleContext {
     }
 
     void forCandidates(DatasetRulePlan rule, Consumer<Occurrence> consumer) {
-        forObjects(false, Set.copyOf(rule.candidateTypes()), consumer);
+        forCandidates(Set.copyOf(rule.candidateTypes()), consumer);
     }
 
-    void forUniqueObjects(Consumer<Occurrence> consumer) {
-        forObjects(true, null, consumer);
+    void forCandidates(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
+        if (!Collections.disjoint(types, deliveredTypes)) {
+            forObjects(false, types, consumer);
+        }
+    }
+
+    void forUniqueObjects(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
+        forObjects(true, types, consumer);
     }
 
     private void forObjects(boolean includeProjections, Set<SymbolRef> types, Consumer<Occurrence> consumer) {
@@ -132,7 +140,7 @@ final class DatasetRuleContext {
                 visit();
                 var entry = next.orElseThrow();
                 var stored = types == null ? objects.decodeRetained(entry)
-                        : codec.decodeCandidateObject(entry.value(), types).orElse(null);
+                        : codec.decodeCandidateObject(entry.value(), types, includeProjections).orElse(null);
                 if (stored != null && (includeProjections || !stored.projected())) {
                     consumer.accept(occurrence(DatasetObjectStore.handle(entry), stored));
                 }
@@ -149,20 +157,8 @@ final class DatasetRuleContext {
     }
 
     private Occurrence occurrence(ObjectHandle handle, StoredValueCodec.StoredObject stored) {
-        var basket = metadata.get(DatasetValidationSession.metadataKey((byte) 3, stored.basket()))
-                .map(codec::decodeBasket).orElseThrow();
-        var input = input(stored.input());
-        boolean selected = plan.subjects().selects(input.descriptor().role(), basket.event());
-        return new Occurrence(handle, stored, basket.event(), input, selected);
-    }
-
-    private StoredValueCodec.StoredInput input(long ordinal) {
-        if (lastInput == null || lastInputOrdinal != ordinal) {
-            lastInput = codec.decodeInput(metadata.get(DatasetValidationSession.metadataKey((byte) 2, ordinal))
-                    .orElseThrow());
-            lastInputOrdinal = ordinal;
-        }
-        return lastInput;
+        var basket = metadata.basket(stored.basket());
+        return new Occurrence(handle, stored, basket.event(), basket.input(), basket.selected());
     }
 
     void initializeScopes(DatasetRulePlan rule, boolean basketRule,
@@ -176,14 +172,12 @@ final class DatasetRuleContext {
             }
             return;
         }
-        try (var cursor = metadata.scan(new byte[]{3}, Optional.of(new byte[]{4}))) {
+        try (var cursor = metadata.baskets()) {
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
                 visit();
-                var entry = next.orElseThrow();
-                long ordinal = ByteBuffer.wrap(entry.key()).getLong(1);
-                var basket = codec.decodeBasket(entry.value());
-                var input = input(basket.input());
-                if (input.descriptor().role() != InputRole.PRIMARY) {
+                var basket = metadata.basket(next.orElseThrow());
+                long ordinal = basket.handle().ordinal();
+                if (basket.input().descriptor().role() != InputRole.PRIMARY) {
                     continue;
                 }
                 var active = new ArrayList<>(basket.event().additionalTopics());
@@ -191,7 +185,7 @@ final class DatasetRuleContext {
                 if (!selectsPopulation(rule, active)) {
                     continue;
                 }
-                var completeness = basketClosed(ordinal, basket.event())
+                var completeness = metadata.basketClosed(ordinal)
                         ? DatasetScopeStore.Completeness.CLOSED_BY_TRANSFER : DatasetScopeStore.Completeness.OPEN;
                 consumer.accept(ordinal, completeness);
             }
@@ -204,9 +198,8 @@ final class DatasetRuleContext {
             return new DataLocation(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
                     Optional.of(root), List.of());
         }
-        var basket = metadata.get(DatasetValidationSession.metadataKey((byte) 3, ordinal))
-                .map(codec::decodeBasket).orElseThrow();
-        return new DataLocation(input(basket.input()).header().source(), basket.event().id(),
+        var basket = metadata.basket(ordinal);
+        return new DataLocation(basket.input().header().source(), basket.event().id(),
                 Optional.empty(), Optional.empty(), Optional.of(root), List.of());
     }
 
@@ -235,9 +228,7 @@ final class DatasetRuleContext {
     java.util.OptionalLong countPopulation(long basketOrdinal, guru.interlis.model.ObjectArgumentType type) {
         var roots = type.restrictions().isEmpty()
                 ? type.base().map(plan::ref).stream().toList() : type.restrictions().stream().map(plan::ref).toList();
-        var basket = basketOrdinal == 0 ? Optional.<StoredValueCodec.StoredBasket>empty()
-                : metadata.get(DatasetValidationSession.metadataKey((byte) 3, basketOrdinal)).map(codec::decodeBasket);
-        if (basket.map(entry -> !basketClosed(basketOrdinal, entry.event())).orElse(!closedDelivery)) {
+        if (basketOrdinal == 0 ? !closedDelivery : !metadata.basketClosed(basketOrdinal)) {
             return java.util.OptionalLong.empty();
         }
         var counts = new DatasetScopeCounts();
@@ -265,14 +256,24 @@ final class DatasetRuleContext {
     }
 
     boolean target(SymbolRef root, Occurrence occurrence) {
-        var type = plan.transferPlan().object(occurrence.object().type()).orElseThrow();
+        return target(root, occurrence.object().type());
+    }
+
+    boolean target(SymbolRef root, SymbolRef candidate) {
+        var type = plan.transferPlan().object(candidate).orElseThrow();
         return ModelValueRules.specializes(plan, type, List.of(plan.canonical(root.symbol())));
     }
 
     private boolean topicActive(TransferEvent.StartBasket basket, SymbolRef topic) {
-        var active = new ArrayList<>(basket.additionalTopics());
-        active.addFirst(basket.topic());
-        return active.stream().anyMatch(ref -> topicSpecializes(ref, topic));
+        if (topicSpecializes(basket.topic(), topic)) {
+            return true;
+        }
+        for (var additional : basket.additionalTopics()) {
+            if (topicSpecializes(additional, topic)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean topicSpecializes(SymbolRef actual, SymbolRef ancestor) {
@@ -288,11 +289,6 @@ final class DatasetRuleContext {
 
     boolean declaredComplete(SymbolRef root) {
         return populationClosed(root);
-    }
-
-    private boolean basketClosed(long ordinal, TransferEvent.StartBasket basket) {
-        return basket.consistency() == TransferEvent.Consistency.COMPLETE
-                && temporary.get(DatasetValidationSession.metadataKey((byte) 9, ordinal)).isEmpty();
     }
 
     Optional<ExpressionProgram> program(ExpressionId id) {

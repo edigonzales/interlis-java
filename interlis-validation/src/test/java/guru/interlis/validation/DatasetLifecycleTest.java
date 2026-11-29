@@ -71,8 +71,10 @@ class DatasetLifecycleTest {
                 assertFalse(b.closed);
                 try (var cursor = store.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
                     var codec = new StoredValueCodec(f.plan.snapshotId(), 100_000);
-                    var first = codec.decodeObject(cursor.next().orElseThrow().value());
-                    var second = codec.decodeObject(cursor.next().orElseThrow().value());
+                    var first = codec.decodeRetainedObject(cursor.next().orElseThrow().value());
+                    var second = codec.decodeRetainedObject(cursor.next().orElseThrow().value());
+                    assertTrue(first.projected());
+                    assertTrue(second.projected());
                     assertNotEquals(first.input(), second.input());
                     assertEquals(first.event().object().identity().tid(), second.event().object().identity().tid());
                     assertTrue(cursor.next().isEmpty());
