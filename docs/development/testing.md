@@ -148,6 +148,22 @@ des Einlesens bei identischen logischen Storebytes und Dateigrössen.
 Die Geologie-RSS-Abnahme bleibt offen. Messbericht, Befehle und
 Rohdaten liegen lokal unter `build/validator-benchmark/`.
 
+### P1-Abschlussnotiz
+
+Der Auftraggeber hat P1 am 29. November 2026 für Produktstand
+`683ae6430cda7004080f5c39d791bb89ae504336` mit den dokumentierten
+RSS-Abweichungen abgenommen. Die gemessene Laufzeitverkürzung von 19,30 %
+bei TEXT/MVStore ist als Zielabweichung akzeptiert. Statistisch
+unentscheidbare Zellen behalten ihren ausgewiesenen Status.
+
+| Vergleich | Peak-RSS-Änderung | 95-%-Intervall des Quotienten | Formales Gate |
+| --- | ---: | ---: | --- |
+| Geologie SO / MVStore (A/C) | +5,04 % | 1,0020–1,1011 | Offen |
+| Skalar XTF 2.3 / File-Pool (B/C) | +4,76 % | 1,0082–1,0886 | Offen |
+
+Der vollständige Abschlussbericht, der Diagnosenachtrag und die
+Messartefakte liegen lokal unter `build/validator-benchmark/`.
+
 ## swisstopo-Validator-Konformität
 
 Die Klasse `GebaeudeRegister` darf den Namen ihres Topics tragen.
