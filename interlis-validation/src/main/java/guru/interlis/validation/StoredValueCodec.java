@@ -182,11 +182,10 @@ final class StoredValueCodec {
             }
             if (fields != 0) {
                 out.writeInt(fields);
-                for (var slot : slots) {
-                    var value = values.get(slot);
-                    if (value != null) {
-                        symbol(out, slot);
-                        write(out, value, 1);
+                for (var field : values.entrySet()) {
+                    if (slots.contains(field.getKey())) {
+                        symbol(out, field.getKey());
+                        write(out, field.getValue(), 1);
                     }
                 }
             }

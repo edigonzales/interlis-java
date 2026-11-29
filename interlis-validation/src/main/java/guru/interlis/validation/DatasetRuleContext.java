@@ -21,6 +21,7 @@ import guru.interlis.validation.ValidationSession.ValuePath;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -39,12 +40,14 @@ final class DatasetRuleContext {
     private final DatasetOptions options;
     private final boolean closedDelivery;
     private final List<SymbolRef> primaryTopics;
+    private final Set<SymbolRef> deliveredTypes;
     private final CancellationToken cancellation;
     private long remainingWork;
 
     DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec, DatasetMetadata metadata,
                        DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
-                       boolean completeDelivery, List<SymbolRef> primaryTopics, CancellationToken cancellation) {
+                       boolean completeDelivery, List<SymbolRef> primaryTopics, Set<SymbolRef> deliveredTypes,
+                       CancellationToken cancellation) {
         this.plan = plan;
         this.keys = storage.table(StorageArea.RULE_KEYS);
         this.temporary = storage.table(StorageArea.TEMPORARY);
@@ -56,6 +59,7 @@ final class DatasetRuleContext {
         this.options = options;
         this.closedDelivery = completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET;
         this.primaryTopics = primaryTopics;
+        this.deliveredTypes = deliveredTypes;
         this.cancellation = cancellation;
         this.remainingWork = options.limits().maxConstraintWork();
     }
@@ -117,7 +121,13 @@ final class DatasetRuleContext {
     }
 
     void forCandidates(DatasetRulePlan rule, Consumer<Occurrence> consumer) {
-        forObjects(false, Set.copyOf(rule.candidateTypes()), consumer);
+        forCandidates(Set.copyOf(rule.candidateTypes()), consumer);
+    }
+
+    void forCandidates(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
+        if (!Collections.disjoint(types, deliveredTypes)) {
+            forObjects(false, types, consumer);
+        }
     }
 
     void forUniqueObjects(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
@@ -246,7 +256,11 @@ final class DatasetRuleContext {
     }
 
     boolean target(SymbolRef root, Occurrence occurrence) {
-        var type = plan.transferPlan().object(occurrence.object().type()).orElseThrow();
+        return target(root, occurrence.object().type());
+    }
+
+    boolean target(SymbolRef root, SymbolRef candidate) {
+        var type = plan.transferPlan().object(candidate).orElseThrow();
         return ModelValueRules.specializes(plan, type, List.of(plan.canonical(root.symbol())));
     }
 

@@ -299,8 +299,11 @@ Speicherfehler vor einem Bericht.
 
 Der Datensatzplan behält Objektidentität und Herkunft für spätere
 Referenzprüfungen und Diagnosen. Wenn die geplanten Regeln keinen vollständigen
-Objektinhalt benötigen, speichert die Session nur den Objektkopf und gegebenenfalls
-die direkt gebundenen numerischen Schlüssel für globale `UNIQUE`-Regeln.
+Objektinhalt benötigen, speichert die Session den Objektkopf und die Felder,
+die für die gebundenen Schlüssel und WHERE-Ausdrücke der anwendbaren
+`UNIQUE`-Regeln benötigt werden. Pfade in lokale Strukturen behalten das
+vollständige betreffende Feld. Bei nicht bestimmbaren Abhängigkeiten oder
+weiteren späteren Verbrauchern bleibt der benötigte Objektinhalt erhalten.
 Die lokalen Prüfungen erhalten das vollständige dekodierte Objekt. Das Bytebudget
 pro gespeichertem Datensatz gilt für die tatsächlich abgelegte Darstellung.
 

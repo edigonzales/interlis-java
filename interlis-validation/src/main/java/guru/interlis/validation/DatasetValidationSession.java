@@ -341,7 +341,7 @@ public final class DatasetValidationSession implements AutoCloseable {
             new RelationCardinalities(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
                     .check(hasRequiredAssociations, cancellation);
             var context = new DatasetRuleContext(plan, storage, codec, metadata, objectStore, identities, options,
-                    completeDelivery, List.copyOf(primaryTopics), cancellation);
+                    completeDelivery, List.copyOf(primaryTopics), deliveredObjectTypes, cancellation);
             if (hasDeferredChecks) {
                 context.checkDeferredConstraints(local);
             }
@@ -400,7 +400,8 @@ public final class DatasetValidationSession implements AutoCloseable {
                     }
                 }
                 case ExistenceConstraint existence -> coverage.put(rule.key(),
-                        List.of(new DatasetExistence(context, local, rule, existence, ordinal).check()));
+                        List.of(new DatasetExistence(context, local, rule, existence, ordinal)
+                                .check(selectedObjectTypes, deliveredObjectTypes)));
                 default -> { }
             }
         }

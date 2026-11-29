@@ -148,6 +148,34 @@ class ExistenceTest {
     }
 
     @Test
+    void keepsEmptySourceAndTargetPopulationsDistinct() {
+        var plan = plan(MODEL);
+        var rule = plan.datasetRules().getFirst().key();
+        var kind = DatasetRuleCoverage.ScopeKind.DATASET;
+        var unrelated = "<Unrelated i:tid='unrelated'><code>1.00</code></Unrelated>";
+        var referenceSource = reference("reference", basket("reference", SUBJECT));
+        var withoutSource = validate(plan, DatasetScope.SUPPLIED_DATASET,
+                primary("primary", basket("data", unrelated + "<Target i:tid='target'><code>1.00</code></Target>")),
+                referenceSource);
+        assertEquals(0, withoutSource.detectedViolations());
+        assertEquals(List.of(new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.NOT_APPLICABLE,
+                1, 0, 0, 0, 0)), withoutSource.coverage().datasetRules());
+
+        var subject = primary("primary", basket("data", SUBJECT + unrelated));
+        var closed = validate(plan, DatasetScope.SUPPLIED_DATASET, subject);
+        assertEquals(1, closed.detectedViolations());
+        assertEquals(ValidationCode.EXISTENCE_TARGET_MISSING, closed.examples().getFirst().code());
+        assertEquals("sub", closed.examples().getFirst().data().tid().orElseThrow().value());
+        assertEquals(List.of(new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.VIOLATED,
+                1, 1, 1, 1, 0)), closed.coverage().datasetRules());
+
+        var open = validate(plan, DatasetScope.PARTIAL_DATASET, subject);
+        assertEquals(0, open.detectedViolations());
+        assertEquals(List.of(new DatasetRuleCoverage(rule, kind, DatasetRuleCoverage.Outcome.UNDETERMINED,
+                1, 1, 0, 0, 1)), open.coverage().datasetRules());
+    }
+
+    @Test
     void comparesEffectiveStructureSlotsWithNestedBagMultiplicityAndListOrder() {
         var plan = plan("""
                 STRUCTURE Element = value: TEXT*10; END Element;

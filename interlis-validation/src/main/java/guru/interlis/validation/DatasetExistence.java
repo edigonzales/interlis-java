@@ -13,8 +13,11 @@ import guru.interlis.transfer.TransferValue.InvalidGeometry;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static guru.interlis.validation.DatasetScopeStore.Completeness.CLOSED_DELIVERY;
 import static guru.interlis.validation.DatasetScopeStore.Completeness.OPEN;
@@ -44,22 +47,45 @@ final class DatasetExistence {
         this.alternatives = List.copyOf(targets);
     }
 
-    DatasetRuleCoverage check() {
-        if (source.isPresent() && alternatives.stream().anyMatch(alternative -> alternative.program.isPresent())) {
-            context.forObjects(this::indexTargets);
+    DatasetRuleCoverage check(Set<SymbolRef> selectedTypes, Set<SymbolRef> deliveredTypes) {
+        var sourceTypes = new HashSet<>(rule.candidateTypes());
+        sourceTypes.retainAll(selectedTypes);
+        var bindings = context.plan.bindings();
+        // A target path can invoke a host provider through a derived value.
+        if (source.isPresent()
+                && (!sourceTypes.isEmpty() || !bindings.functions().isEmpty() || bindings.geometry().isPresent())) {
+            indexDeliveredTargets(deliveredTypes);
         }
-        context.forObjects(this::checkSource);
+        if (!sourceTypes.isEmpty()) {
+            context.forCandidates(sourceTypes, this::checkSource);
+        }
         var completeness = context.declaredComplete(rule.key().applicationRoot()) ? CLOSED_DELIVERY : OPEN;
         return counts.coverage(rule.key(), DATASET, completeness);
     }
 
-    private void indexTargets(DatasetRuleContext.Occurrence occurrence) {
-        var semantics = context.semantics(occurrence);
-        for (var alternative : alternatives) {
-            context.visit();
-            if (alternative.program.isEmpty() || !context.target(alternative.root, occurrence)) {
-                continue;
+    private void indexDeliveredTargets(Set<SymbolRef> deliveredTypes) {
+        var supported = alternatives.stream().filter(alternative -> alternative.program.isPresent()).toList();
+        if (supported.isEmpty()) {
+            return;
+        }
+        var targets = new HashMap<SymbolRef, List<Alternative>>();
+        for (var type : deliveredTypes) {
+            context.cancellation().throwIfCancellationRequested();
+            var matches = supported.stream().filter(alternative -> context.target(alternative.root, type)).toList();
+            if (!matches.isEmpty()) {
+                targets.put(type, matches);
             }
+        }
+        if (!targets.isEmpty()) {
+            context.forCandidates(targets.keySet(), occurrence ->
+                    indexTargets(occurrence, targets.get(occurrence.object().type())));
+        }
+    }
+
+    private void indexTargets(DatasetRuleContext.Occurrence occurrence, List<Alternative> targets) {
+        var semantics = context.semantics(occurrence);
+        for (var alternative : targets) {
+            context.visit();
             var program = alternative.program.orElseThrow();
             var key = semantics.existenceKey(context.evaluate(program, occurrence), context.valueType(program, occurrence));
             switch (key) {

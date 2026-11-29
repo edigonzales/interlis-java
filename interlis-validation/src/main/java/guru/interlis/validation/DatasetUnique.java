@@ -32,7 +32,7 @@ final class DatasetUnique {
     private final List<Binding> bindings;
     private final int ordinal;
     private final DatasetScopeStore scopes;
-    private boolean active;
+    private boolean hasReportableDuplicates;
 
     DatasetUnique(DatasetRuleContext context, ValidationSession report, List<DatasetRulePlan> equivalents,
                   int ordinal) {
@@ -81,7 +81,7 @@ final class DatasetUnique {
     }
 
     List<DatasetRuleCoverage> finish() {
-        if (active) {
+        if (hasReportableDuplicates) {
             reportDuplicates();
         }
         var coverage = new DatasetScopeCounts.Coverage();
@@ -104,7 +104,6 @@ final class DatasetUnique {
                 if (deliveredTypes.contains(type) || hasReferencesOrLinks
                         && context.plan.object(type).descriptor().kind() == SymbolKind.ASSOCIATION) {
                     groupsByType.computeIfAbsent(type, ignored -> new ArrayList<>()).add(group);
-                    group.active = true;
                 }
             }
         }
@@ -177,8 +176,7 @@ final class DatasetUnique {
         if (binding == null) {
             return;
         }
-        if (field == -1 && occurrence.stored().projected()
-                && !context.plan.retention().supportsUnique(binding.rule().key(), type)) {
+        if (field == -1 && occurrence.stored().projected() && context.plan.retention().slots(type) == null) {
             throw new ValidationStreamException("Dataset UNIQUE requires a full payload");
         }
         long scopeId = basket ? occurrence.stored().basket() : 0;
@@ -249,6 +247,7 @@ final class DatasetUnique {
         boolean select = group.selected() == 0 && occurrence.selected();
         var updated = new Group(group.size() + 1, group.first(), group.size() == 1 ? handle : group.second(),
                 select ? handle : group.selected(), select ? slotIndex : group.selectedSlot());
+        hasReportableDuplicates |= updated.size() > 1 && updated.selected() != 0;
         context.keys.put(key, updated.bytes());
     }
 

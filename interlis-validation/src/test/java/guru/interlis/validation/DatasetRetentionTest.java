@@ -20,14 +20,12 @@ class DatasetRetentionTest {
         var plan = plan("""
                 CLASS Item = precision: 0.0..20.0; label: MANDATORY TEXT*50; UNIQUE precision; END Item;
                 CLASS Plain = label: MANDATORY TEXT*50; END Plain;
-                CLASS Other = label: MANDATORY TEXT*50; UNIQUE label; END Other;
                 """);
         var reference = reference("reference", basket("refBasket",
                 "<Item i:tid='ref'><precision>01.00</precision><label>reference payload</label></Item>"));
         var primary = primary("primary", basket("dataBasket", """
                 <Item i:tid='item'><precision>1.04</precision><label>primary payload</label></Item>
                 <Plain i:tid='plain'><label>head only</label></Plain>
-                <Other i:tid='other'><label>full</label></Other>
                 """));
         var key = plan.object(type(plan, "Item")).fields().getFirst().slot().symbol();
 
@@ -50,13 +48,10 @@ class DatasetRetentionTest {
                 var plain = cursor.next().orElseThrow().value();
                 assertTrue(codec.decodeObjectHeader(plain).projected());
                 assertTrue(codec.decodeRetainedObject(plain).event().object().data().values().isEmpty());
-                var other = cursor.next().orElseThrow().value();
-                assertFalse(codec.decodeObjectHeader(other).projected());
-                assertFalse(codec.decodeObject(other).event().object().data().values().isEmpty());
                 assertTrue(cursor.next().isEmpty());
             }
             var report = run.finish(TOKEN);
-            assertEquals(3, report.inspectedObjects());
+            assertEquals(2, report.inspectedObjects());
             assertEquals(1, report.detectedViolations());
             var duplicate = report.examples().getFirst();
             assertEquals(ValidationCode.DATASET_UNIQUE_DUPLICATE, duplicate.code());
@@ -65,6 +60,99 @@ class DatasetRetentionTest {
             var unique = report.coverage().datasetRules().getFirst();
             assertEquals(DatasetRuleCoverage.Outcome.VIOLATED, unique.outcome());
             assertEquals(2, unique.evaluations());
+        }
+    }
+
+    @Test
+    void retainsOnlyTheUnionOfUniqueKeyAndWhereFields() {
+        var plan = plan("""
+                STRUCTURE Detail = note: TEXT*50; END Detail;
+                CLASS Item =
+                  code: TEXT*20;
+                  amount: 0.00..20.00;
+                  kind: (road, forest);
+                  enabled: BOOLEAN;
+                  district: TEXT*20;
+                  memo: TEXT*50;
+                  detail: Detail;
+                  UNIQUE TextKey: code;
+                  UNIQUE CompositeKey: amount, kind;
+                  UNIQUE (BASKET) ActiveDistrict: WHERE enabled AND amount > 0: district;
+                END Item;
+                """);
+        var input = primary("primary", basket("data", """
+                <Item i:tid='first'>
+                  <code>one</code><amount>1.00</amount><kind>road</kind><enabled>true</enabled><district>south</district>
+                  <memo>Field inspection details</memo><detail><Detail><note>Boundary marker visible</note></Detail></detail>
+                </Item>
+                <Item i:tid='second'>
+                  <code>one</code><amount>1.00</amount><kind>forest</kind><enabled>false</enabled><district>south</district>
+                </Item>
+                <Item i:tid='third'>
+                  <code>three</code><amount>1.00</amount><kind>road</kind><enabled>true</enabled><district>north</district>
+                </Item>
+                <Item i:tid='fourth'>
+                  <code>four</code><amount>0.00</amount><kind>road</kind><enabled>true</enabled><district>south</district>
+                </Item>
+                """));
+        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
+            ingest(plan, run, input);
+            var codec = new StoredValueCodec(plan.snapshotId(), DatasetLimits.defaults().maxRecordBytes());
+            try (var cursor = storage.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
+                for (var tid : List.of("first", "second", "third", "fourth")) {
+                    var stored = codec.decodeRetainedObject(cursor.next().orElseThrow().value());
+                    var object = stored.event().object();
+                    assertTrue(stored.projected());
+                    assertEquals(tid, object.identity().tid().orElseThrow().value());
+                    assertEquals(List.of("code", "amount", "kind", "enabled", "district"),
+                            object.data().values().keySet().stream()
+                                    .map(slot -> plan.symbol(slot.symbol()).orElseThrow().name().value()).toList());
+                }
+                assertTrue(cursor.next().isEmpty());
+            }
+            var report = run.finish(TOKEN);
+            assertEquals(4, report.inspectedObjects());
+            assertEquals(2, report.detectedViolations());
+            assertEquals(List.of("second", "third"), report.examples().stream()
+                    .map(diagnostic -> diagnostic.relatedData().orElseThrow().tid().orElseThrow().value()).toList());
+            var coverage = report.coverage().datasetRules();
+            assertEquals(List.of(DatasetRuleCoverage.Outcome.VIOLATED, DatasetRuleCoverage.Outcome.VIOLATED,
+                            DatasetRuleCoverage.Outcome.SATISFIED),
+                    coverage.stream().map(DatasetRuleCoverage::outcome).toList());
+            assertEquals(List.of(4L, 4L, 4L), coverage.stream().map(DatasetRuleCoverage::evaluations).toList());
+        }
+    }
+
+    @Test
+    void retainsTheWholeFieldForALocalStructurePath() {
+        var plan = plan("""
+                STRUCTURE Detail = code: TEXT*20; note: TEXT*50; END Detail;
+                CLASS Item = detail: Detail; memo: TEXT*50; UNIQUE detail->code; END Item;
+                """);
+        var input = primary("primary", basket("data", """
+                <Item i:tid='first'>
+                  <detail><Detail><code>same</code><note>Field visit</note></Detail></detail><memo>Local memo</memo>
+                </Item>
+                <Item i:tid='second'><detail><Detail><code>same</code></Detail></detail></Item>
+                """));
+        var detail = plan.object(type(plan, "Item")).fields().getFirst().slot().symbol();
+        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
+            ingest(plan, run, input);
+            var codec = new StoredValueCodec(plan.snapshotId(), DatasetLimits.defaults().maxRecordBytes());
+            try (var cursor = storage.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
+                var stored = codec.decodeRetainedObject(cursor.next().orElseThrow().value());
+                assertTrue(stored.projected());
+                var values = stored.event().object().data().values();
+                assertEquals(Set.of(detail), values.keySet());
+                var structure = assertInstanceOf(TransferValue.Structured.class, values.get(detail));
+                assertEquals(List.of(new TransferValue.Text("same"), new TransferValue.Text("Field visit")),
+                        List.copyOf(structure.values().values()));
+            }
+            var report = run.finish(TOKEN);
+            assertEquals(1, report.detectedViolations());
+            assertEquals(ValidationCode.DATASET_UNIQUE_DUPLICATE, report.examples().getFirst().code());
         }
     }
 
@@ -126,24 +214,42 @@ class DatasetRetentionTest {
     }
 
     @Test
-    void groupsInheritedNumericKeysWithMixedFullAndProjectedPayloads() {
+    void groupsInheritedKeysAndKeepsFieldsNeededByLaterReferencePaths() {
         var plan = plan("""
+                CLASS Target = label: TEXT*20; END Target;
+                STRUCTURE Pointer = target: REFERENCE TO Target; END Pointer;
                 CLASS Base (ABSTRACT) = number: 0..100; UNIQUE number; END Base;
                 CLASS Small EXTENDS Base = END Small;
-                CLASS Full EXTENDS Base = label: TEXT*10; UNIQUE label; END Full;
+                CLASS Full EXTENDS Base =
+                  pointer: Pointer;
+                  UNIQUE pointer->target->label;
+                END Full;
                 """);
         assertNotNull(plan.retention().slots(type(plan, "Small")));
         assertNull(plan.retention().slots(type(plan, "Full")));
+        assertNull(plan.retention().slots(type(plan, "Target")));
+        String small = "<Small i:tid='small'><number>8</number></Small>";
+        String full = """
+                <Full i:tid='full'><number>8</number><pointer><Pointer><target i:ref='a'/></Pointer></pointer></Full>
+                """;
+        String later = """
+                <Full i:tid='later'><number>9</number><pointer><Pointer><target i:ref='b'/></Pointer></pointer></Full>
+                <Target i:tid='a'><label>same</label></Target>
+                <Target i:tid='b'><label>same</label></Target>
+                """;
         for (boolean fullFirst : List.of(false, true)) {
-            String small = "<Small i:tid='small'><number>8</number></Small>";
-            String full = "<Full i:tid='full'><number>8</number><label>full</label></Full>";
+            String initial = fullFirst ? full + small : small + full;
             var report = validate(plan, DatasetScope.SUPPLIED_DATASET,
-                    primary("p", basket("data", fullFirst ? full + small : small + full)));
-            assertEquals(1, report.detectedViolations());
+                    primary("p", basket("data", initial + later)));
+            assertEquals(2, report.detectedViolations());
+            assertEquals(List.of(ValidationCode.DATASET_UNIQUE_DUPLICATE, ValidationCode.DATASET_UNIQUE_DUPLICATE),
+                    report.examples().stream().map(ValidationDiagnostic::code).toList());
             var duplicate = report.examples().getFirst();
-            assertEquals(ValidationCode.DATASET_UNIQUE_DUPLICATE, duplicate.code());
             assertEquals(fullFirst ? "full" : "small", duplicate.data().tid().orElseThrow().value());
             assertEquals(List.of("p", "data", fullFirst ? "small" : "full", "2"), duplicate.arguments());
+            var lateDuplicate = report.examples().getLast();
+            assertEquals("full", lateDuplicate.data().tid().orElseThrow().value());
+            assertEquals(List.of("p", "data", "later", "2"), lateDuplicate.arguments());
         }
     }
 
