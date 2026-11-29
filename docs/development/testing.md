@@ -164,6 +164,16 @@ unentscheidbare Zellen behalten ihren ausgewiesenen Status.
 Der vollständige Abschlussbericht, der Diagnosenachtrag und die
 Messartefakte liegen lokal unter `build/validator-benchmark/`.
 
+### P2-Datensatzspeicher
+
+Die P2-Messbasis fixiert den in PR #45 integrierten Produktstand, die
+Eingaben und die zusätzlichen Strukturproben.
+`prepare-p2` friert den zweiten Eingabebestand mit seinem eigenen Manifest
+ein. Die drei Referenzzellen ergänzen die bisherigen 20 Zellen im Modus
+`p2-main`. `p2-damaged` führt die Gegenprobe auf denselben Backends durch.
+Die Modi `main` und `geology-rss` behalten ihre historischen Schwellen.
+[P2-Messbasis](validator-store-baseline.md)
+
 ## swisstopo-Validator-Konformität
 
 Die Klasse `GebaeudeRegister` darf den Namen ihres Topics tragen.
