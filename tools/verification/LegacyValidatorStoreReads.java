@@ -16,7 +16,7 @@ import java.util.EnumMap;
 import java.util.Optional;
 import java.util.Set;
 
-/** Measures the old combined-row store through its actual reader and codec. */
+/** Measures the combined-row store. Compile only against P2 baseline B (SDK 0.13). */
 public final class LegacyValidatorStoreReads implements ValidatorStoreProbe.StorageObservation {
     private static final byte[] FIRST_KEY = {};
     private static final int[] LEGACY_OPTIONAL_FIELDS = {2, 2, 1, 1, 1};

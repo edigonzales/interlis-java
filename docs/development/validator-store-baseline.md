@@ -68,7 +68,7 @@ tools/benchmark-validator.sh profile "$B" "$B" p20-reference-r3-profile p2-refer
 tools/benchmark-validator.sh p2-damaged "$B" "$B" p20-reference-r3-damaged
 tools/benchmark-validator.sh p2-frequent-24 "$B" "$B" p20-scalar24-damaged
 tools/benchmark-validator.sh p2-main "$B" "$C" p2-comparison
-tools/verification/validator-coverage.sh "$B" "$C" "$VALIDATOR_BENCHMARK_ROOT/p2-coverage" \
+sh tools/verification/validator-coverage.sh "$B" "$C" "$VALIDATOR_BENCHMARK_ROOT/p2-coverage" \
   "$VALIDATOR_BENCHMARK_ROOT/p2-comparison/timing.tsv"
 ```
 
