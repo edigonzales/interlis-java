@@ -120,8 +120,8 @@ final class DatasetRuleContext {
         forObjects(false, Set.copyOf(rule.candidateTypes()), consumer);
     }
 
-    void forUniqueObjects(Consumer<Occurrence> consumer) {
-        forObjects(true, null, consumer);
+    void forUniqueObjects(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
+        forObjects(true, types, consumer);
     }
 
     private void forObjects(boolean includeProjections, Set<SymbolRef> types, Consumer<Occurrence> consumer) {
@@ -130,7 +130,7 @@ final class DatasetRuleContext {
                 visit();
                 var entry = next.orElseThrow();
                 var stored = types == null ? objects.decodeRetained(entry)
-                        : codec.decodeCandidateObject(entry.value(), types).orElse(null);
+                        : codec.decodeCandidateObject(entry.value(), types, includeProjections).orElse(null);
                 if (stored != null && (includeProjections || !stored.projected())) {
                     consumer.accept(occurrence(DatasetObjectStore.handle(entry), stored));
                 }

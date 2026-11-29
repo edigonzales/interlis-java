@@ -364,24 +364,39 @@ public final class DatasetValidationSession implements AutoCloseable {
     }
 
     private List<DatasetRuleCoverage> checkDatasetRules(DatasetRuleContext context) {
-        var uniqueGroups = new LinkedHashMap<SymbolId, List<DatasetRulePlan>>();
+        var uniqueGroups = new LinkedHashMap<SymbolId, UniqueGroup>();
+        int ruleOrdinal = 0;
         for (var rule : plan.datasetRules()) {
             context.visit();
+            int ordinal = ruleOrdinal++;
             if (rule.declaration().definition() instanceof UniquenessConstraint) {
                 var canonical = plan.canonical(rule.key().declaration().symbol());
-                uniqueGroups.computeIfAbsent(canonical, ignored -> new ArrayList<>()).add(rule);
+                uniqueGroups.computeIfAbsent(canonical, ignored -> new UniqueGroup(ordinal, new ArrayList<>()))
+                        .rules().add(rule);
             }
         }
+        var uniqueChecks = new LinkedHashMap<RuleKey, DatasetUnique>();
+        for (var group : uniqueGroups.values()) {
+            uniqueChecks.put(group.rules().getFirst().key(), new DatasetUnique(context, local, group.rules(), group.ordinal()));
+        }
+        // The SDK permits host functions with observable call order, including through derivations.
+        boolean shared = plan.bindings().functions().isEmpty();
+        if (shared && !uniqueChecks.isEmpty()) {
+            DatasetUnique.collect(context, uniqueChecks.values(), deliveredObjectTypes, hasReferencesOrLinks);
+        }
         var coverage = new HashMap<RuleKey, List<DatasetRuleCoverage>>();
-        int ruleOrdinal = 0;
+        ruleOrdinal = 0;
         for (var rule : plan.datasetRules()) {
             context.visit();
             int ordinal = ruleOrdinal++;
             switch (rule.declaration().definition()) {
                 case UniquenessConstraint ignored -> {
-                    var group = uniqueGroups.remove(plan.canonical(rule.key().declaration().symbol()));
-                    if (group != null) {
-                        coverage.put(rule.key(), new DatasetUnique(context, local, group, ordinal).check(deliveredObjectTypes, hasReferencesOrLinks));
+                    var check = uniqueChecks.remove(rule.key());
+                    if (check != null) {
+                        if (!shared) {
+                            DatasetUnique.collect(context, List.of(check), deliveredObjectTypes, hasReferencesOrLinks);
+                        }
+                        coverage.put(rule.key(), check.finish());
                     }
                 }
                 case ExistenceConstraint existence -> coverage.put(rule.key(),
@@ -402,6 +417,8 @@ public final class DatasetValidationSession implements AutoCloseable {
         }
         return plan.datasetRules().stream().flatMap(rule -> coverage.getOrDefault(rule.key(), List.of()).stream()).toList();
     }
+
+    private record UniqueGroup(int ordinal, List<DatasetRulePlan> rules) { }
 
     private void requireTopic(SymbolRef topic) {
         requireSnapshot(topic);

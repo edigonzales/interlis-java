@@ -155,6 +155,74 @@ class DatasetUniqueTest {
     }
 
     @Test
+    void retainsRuleOrderedExamplesWhenSeveralUniqueRulesFindDuplicates() {
+        var plan = plan("""
+                CLASS Catalogue = entry: TEXT*20; END Catalogue;
+                CLASS Item =
+                  code: TEXT*20;
+                  catalogue: TEXT*20;
+                  amount: 0.00..10.00;
+                  active: BOOLEAN;
+                  UNIQUE GlobalCode: code;
+                  EXISTENCE CONSTRAINT catalogue REQUIRED IN Catalogue:entry;
+                  UNIQUE (BASKET) BasketAmount: WHERE active: amount;
+                END Item;
+                CLASS Survey EXTENDS Item = END Survey;
+                """);
+        var support = reference("support", basket("reference", """
+                <Item i:tid='match'><code>match</code></Item>
+                <Catalogue i:tid='known'><entry>known</entry></Catalogue>
+                """));
+        var subject = primary("subject", basket("delivery", """
+                <Item i:tid='early'><catalogue>missing</catalogue><amount>7.0</amount><active>true</active></Item>
+                <Survey i:tid='matched'><code>match</code><catalogue>known</catalogue><amount>7.00</amount><active>true</active></Survey>
+                <Survey i:tid='filtered'><code>solo</code><catalogue>known</catalogue><amount>7.000</amount><active>false</active></Survey>
+                """));
+        var rules = plan.datasetRules().stream().map(DatasetRulePlan::key).toList();
+        var token = CancellationToken.none();
+        for (var scope : DatasetScope.values()) {
+            var options = new DatasetOptions(new ValidationOptions(2, 128, 1_000_000), DatasetLimits.defaults(), scope);
+            ValidationReport report;
+            try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+                 var run = DatasetValidator.session(plan, options, storage);
+                 var referenceReader = reader(plan, support.baskets());
+                 var primaryReader = reader(plan, subject.baskets())) {
+                run.readInput(support.descriptor(), referenceReader, token);
+                run.readInput(subject.descriptor(), primaryReader, token);
+                report = run.finish(token);
+            }
+
+            boolean supplied = scope == DatasetScope.SUPPLIED_DATASET;
+            assertEquals(3, report.inspectedObjects());
+            assertEquals(supplied ? 3 : 2, report.detectedViolations());
+            assertEquals(List.of(ValidationCode.DATASET_UNIQUE_DUPLICATE,
+                            supplied ? ValidationCode.EXISTENCE_TARGET_MISSING : ValidationCode.DATASET_UNIQUE_DUPLICATE),
+                    report.examples().stream().map(ValidationDiagnostic::code).toList());
+            assertEquals(List.of(rules.get(0).declaration(), rules.get(supplied ? 1 : 2).declaration()),
+                    report.examples().stream().map(example -> example.rule().declaration()).toList());
+            assertEquals(List.of("matched", "early"), report.examples().stream()
+                    .map(example -> example.data().tid().orElseThrow().value()).toList());
+            assertEquals(List.of("support", "reference", "match", "2"), report.examples().getFirst().arguments());
+            if (!supplied) {
+                assertEquals(List.of("subject", "delivery", "matched", "2"), report.examples().getLast().arguments());
+            }
+
+            var coverage = report.coverage().datasetRules();
+            var dataset = DatasetRuleCoverage.ScopeKind.DATASET;
+            var basket = DatasetRuleCoverage.ScopeKind.BASKET;
+            var violated = DatasetRuleCoverage.Outcome.VIOLATED;
+            assertEquals(List.of(new DatasetRuleCoverage(rules.get(0), dataset, violated, 1, 4, 4, 1, 0),
+                            supplied ? new DatasetRuleCoverage(rules.get(1), dataset, violated, 1, 3, 3, 1, 0)
+                                    : new DatasetRuleCoverage(rules.get(1), dataset,
+                                            DatasetRuleCoverage.Outcome.UNDETERMINED, 1, 3, 2, 0, 1),
+                            new DatasetRuleCoverage(rules.get(2), basket,
+                                    DatasetRuleCoverage.Outcome.NOT_APPLICABLE, 1, 1, 1, 0, 0),
+                            new DatasetRuleCoverage(rules.get(2), basket, violated, 1, 3, 3, 1, 0)),
+                    coverage);
+        }
+    }
+
+    @Test
     void standardFunctionWhereParticipatesInDuplicateDetection() {
         var plan = plan("""
                 CLASS Item =
