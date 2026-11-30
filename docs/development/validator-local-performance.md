@@ -554,3 +554,279 @@ Die C-Zeitzeilen aus P3.3 referenzieren den Elterncommit plus
 Arbeitsbaumdiff. Der Produktdiff und die Prüfsummen der installierten
 Artefakte liegen in `p33/checked`. Das Nachreview bindet denselben
 Produktdiff an die korrigierte Dokumentation und Testassertion.
+
+## P3.4 – Gesamtabnahme gegen B nach P2
+
+Ausgangsbranch ist `codex/validator-performance-baseline`.
+B ist `d2c625c923effdd04129c801930b99a3399c6d91`. Der gemessene
+Produktstand C auf `codex/validator-performance-singlepass` ist
+`46a5665d50538a3d7e449c4ed5802d158ab69d52`. Beide Installationen
+wurden in separaten sauberen Worktrees ausgeführt.
+
+| Schritt | Lokaler Commit |
+| --- | --- |
+| P3.0 Baseline | `0daffc77` |
+| P3.1 XTF | `e389b5e6` |
+| P3.1 Speicher | `be11d7fb` |
+| P3.1 Kern, tiefe Werte | `c2619512` |
+| P3.2 Rundung | `96bde1cc` |
+| P3.3 Zähler und Diagnosepfade | `46a5665d` |
+
+`./gradlew check packageTest :interlis-validator-cli:installDist`
+bestand am gemessenen Stand mit Java 25.0.5+8. Die JVM-Berichte
+enthalten 2’039 Tests, die Paketberichte sechs Tests. Es gab keine
+Fehler oder übersprungenen Tests. Die Paketprüfung umfasste den
+SDK-Consumer und die Validator-Distribution. Der inkompatible
+Java-SDK-Vertrag ist seit P3.1 auf 0.15 erhöht. Die CLI lehnt
+`--budget` ab und behält `--max-diagnostics`.
+
+Der Apple M5 lief unter macOS 27.0.1 am Netz. Die Hauptmessung nutzte
+`-Xms256m -Xmx2g -XX:+UseG1GC`, denselben lokalen Offline-Modellbestand,
+dieselben Eingabehashes und 16 Diagnosebeispiele im CLI. Die Messung
+erfasste 1’012 Dataset-Prozesse und 88 separate Reader-plus-Local-
+Prozesse. Je Fall blieben die ersten zwei Paare ungewertet. Die übrigen
+20 Paare wechselten B/C und C/B. Es gab keine verworfenen Messwerte.
+Zeit und RSS in den folgenden Tabellen sind Median [Minimum, Maximum]
+der gewerteten Läufe. Die Intervallgrenzen sind vor dem Rundungsschritt
+der Ausgabe ausgewertet worden.
+
+17 der 23 Dataset-Zeitgates und beide Reader-plus-Local-Zeitgates
+bestehen. Die sechs anderen Zeitintervalle umfassen 1. Beim Peak-RSS
+besteht eine Zelle, neun weitere Zellen haben R ≤ 1 und U > 1. Sechs
+haben R > 1 und umfassen 1. Sieben haben L > 1 und belegen eine
+RSS-Regression. **P3 ist mit diesem Ergebnis nicht gesamtabgenommen.**
+
+### Dataset-Zeit und Peak-RSS
+
+| Workload / storage | Baseline time s | Candidate time s | Time R [L, U] | Time decision | Baseline peak RSS MiB | Candidate peak RSS MiB | RSS R [L, U] | RSS decision |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| scalar-23 / memory | 2.26 [2.18, 2.44] | 2.14 [2.06, 2.35] | 0.947903383 [0.931956587, 0.964123046] | Passed | 488.88 [480.34, 514.88] | 488.11 [473.69, 537.55] | 0.998858531 [0.987351073, 1.010500108] | Inconclusive (check retention) |
+| scalar-24 / memory | 2.36 [2.31, 2.65] | 2.20 [2.17, 2.28] | 0.928416631 [0.915858400, 0.941147060] | Passed | 489.38 [475.88, 539.02] | 486.80 [479.22, 560.88] | 0.997052434 [0.974015006, 1.020634744] | Inconclusive (check retention) |
+| geometry / memory | 1.66 [1.59, 1.78] | 1.70 [1.58, 2.18] | 1.034758150 [0.997835803, 1.073046713] | Inconclusive | 480.20 [418.75, 543.55] | 423.22 [383.61, 551.06] | 0.922066047 [0.863368779, 0.984753927] | Passed |
+| scalar-23 / mvstore | 2.54 [2.49, 2.80] | 2.43 [2.38, 2.64] | 0.949009518 [0.937094963, 0.961075558] | Passed | 476.22 [401.02, 515.16] | 474.22 [469.27, 509.41] | 1.023392447 [0.992414291, 1.055337585] | Open |
+| scalar-24 / mvstore | 2.62 [2.56, 2.71] | 2.46 [2.42, 2.55] | 0.940044769 [0.927363095, 0.952899864] | Passed | 483.99 [464.59, 550.36] | 480.02 [458.56, 552.22] | 0.990873712 [0.952957207, 1.030298849] | Inconclusive (check retention) |
+| geometry / mvstore | 1.78 [1.72, 1.86] | 1.76 [1.68, 2.20] | 1.004754137 [0.976991656, 1.033305523] | Inconclusive | 472.45 [400.36, 537.89] | 466.26 [403.44, 505.09] | 0.973142747 [0.927036568, 1.021542019] | Inconclusive (check retention) |
+| scalar-23 / file-pool | 3.15 [3.03, 3.37] | 3.03 [2.93, 3.22] | 0.962280380 [0.950835983, 0.973862524] | Passed | 408.57 [391.05, 414.83] | 404.34 [392.88, 424.94] | 1.002820038 [0.988352624, 1.017499225] | Open |
+| scalar-24 / file-pool | 3.30 [3.16, 3.60] | 3.14 [2.98, 3.57] | 0.957452440 [0.933288845, 0.982241650] | Passed | 401.73 [380.16, 459.83] | 410.06 [377.48, 480.19] | 1.037241277 [1.003149057, 1.072492129] | Regression |
+| geometry / file-pool | 1.90 [1.84, 2.36] | 1.87 [1.82, 2.04] | 0.974813274 [0.950214821, 1.000048514] | Inconclusive | 478.33 [413.39, 503.53] | 462.61 [398.19, 495.95] | 0.955759011 [0.906153358, 1.008080233] | Inconclusive (check retention) |
+| so-buildings / mvstore | 5.75 [5.50, 6.30] | 5.13 [4.87, 5.32] | 0.885176901 [0.868567442, 0.902103981] | Passed | 654.36 [605.63, 683.08] | 670.79 [618.31, 757.23] | 1.037340580 [1.016504049, 1.058604222] | Regression |
+| so-geology / mvstore | 2.86 [2.78, 3.21] | 2.74 [2.68, 2.92] | 0.960816077 [0.942158159, 0.979843485] | Passed | 398.09 [376.36, 458.59] | 407.30 [381.72, 432.19] | 1.014080332 [0.983476152, 1.045636865] | Open |
+| so-buildings / file-pool | 5.57 [5.22, 6.19] | 4.93 [4.66, 5.42] | 0.889696385 [0.865379609, 0.914696450] | Passed | 457.10 [437.86, 479.09] | 460.49 [419.22, 482.19] | 1.004705712 [0.984880201, 1.024930309] | Open |
+| so-geology / file-pool | 2.83 [2.77, 2.95] | 2.81 [2.70, 2.88] | 0.983373522 [0.970549106, 0.996367395] | Passed | 394.91 [382.69, 405.44] | 409.08 [370.14, 484.58] | 1.067510565 [1.025890339, 1.110819319] | Regression |
+| unique-four-23 / memory | 1.20 [1.18, 1.57] | 1.17 [1.12, 1.30] | 0.962026628 [0.935497527, 0.989308048] | Passed | 384.57 [375.16, 392.14] | 402.90 [393.48, 409.09] | 1.044860586 [1.038156841, 1.051607619] | Regression |
+| unique-four-23 / mvstore | 1.37 [1.34, 1.44] | 1.34 [1.29, 1.54] | 0.979073911 [0.962061915, 0.996386728] | Passed | 378.83 [374.03, 384.81] | 381.59 [373.80, 395.13] | 1.011455752 [1.005030388, 1.017922196] | Regression |
+| unique-four-23 / file-pool | 1.69 [1.65, 1.78] | 1.65 [1.60, 1.83] | 0.980389615 [0.960373587, 1.000822815] | Inconclusive | 320.46 [314.14, 359.02] | 320.80 [317.23, 324.77] | 0.994996891 [0.981111874, 1.009078414] | Inconclusive (check retention) |
+| unique-text-23 / memory | 1.06 [1.04, 1.15] | 1.01 [0.99, 1.19] | 0.949868521 [0.929528498, 0.970653626] | Passed | 306.56 [303.09, 308.55] | 313.96 [311.42, 318.25] | 1.026161277 [1.022205489, 1.030132373] | Regression |
+| unique-composite-24 / memory | 1.67 [1.64, 1.81] | 1.52 [1.49, 1.62] | 0.909535570 [0.895295119, 0.924002528] | Passed | 379.48 [374.22, 384.78] | 379.39 [374.59, 386.48] | 1.000687156 [0.996495436, 1.004896508] | Open |
+| unique-text-23 / mvstore | 1.18 [1.17, 1.28] | 1.12 [1.09, 1.18] | 0.941430252 [0.927365653, 0.955708157] | Passed | 308.94 [303.44, 346.91] | 307.19 [303.72, 310.72] | 0.990209319 [0.976766721, 1.003836918] | Inconclusive (check retention) |
+| unique-composite-24 / mvstore | 1.84 [1.81, 1.93] | 1.69 [1.64, 1.88] | 0.933389834 [0.913728998, 0.953473716] | Passed | 378.31 [374.94, 438.95] | 377.79 [371.05, 392.19] | 0.993929691 [0.976871693, 1.011285553] | Inconclusive (check retention) |
+| p2-reference-24 / memory | 1.14 [1.10, 1.23] | 1.14 [1.10, 1.26] | 1.000147702 [0.984620758, 1.015919499] | Inconclusive | 297.75 [291.31, 301.14] | 301.41 [294.66, 306.23] | 1.015951478 [1.008095025, 1.023869160] | Regression |
+| p2-reference-24 / mvstore | 1.29 [1.21, 1.59] | 1.26 [1.21, 1.46] | 0.972642433 [0.951237424, 0.994529103] | Passed | 299.49 [293.05, 305.78] | 297.33 [292.69, 310.02] | 0.998136615 [0.987614803, 1.008770523] | Inconclusive (check retention) |
+| p2-reference-24 / file-pool | 1.33 [1.28, 1.48] | 1.32 [1.25, 1.44] | 0.984223915 [0.959717021, 1.009356605] | Inconclusive | 289.47 [285.00, 297.63] | 292.83 [284.98, 298.81] | 1.007866543 [0.998942376, 1.016870435] | Open |
+
+### Reader plus lokale Validierung
+
+Je Lauf wurden 60’036 Objekte in drei Baskets verarbeitet. B und C
+erreichen je 1’740’108 lokale Regelanwendungen. Der Leser und die
+lokale Prüfung werden nach der Modell- und Planvorbereitung in
+frischen JVMs ohne explizites In-Prozess-Warmup gemessen.
+
+| XTF | Baseline time s | Candidate time s | Time R [L, U] | Time decision |
+| --- | ---: | ---: | ---: | --- |
+| 23 | 0.89 [0.87, 0.94] | 0.76 [0.73, 0.80] | 0.841290482 [0.829010638, 0.853752224] | Passed |
+| 24 | 0.96 [0.94, 1.03] | 0.79 [0.77, 0.83] | 0.818830293 [0.804854344, 0.833048929] | Passed |
+
+### Fachliche und strukturelle Kriterien
+
+| ID | Ergebnis und Nachweis |
+| --- | --- |
+| F1 | Alle 23 vollständigen SDK-Berichte stimmen mit B überein. Beide vollständigen lokalen Berichte sind bytegleich. Verglichen wurden auch Coverage, nicht ausgeführte Regeln, Beispiele, Datenorte und Reihenfolge. |
+| F2 | Die vorhandenen Fehlertransfers werden vollständig gelesen. Ein gezielter Transfer je XTF-Version liefert an drei Stellen fehlerhafte Zahl-, Boolean-, Datum-/Zeit-, Referenz-, Ordnungs- und Geometriewerte. Beide Lanes prüfen sieben Objekte bis zum Ende und melden je 30 Verletzungen, darunter je drei unabhängige Bereichs- und Constraintverletzungen. Der CLI-Exit ist 1 und `completed=true`. |
+| F3 | Ownership erkennt Fehler vor Auswahl und Aufbewahrung. `DatasetMalformedValueTest` prüft REFERENCE- und nicht selektierte Werte und zwei Vorkommen desselben fehlerhaften Werts unter einem unpassenden Container. |
+| F4 | Beide XTF-Versionen melden bei 30’000 Fehlern alle Verstösse mit 16 Beispielen. Die kurzen Fehlertransfers zeigen je nach Maximum drei oder 30 Beispiele. Die drei gespeicherten Beispiele entsprechen exakt dem Anfang der vollständigen Liste. |
+| F5 | `GeometryAndIdentityTest` und die XTF23-LINEATTR-Probe prüfen unveränderte und geänderte Pfade, Halbwerte beider Vorzeichen, verschiedene Skalen, Lexeme, Basket-Bindings und deaktivierte Rundung. |
+| F6 | FFF, AREA, SURFACE, Kreisbögen, Löcher, Multi-Geometrien und beschädigte Teilgeometrien sind geprüft. Die Topologie-, Evidenz- und Fehlerberichte stimmen mit B überein. Bestehende fehlende Voraussetzungen und unentscheidbare analytische Ergebnisse bleiben separat ausgewiesen. |
+| F7 | Ownership, Snapshot, Typ, tatsächlicher Slot, Translationen und eingebettete Rollen werden geprüft. Die abgeleitete LINEATTR-Gegenprobe zeigt zwei nicht ausgeführte Regeln mit leerem Slot und je zwei Kandidaten in gleicher Reihenfolge. |
+| F8 | Header und Payload bleiben getrennt. Retention, ein gemeinsamer UNIQUE-Durchlauf, Referenzen, Listen/Bags, NULL/UNDEFINED, WHERE-/BASKET-Scopes und Hostfunktionen sind in den SDK-Vergleichen, den Store-Spuren und den JVM-Fachtests abgedeckt. |
+| F9 | Die benannten Pipelinequoten sind gelöscht. Laufende Gegenproben umfassen über eine Million Identitäten, 340’000 Werte, 17 MiB Textwerte über mehrere Felder, einen 256-MiB-Payload, einen Key über 8 MiB und 600’001 AREA-Positionsbesuche. Der Nachweis für die frühere Million AREA-Paare bleibt der eingegrenzte Quell-/API- und Skalierungsnachweis aus P3.1. |
+| F10 | Die SDK-Probe über 420 Strukturen mit je einer LIST-Kante erreicht Änderung, Store-Roundtrip und spätere Hostauswertung. Separate Tests prüfen Abbruch beim Lesen und Schreiben tiefer Werte. Die XTF-XML-Tiefengrenze bleibt in der Grenztabelle ausgewiesen. |
+| F11 | Abbruch am langen Wert, beim Storezugriff und im Abschluss, technische Store-Fehler und Cleanup sowie ungültige Tags, überlaufende Längen und unvollständige Records werden durch die JVM-Fälle abgedeckt. Die Prüfung zählt solche Abbrüche getrennt von vollständig gelesenen fachlichen Fehlern. |
+| F12 | Die drei Backends liefern gleiche fachliche Berichte. Getrennte Sessions am selben Plan haben eigene Zähler, Reihenfolgen und Beispiele. SDK-, Paket- und Vertragsprüfungen sind bestanden. |
+| S1 | Im kurzen Dataset-Trace entfallen zwei Budget-Aufrufe und 13 Budget-Wertbesuche. Ownership bleibt bei 2/15, Rundung bei 2/15 und lokale fachliche Besuche bei 12. Im normalen gerundeten lokalen Pfad integriert C die Malformed-Erkennung in die Rundung. Ungerundet besucht der einzige erforderliche Rohwertpass dieselben 13 Feldwerte wie B. |
+| S2 | Unveränderte Knoten einschliesslich Event und Objekt werden wiederverwendet. Tests prüfen Identität und betroffene Pfade. Source-Review prüft den Zeitpunkt der Ersatzcollections. Die direkten Allokationsquoten unverändert sind 0,315, 0,615 und 0,777. |
+| S3 | Pro Session wird jeder beobachtete Slot- bzw. Constraint-Schlüssel einmal gespeichert. Bekannte Regeln verändern einen primitiven Zähler. Zwei verschachtelt genutzte Sessions belegen Reihenfolge und Isolation. |
+| S4 | Die validen wiederholten Regeln liegen bei 3’018 → 2’602 Bytes/op, beschädigt bei 3’399 → 3’063 Bytes/op. Alle direkten Geometriefälle mit wenig oder vielen Änderungen haben L ≤ 1 für Zeit und Allokation. Die Acht-Segment-Zeitintervalle lassen weiterhin beide Richtungen zu. P3.3 ändert den gemessenen Pfad von `NumericRounding.prepare` für die vorbereitete, typisierte Geometrie nicht. |
+| S5 | Die beobachteten Store- und Retention-Pfade bleiben fachlich und strukturell gleich. Die separaten Peak-RSS-Gates bleiben aufgrund der Messresultate teilweise offen oder verletzt. |
+
+### Store und Finish
+
+Im P2-Referenzfall öffnen B und C je zwei Objekt-Header-Scans. Pro Lane
+entfallen 27’600 Header-GETs auf die Zielauflösung ohne Payload-GET im
+Header-Pfad. Die 42’000 Payload-GETs gehören zu den benötigten
+Vorkommens- und retained Zugriffen. Beide Lanes decodieren 26’400
+retained Vorkommen. Im Composite-Fall startet UNIQUE einen gemeinsamen
+Durchlauf, decodiert 50’000 Header und liest 40’000 Payloads. Die 10’000
+ausgeschlossenen Kandidaten lösen hier keinen Payload-GET aus.
+
+| Eingabe / Backend | Einträge nach Ingest → Finish | Logische Bytes nach Ingest → Finish | Physische Peak-Bytes |
+| --- | ---: | ---: | ---: |
+| Referenz / Memory | 26’409 → 26’409 | 6’196’714 → 6’196’714 | 0 |
+| Referenz / MVStore | 26’409 → 26’409 | 6’302’314 → 6’302’314 | 6’684’672 |
+| Referenz / File-Pool | 26’409 → 26’409 | 6’196’714 → 6’196’714 | 5’602’771 |
+| Composite / Memory | 100’006 → 240’013 | 9’079’785 → 23’181’042 | 0 |
+
+Alle Werte in der Tabelle sind in B und C gleich. Der Anstieg bei
+Composite entsteht in beiden Lanes während der Abschlussarbeit.
+Die separaten Methoden- und Store-Berichte unter `p34-store` sind
+bytegleich. Der Speicher- und Grössenvergleich für neu erlaubte Werte
+ist in P3.1 gesondert ausgewiesen.
+
+Die Store-Prüfung der sieben RSS-Regressionszellen zeigt in B und C
+gleiche logische Einträge und Bytes. Der Referenzbestand mit Memory
+ist in `p34-store` belegt. Sechs weitere Zellen liegen unter
+`p34/diagnostics/store-deltas`. In fünf dieser sechs Zellen ist auch
+die physische Grösse gleich. Bei
+SO-Gebäuden mit MVStore bleiben 224’423 Einträge und 14’363’333
+logische Bytes je Lane gleich. Die Dateipeaks der drei einzelnen
+B/C-Replays betragen in Bytes 243’052’544 / 243’085’312,
+243’073’024 / 243’200’000 sowie 243’212’288 / 243’093’504.
+Die Differenz wechselt ihre Richtung. Damit ergibt sich hier keine
+reproduzierbare Zunahme physischer Store-Grössen. Der separate
+RSS-Befund für diese Zelle bleibt bestehen.
+
+### Profile und Ursachenprüfung
+
+Die folgenden separaten JFR-Läufe liefern Allokationssamples und
+beobachtete Heapwerte. Die Werte sind Prozessbeobachtungen. Die
+zeitlich isolierte Direktprobe verwendet zusätzlich exakte
+Thread-Allokationszähler im Messfenster. Die Profile gehören nicht
+zur Hauptzeit- oder RSS-Statistik.
+
+| Profil / Lane | Allokationssamples MiB | Heap used / committed / nach GC MiB | GCs | GC-Pausen ms | GC-CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| unchanged / B | 2946.7 | 239.0 / 390.0 / 7.1 | 17 | 142.9 | 250.0 |
+| dense / B | 6371.2 | 326.2 / 534.0 / 7.4 | 27 | 85.9 | 210.0 |
+| singlepass-23 / B | 947.7 | 154.6 / 258.0 / 13.1 | 8 | 47.6 | 210.0 |
+| singlepass-24 / B | 1102.4 | 155.9 / 356.0 / 15.4 | 8 | 53.9 | 220.0 |
+| unchanged / C | 1881.5 | 283.9 / 472.0 / 7.3 | 12 | 46.9 | 150.0 |
+| dense / C | 4978.0 | 295.4 / 482.0 / 7.6 | 24 | 61.5 | 290.0 |
+| singlepass-23 / C | 883.3 | 154.9 / 310.0 / 13.1 | 7 | 39.7 | 170.0 |
+| singlepass-24 / C | 968.1 | 156.0 / 258.0 / 15.6 | 7 | 43.2 | 160.0 |
+
+Weitere JFR-Aufzeichnungen decken Skalare, mehrere UNIQUE-Fälle und
+alle Referenzbackends ab. Die zwölf gezielten Diagnosereplays unter
+`p34/diagnostics/replay` verwenden zusätzlich Native Memory Tracking und
+GC-Heap-Logging. Die ursprüngliche Diagnosesonde war beim zweiten
+Fall gescheitert, weil sie auf das bereits bereinigte temporäre
+Verzeichnis der Hauptmessung zeigte. Die Diagnose wurde mit frischen
+Verzeichnissen komplett neu ausgeführt. Die Hauptmessung blieb davon
+unberührt.
+
+Bei XTF24 mit File-Pool und bei SO-Gebäuden mit MVStore zeigt die
+instrumentierte Gegenprobe je 62 MiB mehr belegten Heap-Rahmen in C.
+Die Allokationssamples liegen gleichzeitig um 147 bzw. 1’013 MiB
+tiefer. Der Heap nach GC liegt bei den Gebäuden 15,5 MiB tiefer.
+Bei SO-Geologie mit File-Pool, Vierfach-UNIQUE im Memory-Backend
+und Referenz mit Memory kippt die RSS-Richtung unter Instrumentierung.
+Beim Text-UNIQUE-Fall zeigt die Probe 7,9 MiB mehr RSS,
+3,7 MiB mehr Heap nach GC und 10,9 MiB mehr NMT-Compiler-Speicher am
+Prozessende. Letzterer ist kein zeitgleicher Anteil des RSS-Maximums.
+
+Die Daten zeigen Unterschiede bei Heap-Commitment, GC und JVM-internem
+Speicher. Sie isolieren keine gemeinsame Produktursache für die sieben
+RSS-Regressionen. Die Zeitintervalle der drei Geometriezellen,
+des File-Pool-UNIQUE-Falls und beider betroffenen Referenzzellen
+bleiben offen. Die diagnostisch instrumentierten Prozesse ersetzen
+keine Hauptmessung. Es wurde keine Schwelle oder JVM-Einstellung
+der Hauptmessung geändert.
+
+
+### Zusätzliche Fehlerpfadmessung
+
+Einzelwerte der Negativkontrollen gaben Anlass zu einer separaten
+Paarmessung. Sie lief mit zwei ungewerteten und acht gewerteten Paaren
+pro Fall, alternierender Reihenfolge und identischen Diagnosegrenzen.
+Alle 80 Prozesse lieferten vollständige, je Fall gleiche Berichte.
+Während dieser Zusatzmessung waren weitere Prozesse auf dem Rechner
+aktiv. Einzelne Laufzeiten stiegen bis auf 21,64 s. Die Rohdaten
+einschliesslich der Lastbeobachtung bleiben unter `p34/error-pairs`.
+Die Zusatzmessung ist daher in der Zeitbewertung nicht entscheidbar.
+Ihre Intervalle belegen keine Zeit- oder RSS-Regression im Fehlerpfad.
+
+| Fehlerfall | B Zeit s | C Zeit s | Zeit R [L, U] | B RSS MiB | C RSS MiB | RSS R [L, U] |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| scalar-23-mixed | 5.95 [4.73, 9.87] | 5.57 [5.05, 9.26] | 0.966 [0.741, 1.259] | 429.07 [398.84, 492.11] | 438.30 [414.78, 476.67] | 1.004 [0.937, 1.077] |
+| scalar-23-frequent | 5.05 [4.61, 19.14] | 5.93 [4.87, 16.93] | 1.090 [0.934, 1.273] | 481.30 [422.02, 525.34] | 485.16 [456.92, 552.48] | 1.029 [0.964, 1.099] |
+| scalar-24-frequent | 7.65 [5.06, 16.75] | 7.65 [5.09, 21.64] | 1.062 [0.830, 1.360] | 524.77 [453.25, 592.09] | 480.91 [435.16, 555.81] | 0.922 [0.823, 1.032] |
+| reference-memory | 1.39 [1.29, 1.68] | 1.36 [1.23, 2.41] | 1.026 [0.873, 1.206] | 296.64 [290.69, 300.62] | 300.65 [292.09, 307.81] | 1.012 [0.994, 1.031] |
+
+Nach dem Rückgang der Rechnerlast wurde die vollständige Serie
+einmal nach demselben Plan wiederholt. Wieder lieferten alle 80
+Prozesse vollständige und über beide Lanes gleiche Berichte.
+Die Zeiten der drei Skalarfälle haben nun U < 1. Die Referenzzeit
+und alle vier Peak-RSS-Intervalle umfassen weiterhin 1. Die
+Zusatzmessung bewertet ausschliesslich die auffälligen Fehlerfälle.
+Die Rohdaten beider Serien bleiben erhalten.
+
+| Fehlerfall | B Zeit s | C Zeit s | Zeit R [L, U] | B RSS MiB | C RSS MiB | RSS R [L, U] |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| scalar-23-mixed | 2.45 [2.39, 2.55] | 2.31 [2.20, 2.49] | 0.948 [0.913, 0.985] | 484.06 [475.33, 497.33] | 486.02 [477.39, 497.78] | 1.001 [0.987, 1.015] |
+| scalar-23-frequent | 2.41 [2.40, 2.79] | 2.35 [2.29, 2.39] | 0.942 [0.897, 0.990] | 496.07 [486.55, 502.42] | 488.05 [482.78, 497.78] | 0.989 [0.972, 1.007] |
+| scalar-24-frequent | 2.62 [2.50, 2.78] | 2.53 [2.45, 2.60] | 0.957 [0.936, 0.979] | 495.30 [491.69, 503.36] | 491.94 [479.59, 513.12] | 0.992 [0.975, 1.011] |
+| reference-memory | 1.23 [1.18, 1.34] | 1.24 [1.18, 1.40] | 1.017 [0.982, 1.054] | 299.93 [293.50, 302.61] | 301.90 [293.00, 309.44] | 1.009 [0.990, 1.028] |
+
+### Wiederholung und Reviewnachweis
+
+Die Befehle sind mit ihren tatsächlichen Argumenten, Laufzeiten und
+Exits unter `build/validator-benchmark/p34` aufgezeichnet. B und C
+bezeichnen die oben genannten separaten Worktrees. R bezeichnet den
+absoluten Pfad zu `build/validator-benchmark`.
+
+```sh
+./gradlew check packageTest :interlis-validator-cli:installDist
+sh tools/benchmark-validator.sh p3-main "$B" "$C" p34-main
+sh tools/verification/validator-coverage.sh "$B" "$C" "$R/p34-sdk-coverage" "$R/p34-main/timing.tsv"
+sh tools/benchmark-validator.sh damaged "$B" "$C" p34-damaged
+sh tools/benchmark-validator.sh p2-damaged "$B" "$C" p34-p2-damaged
+sh tools/benchmark-validator.sh p2-frequent-24 "$B" "$C" p34-p2-frequent-24
+sh tools/benchmark-validator.sh controls "$B" "$C" p34-controls
+sh tools/benchmark-validator.sh profile "$B" "$C" p34-profile-scalar scalar
+sh tools/benchmark-validator.sh profile "$B" "$C" p34-profile-p2-reference p2-reference
+sh tools/benchmark-validator.sh profile "$B" "$C" p34-profile-dataset dataset
+```
+
+Die eingefrorenen Eingabemanifeste sind `continue-inputs.sha256`,
+`p2-reference-inputs.sha256` und `p2-extra-inputs.sha256`. Die
+Hauptmessung enthält zusätzlich die Installationshashes beider Lanes
+und die Umgebung in `p34-main/environment.txt`. Die Probequellen
+wurden je Lane kompiliert. Die SHA-256-Werte binden den jeweiligen
+SDK-Store-Probequelltext und die beiden Reader-plus-Local-Proben.
+
+| Probe | B SHA-256 | C SHA-256 |
+| --- | --- | --- |
+| SDK Store | `d33bdd6d2a915f5a6a506747d842c036d92876fa6fc575fa6d3b0fc7ee78e44e` | `ae6d6f0925336bcdd32fde7f8da09d8bfc98e794384a2111765fdeca48a1be40` |
+| Reader plus lokale Validierung | `351873c1981d3585d1a3540afe87ee9dd19e25f72bac6751d90b6563ad3b8987` | `29b40664fea36903ed5d0aaa53cc8dac46b08343b9b4b3e91ef24ecee1c5aeac` |
+
+Die unabhängigen Prüfungen verwenden OpenCode 2.3.0 und
+`deepseek/deepseek-flash`. Die jeweilige Ablage enthält den
+Befehlsverlauf, den geprüften Stand und die Reviewantwort. Die
+Nachreviews dokumentieren die bearbeiteten Befunde.
+
+| Prüfung | Ablage unter `build/validator-benchmark` |
+| --- | --- |
+| P3.0 | `p30/review`, `p30/review-followup` |
+| P3.1 XTF | `p31-xtf/review`, `p31-xtf/review-followup` |
+| P3.1 Speicher | `p31-storage/review`, `p31-storage/review-followup` |
+| P3.1 Kern | `p31-core/review`, `p31-core/review-followup` |
+| P3.2 | `p32/review`, `p32/review-followup` |
+| P3.3 | `p33/review`, `p33/review-followup` |
+| P3.4 | `p34/review`, `p34/review-followup` |
+
+Das Abschlussreview hat Zeit- und RSS-Gates aus den Rohdaten
+nachgerechnet und die Berichte byteweise verglichen. Es bestätigt
+die fehlende Gesamtabnahme und sieht in den vorliegenden Profilen
+keinen auf einen Produktpfad eingegrenzten Korrekturbefund. Der
+vollständige Diff von B zur gemessenen C-Revision ist in
+`p34/review/product.diff` mit SHA-256 festgehalten. Die beiden
+Reviewhinweise betrafen die Zuordnung der zusätzlichen Store-Proben
+und die Ablage dieses Produktdiffs.
