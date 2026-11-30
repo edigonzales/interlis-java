@@ -85,6 +85,26 @@ class XtfValidationIntegrationTest {
                 """;
         var primary = new InputDescriptor(new InputId("primary"), InputRole.PRIMARY);
         var defaults = DatasetOptions.defaults();
+        try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted("target")))) {
+            reader.readNext(RUN).orElseThrow();
+            var start = assertInstanceOf(TransferEvent.StartBasket.class, reader.readNext(RUN).orElseThrow());
+            var source = assertInstanceOf(TransferEvent.ObjectEvent.class, reader.readNext(RUN).orElseThrow());
+            var context = ValidationSession.BasketContext.of(start, plan);
+            var rounded = NumericRounding.prepare(source, plan, context, OPTIONS, RUN);
+            var suppliedSurface = assertInstanceOf(TransferGeometry.Surface.class,
+                    source.object().data().values().values().iterator().next());
+            var roundedSurface = assertInstanceOf(TransferGeometry.Surface.class,
+                    rounded.object().data().values().values().iterator().next());
+            var suppliedLine = suppliedSurface.shell().lines().getFirst();
+            var roundedLine = roundedSurface.shell().lines().getFirst();
+            assertSame(suppliedLine.parts().getFirst(), roundedLine.parts().getFirst());
+            var before = suppliedLine.lineAttributes().orElseThrow();
+            var after = roundedLine.lineAttributes().orElseThrow();
+            assertNotSame(before, after);
+            var label = schema.queries().findQualifiedName(QualifiedName.of("Checks", "Data", "Marks", "label")).getFirst();
+            assertSame(before.value(label).orElseThrow(), after.value(label).orElseThrow());
+            assertSame(rounded, NumericRounding.prepare(rounded, plan, context, OPTIONS, RUN));
+        }
 
         for (var target : List.of("target", "missing")) {
             try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted(target)));

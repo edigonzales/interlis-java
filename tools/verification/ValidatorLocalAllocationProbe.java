@@ -129,7 +129,7 @@ class ValidatorLocalAllocationProbe {
                     || (trace instanceof TransferValue.InvalidGeometry) != variant.equals("damaged")) {
                 throw new IllegalStateException("Unexpected rounded value " + trace);
             }
-            checksum = prepared.object().data().hashCode();
+            checksum = prepared.object().data().toString().hashCode();
         } else {
             try (session) {
                 session.accept(new TransferEvent.EndBasket(basketId), RUN);

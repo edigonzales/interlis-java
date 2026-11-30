@@ -388,3 +388,102 @@ vorhandenen AREA-Skalierungsfälle abgedeckt. Die kleinen B/C-
 Kontrolltransfers überschreiten diese Paarzahl nicht.
 Die Messverzeichnisse binden C mit `candidate-revision.txt` an
 den tatsächlich verwendeten Diff und die Artefakthashes.
+
+## P3.2 – Numerische Vorbereitung mit Änderungskopien
+
+Die Rundung gibt unveränderte Transfer- und Geometriewerte einschliesslich
+Ereignis und Objekt unverändert zurück. Eine Ersetzungsliste oder -map
+entsteht beim ersten tatsächlich geänderten Kind. Jeder Pfad ausserhalb
+dieser Änderung behält seine bestehenden Instanzen. Die Fortsetzungen
+für Strukturen und Collections bleiben iterativ. Die Rundungspräzision
+der Achsen wird für die aktuelle Koordinate oder Geometrie aus ihrem
+Feld- und Basketkontext aufgelöst. Die bestehenden Regeln für Lexeme,
+positive und negative Halbwerte, Bogenstützpunkte, Radien und LINEATTR
+bleiben erhalten.
+
+Die gezielte JUnit-Auswahl umfasst 31 Tests zu Geometrie, Identität,
+Funktionsbindung, Fehlerfortsetzung und echter XTF23-/XTF24-Integration.
+Sie enthält die Wiederverwendung jedes Geometrieknotens, unveränderte
+Geschwister nach einer Änderung, beschädigte Komponenten, drei
+unterschiedliche Achsenpräzisionen, verschiedene generische
+Basketbindungen und eine testweise deaktivierte Rundung. Die kurze
+FFF-/AREA-/SURFACE-Kontrolle liefert pro Lane 2’005 Objekte ohne Befund.
+Die negativen Skalar-, AREA- und SURFACE-Kontrollen gleichen die
+vollständigen CLI-Berichte ab. Je vier Reader-plus-Local-Paare liefern
+in XTF 2.3 und 2.4 je 60’036 Objekte und 1’740’108 Regelanwendungen.
+Die zwei Geometriepaare und vier Reader-plus-Local-Paare je Version
+sind Zwischenkontrollen. Die Endabnahme verwendet 20 gewertete Paare.
+
+### Direkte Rundungsprobe
+
+B und C kompilieren denselben Probequelltext getrennt gegen ihre
+Installationen. Die SHA-256-Prüfsumme für beide
+Lanes ist in zwei lane-spezifischen Dateien festgehalten. Geometriestruktur und
+Lexeme werden nach dem Messfenster konsumiert und geprüft. Eine
+erste Abbruchserie verwendete den von Enum-Identitäten abhängigen
+Objekthash. Der stabile Text-Hash behebt diesen Probeeffekt. Er
+wird erst nach dem Zeit- und Allokationsfenster gebildet. Die
+Aufwärm- und Messoperationen konsumieren weiterhin jedes Ergebnis
+über dasselbe volatile Feld. Die beschädigte Variante enthält einen
+kaputten Ordinatenwert neben einer intakten Linie. Die frühen
+Kandidatenserien `checked`, `axis`, `coordinate`, `frames` und `segment`
+bleiben mit ihren Zeitbefunden erhalten. Geänderte Kandidaten
+lösen jeweils einen vollständigen Neustart der direkten Serie
+aus.
+
+Median [Minimum, Maximum] je Lane. Jede Zelle verwendet acht Paare.
+Die Quoten sind das gepaarte geometrische Mittel mit zweiseitigem
+95-%-t-Intervall. Die ungerundeten Einzelwerte, Prüfsummen und
+Artefakthashes liegen in `build/validator-benchmark/p32/segments`.
+
+| Segmente | Eingabe | B ns/op | C ns/op | Zeit R [L, U] | B Bytes/op | C Bytes/op | Bytes R [L, U] |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | Unverändert | 2330 [2177, 3444] | 1100 [1050, 1307] | 0.448 [0.406, 0.494] | 4706 [4694, 4729] | 1483 [1480, 1492] | 0.315 [0.315, 0.316] |
+| 8 | Wenig geändert | 2483 [2309, 3179] | 2773 [2350, 3160] | 1.079 [0.990, 1.177] | 4927 [4880, 4969] | 3758 [3738, 3774] | 0.764 [0.760, 0.767] |
+| 8 | Dicht geändert | 2565 [2224, 2687] | 2472 [2346, 2881] | 1.012 [0.930, 1.101] | 6449 [6430, 6473] | 4927 [4918, 4944] | 0.764 [0.762, 0.766] |
+| 8 | Beschädigt | 4844 [3534, 5801] | 1418 [1404, 1505] | 0.304 [0.270, 0.342] | 6098 [6055, 6127] | 1884 [1871, 1895] | 0.309 [0.307, 0.311] |
+| 64 | Unverändert | 3414 [3120, 3635] | 1581 [1535, 2234] | 0.503 [0.438, 0.579] | 12879 [12871, 12925] | 7929 [7922, 7947] | 0.615 [0.614, 0.616] |
+| 64 | Wenig geändert | 3486 [3144, 3801] | 2905 [2724, 3089] | 0.841 [0.790, 0.896] | 13121 [13108, 13191] | 10960 [10924, 10993] | 0.835 [0.833, 0.837] |
+| 64 | Dicht geändert | 4739 [4535, 5229] | 4214 [4027, 4351] | 0.878 [0.824, 0.936] | 27220 [27176, 27305] | 21623 [21584, 21665] | 0.794 [0.793, 0.795] |
+| 64 | Beschädigt | 4578 [3991, 4845] | 1795 [1624, 2120] | 0.405 [0.364, 0.451] | 14218 [14186, 14252] | 8341 [8282, 8481] | 0.588 [0.585, 0.591] |
+| 512 | Unverändert | 14777 [14294, 15902] | 7902 [7251, 8927] | 0.538 [0.509, 0.569] | 83936 [83928, 83992] | 65208 [65208, 65208] | 0.777 [0.776, 0.777] |
+| 512 | Wenig geändert | 13427 [11368, 16591] | 9367 [8936, 9674] | 0.704 [0.625, 0.793] | 84224 [84176, 84256] | 73472 [73472, 73520] | 0.873 [0.872, 0.873] |
+| 512 | Dicht geändert | 22547 [21923, 24365] | 19763 [19450, 21222] | 0.878 [0.854, 0.903] | 198632 [198616, 198696] | 160648 [160648, 160680] | 0.809 [0.809, 0.809] |
+| 512 | Beschädigt | 15025 [14717, 15716] | 7918 [7650, 8212] | 0.526 [0.508, 0.545] | 85144 [85144, 85144] | 65576 [65576, 65576] | 0.770 [0.770, 0.770] |
+
+Die obere Grenze der Allokationsquote für alle unveränderten Geometrien
+liegt unter 1. Bei wenig und dicht geänderten Geometrien liegt keine
+untere Intervallgrenze für Zeit oder Allokation über 1. Für die
+wiederholten lokalen Regeln mit deaktivierter Rundung zeigt dieser
+Zwischenstand höhere Allokation je Operation. Die Quote gültig beträgt
+1,016 [1,009; 1,024], die Quote beschädigt 1,022 [1,012; 1,031].
+Der Zählerpfad und seine direkte Abnahme gehören zu P3.3.
+
+### Aufruf- und Besuchszählung
+
+Die separate JFR-Methodenspur verarbeitet in beiden Lanes dieselben zwei
+XTF24-Objekte mit verschachtelter LIST. Die nicht instrumentierten
+Zeitmessungen laufen separat.
+
+| Pfad | B Aufrufe und Wertbesuche | C Aufrufe und Wertbesuche |
+| --- | --- | --- |
+| Dataset | Ownership 2/15, Rundung 2/15, Budget 2/13, 12 lokale Regelbesuche | Ownership 2/15, Rundung 2/15, Budget 0/0, 12 lokale Regelbesuche |
+| Lokal, Rundung aktiv | Rundung 2/15, kombinierter Budget-/Malformed-Pass 2/13, 12 lokale Regelbesuche | Rundung und Malformed-Erkennung 2/15, Budget 0/0, 12 lokale Regelbesuche |
+| Lokal, Rundung deaktiviert | Kein Rundungsbesuch, kombinierter Budget-/Malformed-Pass 2/13, 12 lokale Regelbesuche | Kein Rundungsbesuch, notwendiger Malformed-Pass 2/15 einschliesslich beider Wurzeln, 12 lokale Regelbesuche |
+
+Bei ausgeschalteter Rundung bleibt der Rohwertpass für beschädigte
+Nachkommen erforderlich, auch wenn ein fachlicher Walker den Container
+ablehnt. Im Datasetpfad wird die Fehlererkennung weiterhin vor
+Retention und Projektion durch die Ownership-Prüfung abgedeckt.
+`p32/traversal` enthält Fixture, Methodenfilter, Aufrufe und Rohspuren.
+Die vollständigen lokalen Berichte des kurzen Traces sind zwischen
+B und C in beiden Rundungskonfigurationen bytegleich.
+
+Tests, direkte Serien, Kandidatendiffs und die unabhängige OpenCode-
+Prüfung liegen unter `build/validator-benchmark/p32`. Das Review hat
+den Produktstand freigegeben und die Ausweisung der Allokationszunahme
+im Coverage-Zwischenstand, die Lane-Quellhashes und die klare Kennzeichnung
+der CLI-Zwischenkontrollen verlangt. Die gezielte Testauswahl steht in
+`segments/tests.command.txt`. Die CLI-Kontrollen
+liegen in `p32-segments-geometry`, `p32-segments-singlepass` und
+`p32-segments-controls`.
