@@ -112,7 +112,7 @@ class FunctionBindingTest {
         var part = singleField(plan, "Part", new TransferValue.Invalid("abc", "Invalid number", -1, -1));
         var item = singleField(plan, "Item", new TransferValue.Repeated(CollectionKind.BAG, List.of(part)));
         var token = CancellationToken.none();
-        try (var storage = new InMemoryValidationStorage(100, 100_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
              var reader = neutralReader(plan, "data", item)) {
             run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);

@@ -93,7 +93,7 @@ class XtfValidationIntegrationTest {
         var defaults = DatasetOptions.defaults();
         var limited = new DatasetOptions(limits, defaults.limits(), defaults.scope());
         try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted("target")));
-             var storage = new InMemoryValidationStorage(100, 1_000_000);
+             var storage = new InMemoryValidationStorage();
              var session = DatasetValidator.session(plan, limited, storage)) {
             var error = assertThrows(ValidationLimitException.class, () -> session.readInput(
                     new InputDescriptor(new InputId("reference"), InputRole.REFERENCE), reader, RUN));
@@ -102,7 +102,7 @@ class XtfValidationIntegrationTest {
 
         for (var target : List.of("target", "missing")) {
             try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted(target)));
-                 var storage = new InMemoryValidationStorage(100, 1_000_000);
+                 var storage = new InMemoryValidationStorage();
                  var session = DatasetValidator.session(plan, defaults, storage)) {
                 session.readInput(primary, reader, RUN);
                 var report = session.finish(RUN);

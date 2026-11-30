@@ -48,7 +48,7 @@ class EmbeddedRelationTest {
                       <i:datasection><Data i:bid="b1"><Parent i:tid="p1"/>%s</Data></i:datasection>
                     </i:transfer>
                     """.formatted(payload);
-            try (var store = new InMemoryValidationStorage(100, 100_000);
+            try (var store = new InMemoryValidationStorage();
                  var run = DatasetValidator.session(plan, DatasetOptions.defaults(), store);
                  var reader = new Xtf24Reader(transfer, new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
                 var token = CancellationToken.none();

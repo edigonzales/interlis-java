@@ -30,7 +30,6 @@ import static guru.interlis.validator.cli.ValidatorOptions.Budget.*;
 /** Coverage and storage probes run outside the launcher timings, against its installed JARs. */
 public final class ValidatorStoreProbe {
     private static final CancellationToken TOKEN = CancellationToken.none();
-    private static final long MIB = 1024L * 1024;
     private static volatile Object lastResult;
 
     private ValidatorStoreProbe() { }
@@ -147,11 +146,10 @@ public final class ValidatorStoreProbe {
     }
 
     private static ValidationStorage open(ValidatorOptions.Storage backend, Path temp) {
-        var disk = MvStoreOptions.defaults(4_096 * MIB);
         return switch (backend) {
-            case MEMORY -> new InMemoryValidationStorage(1_000_000, 256 * MIB);
-            case MVSTORE -> MvStoreValidationStorage.open(temp, disk);
-            case FILE_POOL -> FilePoolValidationStorage.open(temp, disk);
+            case MEMORY -> new InMemoryValidationStorage();
+            case MVSTORE -> MvStoreValidationStorage.open(temp, MvStoreOptions.defaults());
+            case FILE_POOL -> FilePoolValidationStorage.open(temp);
         };
     }
 

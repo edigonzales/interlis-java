@@ -55,23 +55,21 @@ Der Standardumfang ist `supplied-dataset`. `--partial` prüft einen partiellen
 Bestand. Beispielsweise kann ein fehlendes externes Referenzziel darin
 offenbleiben. Nachweisbare Verletzungen werden in beiden Modi gemeldet.
 
-`--storage memory` ist der Standard und hält bis zu 1 Million Speichereinträge
-und 256 MiB logische Daten im Arbeitsspeicher. `--storage mvstore` und
-`--storage file-pool` verwenden ein privates Laufverzeichnis mit bis zu
-50 Millionen Einträgen und je 4 GiB für logische Daten und Dateigrösse.
-Ein Objekt belegt einen logischen Speichereintrag mit separat lesbarem
-Objektkopf und optionaler Nutzlast. Das Bytebudget erfasst alle gespeicherten
-Schlüssel und Werte. Bei MVStore zählt dazu auch der Schlüssel der separat
-adressierten Nutzlast. Das Recordbudget pro Objekt gilt für die Summe aus
-kodiertem Kopf und kodierter Nutzlast.
+`--storage memory` ist der Standard und hält die Daten im Arbeitsspeicher.
+`--storage mvstore` und `--storage file-pool` verwenden ein privates
+Laufverzeichnis. Ein Objekt belegt einen logischen Speichereintrag mit
+separat lesbarem Objektkopf und optionaler Nutzlast. Die Speicherstatistik
+erfasst alle gespeicherten Schlüssel und Werte. Bei MVStore zählt dazu
+auch der Schlüssel der separat adressierten Nutzlast. Das Recordbudget
+pro Objekt gilt für die Summe aus kodiertem Kopf und kodierter Nutzlast.
 Der File-Pool hält Schlüssel und Dateipositionen im JVM-Heap. Er hängt Werte
-auch beim Überschreiben an die Datei an. Dadurch zählen frühere Werte
-bis zum Schliessen zur Dateigrösse. Alle Speicher unterliegen den Datensatzlimits
-von 1’024 Eingaben, 1 Million Baskets und 10 Millionen Objekten.
+auch beim Überschreiben an die Datei an. Frühere Werte zählen deshalb bis
+zum Schliessen zur Dateigrösse. Die Datensatzlimits betragen weiterhin
+1’024 Eingaben, 1 Million Baskets und 10 Millionen Objekte.
 `--temp-dir DIRECTORY` wählt für die dateibasierten Speicher ein bestehendes
 Wurzelverzeichnis. Standardmässig dient `java.io.tmpdir` als Wurzel.
-Das Laufverzeichnis wird beim Schliessen des Speichers entfernt. Erreichte
-Ressourcenlimits führen zu Exitcode 3.
+Das Laufverzeichnis wird beim Schliessen des Speichers entfernt. Speicher- und
+Ressourcenfehler führen zu Exitcode 3.
 
 `--budget NAME=N` überschreibt ein Ressourcenbudget für den aktuellen Lauf.
 Der Wert ist eine positive Ganzzahl. Die Option lässt sich für verschiedene

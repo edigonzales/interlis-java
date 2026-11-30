@@ -193,7 +193,7 @@ class JoinViewTest {
         var limits = new DatasetLimits(10, 10, 100, 10_000, 1_000, 12, 10_000);
         var options = new DatasetOptions(ValidationOptions.defaults(), limits, DatasetScope.PARTIAL_DATASET);
         var token = guru.interlis.execution.CancellationToken.none();
-        try (var storage = new InMemoryValidationStorage(1_000, 100_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, options, storage);
              var reader = reader(plan, basket("basket", """
                      <Item i:tid='one'><amount>1</amount></Item>

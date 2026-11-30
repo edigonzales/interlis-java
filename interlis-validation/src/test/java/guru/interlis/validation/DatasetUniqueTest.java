@@ -183,7 +183,7 @@ class DatasetUniqueTest {
         for (var scope : DatasetScope.values()) {
             var options = new DatasetOptions(new ValidationOptions(2, 128, 1_000_000), DatasetLimits.defaults(), scope);
             ValidationReport report;
-            try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+            try (var storage = new InMemoryValidationStorage();
                  var run = DatasetValidator.session(plan, options, storage);
                  var referenceReader = reader(plan, support.baskets());
                  var primaryReader = reader(plan, subject.baskets())) {
@@ -280,7 +280,7 @@ class DatasetUniqueTest {
                 defaults.maxRecordBytes(), defaults.maxRelationWork(), 128, defaults.maxKeyBytes());
         var options = new DatasetOptions(ValidationOptions.defaults(), limits, DatasetScope.PARTIAL_DATASET);
         var token = CancellationToken.none();
-        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var session = DatasetValidator.session(plan, options, storage);
              var reader = reader(plan, basket("data", rows.toString()))) {
             session.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
@@ -316,7 +316,7 @@ class DatasetUniqueTest {
         var plan = assertInstanceOf(ValidationPlanningResult.Ready.class,
                 ValidationPlanner.plan(transfer, ValidationProfile.DATASET)).plan();
         var token = CancellationToken.none();
-        try (var store = new InMemoryValidationStorage(100, 100_000);
+        try (var store = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), store);
              var original = translatedReader(plan, "Checks", "Item", "original", "first");
              var translated = translatedReader(plan, "German", "Objekt", "translated", "erst")) {

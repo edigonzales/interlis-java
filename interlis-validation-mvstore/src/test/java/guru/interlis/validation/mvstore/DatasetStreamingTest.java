@@ -56,7 +56,7 @@ class DatasetStreamingTest {
         }
         data.append("</Data>");
         long start = System.nanoTime();
-        try (var storage = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(512L * 1024 * 1024))) {
+        try (var storage = MvStoreValidationStorage.open(root, MvStoreOptions.defaults())) {
             var report = validate(fixture, storage, data.toString());
             assertEquals(rows + 1L, report.inspectedObjects());
             assertTrue(report.examples().isEmpty(), report.examples().toString());
@@ -79,7 +79,7 @@ class DatasetStreamingTest {
     void streamsLateTargetsAndHighFanOutWithBothDuplicateAndDistinctKeys() throws IOException {
         int rows = Integer.getInteger("interlis.validation.streaming.objects", 256);
         assertTrue(rows > FAN_OUT_LIMIT + 1 && rows <= 250_000);
-        var options = new MvStoreOptions(4_000_000, 2L << 30, 2L << 30, 64, 1_024);
+        var options = new MvStoreOptions(64, 1_024);
         var fixture = fixture(MODEL.replace("{0..*} Item", "{0.." + FAN_OUT_LIMIT + "} Item")
                 .replace("  END Data;", """
                           VIEW Selected PROJECTION OF item~Item;
@@ -146,7 +146,7 @@ class DatasetStreamingTest {
             assertEquals(rows + 1L, headerEntries);
             assertEquals(storage.usage().bytes(), logicalBytes);
             long peak = storage.peakDiskBytes();
-            assertTrue(storage.diskBytes() > 0 && peak >= storage.diskBytes() && peak <= options.maxDiskBytes());
+            assertTrue(storage.diskBytes() > 0 && peak >= storage.diskBytes());
             long heap = Runtime.getRuntime().maxMemory();
             if (Boolean.getBoolean("interlis.validation.streaming.require2g")) {
                 assertEquals(2L << 30, heap, "Effective test JVM maximum heap");
@@ -165,7 +165,7 @@ class DatasetStreamingTest {
         for (int i = 0; i < baskets; i++) {
             data.append("<Data i:bid='b").append(i).append("'/>");
         }
-        try (var storage = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(64 * 1024 * 1024))) {
+        try (var storage = MvStoreValidationStorage.open(root, MvStoreOptions.defaults())) {
             var report = validate(fixture, storage, data.toString());
             assertEquals(baskets, report.inspectedBaskets());
             assertEquals(0, report.inspectedObjects());
@@ -186,7 +186,7 @@ class DatasetStreamingTest {
         var defaults = DatasetOptions.defaults();
         var limits = new DatasetLimits(1, 1, 1_000, 100_000, 10);
         var options = new DatasetOptions(defaults.localOptions(), limits, defaults.scope());
-        try (var storage = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(64 * 1024 * 1024));
+        try (var storage = MvStoreValidationStorage.open(root, MvStoreOptions.defaults());
              var run = DatasetValidator.session(fixture.plan(), options, storage);
              var input = generated(fixture, 128)) {
             run.readInput(PRIMARY, input, TOKEN);

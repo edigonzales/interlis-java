@@ -275,7 +275,7 @@ if (projection instanceof ValidationPlanningResult.Rejected rejected) {
 }
 var plan = ((ValidationPlanningResult.Ready) projection).plan();
 var options = DatasetOptions.defaults();
-try (var storage = new InMemoryValidationStorage(1_000_000, 256L * 1024 * 1024);
+try (var storage = new InMemoryValidationStorage();
      var run = DatasetValidator.session(plan, options, storage);
      var reader = new Xtf24Reader(transferPlan, input)) {
     run.readInput(new InputDescriptor(new InputId("survey"), InputRole.PRIMARY),
@@ -286,7 +286,7 @@ try (var storage = new InMemoryValidationStorage(1_000_000, 256L * 1024 * 1024);
 ```
 
 Für einen dateigestützten Lauf wählt der Host
-`MvStoreValidationStorage.open(tempRoot, MvStoreOptions.defaults(maxDiskBytes))`
+`MvStoreValidationStorage.open(tempRoot, MvStoreOptions.defaults())`
 aus dem optionalen Modul `guru.interlis.validation.mvstore`.
 `tempRoot` ist ein vorhandenes Verzeichnis. Das Backend legt darin sein
 privates Arbeitsverzeichnis an und entfernt es beim Schliessen. Reader und
@@ -303,7 +303,7 @@ weiteren späteren Verbrauchern bleibt der benötigte Objektinhalt erhalten.
 Die lokalen Prüfungen erhalten das vollständige dekodierte Objekt. Objektkopf
 und Nutzlast sind getrennt lesbar. Ein Objekt mit leerer Projektion benötigt
 keine Nutzlast. Das Recordbudget gilt für die Summe der kodierten Bytes beider
-Komponenten. Die Objekttabelle und ihr Eintragsbudget zählen pro Objekt einen
+Komponenten. Die Objekttabelle zählt pro Objekt einen
 logischen Eintrag.
 
 Bei neutralen Transferereignissen bleibt `TransferIdentity.source()` eine

@@ -291,3 +291,47 @@ der Rohdaten zum Diff wurde vervollständigt und ein leerer
 war grün und die Disassemblierung von `Xtf23Reader` ohne Debugdaten
 war bytegleich. Befehle, Rohwerte, Review und Nachprüfung stehen in
 `p31-xtf` und den zugehörigen Messverzeichnissen.
+
+### Speicherquoten
+
+Der zweite Teilschritt entfernt Eintrags-, Schlüssel-/Wertbyte- und
+temporäre Dateiquoten aus Memory, MVStore und File-Pool. Die MVStore-
+Dateistatistik zählt weiterhin die höchste Position nach einem
+erfolgreichen Schreiben. Cache und Schreibpuffer bleiben bei 64 MiB und 1’024 KiB.
+Die Usage-Statistik sowie die getrennten Header- und Payload-Zugriffe
+bleiben erhalten. Tests für echte Schreibfehler, Abbruch und Cleanup
+liefen mit der aktualisierten API erfolgreich.
+
+Die sechs SDK-Berichte des Referenzbestands stimmen je Backend zwischen
+B und dem Zwischenstand bytegleich überein. Auch nach `finish` stimmen
+logische und physische Bytes mit B überein.
+
+| Backend | Logische Einträge | Logische Bytes | Dateibytes | Beobachtete Dateispitze |
+| --- | ---: | ---: | ---: | ---: |
+| Memory | 26’409 | 6’196’714 | 0 | 0 |
+| MVStore | 26’409 | 6’302’314 | 6’684’672 | 6’684’672 |
+| File-Pool | 26’409 | 6’196’714 | 5’602’771 | 5’602’771 |
+
+Die direkte Schreibprobe verarbeitet auf C einen Drei-Byte-Header,
+einen Ein-Byte-Schlüssel und einen Payload von 256 MiB als einen
+Eintrag mit 268’435’460 logischen Bytes
+und prüft die zurückgelieferten Werte. B bricht an der früheren
+Memory-Bytequote ab. Das ist eine Funktionsprobe für neu zugelassene
+Daten. Die zwei alternierenden Referenzpaare pro Backend lieferten
+vollständige, fachlich gleiche Berichte. Die vollständigen Zeit- und
+RSS-Gates bleiben offen.
+
+Der Teilschritt ist Teil der bereits für P3.1 erhöhten Java-API 0.15.
+`p31-storage` enthält die gezielten Gradle-Läufe, die SDK-Berichte,
+Probequellhashes und das Review. `p31-storage-reference` enthält die
+gezielten Paare, den Zwischenstand als HEAD plus Diff und die
+Installationsprüfsummen.
+
+Das unabhängige Speicherreview mit OpenCode 2.3.0 und
+`deepseek/deepseek-flash` fand einen Lifecycle-Test, dessen alter
+Quotenabbruch nach der Migration ausblieb. Der Test löst jetzt einen
+I/O-Fehler am Identitätsindex nach erfolgreichem Objektschreiben aus und
+prüft die abgelegte Zeile, den leeren Identitätsindex und den terminalen
+Sitzungszustand. Der anschliessende vollständige Modullauf
+`:interlis-validation:test` bestand mit 245 Tests. Die ursprünglichen
+Läufe umfassten ausserdem 20 MVStore- und 46 Validator-CLI-Tests.

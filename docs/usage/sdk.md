@@ -52,6 +52,14 @@ Quellidentität. `Xtf24Limits` nimmt XML-Tiefe, Skalar- und Namenslänge
 sowie Bytes je Parserfortschritt entgegen. Aufrufer geben keine
 aggregierten Objekt-, Ereignis- oder Identitätsquoten mehr an.
 
+Java-API 0.15 verwendet `new InMemoryValidationStorage()` und
+`FilePoolValidationStorage.open(tempRoot)`. `MvStoreOptions.defaults()`
+setzt den 64-MiB-Cache und den 1’024-KiB-Schreibpuffer. Der explizite
+Optionskonstruktor nimmt nur diese beiden Grössen entgegen.
+Speicherimplementierungen melden weiterhin Nutzung und echte
+Speicherfehler. Logische Mengen und temporäre Dateibytes dienen der
+Statistik.
+
 Die Java-API 0.14 ändert die Speicherschnittstelle für die
 Datensatzvalidierung. Eigene Implementierungen von `ValidationStorage`
 stellen die Objekttabelle über `objects()` bereit. `StorageArea.OBJECTS`
@@ -60,7 +68,7 @@ eine optionale Nutzlast als einen logischen Eintrag. `getHeader` und
 `scanHeaders` liefern Objektköpfe. `getPayload` liest die Nutzlast gezielt.
 Zugriffe und Cursor geben eigene Bytearrays zurück.
 
-`StorageUsage.entries()` zählt einen Objektschlüssel einmal. Das Bytebudget
+`StorageUsage.entries()` zählt einen Objektschlüssel einmal. Die Bytestatistik
 erfasst alle gespeicherten Schlüssel und Werte, einschliesslich der Schlüssel
 und Werte separat abgelegter Nutzlasten. Die Reihenfolge der Objektschlüssel,
 der Cursorvertrag und der exklusive Besitz durch den laufenden Validator
@@ -192,18 +200,14 @@ berücksichtigen formatierte Werte. Bestehende
 Methodensignaturen und Diagnoseschlüssel sind kompatibel. Erschöpfende
 Switches über `ValidationCode` müssen den zusätzlichen Code berücksichtigen.
 
-Das optionale JVM-Artefakt `interlis-validation-mvstore` erweitert API 0.8
-um `MvStoreValidationStorage.open(Path, MvStoreOptions)`. Der Host stellt
-ein vorhandenes Temp-Wurzelverzeichnis und eine Dateiquota bereit. Das Backend
-erzeugt ein privates Laufverzeichnis. Der Host schliesst den Speicher nach
-dem Lauf. Cache und Schreibpuffer sind MVStore-Konfigurationen und keine
-Obergrenze für den gesamten JVM-Heap. Die Dateiquota begrenzt die logische
-Länge der Arbeitsdatei. `diskBytes()` meldet die aktuelle Länge und
-`peakDiskBytes()` die höchste durch einen erfolgreichen Schreibvorgang
-erreichte Länge. Eigene Speicherimplementierungen können bei einem
-Budgetende den öffentlichen `ValidationLimitException(String)`-Konstruktor
-verwenden. Das optionale Modul einschliesslich `peakDiskBytes()` und der zusätzliche
-Konstruktor sind additive Erweiterungen von API 0.8. Der Validator übernimmt einen leeren Store exklusiv und schliesst alle
+Das optionale JVM-Artefakt `interlis-validation-mvstore` liefert
+`MvStoreValidationStorage.open(Path, MvStoreOptions)`. Der Host stellt ein
+vorhandenes Temp-Wurzelverzeichnis bereit und schliesst den Speicher nach dem
+Lauf. Das Backend erzeugt darin ein privates Laufverzeichnis.
+Cache und Schreibpuffer steuern die Speicherbewirtschaftung in MVStore.
+`diskBytes()` meldet die aktuelle Dateilänge und `peakDiskBytes()` die
+höchste durch einen erfolgreichen Schreibvorgang erreichte Dateilänge.
+Der Validator übernimmt einen leeren Store exklusiv und schliesst alle
 Schreibvorgänge vor Ausgabe des Berichts ab.
 [H2 MVStore](https://h2database.github.io/html/mvstore.html)
 

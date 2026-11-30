@@ -58,7 +58,7 @@ class OrderedRelationTest {
         var plan = plan(MODEL);
         var association = plan.transferPlan().object(type(plan, "Links")).orElseThrow();
         var role = association.slots().getLast().symbol();
-        try (var store = new InMemoryValidationStorage(100, 10_000)) {
+        try (var store = new InMemoryValidationStorage()) {
             var ordering = new RelationOrdering(store, plan);
             var key = RelationGroups.tupleKey((byte) 1, plan.storedSymbolId(role), List.of(new ObjectHandle(1)),
                             3 * Long.BYTES + Integer.BYTES)
@@ -226,7 +226,7 @@ class OrderedRelationTest {
         events.add(new TransferEvent.EndTransfer());
         var cursor = events.iterator();
         var token = CancellationToken.none();
-        try (var store = new InMemoryValidationStorage(1_000, 1_000_000);
+        try (var store = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), store);
              var reader = new TransferReader(plan.transferPlan()) {
                  @Override protected Optional<TransferEvent> readEvent(CancellationToken cancellation) {

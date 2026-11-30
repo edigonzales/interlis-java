@@ -108,7 +108,7 @@ class ExistenceTest {
         var token = CancellationToken.none();
         var seven = new TransferValue.NumberValue("7", BigDecimal.valueOf(7));
         var eight = new TransferValue.NumberValue("8", BigDecimal.valueOf(8));
-        try (var storage = new InMemoryValidationStorage(100, 100_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
              var reference = neutralReader(plan, "external", singleField(plan, "Target",
                      new TransferValue.Invalid("abc", "Invalid number", -1, -1)), singleField(plan, "Target", seven));
@@ -403,7 +403,7 @@ class ExistenceTest {
         var options = DatasetOptions.defaults();
         var token = CancellationToken.none();
         for (var label : List.of("first", "second")) {
-        try (var store = new InMemoryValidationStorage(200, 100_000);
+        try (var store = new InMemoryValidationStorage();
                  var run = DatasetValidator.session(plan, options, store);
                  var reference = translatedReader(plan, "Checks", "Catalogue", "ref", label);
                  var source = translatedReader(plan, "German", "Objekt", "source", "erst")) {

@@ -31,8 +31,6 @@ import static guru.interlis.validator.cli.ValidatorOptions.Budget.CONSTRAINT_WOR
 import static guru.interlis.validator.cli.ValidatorOptions.Budget.OBJECT_WORK;
 
 final class ValidatorCommand {
-    private static final long MEMORY_BYTES = 256L * 1024 * 1024;
-    private static final long DISK_BYTES = 4L * 1024 * 1024 * 1024;
 
     private ValidatorCommand() { }
 
@@ -164,11 +162,11 @@ final class ValidatorCommand {
 
     private static ValidationStorage openStorage(ValidatorOptions options, Path cwd) {
         return switch (options.storage()) {
-            case MEMORY -> new InMemoryValidationStorage(1_000_000, MEMORY_BYTES);
+            case MEMORY -> new InMemoryValidationStorage();
             case MVSTORE -> MvStoreValidationStorage.open(options.tempDir().map(cwd::resolve)
-                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))), MvStoreOptions.defaults(DISK_BYTES));
+                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))), MvStoreOptions.defaults());
             case FILE_POOL -> FilePoolValidationStorage.open(options.tempDir().map(cwd::resolve)
-                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))), MvStoreOptions.defaults(DISK_BYTES));
+                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))));
         };
     }
 

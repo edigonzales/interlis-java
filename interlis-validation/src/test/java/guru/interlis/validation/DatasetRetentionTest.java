@@ -28,7 +28,7 @@ class DatasetRetentionTest {
                 """));
         var key = plan.object(type(plan, "Item")).fields().getFirst().slot().symbol();
 
-        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
             ingest(plan, run, reference, primary);
             var objects = objectStore(plan, storage);
@@ -100,7 +100,7 @@ class DatasetRetentionTest {
                   <code>four</code><amount>0.00</amount><kind>road</kind><enabled>true</enabled><district>south</district>
                 </Item>
                 """));
-        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
             ingest(plan, run, input);
             var objects = objectStore(plan, storage);
@@ -143,7 +143,7 @@ class DatasetRetentionTest {
                 <Item i:tid='second'><detail><Detail><code>same</code></Detail></detail></Item>
                 """));
         var detail = plan.object(type(plan, "Item")).fields().getFirst().slot().symbol();
-        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
             ingest(plan, run, input);
             var objects = objectStore(plan, storage);
@@ -169,7 +169,7 @@ class DatasetRetentionTest {
         var invalid = new TransferValue.Invalid("abc", "Invalid number", 3, 12);
         var valid = singleField(plan, "Item", new TransferValue.NumberValue("7", BigDecimal.valueOf(7)));
         var bad = singleField(plan, "Item", invalid);
-        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
              var reader = neutralReader(plan, "data", valid, bad, valid)) {
             run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, TOKEN);
@@ -207,7 +207,7 @@ class DatasetRetentionTest {
         var primary = primary("primary", basket("dataBasket", """
                 <Container i:tid='source'><link><Link><peer i:ref='missing'/></Link></link></Container>
                 """));
-        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
             ingest(plan, run, primary);
             var objects = objectStore(plan, storage);

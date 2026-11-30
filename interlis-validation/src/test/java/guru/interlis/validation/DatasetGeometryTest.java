@@ -39,7 +39,7 @@ class DatasetGeometryTest {
 
         for (var scope : DatasetScope.values()) {
             var options = new DatasetOptions(ValidationOptions.defaults(), limits, scope);
-            try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+            try (var storage = new InMemoryValidationStorage();
                  var session = DatasetValidator.session(plan, options, storage);
                  var reference = reader(plan, basket("ref", "<Parcel i:tid='r'>" + POLYGON + "</Parcel>"));
                  var primary = reader(plan, basket("data", rows.toString()))) {

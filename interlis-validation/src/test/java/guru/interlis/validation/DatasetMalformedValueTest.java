@@ -41,7 +41,7 @@ class DatasetMalformedValueTest {
                 DatasetLimits.defaults(), DatasetScope.SUPPLIED_DATASET);
         var referenceInput = new InputId("catalogue");
         var primaryInput = new InputId("delivery");
-        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var session = DatasetValidator.session(plan, options, storage);
              var reference = reader(plan, referenceInput, List.of(List.of(malformed, large)));
              var primary = reader(plan, primaryInput, List.of(List.of(malformed, large), List.of(one, one)))) {

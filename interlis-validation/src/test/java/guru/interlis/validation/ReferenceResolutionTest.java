@@ -64,7 +64,7 @@ class ReferenceResolutionTest {
         var source = basket("subject", SOURCE.replace("target", oid));
         var target = basket("reference", TARGET.replace("target", oid));
         for (boolean collision : List.of(false, true)) {
-            try (var store = new InMemoryValidationStorage(100, 100_000);
+            try (var store = new InMemoryValidationStorage();
                  var session = DatasetValidator.session(plan, DatasetOptions.defaults(), store);
                  var primary = reader(transfer, source);
                  var reference = reader(transfer, target);
@@ -110,7 +110,7 @@ class ReferenceResolutionTest {
         var input = new InputId("primary");
         var options = new DatasetOptions(ValidationOptions.defaults(), DatasetLimits.defaults(),
                 closed ? DatasetScope.SUPPLIED_DATASET : DatasetScope.PARTIAL_DATASET);
-        try (var store = new InMemoryValidationStorage(100, 100_000);
+        try (var store = new InMemoryValidationStorage();
              var session = DatasetValidator.session(plan, options, store);
              var reader = reader(transfer, data)) {
             session.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, CancellationToken.none());

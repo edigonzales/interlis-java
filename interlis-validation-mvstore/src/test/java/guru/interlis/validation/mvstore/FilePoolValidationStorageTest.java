@@ -3,7 +3,6 @@ package guru.interlis.validation.mvstore;
 import guru.interlis.validation.StorageArea;
 import guru.interlis.validation.StorageUsage;
 import guru.interlis.validation.ValidationCode;
-import guru.interlis.validation.ValidationLimitException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -40,9 +39,8 @@ class FilePoolValidationStorageTest {
                   <Item i:tid="i2"><code>same</code><owner i:ref="absent"/></Item>
                 </Data>
                 """;
-        var options = MvStoreOptions.defaults(64 * 1024 * 1024);
-        try (var mvstore = MvStoreValidationStorage.open(root, options);
-             var pool = FilePoolValidationStorage.open(root, options)) {
+        try (var mvstore = MvStoreValidationStorage.open(root, MvStoreOptions.defaults());
+             var pool = FilePoolValidationStorage.open(root)) {
             var expected = validate(model, mvstore, data);
             var actual = validate(model, pool, data);
             assertEquals(expected, actual);
@@ -54,7 +52,7 @@ class FilePoolValidationStorageTest {
 
     @Test
     void ownsValuesAndPreservesUnsignedRangesDuringOtherTableWrites() {
-        try (var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024))) {
+        try (var pool = FilePoolValidationStorage.open(root)) {
             var table = pool.table(StorageArea.RULE_KEYS);
             byte[] key = {(byte) 0x80};
             byte[] value = {2};
@@ -96,22 +94,20 @@ class FilePoolValidationStorageTest {
     }
 
     @Test
-    void limitsLiveBytesAndAppendLengthBeforeChangingTheIndex() throws IOException {
-        try (var pool = FilePoolValidationStorage.open(root, new MvStoreOptions(2, 4, 4, 1, 1))) {
+    void tracksLogicalAndAppendedBytesIndependentlyAfterReplacement() throws IOException {
+        try (var pool = FilePoolValidationStorage.open(root)) {
             var table = pool.table(StorageArea.RULE_KEYS);
             var key = new byte[]{1};
             table.put(key, new byte[]{2});
             table.put(key, new byte[]{3, 4});
             assertEquals(new StorageUsage(1, 3), pool.usage());
-            assertThrows(ValidationLimitException.class, () -> table.put(key, new byte[4]));
-            assertThrows(ValidationLimitException.class, () -> table.put(key, new byte[2]));
-            assertArrayEquals(new byte[]{3, 4}, table.get(key).orElseThrow());
+            table.put(key, new byte[4]);
+            assertArrayEquals(new byte[4], table.get(key).orElseThrow());
             table.put(new byte[]{2}, new byte[0]);
             assertArrayEquals(new byte[0], table.get(new byte[]{2}).orElseThrow());
-            assertThrows(ValidationLimitException.class, () -> table.put(new byte[]{3}, new byte[0]));
             pool.checkpoint();
-            assertEquals(3, Files.size(poolFile()));
-            assertEquals(new StorageUsage(2, 4), pool.usage());
+            assertEquals(7, Files.size(poolFile()));
+            assertEquals(new StorageUsage(2, 6), pool.usage());
 
             assertArrayEquals(new byte[0], table.putIfAbsent(new byte[]{2}, new byte[]{5}).orElseThrow());
             table.put(key, new byte[0]);
@@ -119,14 +115,14 @@ class FilePoolValidationStorageTest {
             table.put(key, new byte[]{5});
             assertArrayEquals(new byte[]{5}, table.get(key).orElseThrow());
             pool.checkpoint();
-            assertEquals(4, Files.size(poolFile()));
+            assertEquals(8, Files.size(poolFile()));
             assertEquals(new StorageUsage(2, 3), pool.usage());
         }
     }
 
     @Test
     void distinguishesAnEmptyPayloadFromAnAbsentPayload() throws IOException {
-        try (var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024))) {
+        try (var pool = FilePoolValidationStorage.open(root)) {
             var objects = pool.objects();
             var missing = new byte[]{1};
             var empty = new byte[]{2};
@@ -145,7 +141,7 @@ class FilePoolValidationStorageTest {
     @Test
     void releasesCursorsAndKeepsFilesInTheHostDirectory() throws IOException {
         var neighbor = Files.writeString(root.resolve("neighbor.txt"), "retained");
-        var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024));
+        var pool = FilePoolValidationStorage.open(root);
         try (pool; var cursor = pool.objects().scanHeaders(new byte[0], Optional.empty())) {
             pool.close();
             assertThrows(IllegalStateException.class, cursor::next);
@@ -159,7 +155,7 @@ class FilePoolValidationStorageTest {
     @Test
     void rejectsAReplacedPathAndPreservesItsTarget() throws IOException {
         assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
-        var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024));
+        var pool = FilePoolValidationStorage.open(root);
         try (pool) {
             var file = poolFile();
             var original = Files.move(file, root.resolve("original.pool"));
@@ -175,7 +171,7 @@ class FilePoolValidationStorageTest {
 
     @Test
     void readsHeadersIndependentlyAndStopsAfterAnIncompletePayloadRead() throws IOException {
-        try (var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024))) {
+        try (var pool = FilePoolValidationStorage.open(root)) {
             var objects = pool.objects();
             var key = new byte[]{1};
             assertTrue(objects.putIfAbsent(key, new byte[]{2}, Optional.of(new byte[]{3, 4})));

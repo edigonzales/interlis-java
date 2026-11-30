@@ -213,7 +213,7 @@ class XtfDatasetIntegrationTest {
     private record Fixture(String version, TransferPlan transfer, ValidationPlan plan) {
         ValidationReport validate(String... samples) throws IOException {
             var token = CancellationToken.none();
-            try (var storage = new InMemoryValidationStorage(10_000, 2_000_000);
+            try (var storage = new InMemoryValidationStorage();
                  var session = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
                 for (var sample : samples) {
                     var source = new ByteArrayInputStream(bytes(version, sample + ".xtf"));

@@ -16,6 +16,8 @@ import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferValue;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +41,7 @@ class DatasetLifecycleTest {
     @Test
     void acceptsEachStoreOnlyOnceEvenForAnEmptyDelivery() {
         var fixture = new Fixture();
-        try (var store = new InMemoryValidationStorage(100, 100_000)) {
+        try (var store = new InMemoryValidationStorage()) {
             try (var run = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(), store);
                  var reader = fixture.reader(false, false, null)) {
                 assertThrows(IllegalArgumentException.class,
@@ -56,7 +58,7 @@ class DatasetLifecycleTest {
     void preservesSeparateInputsAndValidatesOnlyPrimarySubjects() {
         var f = new Fixture();
         for (boolean referenceFirst : List.of(true, false)) {
-            try (var store = new InMemoryValidationStorage(100, 100_000);
+            try (var store = new InMemoryValidationStorage();
                  var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
                  var a = f.reader(true, false, null);
                  var b = f.reader(true, true, null)) {
@@ -108,7 +110,7 @@ class DatasetLifecycleTest {
                 Optional.of(new TransferId("other-source", IdOrigin.SOURCE)), Optional.empty(), Optional.of(lastSource));
         var second = new TransferIdentity(secondBasket, Optional.of(new BasketId("original", IdOrigin.SOURCE)),
                 Optional.of(repeatedTid), Optional.empty(), Optional.empty());
-        try (var storage = new InMemoryValidationStorage(100, 100_000);
+        try (var storage = new InMemoryValidationStorage();
              var session = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(), storage);
              var firstInput = fixture.reader(Optional.of(transferSource), firstBasket, "a", absent, inherited, overridden);
              var secondInput = fixture.reader(Optional.empty(), secondBasket, "b", second)) {
@@ -138,14 +140,15 @@ class DatasetLifecycleTest {
     }
 
     @Test
-    void failsTheSessionIfTheIdentityIndexWriteExhaustsTheStoreAfterTheObjectWrite() {
+    void failsTheSessionIfTheIdentityIndexWriteFailsAfterTheObjectWrite() {
         var fixture = new Fixture();
-        // The session marker, input, basket, and complete projected object fill the store.
-        try (var store = new InMemoryValidationStorage(4, 100_000);
-             var session = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(), store);
+        var failure = new UncheckedIOException(new IOException("Identity index write failed"));
+        try (var store = new InMemoryValidationStorage();
+             var session = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(),
+                     failIdentityWrites(store, failure));
              var reader = fixture.reader(true, false, null)) {
-            assertThrows(ValidationLimitException.class,
-                    () -> session.readInput(input("primary", InputRole.PRIMARY), reader, RUN));
+            assertSame(failure, assertThrows(UncheckedIOException.class,
+                    () -> session.readInput(input("primary", InputRole.PRIMARY), reader, RUN)));
             assertEquals(4, store.usage().entries());
             try (var headers = store.objects().scanHeaders(new byte[0], Optional.empty());
                  var identities = store.table(StorageArea.IDENTITIES).scan(new byte[0], Optional.empty())) {
@@ -159,17 +162,52 @@ class DatasetLifecycleTest {
         }
     }
 
+    private static ValidationStorage failIdentityWrites(ValidationStorage storage, UncheckedIOException failure) {
+        var identities = storage.table(StorageArea.IDENTITIES);
+        var failing = new ValidationTable() {
+            @Override public Optional<byte[]> get(byte[] key) {
+                return identities.get(key);
+            }
+            @Override public Optional<byte[]> putIfAbsent(byte[] key, byte[] value) {
+                throw failure;
+            }
+            @Override public void put(byte[] key, byte[] value) {
+                throw failure;
+            }
+            @Override public EntryCursor scan(byte[] lower, Optional<byte[]> upper) {
+                return identities.scan(lower, upper);
+            }
+        };
+        return new ValidationStorage() {
+            @Override public ValidationTable table(StorageArea area) {
+                return area == StorageArea.IDENTITIES ? failing : storage.table(area);
+            }
+            @Override public ValidationObjectTable objects() {
+                return storage.objects();
+            }
+            @Override public void checkpoint() {
+                storage.checkpoint();
+            }
+            @Override public StorageUsage usage() {
+                return storage.usage();
+            }
+            @Override public void close() {
+                storage.close();
+            }
+        };
+    }
+
     @Test
     void acceptsEmptyPrimaryButRejectsFailureBeforeSecondInputEof() {
         var f = new Fixture();
-        try (var store = new InMemoryValidationStorage(100, 100_000);
+        try (var store = new InMemoryValidationStorage();
              var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
              var empty = f.reader(false, false, null)) {
             run.readInput(input("empty", InputRole.PRIMARY), empty, RUN);
             assertEquals(0, run.finish(RUN).inspectedObjects());
         }
         var failure = new IllegalStateException("source failed after EndTransfer");
-        try (var store = new InMemoryValidationStorage(100, 100_000);
+        try (var store = new InMemoryValidationStorage();
              var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
              var first = f.reader(true, false, null);
              var second = f.reader(false, false, failure)) {
@@ -187,7 +225,7 @@ class DatasetLifecycleTest {
     void rejectsNeutralIncrementalObjectOperationsBeforeStorage() {
         var fixture = new Fixture();
         for (var operation : TransferEvent.Operation.values()) {
-            try (var store = new InMemoryValidationStorage(100, 100_000);
+            try (var store = new InMemoryValidationStorage();
                  var session = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(), store);
                  var reader = fixture.reader(true, false, null, Optional.of(operation))) {
                 var failure = assertThrows(ValidationStreamException.class,
@@ -208,14 +246,14 @@ class DatasetLifecycleTest {
     void rejectsForeignEmptyHeadersAndCancellationAtSeal() {
         var f = new Fixture();
         var foreign = new Fixture(MODEL);
-        try (var store = new InMemoryValidationStorage(100, 100_000);
+        try (var store = new InMemoryValidationStorage();
              var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
              var empty = foreign.reader(false, false, null)) {
             assertThrows(ValidationStreamException.class,
                     () -> run.readInput(input("foreign", InputRole.PRIMARY), empty, RUN));
             assertThrows(ValidationStreamException.class, () -> run.finish(RUN));
         }
-        try (var store = new InMemoryValidationStorage(100, 100_000);
+        try (var store = new InMemoryValidationStorage();
              var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
              var empty = f.reader(false, false, null)) {
             run.readInput(input("empty", InputRole.PRIMARY), empty, RUN);

@@ -43,8 +43,8 @@ class RuntimeStorageParityTest {
                   <Target i:tid='late'><amount>3</amount></Target>
                 </Data>
                 """;
-        try (var memory = new InMemoryValidationStorage(10_000, 10_000_000);
-             var disk = MvStoreValidationStorage.open(directory, MvStoreOptions.defaults(64 * 1024 * 1024))) {
+        try (var memory = new InMemoryValidationStorage();
+             var disk = MvStoreValidationStorage.open(directory, MvStoreOptions.defaults())) {
             var expected = validate(model, memory, data);
             var actual = validate(model, disk, data);
             assertEquals(expected, actual);

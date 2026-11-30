@@ -158,7 +158,7 @@ class RelationCardinalityTest {
                 """.formatted(consistency, data);
         var defaults = DatasetOptions.defaults();
         var options = new DatasetOptions(defaults.localOptions(), limits, defaults.scope());
-        try (var store = new InMemoryValidationStorage(10_000, 4_000_000);
+        try (var store = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, options, store);
              var reader = new Xtf24Reader(transfer, new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             var token = CancellationToken.none();
