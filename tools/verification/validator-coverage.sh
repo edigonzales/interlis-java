@@ -10,7 +10,6 @@ baseline=$(cd "$1" && pwd)
 candidate=$(cd "$2" && pwd)
 output=$3
 shift 3
-probe=$(dirname "$0")/ValidatorStoreProbe.java
 launcher=interlis-validator-cli/build/install/interlis-validator
 java_home=${JAVA_HOME:?Set JAVA_HOME to Java 25}
 export LC_ALL=C TZ=UTC
@@ -36,9 +35,11 @@ awk -F '\t' '
 ' "$@" > "$output/cases.tsv"
 
 compile() {
+    probe="$2/tools/verification/ValidatorStoreProbe.java"
     mkdir "$output/$1-classes"
     "$java_home/bin/javac" -cp "$2/$launcher/lib/*" -d "$output/$1-classes" "$probe"
     git -C "$2" rev-parse HEAD > "$output/$1-commit.txt"
+    shasum -a 256 "$probe" > "$output/$1-probe.sha256"
 }
 
 replay() {

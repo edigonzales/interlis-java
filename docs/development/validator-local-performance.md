@@ -1,0 +1,245 @@
+# Lokale Validator-Performance
+
+## P3.0 – Vergleichsbasis
+
+B ist `d2c625c923effdd04129c801930b99a3399c6d91` auf
+`codex/validator-performance-baseline`. Der lokale Ref und der am
+30. November 2026 frisch abgefragte Remote-Ref stimmten überein. Der zweite
+Merge-Elterncommit ist der abgenommene P2-Produktstand
+`5a440a02b00facb0fb200957e9767a190c931809`. Beide Commits haben den Git-Baum
+`58e05120a0ba1bd95e114b0c3691e40ea5c47c43`. P3 arbeitet auf
+`codex/validator-performance-singlepass` mit B in einem separaten,
+detached Worktree. Index und Arbeitsbaum waren vor dem Branchwechsel sauber.
+Die P2-RSS-Ausnahmen gelten für die gemessene P2-Revision.
+[P2-Merge](https://github.com/edigonzales/interlis-java/commit/d2c625c923effdd04129c801930b99a3399c6d91)
+
+Der Gradle-Wrapper baut die Installation mit Temurin 25.0.5+8-LTS auf
+Apple M5, macOS 27.0.1 und Netzstrom. Die Eingabepfade sind unter
+`build/validator-benchmark/` verankert. Die vorhandenen Dateien und
+Modelle bleiben in beiden Lanes am selben absoluten Pfad.
+
+| SHA-256-Manifest | SHA-256 |
+| --- | --- |
+| `continue-inputs.sha256` | `d18a634093cec7b0df5995f868205b34cc5c9adf6c0842a02556b2268f45716f` |
+| `p2-reference-inputs.sha256` | `7f22f5dda6a89669c151aca64cdb784603021d8c24ab3b263f94a32ac8c18bca` |
+| `p2-extra-inputs.sha256` | `9b45daaa727389ddcbffaf51b0d6a7ec810fcb5d1ab8bd9c35d0dbd3bae94caa` |
+
+## Inventur am Stand B
+
+Die folgenden Mengenprüfungen gehören zum P3-Abbau. Cancellation und
+die Prüfungen der fachlichen und technischen Konsistenz bleiben Teil
+derselben Ausführungspfade.
+
+| Bereich | Mechanismen am Stand B |
+| --- | --- |
+| Lokale Verarbeitung | `ValidationOptions.maxNestedDepth/maxValuesPerObject`, der Budgetanteil von `ValidationSession.checkValueBudget`, `ObjectBudget`, `NumericRounding.visit` und die Tiefenprüfung. Visit-/Consume-Verkabelung reicht bis zu Skalaren, Geometrie, Ableitung und Ausdrücken. |
+| Dataset-Aufnahme | `DatasetOptions.limits` und `DatasetLimits`, Mengenprüfungen für Inputs in `DatasetValidationSession.readInput`, Baskets und Objekte in `accept`, Wertbesuche und Tiefe im Strukturpass `checkHandles`. `ValidationSession.checkValueBudget` besucht dieselben Container im Dataset-Pfad nach der Vorbereitung nochmals für die Budgetprüfung. |
+| Records und Schlüssel | `StoredValueCodec` begrenzt Header plus Payload sowie Lese- und Schreibtiefe, `ValueSemantics` begrenzt kanonische Keybytes, Zwischenbytes und Tiefe. Die tiefenabhängige Projektionsentscheidung im Dataset berücksichtigt bisher die Codec-Grenze. Tiefenabhängige rekursive Codec- und Schlüsselpfade brauchen iterative Ausführung. Längenfelder, Tags und P2-Header/Payload-Format bleiben erhalten. |
+| Dataset-Abschluss | `DatasetRuleContext.remainingWork` und `RelationCardinalities.remainingWork` begrenzen Constraint- und Relationsarbeit. Die Aufrufer reichen die Arbeitszählung durch Referenzen, Views, Schlüssel, Ableitungen, Hostfunktionen und Geometrie. |
+| Storage | `InMemoryValidationStorage`, `MvStoreOptions`, `MvStoreValidationStorage` und `FilePoolValidationStorage` prüfen logische Einträge und Bytes. Dateigestützte Stores prüfen zusätzlich Datei- oder Schreibgrösse, MVStore mit `QuotaFileStore` und beim Checkpoint. Usage-Statistik, I/O-Fehler und Ownership bleiben. MVStore bewirtschaftet Cache und Schreibpuffer weiter mit 64 MiB und 1’024 KiB. |
+| AREA | `JtsGeometryEngine.withAreaComponentLimit` und `CurveCoverage` begrenzen Komponenten je Vorbereitungspass und Flächenpaar-Kandidaten mit `MAX_FACE_PAIRS`. |
+| XTF | `Xtf23ReadLimits` und `Xtf23Input` zählen Ereignisse und aggregierte Objekteinheiten. `Xtf24Input` und `Xtf24Output` zählen XML-Ereignisse und UTF-16-Einheiten pro Objekt und Protokolloperation. `Xtf24Reader/Writer` begrenzen den aggregierten Headertext und `Xtf24IdentityScope` die Zahl der IDs. `XtfHeaderProbe.HeaderStream` begrenzt den gesamten CLI-Header auf 8 MiB und gehört als aggregierte Protokollmenge zur Inventur. Die Identitätsprüfung bleibt in beiden Versionen, in `Xtf23IdentityScope` bereits ohne Anzahlquote. |
+| CLI und Verbraucher | `ValidatorOptions.Budget`, Budgetmap, `--budget`, die Parameterzuordnung und separate Inputanzahlprüfung in `ValidatorCommand` sowie SDK-/Paketanwendungen, Tests und Store-Proben. Die CLI weist alte `--budget`-Aufrufe als unbekannte Option ab. Compiler-`AnalysisBudget` in `ModelPreparation` beschränkt die Modellbeschaffung und liegt ausserhalb von P3. Der betroffene veröffentlichte Java-SDK-Vertrag ist 0.14. |
+
+Die lokale Rohwertsuche in `ValidationSession.checkValueBudget` löst
+`reportMalformedValues` aus. Ihre Fehlererfassung bleibt unabhängig von
+der Rundung und der Eignung von Wertfamilie oder Strukturtyp erhalten.
+Bei deaktivierter Rundung ist ein eigener Rohwertpass erforderlich.
+`DatasetValidationSession.checkHandles` erfasst diese Fehler vor der
+Projektion, auch bei nicht selektierten Objekten und REFERENCE-Inputs.
+Der Strukturpass ermittelt zudem Retention, Referenzen, eingebettete
+Associations und Deferred-Prüfungen. `hasSlot` verlangt exakte
+Slotzugehörigkeit, auch bei Rollen und trotz Deklarationsaliasen im
+Pfadindex. Die spätere Prüfung von abgeleiteten LINEATTR-Werten behält
+den bisher in `ObjectBudget.isDeferredDerivation` ausgedrückten Kontext.
+Cancellation-Polling in den Rohwert-, Rundungs- und Regelwalkern sowie
+beim Store-Zugriff und in `finish` bleibt erhalten. Die iterative
+Record- und Schlüsselverarbeitung braucht auch in tiefen Einzelwerten
+wirksame Abbruchpunkte.
+
+Die hier aufgeführten übrigen Beschränkungen sind am Stand B bereits
+vorhanden. Die angegebenen numerischen Caps sind Implementierungsgrenzen.
+Bei XTF sind XML-Tiefe und Wertbaumtiefe des neutralen SDK getrennt.
+Modellregeln wie `TEXT*n` oder Kardinalitäten sind fachliche Regeln.
+
+| Codeort | Wirkung | Weiterführende Arbeit bei einer Aufhebung |
+| --- | --- | --- |
+| `Xtf23Input`, `Xtf24Limits/Input`, `Xtf23/24Output` | XML-Tiefe standardmässig 128, Text beziehungsweise einzelne Skalare typischerweise bis 1’048’576 UTF-16-Einheiten, Parser-Advance standardmässig 8 MiB je Operation. Namenslängen und Attributwerte werden separat geprüft. | Parser und Writer für tiefenunabhängige Frames und inkrementelle Verarbeitung grosser XML-Tokens auslegen. StAX-Pufferung und Abbruchverhalten auf beiden Versionen prüfen. |
+| `Xtf23/24Input`, `Xtf23OidSpace`, `Xtf23Reader/Writer`, `Xtf24Wire/Reader/Writer`, `XtfHeaderProbe` | XML-Attribute und Namespace-Deklarationen je Element, OID-Space- und Modelldeklarationen im Header, einzelne technische Namen und Deklarationswerte. Die DTD-/External-Entity-Sperren sind XML-Sicherheitsregeln. | Deklarations- und Namenshaltung zusammen mit Modellauflösung und Writer überprüfen. Änderungsbedarf der einzelnen StAX-Einstellungen belegen. Die XML-Sicherheitsregeln weiter durchsetzen. |
+| `Xtf23Lexemes/Reader/Writer`, `Xtf24Scalars/Blackbox` und XML-Fragmentpfade | Zahlenlexeme bis 4’096 Zeichen, begrenzte Dezimalexponenten, Pfad-/Identifierlängen und Grenzen für einzelne XML-/Base64-Werte. | Exakte Zahlen- und Tokenverarbeitung mit grösserer Darstellung, inkrementeller Dekodierung und klaren Fehlerzuständen über beide Adapter spezifizieren. |
+| `ScalarRules`, `FormatRules`, `OidRules` | Textprüfung bis eine Million UTF-16-Einheiten. Zahlenmantisse bis 16’384 Bit und absoluter Scale bis 10’000. FORMATTED prüft höchstens 4’096 Zeichen und behandelt Parser-Stacküberlauf als technischen Fehler. OID begrenzt die Eingabelänge auf 4’096 und fängt nicht darstellbare Dezimalexponenten ab. | Text- und FORMATTED-Verarbeitung inkrementell und stackunabhängig machen. OID- und Dezimalarithmetik gegen repräsentierbare Fälle und normative Wertebereiche prüfen. |
+| `ExpressionCompiler` | Modellgebundene Planung mit 128 Tiefenstufen und 16’384 Knoten, getrennt von gezählter Arbeit während der Datenauswertung. | Planaufbau und Auswertung tiefenunabhängig machen, DAG-Wiederverwendung und echte Zyklen fachlich absichern. |
+| `DerivedValueResolver`, `ViewPlanner`, `ViewExecutor` | Grenze von 128 für Ableitungen, Override- und View-Abhängigkeiten sowie Join-Arity beziehungsweise Inspection-Pfade. | Ableitungs- und View-Auswertung mit expliziten Frames sowie unveränderter Reihenfolge, Nullpartnersemantik und Zykluserkennung ausführen. |
+| `UnitConversions`, `LocalUnique` | Einheitenkonversionen begrenzen die Tiefe auf 128, lokale UNIQUE-Regeln haben eine separate Grenze von 128 Präfixschritten. | Konversions- und Präfixpfade für tiefenunabhängige iterative Auswertung und Abbruch überarbeiten. |
+| `TransferGeometryAdapter`, `Interval.MAX_DIGITS` | Exakte räumliche Werte begrenzen Mantisse und Scale wie `ScalarRules`. Intervallarithmetik verfeinert bis 544 Stellen und kann unentscheidbar bleiben. | Zahlendarstellung und belastbare Beweisverfahren weiterentwickeln. Einen fehlenden Beweis weiter als unentscheidbar melden. |
+
+## Messplan und direkte Proben
+
+`p3-main` misst die unveränderten 23 Dataset-Kombinationen des P2-Runners
+sowie XTF 2.3 und XTF 2.4 als Reader-plus-lokale-Validierung nach
+Modell-/Planaufbau ohne explizites Aufwärmen im Prozess. Jeder Fall
+verwendet zwei ungewertete und 20 gewertete Paare in wechselnder
+Richtung. Zeit und RSS werden aus den logarithmierten gepaarten
+Quotienten berechnet. Pro Zeitgate gelten `R ≤ 1` und `U ≤ 1` ungerundet.
+Für RSS gilt bei `R ≤ 1 < U` die gesonderte Prüfung auf zusätzliche
+Retention und Allokation. `R > 1` bleibt offen. Geschlossene Stores und
+vollständige Ergebnisse sind Voraussetzung für die Auswertung.
+Vergleich und Fehlerfallreplays laufen getrennt von den Zeitmessungen.
+`validator-coverage.sh` kompiliert die SDK-Probe je Lane aus deren eigenem
+Checkout und protokolliert beide Quellhashes. Im P3-Hauptlauf stammt auch
+die Zeitprobe für Singlepass aus dem jeweiligen Checkout. Beide Lanes
+verwenden die gemeinsame, gegen beide APIs geprüfte Report-Probe nur im
+separaten vollständigen Singlepass-Reportvergleich. Die direkte Probe
+wurde in P3.0 eingeführt. Ihre P3.0-Fassung wird für B eingefroren. Die
+Fassung für C verwendet dieselben Eingaben und Messoperationen und wird
+bei Bedarf auf die geänderte API migriert. Die beiden Quellhashes gehören
+zur direkten Messung.
+
+Die direkte Probe misst die isolierte Vorbereitung mit einem verschachtelten
+Wert und einer Linie aus Geraden und Bögen mit 8, 64 oder 512 Segmenten.
+Je Grösse werden unveränderte, dünn oder dicht geänderte sowie beschädigte
+Eingaben geprüft. Eine zweite Operation speist gültige beziehungsweise
+beschädigte Skalarobjekte mit deaktivierter Rundung in eine bereits offene
+lokale Session. Sie enthält wiederholte Slot- und Constraintanwendungen.
+Der Plan, Basket und die Werte stehen vor der Messung fest. Ein volatiles
+Ergebnisfeld konsumiert jeden vorbereiteten Ereignisbaum. Die lokale
+Session liefert ihren Report nach dem Messfenster.
+
+Je Fall und Lane sind acht frische JVMs mit `-Xms256m -Xmx2g -XX:+UseG1GC`
+vorgesehen, in paarweiser Reihenfolge B/C, C/B im Wechsel. Jeder Fork
+verwendet 12’000 Aufwärm- und 24’000 Messoperationen. Die Auswertung berichtet
+alle Forkwerte als gemessene Bytes des ausführenden Threads je Operation
+und ns je Operation, Median und Spannweite je Lane und das zweiseitige
+gepaarte 95-%-t-Intervall (7 Freiheitsgrade) der Verhältnisse. Für die
+unveränderte Rundung und die gültigen wiederholten Regeln muss der obere
+Intervallrand der Bytequote unter 1 liegen. Für wenig und viel
+geänderte Werte ist ein unterer Intervallrand über 1 bei Bytes oder Zeit
+ein Regressionsbefund. Die beschädigten Fälle dienen zusätzlich der
+Kontrolle des Fehlerpfads und seiner vollständigen Zähler. Einzelne
+JFR-Aufzeichnungen zeigen unabhängig davon GC, Heap und Allokationssamples.
+JFR-Sampling und Prozess-Peak-RSS sind gesonderte Messgrössen.
+
+P3.0 misst und reviewt die Ausgangslage. Produktgates F1–F12 und S1–S5
+sowie die B/C-Abnahme beginnen mit den jeweiligen Produktänderungen.
+
+### Kontrollen auf B
+
+Die 23 Dataset-Zellen wurden je viermal ausgeführt. Alle 92 Prozesse
+erreichten die erwartete Objektzahl mit null Verletzungen, vollständigem
+Bericht und geschlossenem Store. Die Spanne der Zellmediane beträgt
+1,37–9,15 s und 292–633 MiB Peak-RSS. Sie beschreibt diesen Baseline-Lauf.
+Die B/C-Gates verwenden später ihre unmittelbar gepaarte B-Stichprobe.
+
+| Bestand | Objekte | Speicher |
+| --- | ---: | --- |
+| Gemischte Skalare XTF 2.3 | 60’036 | Memory, MVStore, File-Pool |
+| Gemischte Skalare XTF 2.4 | 60’036 | Memory, MVStore, File-Pool |
+| FFF-Teillieferung, AREA und SURFACE | 2’005 | Memory, MVStore, File-Pool |
+| SO Gebäude | 112’210 | MVStore, File-Pool |
+| SO Geologie | 15’195 | MVStore, File-Pool |
+| Vierfach-UNIQUE | 50’000 | Memory, MVStore, File-Pool |
+| TEXT-UNIQUE XTF 2.3 | 50’000 | Memory, MVStore |
+| Composite/BASKET/WHERE-UNIQUE XTF 2.4 | 50’000 | Memory, MVStore |
+| Referenzbestand mit Zielpayloads | 13’200 | Memory, MVStore, File-Pool |
+
+Die A/A-Kontrolle verwendet in beiden Lanes dieselbe Installation von B.
+Alle 16 Dataset-Prozesse und zwölf Singlepass-Prozesse lieferten die
+erwarteten Ergebnisse. Die Singlepass-Probe prüfte je Version drei Baskets,
+60’036 Objekte, null Verletzungen und 1’740’108 Anwendungen lokaler Regeln.
+Ein Geologie/MVStore-Lauf benötigte 3,80 s, die anderen drei 2,51–2,57 s.
+Die Kontrolle behält sämtliche Stichproben und bewertet damit die
+Streuung, ohne die B/C-Zeit- und Speichergates anzuwenden.
+
+Die vier Dataset-A/A-Zellen ergaben in der Reihenfolge Skalar/Memory,
+Vierfach-UNIQUE/Memory, Composite/MVStore und Geologie/MVStore
+Zeitquotienten von 0,9966, 0,9950, 1,0478 und 0,8240. Die RSS-Quotienten
+betrugen 0,9394, 1,0020, 0,9930 und 1,0144. Die Dataset-Basis, diese A/A-Läufe
+und die Dataset-Profile liefen mit dem Runner aus B. Die P3-Erweiterung
+ändert ihre Messfunktionen `measure` und `cell` nicht. Der neue Modus
+und seine Auswertung verwenden die P3.0-Fassung.
+
+Die Fehlerläufe auf B erreichten ihre erwarteten Endzustände. Bei je
+30’000 Verletzungen blieben beide Skalartransfers mit je 60’036 Objekten
+vollständig geprüft. Die drei Referenzläufe lieferten je 13’200 Objekte
+und drei Verletzungen. Die Regelkontrollen bestätigten Zielreferenzen,
+UNIQUE, AREA-Überlappungen und das ausgelöste SURFACE-SET-Constraint.
+
+Die Rohwerte stehen unter `build/validator-benchmark/` in
+`p30-baseline`, `p30-aa-dataset`, `p30-aa-singlepass`, `p30-singlepass-verified`,
+`p30-damaged`, `p30-reference-damaged`, `p30-frequent-24` und
+`p30-controls`. Die gesonderten Baseline-Profile stehen unter
+`p30-profile-dataset`, `p30-profile-reference` und `p30`.
+Die JFR- und physischen Store-Messungen des angenommenen P2-Produktstands
+liegen unter `p2-geology-profile`. Das SHA-256-Manifest der CLI-Installation
+von B stimmt mit dem entsprechenden C-Manifest des damaligen Hauptlaufs
+überein. Die historischen Profile und die neuen A/A-Kontrollen bleiben
+getrennte Messreihen.
+
+Die SDK-Probe erzeugte in `p30-sdk-coverage` alle 23 vollständigen
+B-Berichte. Sie stimmen bytegleich mit den vorhandenen Berichten des
+identischen P2-Produktstands überein. Beide lokalen Berichte waren bei
+Wiederholung bytegleich. Eine synthetische Messdatei mit Zeitquotient 0,90
+bestand alle 23 P3-Zeitgates und verfehlte die sechs strengeren P2-Ziele.
+Der historische P2-Statistikbericht wurde aus den Originalrohwerten
+bytegleich rekonstruiert.
+
+Die direkte B-Probe lief in P3.0 mit je einem Fork als Funktionskontrolle.
+Bei 8, 64 und 512 unveränderten Segmenten mass sie 4’717, 12’927 und
+83’928 B pro Operation. Bei 512 Segmenten mit einer Änderung waren es
+84’176 B, bei flächendeckender Änderung 198’680 B. Die Session mit
+wiederholten gültigen beziehungsweise beschädigten Regeln brauchte
+3’056 beziehungsweise 3’455 B pro Ereignis. Die Werte einzelner Forks
+fixieren die Eingaben und bestätigen die Laufbarkeit der Probe.
+Die B/C-Entscheidung verwendet alle vorgesehenen Forks. JFR-Stichproben
+zeigen in den Linienproben `NumericRounding.coordinate` und den
+Linienumbau, in der Skalarprobe unter anderem `ValidationSession.count`.
+Die Rohwerte und Quellenprüfsummen stehen in `p30/direct-B.tsv` und
+`p30/probes.sha256`. Negative Halbwerte, Skalen und Lexemtreue werden
+in den fachlichen Rundungstests geprüft. Die direkte Probe misst
+Allokation und Zeit mit einer begrenzten Auswahl von Werten.
+
+Die Hauptbefehle für P3.0 waren mit dem fixierten `JAVA_HOME`:
+
+```sh
+export VALIDATOR_BENCHMARK_ROOT="$PWD/build/validator-benchmark"
+B="$VALIDATOR_BENCHMARK_ROOT/worktrees/P3-B"
+(cd "$B" && ./gradlew :interlis-validator-cli:installDist)
+tools/benchmark-validator.sh baseline "$B" "$B" p30-baseline p2-all
+tools/benchmark-validator.sh probe "$B" "$B" p30-aa-dataset cores
+tools/benchmark-validator.sh singlepass "$B" "$B" p30-aa-singlepass 3 paired
+tools/benchmark-validator.sh profile "$B" "$B" p30-profile-dataset cores
+tools/benchmark-validator.sh profile "$B" "$B" p30-profile-reference p2-reference
+tools/benchmark-validator.sh damaged "$B" "$B" p30-damaged
+tools/benchmark-validator.sh p2-damaged "$B" "$B" p30-reference-damaged
+tools/benchmark-validator.sh p2-frequent-24 "$B" "$B" p30-frequent-24
+tools/benchmark-validator.sh controls "$B" "$B" p30-controls
+sh tools/verification/validator-coverage.sh "$B" "$B" \
+  "$VALIDATOR_BENCHMARK_ROOT/p30-sdk-coverage" "$VALIDATOR_BENCHMARK_ROOT/p30-baseline/timing.tsv"
+```
+
+### Unabhängiges Review von P3.0
+
+OpenCode `v2.3.0` mit `deepseek/deepseek-flash` prüfte B, die
+ursprüngliche Änderung und die Rohwerte unabhängig. Die Gegenproben
+bestätigten die 23 Zellen, Eingabe- und Artefakthashes, beide A/A-Kontrollen,
+die Statistik, den getrennten Singlepass-Ausgabepfad und die Reproduktion
+des P2-Berichts. Synthetische Fälle prüften fehlende und ungültige Zeilen,
+überschrittene und unentschiedene Grenzen sowie den Grenzwert 1.
+
+Das erste Review verlangte die Ergänzung der Writer-Quoten und der
+lokalen Malformed-Erfassung. Beide Punkte und die konkreten Quellorte
+für Inputquoten, exakte Slotzugehörigkeit, Deferred-Kontext und Abbruch
+stehen jetzt in der Inventur. Der Runner hat einen expliziten
+Singlepass-Ausgabepfad. Eine kurze echte Ausführung der Zeitprobe
+verifiziert den Quellpfad und den Hash je Lane. Der volle P3-Hauptlauf
+mit 22 Paaren je Zelle gehört zur Abnahme eines Produktkandidaten.
+Die SDK-Probe wurde zusätzlich mit den zwei getrennten Checkouts
+von B und dem baumgleichen P2-Produktstand überprüft. Der lokale
+Messaufruf `p30/direct-pairs.py` verwendet je Szenario acht Paare
+und schreibt alle Forkwerte vor der Aggregation. Dessen Ablauf ist
+mit synthetischen Werten geprüft. Die realen B/C-Forks gehören zu
+den Produktmessungen.
+
+Reviewauftrag, Diffs, Checksummen, Befunde, Befehle und die Nachprüfung
+liegen in `p30/review` und `p30/review-followup`. Das Review ist auf
+P3.0 begrenzt.
