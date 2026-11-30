@@ -174,6 +174,50 @@ class ValidationSessionTest {
         }
     }
 
+    @Test
+    void preservesCoverageOrderAndCountsInInterleavedSessions() {
+        var basket = fixture.basket("one");
+        var comment = fixture.ref("Checks", "T", "Item", "comment");
+        var withComment = fixture.object(basket, 1, Map.of(comment, new TransferValue.Text("comment")));
+        var withCode = fixture.object(basket, 2, true);
+        var options = new ValidationOptions(1, false);
+        try (var first = LocalValidator.session(fixture.plan, options);
+             var second = LocalValidator.session(fixture.plan, options)) {
+            for (var session : List.of(first, second)) {
+                session.accept(fixture.start(), RUN);
+                session.accept(basket, RUN);
+            }
+            for (int i = 0; i < 150; i++) {
+                first.accept(withComment, RUN);
+                second.accept(withCode, RUN);
+                first.accept(withCode, RUN);
+            }
+            second.accept(withComment, RUN);
+            for (var session : List.of(first, second)) {
+                session.accept(new EndBasket(basket.id()), RUN);
+                session.accept(new EndTransfer(), RUN);
+            }
+            var firstReport = first.finish();
+            var secondReport = second.finish();
+            var family = ValidationCoverage.RuleFamily.VALUE_FAMILY;
+            assertEquals(List.of(new ValidationCoverage.RuleCount(fixture.item, comment, family, 150),
+                            new ValidationCoverage.RuleCount(fixture.item, fixture.code, family, 150)),
+                    firstReport.coverage().checked().stream().filter(count -> count.family() == family).toList());
+            assertEquals(List.of(new ValidationCoverage.RuleCount(fixture.item, fixture.code, family, 150),
+                            new ValidationCoverage.RuleCount(fixture.item, comment, family, 1)),
+                    secondReport.coverage().checked().stream().filter(count -> count.family() == family).toList());
+            assertEquals(150, firstReport.detectedViolations());
+            assertEquals(1, secondReport.detectedViolations());
+            for (var report : List.of(firstReport, secondReport)) {
+                assertEquals(1, report.examples().size());
+                var example = report.examples().getFirst();
+                assertEquals(ValidationCode.REQUIRED_VALUE_MISSING, example.code());
+                assertEquals(List.of(new DataLocation.Slot(fixture.code)), example.data().path());
+                assertEquals("1", example.data().tid().orElseThrow().value());
+            }
+        }
+    }
+
     private static final class Fixture {
         private final guru.interlis.model.CompiledSchema schema = compile("""
                 INTERLIS 2.4;
@@ -210,9 +254,13 @@ class ValidationSessionTest {
         }
 
         private ObjectEvent object(StartBasket basket, int id, boolean withCode) {
+            return object(basket, id, withCode ? Map.of(code, new TransferValue.Text("ok")) : Map.of());
+        }
+
+        private ObjectEvent object(StartBasket basket, int id, Map<SymbolRef, TransferValue> fields) {
             var identity = new TransferIdentity(basket.id(), Optional.empty(),
                     Optional.of(new TransferId(Integer.toString(id), IdOrigin.SOURCE)), Optional.empty(), Optional.empty());
-            var data = new TransferValue.Structured(item, withCode ? Map.of(code, new TransferValue.Text("ok")) : Map.of());
+            var data = new TransferValue.Structured(item, fields);
             return new ObjectEvent(new TransferObject(identity, data), Optional.empty(), TransferEvent.Consistency.COMPLETE);
         }
     }

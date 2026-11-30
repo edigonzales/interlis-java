@@ -487,3 +487,70 @@ der CLI-Zwischenkontrollen verlangt. Die gezielte Testauswahl steht in
 `segments/tests.command.txt`. Die CLI-Kontrollen
 liegen in `p32-segments-geometry`, `p32-segments-singlepass` und
 `p32-segments-controls`.
+
+## P3.3 – Lokale Coverage und Diagnosepfade
+
+Ein beobachteter Rule-/Kontextschlüssel besitzt einen primitiven
+`long`-Zähler. Die geordneten Maps legen Schlüssel und Zähler erst beim
+ersten Vorkommen an. Eine Session verwendet je einen separaten,
+veränderlichen Suchschlüssel für Slot- und Constraintzählungen. Er
+wird nur für synchrone Lookups genutzt. Die Reportreihenfolge bleibt
+die Reihenfolge des ersten Auftretens je Kategorie. Der Plan enthält
+keine Laufzähler.
+
+Ein Feld übernimmt seinen Elternpfad bei der Prüfung. Der Slot-Schritt
+entsteht erst bei fachlicher Verwendung oder für ein gespeichertes
+Diagnosebeispiel. Der bisherige verzögerte Aufbau von Referenz- und
+Relationsorten wartet jetzt auch auf einen freien Beispielplatz.
+Gezählt wird unabhängig davon. Der bestehende exakte Rollen-/Slot-
+Fallback bleibt erhalten. Die untersuchten Profile liefern keine
+Grundlage für einen weiteren Index.
+
+Der erforderliche ungerundete Rohwertpass setzt an den Feldern der
+bekannten Objektwurzel an. Die neue Methodenspur zählt für dieselben
+beiden Objekte wieder 13 statt 15 Wertbesuche. Sie bestätigt 12 lokale
+Regelbesuche, unveränderte Dataset- und Rundungszählungen und
+vollständige, bytegleiche lokale Berichte mit und ohne Rundung.
+
+Acht alternierende Direktpaare je Fall, Median [Minimum, Maximum].
+Die Fork-Werte, beide Probehashes und der Produktdiff stehen in
+`build/validator-benchmark/p33/checked`.
+
+| Eingabe | Messgrösse | B | C | R [L, U] |
+| --- | --- | ---: | ---: | ---: |
+| Gültig | ns/op | 1’913 [1’722, 2’002] | 1’614 [1’577, 1’680] | 0,860 [0,813; 0,910] |
+| Gültig | Bytes/op | 3’018 [3’011, 3’033] | 2’602 [2’594, 2’609] | 0,861 [0,859; 0,864] |
+| Beschädigt | ns/op | 2’011 [1’766, 2’269] | 1’967 [1’821, 2’228] | 0,986 [0,903; 1,077] |
+| Beschädigt | Bytes/op | 3’399 [3’390, 3’421] | 3’063 [3’045, 3’123] | 0,906 [0,896; 0,916] |
+
+Die Allokationszunahme aus dem P3.2-Zwischenstand ist damit behoben.
+Die Zeit des beschädigten Direktfalls bleibt statistisch unentschieden.
+Die vollständigen lokalen Berichte für 60’036 Objekte je XTF-Version
+sind bytegleich mit B. Die Referenzzwischenkontrolle liefert für alle
+drei Speicherbackends vollständige, gleiche CLI-Berichte über
+13’200 Objekte. Beide Kontrollen gehören noch vor die Hauptmatrix.
+
+Die Gradle-Auswahl umfasst 250 Validierungs-, 86 Geometrie- und
+44 Validator-CLI-Tests ohne Fehler oder übersprungene Fälle. Ein Test
+prüft zwei verschachtelt genutzte Sessions am selben Plan, mit je
+unterschiedlicher Reihenfolge des ersten Auftretens, 150 gleichen
+Zähleranwendungen und begrenzten Beispielen. Der bestehende Test über
+100’000 Objekte prüft Constraintzähler und vollständige Fehlerzählung.
+Das unabhängige Review liegt unter `p33/review`.
+
+Das unabhängige Review hat den Produktdiff freigegeben und die
+Zuordnung der Messung sowie eine gezielte Kontrolle für abgeleitete
+LINEATTR-Werte verlangt. `p33/lineattrs` enthält die B/C-Gegenprobe.
+Zwei Objekte beziehen ihre abgeleitete Oberfläche aus demselben Ziel.
+Die bytegleichen SDK-Berichte enthalten in derselben Reihenfolge
+zwei global ungeprüfte Regeln der Linienstruktur. Beide haben einen
+leeren Slot, je zwei Kandidaten und den Status `UNSUPPORTED`.
+Die bestehende parametrisierte Gegenprobe für Malformed-Nachkommen
+im unpassenden Container wurde im Review erneut mit und ohne Rundung
+ausgeführt. Der Isolationstest prüft nach der Testkorrektur
+Diagnosecode, Pfad und TID der aufbewahrten Beispiele ausdrücklich.
+
+Die C-Zeitzeilen aus P3.3 referenzieren den Elterncommit plus
+Arbeitsbaumdiff. Der Produktdiff und die Prüfsummen der installierten
+Artefakte liegen in `p33/checked`. Das Nachreview bindet denselben
+Produktdiff an die korrigierte Dokumentation und Testassertion.
