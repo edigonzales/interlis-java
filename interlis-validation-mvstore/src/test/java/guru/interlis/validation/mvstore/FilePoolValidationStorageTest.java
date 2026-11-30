@@ -16,6 +16,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Optional;
 
+import static guru.interlis.validation.mvstore.StorageParityTest.assertMvStoreAccountsForPayloadKeys;
 import static guru.interlis.validation.mvstore.StorageParityTest.fixture;
 import static guru.interlis.validation.mvstore.StorageParityTest.validate;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -28,7 +29,7 @@ class FilePoolValidationStorageTest {
     @TempDir Path root;
 
     @Test
-    void matchesDatasetReportsAndLogicalStorageUsage() {
+    void matchesDatasetReportsAndAccountsForTheSinglePhysicalKey() {
         var model = fixture();
         var data = """
                 <Data i:bid="b1">
@@ -47,14 +48,14 @@ class FilePoolValidationStorageTest {
             assertEquals(expected, actual);
             assertEquals(List.of(ValidationCode.REFERENCE_TARGET_MISSING, ValidationCode.DATASET_UNIQUE_DUPLICATE),
                     actual.examples().stream().map(example -> example.code()).toList());
-            assertEquals(mvstore.usage(), pool.usage());
+            assertMvStoreAccountsForPayloadKeys(pool, mvstore);
         }
     }
 
     @Test
     void ownsValuesAndPreservesUnsignedRangesDuringOtherTableWrites() {
         try (var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024))) {
-            var table = pool.table(StorageArea.OBJECTS);
+            var table = pool.table(StorageArea.RULE_KEYS);
             byte[] key = {(byte) 0x80};
             byte[] value = {2};
             table.put(key, value);
@@ -97,7 +98,7 @@ class FilePoolValidationStorageTest {
     @Test
     void limitsLiveBytesAndAppendLengthBeforeChangingTheIndex() throws IOException {
         try (var pool = FilePoolValidationStorage.open(root, new MvStoreOptions(2, 4, 4, 1, 1))) {
-            var table = pool.table(StorageArea.OBJECTS);
+            var table = pool.table(StorageArea.RULE_KEYS);
             var key = new byte[]{1};
             table.put(key, new byte[]{2});
             table.put(key, new byte[]{3, 4});
@@ -111,6 +112,33 @@ class FilePoolValidationStorageTest {
             pool.checkpoint();
             assertEquals(3, Files.size(poolFile()));
             assertEquals(new StorageUsage(2, 4), pool.usage());
+
+            assertArrayEquals(new byte[0], table.putIfAbsent(new byte[]{2}, new byte[]{5}).orElseThrow());
+            table.put(key, new byte[0]);
+            assertEquals(new StorageUsage(2, 2), pool.usage());
+            table.put(key, new byte[]{5});
+            assertArrayEquals(new byte[]{5}, table.get(key).orElseThrow());
+            pool.checkpoint();
+            assertEquals(4, Files.size(poolFile()));
+            assertEquals(new StorageUsage(2, 3), pool.usage());
+        }
+    }
+
+    @Test
+    void distinguishesAnEmptyPayloadFromAnAbsentPayload() throws IOException {
+        try (var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024))) {
+            var objects = pool.objects();
+            var missing = new byte[]{1};
+            var empty = new byte[]{2};
+            assertTrue(objects.putIfAbsent(missing, new byte[0], Optional.empty()));
+            assertTrue(objects.putIfAbsent(empty, new byte[0], Optional.of(new byte[0])));
+            assertArrayEquals(new byte[0], objects.getHeader(missing).orElseThrow());
+            assertArrayEquals(new byte[0], objects.getHeader(empty).orElseThrow());
+            assertTrue(objects.getPayload(missing).isEmpty());
+            assertArrayEquals(new byte[0], objects.getPayload(empty).orElseThrow());
+            pool.checkpoint();
+            assertEquals(0, Files.size(poolFile()));
+            assertEquals(new StorageUsage(2, 2), pool.usage());
         }
     }
 
@@ -118,7 +146,7 @@ class FilePoolValidationStorageTest {
     void releasesCursorsAndKeepsFilesInTheHostDirectory() throws IOException {
         var neighbor = Files.writeString(root.resolve("neighbor.txt"), "retained");
         var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024));
-        try (pool; var cursor = pool.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
+        try (pool; var cursor = pool.objects().scanHeaders(new byte[0], Optional.empty())) {
             pool.close();
             assertThrows(IllegalStateException.class, cursor::next);
             assertThrows(IllegalStateException.class, pool::checkpoint);
@@ -146,15 +174,20 @@ class FilePoolValidationStorageTest {
     }
 
     @Test
-    void stopsAfterAnIncompleteRecordRead() throws IOException {
+    void readsHeadersIndependentlyAndStopsAfterAnIncompletePayloadRead() throws IOException {
         try (var pool = FilePoolValidationStorage.open(root, MvStoreOptions.defaults(1024 * 1024))) {
-            var table = pool.table(StorageArea.OBJECTS);
+            var objects = pool.objects();
             var key = new byte[]{1};
-            table.put(key, new byte[]{2, 3, 4});
+            assertTrue(objects.putIfAbsent(key, new byte[]{2}, Optional.of(new byte[]{3, 4})));
             try (var channel = FileChannel.open(poolFile(), StandardOpenOption.WRITE)) {
                 channel.truncate(1);
             }
-            assertThrows(UncheckedIOException.class, () -> table.get(key));
+            assertArrayEquals(new byte[]{2}, objects.getHeader(key).orElseThrow());
+            try (var cursor = objects.scanHeaders(new byte[0], Optional.empty())) {
+                assertArrayEquals(new byte[]{2}, cursor.next().orElseThrow().value());
+                assertTrue(cursor.next().isEmpty());
+            }
+            assertThrows(UncheckedIOException.class, () -> objects.getPayload(key));
             assertThrows(UncheckedIOException.class, pool::checkpoint);
         }
     }

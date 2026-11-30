@@ -49,7 +49,7 @@ class ValidatorBenchmarkProbe {
             return;
         }
         if (args[0].equals("pairs")) {
-            if (!summarizePairs(Path.of(args[1]), args[2].equals("geology-rss"))) System.exit(1);
+            if (!summarizePairs(Path.of(args[1]), args[2])) System.exit(1);
             return;
         }
         var token = CancellationToken.none();
@@ -95,10 +95,10 @@ class ValidatorBenchmarkProbe {
             var baseline = readReport(directory.resolve(kind + "-B.json"));
             if (paired) {
                 var candidate = readReport(directory.resolve(kind + "-C.json"));
-                for (var key : List.of("completed", "objects", "violations", "diagnostics", "unchecked")) {
-                    if (!baseline.get(key).equals(candidate.get(key))) {
-                        throw new IllegalStateException(kind + " B/C reports differ in " + key);
-                    }
+                baseline.remove("version");
+                candidate.remove("version");
+                if (!baseline.equals(candidate)) {
+                    throw new IllegalStateException(kind + " B/C reports differ");
                 }
             }
             var diagnostics = baseline.getAsJsonArray("diagnostics");
@@ -152,6 +152,7 @@ class ValidatorBenchmarkProbe {
                         && status.equals(report.get("status").getAsString())
                         && Long.parseLong(fields[10]) == objects && Long.parseLong(fields[11]) == violations
                         && examplesMatch(report, fields[12])
+                        && (!fields[0].equals("p2-reference-24") || referenceInputsMatch(report, fields[12]))
                         && (expected == null || expected.equals(report));
             } catch (java.io.IOException | RuntimeException exception) {
                 System.err.println(path + ": " + exception);
@@ -166,7 +167,9 @@ class ValidatorBenchmarkProbe {
         return allValid;
     }
 
-    private static boolean summarizePairs(Path runs, boolean geologyRss) throws java.io.IOException {
+    private static boolean summarizePairs(Path runs, String mode) throws java.io.IOException {
+        boolean geologyRss = mode.equals("geology-rss");
+        boolean p2 = mode.equals("p2-main");
         var cells = new LinkedHashMap<List<String>, Sample[][]>();
         for (var row : Files.readAllLines(runs).stream().skip(1).toList()) {
             var fields = row.split("\t", -1);
@@ -187,9 +190,12 @@ class ValidatorBenchmarkProbe {
             }
             cell[pair][lane] = new Sample(Double.parseDouble(fields[5]), Long.parseLong(fields[6]) / 1048576.0);
         }
-        int expectedCells = geologyRss ? 1 : 20;
+        int expectedCells = geologyRss ? 1 : p2 ? 23 : 20;
         if (cells.size() != expectedCells || geologyRss && !cells.containsKey(List.of("so-geology", "mvstore"))) {
-            throw new IllegalArgumentException("Expected " + expectedCells + " cells, got " + cells.size());
+            throw new IllegalArgumentException("Expected " + expectedCells + " cells, got " + cells.keySet());
+        }
+        if (p2 && !cells.keySet().stream().allMatch(ValidatorBenchmarkProbe::isP2Cell)) {
+            throw new IllegalArgumentException("Unexpected workload/backend cells: " + cells.keySet());
         }
         System.out.println("| Workload / storage | Baseline time s | Candidate time s | Time R [L, U] | Time decision"
                 + " | Baseline peak RSS MiB | Candidate peak RSS MiB | RSS R [L, U] | RSS decision |");
@@ -205,28 +211,48 @@ class ValidatorBenchmarkProbe {
             }
             var time = comparison(cell, Sample::seconds);
             var rss = comparison(cell, Sample::rssMiB);
+            String workload = name.getFirst();
             boolean filePool = name.get(1).equals("file-pool");
             double timeTarget = 1;
             double upperTarget = 1;
-            if (!filePool && name.getFirst().equals("unique-four-23")) {
+            if (p2 && !filePool && List.of("unique-four-23", "unique-composite-24", "p2-reference-24")
+                    .contains(workload)) {
+                timeTarget = 0.85;
+                upperTarget = 0.95;
+            } else if (!p2 && !filePool && workload.equals("unique-four-23")) {
                 timeTarget = 0.65;
                 upperTarget = 0.75;
-            } else if (name.getFirst().equals("unique-text-23") || name.getFirst().equals("unique-composite-24")) {
+            } else if (!p2 && (workload.equals("unique-text-23") || workload.equals("unique-composite-24"))) {
                 timeTarget = 0.80;
                 upperTarget = 0.90;
             }
             boolean timePass = time.ratio() <= timeTarget && time.upper() <= upperTarget;
             boolean rssProven = rss.ratio() <= 1 && rss.upper() <= 1;
             String timeDecision = timePass ? "Passed" : time.lower() > 1 ? "Regression"
+                    : p2 && time.upper() > 1 ? "Inconclusive"
                     : timeTarget < 1 ? "Target missed" : "Inconclusive";
             String rssDecision = rssProven ? "Passed" : rss.lower() > 1 ? "Regression"
-                    : rss.ratio() > 1 ? "Open" : "Inconclusive";
+                    : rss.ratio() > 1 ? "Open" : p2 ? "Inconclusive (check retention)" : "Inconclusive";
             passed &= geologyRss ? rssProven : timePass && rss.ratio() <= 1;
             System.out.printf(Locale.ROOT, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |%n",
                     String.join(" / ", name), time.baseline(), time.candidate(), time.interval(), timeDecision,
                     rss.baseline(), rss.candidate(), rss.interval(), rssDecision);
         }
         return passed;
+    }
+
+    private static boolean isP2Cell(List<String> cell) {
+        String backend = cell.get(1);
+        boolean memory = backend.equals("memory");
+        boolean mvstore = backend.equals("mvstore");
+        boolean filePool = backend.equals("file-pool");
+        return switch (cell.getFirst()) {
+            case "scalar-23", "scalar-24", "geometry", "unique-four-23", "p2-reference-24" ->
+                    memory || mvstore || filePool;
+            case "so-buildings", "so-geology" -> mvstore || filePool;
+            case "unique-text-23", "unique-composite-24" -> memory || mvstore;
+            default -> false;
+        };
     }
 
     private static Comparison comparison(Sample[][] cell, java.util.function.ToDoubleFunction<Sample> metric) {
@@ -265,6 +291,19 @@ class ValidatorBenchmarkProbe {
         return JsonParser.parseString(Files.readString(path)).getAsJsonObject();
     }
 
+    private static boolean referenceInputsMatch(JsonObject report, String variant) {
+        var inputs = report.getAsJsonArray("inputs");
+        if (inputs.size() != 2 || !report.get("scope").getAsString().equals("supplied-dataset")) return false;
+        var east = variant.isEmpty() ? "/sector-east.xtf" : "/sector-east-damaged.xtf";
+        for (int i = 0; i < inputs.size(); i++) {
+            var input = inputs.get(i).getAsJsonObject();
+            if (!input.get("path").getAsString().endsWith(i == 0 ? east : "/sector-west.xtf")
+                    || !input.get("role").getAsString().equals("primary")
+                    || !input.get("format").getAsString().equals("xtf24")) return false;
+        }
+        return true;
+    }
+
     private static boolean examplesMatch(JsonObject report, String variant) {
         var diagnostics = report.getAsJsonArray("diagnostics");
         var unchecked = report.getAsJsonArray("unchecked");
@@ -277,7 +316,7 @@ class ValidatorBenchmarkProbe {
                         && malformed(diagnostics.get(0).getAsJsonObject(), "basket-1", "item-1", "/sample", "abc", 18, "mixed.xtf", 0)
                         && malformed(diagnostics.get(1).getAsJsonObject(), "basket-2", "item-20001", "/enabled", "maybe", 20032, "mixed.xtf", 0)
                         && malformed(diagnostics.get(2).getAsJsonObject(), "basket-3", "item-59999", "/choice", "dark..red", 60044, "mixed.xtf", 0);
-            case "frequent":
+            case "frequent", "p2-frequent-24":
                 if (diagnostics.size() != 16 || !truncated) return false;
                 for (int i = 0; i < diagnostics.size(); i++) {
                     int item = 2 * (i + 1);
@@ -308,9 +347,28 @@ class ValidatorBenchmarkProbe {
             case "duplicate":
                 return diagnostics.size() == 1 && !truncated && unchecked.isEmpty()
                         && duplicate(diagnostics.get(0).getAsJsonObject(), "entry-1", "entry-2");
+            case "p2-reference-damaged":
+                return diagnostics.size() == 3 && !truncated && unchecked.size() == 2
+                        && unchecked.get(0).getAsString().startsWith("INCOMPLETE_CONTEXT ")
+                        && unchecked.get(1).getAsString().equals("Incomplete context for VALUE_RANGE")
+                        && malformed(diagnostics.get(0).getAsJsonObject(), "sector-east-1", "verification-0",
+                                "/expected", "unreadable", 1806, "sector-east-damaged.xtf", 0)
+                        && referenceFinding(diagnostics.get(1).getAsJsonObject(), "REFERENCE_TARGET_MISSING",
+                                "observation-0", "/pointer/target")
+                        && referenceFinding(diagnostics.get(2).getAsJsonObject(), "MANDATORY_CONSTRAINT_FALSE",
+                                "verification-1", "");
             default:
                 throw new IllegalArgumentException("Unknown damaged input " + variant);
         }
+    }
+
+    private static boolean referenceFinding(JsonObject diagnostic, String code, String tid, String path) {
+        var location = diagnostic.getAsJsonObject("location");
+        return diagnostic.get("code").getAsString().equals(code)
+                && location.get("source").getAsString().endsWith("/sector-east-damaged.xtf")
+                && location.get("bid").getAsString().equals("sector-east-1")
+                && location.get("tid").getAsString().equals(tid)
+                && location.get("path").getAsString().equals(path);
     }
 
     private static boolean duplicate(JsonObject diagnostic, String subject, String witness) {

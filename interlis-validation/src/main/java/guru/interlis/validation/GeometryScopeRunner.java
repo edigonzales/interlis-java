@@ -56,11 +56,20 @@ final class GeometryScopeRunner {
                             @Override public void close() { }
                         };
                     }
-                    return dataset.geometryCursor(occurrence -> {
-                        var inputs = new ArrayList<GeometryEngine.Input>();
-                        if (occurrence.selected() && occurrence.input().descriptor().role() == InputRole.PRIMARY) {
-                            collect(attribute, occurrence, occurrence.object().data(), null, missing, counts, inputs);
+                    return dataset.geometryCursor(header -> {
+                        if (!dataset.basket(header).selected()) {
+                            return false;
                         }
+                        if (!structureAttribute(attribute)
+                                && areaField(dataset.plan.object(header.type()), attribute.id()) == null) {
+                            // Preserve the root visit that collect would have charged.
+                            dataset.visit();
+                            return false;
+                        }
+                        return true;
+                    }, occurrence -> {
+                        var inputs = new ArrayList<GeometryEngine.Input>();
+                        collect(attribute, occurrence, occurrence.object().data(), null, missing, counts, inputs);
                         return inputs;
                     });
                 }

@@ -126,7 +126,7 @@ und der Anzahl eindeutiger IDs. Auch bei einer direkten Reader-Writer-Pipeline
 existieren die Identitätsindizes beider Instanzen. Die Limits sind Ressourcenbudgets
 und liefern keine feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.13. Ein
+Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.14. Ein
 `TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
 `TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
 Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe
@@ -304,8 +304,15 @@ die für die gebundenen Schlüssel und WHERE-Ausdrücke der anwendbaren
 `UNIQUE`-Regeln benötigt werden. Pfade in lokale Strukturen behalten das
 vollständige betreffende Feld. Bei nicht bestimmbaren Abhängigkeiten oder
 weiteren späteren Verbrauchern bleibt der benötigte Objektinhalt erhalten.
-Die lokalen Prüfungen erhalten das vollständige dekodierte Objekt. Das Bytebudget
-pro gespeichertem Datensatz gilt für die tatsächlich abgelegte Darstellung.
+Die lokalen Prüfungen erhalten das vollständige dekodierte Objekt. Objektkopf
+und Nutzlast sind getrennt lesbar. Ein Objekt mit leerer Projektion benötigt
+keine Nutzlast. Das Recordbudget gilt für die Summe der kodierten Bytes beider
+Komponenten. Die Objekttabelle und ihr Eintragsbudget zählen pro Objekt einen
+logischen Eintrag.
+
+Bei neutralen Transferereignissen bleibt `TransferIdentity.source()` eine
+optionale Herkunft des Objekts. Die Transferquelle aus `StartTransfer` und
+die vom Host gelieferte `InputId` behalten ihre eigene Bedeutung.
 
 Das Profil prüft aufgelöste Referenzen, Rollen- und Linkkardinalitäten,
 Positionen geordneter Rollen und Kompositionen. Es prüft globale und

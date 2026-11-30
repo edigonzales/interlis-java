@@ -5,6 +5,7 @@ import guru.interlis.model.Cardinality;
 import guru.interlis.model.AssociationSymbol;
 import guru.interlis.model.RoleAggregation;
 import guru.interlis.model.RoleSymbol;
+import guru.interlis.model.Symbol;
 import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolKind;
 import guru.interlis.model.SymbolRef;
@@ -48,11 +49,11 @@ final class RelationCardinalities {
         this.temporary = storage.table(StorageArea.TEMPORARY);
         this.codec = codec;
         this.objects = objects;
-        this.resolver = new ReferenceResolver(plan, identities, objects);
+        this.resolver = new ReferenceResolver(plan, identities, objects, metadata);
         this.closedDelivery = completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET;
         this.report = report;
-        this.groups = new RelationGroups(storage);
-        this.ordering = new RelationOrdering(storage);
+        this.groups = new RelationGroups(storage, plan);
+        this.ordering = new RelationOrdering(storage, plan);
         this.paths = new RelationPaths(temporary);
         this.composition = new CompositionGraph(storage);
         this.remainingWork = options.limits().maxRelationWork();
@@ -85,8 +86,7 @@ final class RelationCardinalities {
             var target = endpoint.implicitTarget();
             if (target.isEmpty() && endpoint.supplied().orElse(null) instanceof TransferValue.Reference reference) {
                 var role = (RoleSymbol) plan.symbol(endpoint.role().symbol()).orElseThrow();
-                var result = resolver.resolve(basket.handle(), basket.event(), basket.input().namespaces(),
-                        reference, role.targetRoots(), role.external(), false);
+                var result = resolver.resolve(basket, reference, role.targetRoots(), role.external());
                 if (result instanceof ReferenceResolver.Found found) {
                     target = Optional.of(found.target());
                 }
@@ -216,7 +216,7 @@ final class RelationCardinalities {
                 cancellation.throwIfCancellationRequested();
                 var entry = next.orElseThrow();
                 var header = objects.decodeHeader(entry);
-                last = DatasetObjectStore.handle(entry).ordinal();
+                last = header.handle().ordinal();
                 if (header.basket() != currentBasket) {
                     seedBasket(currentBasket, first, last, cancellation);
                     currentBasket = header.basket();
@@ -269,7 +269,7 @@ final class RelationCardinalities {
                         var member = objects.decodeHeader(entry);
                         var type = plan.transferPlan().object(member.type()).orElseThrow();
                         if (ModelValueRules.specializes(plan, type, role.role().targetRoots())) {
-                            temporary.put(memberKey(ordinal, membership, DatasetObjectStore.handle(entry).ordinal()),
+                            temporary.put(memberKey(ordinal, membership, member.handle().ordinal()),
                                     new byte[0]);
                         }
                     }
@@ -358,13 +358,9 @@ final class RelationCardinalities {
         if (representative == null) {
             return;
         }
-        var id = representative.identity();
-        var source = metadata.input(representative.input()).header().source();
-        var path = declaration instanceof RoleSymbol ? List.<DataLocation.Step>of(new DataLocation.Slot(plan.ref(group.role())))
-                : List.<DataLocation.Step>of();
-        var data = new DataLocation(id.source().or(() -> source), id.currentBasket(), id.tid(), id.oid(),
-                Optional.of(representative.type()), path);
-        report.relationCardinality(representative.type(), declaration, data, group.targets(), bounds, complete);
+        var witness = representative;
+        report.relationCardinality(witness.type(), declaration, () -> location(witness, declaration),
+                group.targets(), bounds, complete);
     }
 
     private boolean completeOrderedRelation(long ordinal, SymbolId declaration) {
@@ -396,14 +392,19 @@ final class RelationCardinalities {
         var stored = objects.getHeader(source);
         var basket = metadata.basket(stored.basket());
         if (basket.selected() || counterparts.stream().anyMatch(this::selected)) {
-            var id = stored.identity();
             var declaration = plan.symbol(role).orElseThrow();
-            var path = declaration instanceof RoleSymbol ? List.<DataLocation.Step>of(new DataLocation.Slot(plan.ref(role)))
-                    : List.<DataLocation.Step>of();
-            var data = new DataLocation(id.source().or(() -> basket.input().header().source()), id.currentBasket(),
-                    id.tid(), id.oid(), Optional.of(stored.type()), path);
-            report.relationFinding(stored.type(), declaration, data, violation, complete, arguments);
+            report.relationFinding(stored.type(), declaration, () -> location(stored, declaration),
+                    violation, complete, arguments);
         }
+    }
+
+    private DataLocation location(StoredValueCodec.StoredObjectHeader stored, Symbol declaration) {
+        var id = objects.identity(stored);
+        var source = id.source().or(() -> metadata.basket(stored.basket()).input().header().source());
+        var path = declaration instanceof RoleSymbol
+                ? List.<DataLocation.Step>of(new DataLocation.Slot(plan.ref(declaration.id())))
+                : List.<DataLocation.Step>of();
+        return new DataLocation(source, id.currentBasket(), id.tid(), id.oid(), Optional.of(stored.type()), path);
     }
 
     private boolean selected(ObjectHandle handle) {

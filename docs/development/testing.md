@@ -164,6 +164,40 @@ unentscheidbare Zellen behalten ihren ausgewiesenen Status.
 Der vollständige Abschlussbericht, der Diagnosenachtrag und die
 Messartefakte liegen lokal unter `build/validator-benchmark/`.
 
+### P2-Datensatzspeicher
+
+Die P2-Messbasis fixiert den in PR #45 integrierten Produktstand, die
+Eingaben und die zusätzlichen Strukturproben.
+`prepare-p2` friert den zweiten Eingabebestand mit seinem eigenen Manifest
+ein. Die drei Referenzzellen ergänzen die bisherigen 20 Zellen im Modus
+`p2-main`. Verwende für die Abnahme zwei saubere Worktrees mit der
+installierten CLI in `$B` und `$C`. Führe anschliessend den
+SDK-Berichtvergleich und die Profile aus. Wähle für jeden Aufruf einen
+neuen Ausgabeordner.
+
+```sh
+B=/absolute/path/to/baseline-worktree
+C=/absolute/path/to/candidate-worktree
+export VALIDATOR_BENCHMARK_ROOT="${VALIDATOR_BENCHMARK_ROOT:-$PWD/build/validator-benchmark}"
+tools/benchmark-validator.sh p2-main "$B" "$C" p2-comparison
+sh tools/verification/validator-coverage.sh "$B" "$C" \
+  "$VALIDATOR_BENCHMARK_ROOT/p2-coverage" "$VALIDATOR_BENCHMARK_ROOT/p2-comparison/timing.tsv"
+tools/benchmark-validator.sh profile "$B" "$C" p2-profile p2-all
+tools/benchmark-validator.sh p2-damaged "$B" "$C" p2-reference-damaged
+tools/benchmark-validator.sh p2-frequent-24 "$B" "$C" p2-scalar24-frequent
+```
+
+Der SDK-Vergleich verwendet die aufgezeichneten Aufrufe der Hauptkampagne.
+`p2-main` verlangt in jeder Zelle einen Zeitquotienten und eine obere
+Intervallgrenze von höchstens 1. Vierfach-UNIQUE, Composite/WHERE und
+der Referenzfall verlangen auf Memory und MVStore zusätzlich höchstens
+0,85 für den Quotienten und 0,95 für die obere Intervallgrenze. Prüfe
+Peak-RSS, logische Bytes, Dateigrössen und Retention getrennt. Lies bei
+Exit 1 die Gültigkeit der Läufe in `runs.tsv` und die Gates in
+`results.md`. `main` und `geology-rss` dienen den historischen
+Vergleichen.
+[P2-Messbasis](validator-store-baseline.md)
+
 ## swisstopo-Validator-Konformität
 
 Die Klasse `GebaeudeRegister` darf den Namen ihres Topics tragen.

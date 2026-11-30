@@ -3,6 +3,8 @@ package guru.interlis.validation;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.SymbolId;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,9 +14,11 @@ import java.util.function.Consumer;
 /** Stores ordered counterpart tuples and their distinct observed targets in the backend. */
 final class RelationGroups {
     private final ValidationTable table;
+    private final ValidationPlan plan;
 
-    RelationGroups(ValidationStorage storage) {
+    RelationGroups(ValidationStorage storage, ValidationPlan plan) {
         this.table = storage.table(StorageArea.RULE_KEYS);
+        this.plan = plan;
     }
 
     void observe(SymbolId role, List<ObjectHandle> counterparts, ObjectHandle target) {
@@ -38,17 +42,12 @@ final class RelationGroups {
                 cancellation.throwIfCancellationRequested();
                 var key = ByteBuffer.wrap(next.orElseThrow().key());
                 key.get();
-                int length = key.getInt();
-                var role = new StringBuilder(length);
-                for (int i = 0; i < length; i++) {
-                    role.append(key.getChar());
+                var role = readRole(key, plan);
+                var counterparts = readCounterparts(key, Long.BYTES);
+                if (key.remaining() != Long.BYTES) {
+                    throw new UncheckedIOException(new IOException("Invalid stored relation target"));
                 }
-                int arity = key.getInt();
-                var counterparts = new ArrayList<ObjectHandle>(arity);
-                for (int i = 0; i < arity; i++) {
-                    counterparts.add(new ObjectHandle(key.getLong()));
-                }
-                var group = new GroupKey(new SymbolId(role.toString()), List.copyOf(counterparts));
+                var group = new GroupKey(role, List.copyOf(counterparts));
                 if (!group.equals(current)) {
                     if (current != null) {
                         consumer.accept(new Group(current.role(), current.counterparts(), targets, complete));
@@ -70,24 +69,39 @@ final class RelationGroups {
         }
     }
 
-    private static byte[] key(SymbolId role, List<ObjectHandle> counterparts, long target) {
-        return tupleKey((byte) 0, role, counterparts, Long.BYTES).putLong(target).array();
+    private byte[] key(SymbolId role, List<ObjectHandle> counterparts, long target) {
+        return tupleKey((byte) 0, plan.storedSymbolId(role), counterparts, Long.BYTES).putLong(target).array();
     }
 
-    static ByteBuffer tupleKey(byte tag, SymbolId role, List<ObjectHandle> counterparts, int suffixBytes) {
-        String name = role.value();
+    static ByteBuffer tupleKey(byte tag, int role, List<ObjectHandle> counterparts, int suffixBytes) {
         int size = Math.addExact(Math.addExact(1 + 2 * Integer.BYTES, suffixBytes),
-                Math.addExact(Math.multiplyExact(Character.BYTES, name.length()),
-                        Math.multiplyExact(Long.BYTES, counterparts.size())));
-        var key = ByteBuffer.allocate(size).put(tag).putInt(name.length());
-        for (int i = 0; i < name.length(); i++) {
-            key.putChar(name.charAt(i));
-        }
-        key.putInt(counterparts.size());
+                Math.multiplyExact(Long.BYTES, counterparts.size()));
+        var key = ByteBuffer.allocate(size).put(tag).putInt(role).putInt(counterparts.size());
         for (var counterpart : counterparts) {
             key.putLong(counterpart.ordinal());
         }
         return key;
+    }
+
+    static SymbolId readRole(ByteBuffer key, ValidationPlan plan) {
+        try {
+            return plan.storedSymbol(key.getInt()).symbol();
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Cannot read stored relation role", failure);
+        }
+    }
+
+    static List<ObjectHandle> readCounterparts(ByteBuffer key, int suffixBytes) {
+        int arity = key.getInt();
+        int available = key.remaining() - suffixBytes;
+        if (arity < 0 || available < 0 || arity > available / Long.BYTES) {
+            throw new UncheckedIOException(new IOException("Invalid stored relation tuple length"));
+        }
+        var counterparts = new ArrayList<ObjectHandle>(arity);
+        for (int i = 0; i < arity; i++) {
+            counterparts.add(new ObjectHandle(key.getLong()));
+        }
+        return counterparts;
     }
 
     private record GroupKey(SymbolId role, List<ObjectHandle> counterparts) { }

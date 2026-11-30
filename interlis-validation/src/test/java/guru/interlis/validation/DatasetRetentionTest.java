@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 import static guru.interlis.validation.DatasetRuleTestSupport.*;
@@ -32,22 +31,28 @@ class DatasetRetentionTest {
         try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
             ingest(plan, run, reference, primary);
-            var codec = new StoredValueCodec(plan.snapshotId(), DatasetLimits.defaults().maxRecordBytes());
-            try (var cursor = storage.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
+            var objects = objectStore(plan, storage);
+            try (var cursor = objects.scan()) {
                 for (var tid : List.of("ref", "item")) {
-                    var bytes = cursor.next().orElseThrow().value();
-                    var header = codec.decodeObjectHeader(bytes);
+                    var entry = cursor.next().orElseThrow();
+                    var header = objects.decodeHeader(entry);
                     assertTrue(header.projected());
-                    assertEquals(tid, header.identity().tid().orElseThrow().value());
-                    assertThrows(ValidationStreamException.class, () -> codec.decodeObject(bytes));
-                    var values = codec.decodeRetainedObject(bytes).event().object().data().values();
+                    assertTrue(header.hasPayload());
+                    var object = objects.decodeRetained(entry, header).event().object();
+                    assertEquals(tid, object.identity().tid().orElseThrow().value());
+                    assertThrows(ValidationStreamException.class, () -> objects.get(header.handle()));
+                    var values = object.data().values();
                     assertEquals(Set.of(key), values.keySet());
                     var number = assertInstanceOf(TransferValue.NumberValue.class, values.get(key));
                     assertEquals(0, new BigDecimal("1").compareTo(number.exactValue()));
                 }
-                var plain = cursor.next().orElseThrow().value();
-                assertTrue(codec.decodeObjectHeader(plain).projected());
-                assertTrue(codec.decodeRetainedObject(plain).event().object().data().values().isEmpty());
+                var plain = cursor.next().orElseThrow();
+                var header = objects.decodeHeader(plain);
+                assertTrue(header.projected());
+                assertFalse(header.hasPayload());
+                assertTrue(storage.objects().getPayload(plain.key()).isEmpty());
+                assertTrue(objects.decodeRetained(plain, header).event().object().data().values().isEmpty());
+                assertThrows(ValidationStreamException.class, () -> objects.get(header.handle()));
                 assertTrue(cursor.next().isEmpty());
             }
             var report = run.finish(TOKEN);
@@ -98,10 +103,11 @@ class DatasetRetentionTest {
         try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
             ingest(plan, run, input);
-            var codec = new StoredValueCodec(plan.snapshotId(), DatasetLimits.defaults().maxRecordBytes());
-            try (var cursor = storage.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
+            var objects = objectStore(plan, storage);
+            try (var cursor = objects.scan()) {
                 for (var tid : List.of("first", "second", "third", "fourth")) {
-                    var stored = codec.decodeRetainedObject(cursor.next().orElseThrow().value());
+                    var entry = cursor.next().orElseThrow();
+                    var stored = objects.decodeRetained(entry, objects.decodeHeader(entry));
                     var object = stored.event().object();
                     assertTrue(stored.projected());
                     assertEquals(tid, object.identity().tid().orElseThrow().value());
@@ -140,9 +146,10 @@ class DatasetRetentionTest {
         try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
             ingest(plan, run, input);
-            var codec = new StoredValueCodec(plan.snapshotId(), DatasetLimits.defaults().maxRecordBytes());
-            try (var cursor = storage.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
-                var stored = codec.decodeRetainedObject(cursor.next().orElseThrow().value());
+            var objects = objectStore(plan, storage);
+            try (var cursor = objects.scan()) {
+                var entry = cursor.next().orElseThrow();
+                var stored = objects.decodeRetained(entry, objects.decodeHeader(entry));
                 assertTrue(stored.projected());
                 var values = stored.event().object().data().values();
                 assertEquals(Set.of(detail), values.keySet());
@@ -166,10 +173,11 @@ class DatasetRetentionTest {
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
              var reader = neutralReader(plan, "data", valid, bad, valid)) {
             run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, TOKEN);
-            var codec = new StoredValueCodec(plan.snapshotId(), DatasetLimits.defaults().maxRecordBytes());
-            try (var cursor = storage.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
+            var objects = objectStore(plan, storage);
+            try (var cursor = objects.scan()) {
                 cursor.next().orElseThrow();
-                var stored = codec.decodeRetainedObject(cursor.next().orElseThrow().value());
+                var entry = cursor.next().orElseThrow();
+                var stored = objects.decodeRetained(entry, objects.decodeHeader(entry));
                 assertTrue(stored.projected());
                 assertEquals("row2", stored.event().object().identity().tid().orElseThrow().value());
                 assertEquals(bad, stored.event().object().data());
@@ -202,9 +210,9 @@ class DatasetRetentionTest {
         try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
             ingest(plan, run, primary);
-            var codec = new StoredValueCodec(plan.snapshotId(), DatasetLimits.defaults().maxRecordBytes());
-            try (var cursor = storage.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
-                assertFalse(codec.decodeObjectHeader(cursor.next().orElseThrow().value()).projected());
+            var objects = objectStore(plan, storage);
+            try (var cursor = objects.scan()) {
+                assertFalse(objects.decodeHeader(cursor.next().orElseThrow()).projected());
             }
             var report = run.finish(TOKEN);
             assertTrue(report.examples().stream().anyMatch(diagnostic ->

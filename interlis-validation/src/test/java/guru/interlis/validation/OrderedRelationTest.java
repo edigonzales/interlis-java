@@ -8,6 +8,7 @@ import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferValue;
 import org.junit.jupiter.api.Test;
 
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import static guru.interlis.validation.DatasetRuleTestSupport.plan;
 import static guru.interlis.validation.DatasetRuleTestSupport.type;
 import static guru.interlis.validation.RelationCardinalityTest.validateModel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OrderedRelationTest {
@@ -49,6 +51,24 @@ class OrderedRelationTest {
         var incomplete = validateModel(MODEL, "INCOMPLETE", invalid);
         assertEquals(List.of(ValidationCode.ORDER_POSITION_DUPLICATE),
                 incomplete.examples().stream().map(ValidationDiagnostic::code).toList());
+    }
+
+    @Test
+    void rejectsAStoredOrderPositionLongerThanItsKey() {
+        var plan = plan(MODEL);
+        var association = plan.transferPlan().object(type(plan, "Links")).orElseThrow();
+        var role = association.slots().getLast().symbol();
+        try (var store = new InMemoryValidationStorage(100, 10_000)) {
+            var ordering = new RelationOrdering(store, plan);
+            var key = RelationGroups.tupleKey((byte) 1, plan.storedSymbolId(role), List.of(new ObjectHandle(1)),
+                            3 * Long.BYTES + Integer.BYTES)
+                    .putLong(1).putInt(Integer.MAX_VALUE).putLong(2).putLong(3).array();
+            store.table(StorageArea.RULE_KEYS).put(key, new byte[0]);
+            assertThrows(UncheckedIOException.class, () -> ordering.check(CancellationToken.none(),
+                    (basket, slot) -> true, (source, counterparts, slot, code, complete, arguments) -> {
+                        throw new AssertionError("Corrupt order key must not report a finding");
+                    }));
+        }
     }
 
     @Test

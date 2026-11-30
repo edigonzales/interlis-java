@@ -48,7 +48,7 @@ class RuntimeStorageParityTest {
             var expected = validate(model, memory, data);
             var actual = validate(model, disk, data);
             assertEquals(expected, actual);
-            assertEquals(memory.usage(), disk.usage());
+            assertMvStoreAccountsForPayloadKeys(memory, disk);
             assertEquals(List.of(ValidationCode.MANDATORY_CONSTRAINT_FALSE),
                     actual.examples().stream().map(example -> example.code()).toList());
             assertEquals("c", actual.examples().getFirst().data().tid().orElseThrow().value());

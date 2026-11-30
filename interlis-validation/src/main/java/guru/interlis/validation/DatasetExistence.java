@@ -57,7 +57,10 @@ final class DatasetExistence {
             indexDeliveredTargets(deliveredTypes);
         }
         if (!sourceTypes.isEmpty()) {
-            context.forCandidates(sourceTypes, this::checkSource);
+            context.forCandidates(sourceTypes, header -> {
+                var basket = context.basket(header);
+                return basket.selected() && context.candidate(rule, basket.event(), header.type());
+            }, this::checkSource);
         }
         var completeness = context.declaredComplete(rule.key().applicationRoot()) ? CLOSED_DELIVERY : OPEN;
         return counts.coverage(rule.key(), DATASET, completeness);
@@ -99,9 +102,6 @@ final class DatasetExistence {
     }
 
     private void checkSource(DatasetRuleContext.Occurrence occurrence) {
-        if (!occurrence.selected() || !context.candidate(rule, occurrence)) {
-            return;
-        }
         counts.selected = true;
         counts.candidates++;
         if (source.isEmpty()) {

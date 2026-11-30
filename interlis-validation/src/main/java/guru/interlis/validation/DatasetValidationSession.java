@@ -37,6 +37,7 @@ public final class DatasetValidationSession implements AutoCloseable {
     private final DatasetOptions options;
     private final ValidationStorage storage;
     private final StoredValueCodec codec;
+    private final DatasetMetadata metadata;
     private final DatasetObjectStore objectStore;
     private final IdentityIndex identities;
     private final ValidationSession local;
@@ -75,14 +76,15 @@ public final class DatasetValidationSession implements AutoCloseable {
         this.plan = plan;
         this.options = options;
         this.storage = storage;
-        this.codec = new StoredValueCodec(plan.snapshotId(), options.limits().maxRecordBytes());
+        this.codec = new StoredValueCodec(plan, options.limits().maxRecordBytes());
         if (storage.usage().entries() != 0) {
             throw new IllegalArgumentException("Dataset storage must be empty");
         }
         if (storage.table(StorageArea.METADATA).putIfAbsent(new byte[]{0}, new byte[0]).isPresent()) {
             throw new IllegalArgumentException("Dataset storage is already in use");
         }
-        this.objectStore = new DatasetObjectStore(storage, codec);
+        this.metadata = new DatasetMetadata(storage, codec, plan.subjects());
+        this.objectStore = new DatasetObjectStore(storage, codec, metadata);
         this.identities = new IdentityIndex(storage);
         this.local = new ValidationSession(plan, options.localOptions());
         this.primaryTopics = new LinkedHashSet<>(plan.subjects().rootTopics());
@@ -215,7 +217,7 @@ public final class DatasetValidationSession implements AutoCloseable {
                 }
                 var handle = new ObjectHandle(++objects);
                 var prepared = NumericRounding.prepare(occurrence, plan, context.validationBasket, options.localOptions(), cancellation);
-                objectStore.add(handle, new BasketHandle(input, context.basketOrdinal), prepared, projection);
+                objectStore.add(handle, context.basketOrdinal, prepared, context.source, projection);
                 object.identity().tid().ifPresent(tid -> identities.addTemporary(input, tid.value(), handle));
                 object.identity().oid().ifPresent(oid -> {
                     var key = StableIdentity.bind(context.namespaces, oid.value());
@@ -311,6 +313,11 @@ public final class DatasetValidationSession implements AutoCloseable {
     }
 
     private static boolean hasSlot(ObjectValidationPlan type, SymbolRef slot) {
+        var field = type.field(slot.symbol());
+        if (field != null && field.slot().symbol().equals(slot)) {
+            return true;
+        }
+        // The path index also has declaration aliases and omits non-attribute slots.
         for (var candidate : type.descriptor().slots()) {
             if (candidate.symbol().equals(slot)) return true;
         }
@@ -335,12 +342,11 @@ public final class DatasetValidationSession implements AutoCloseable {
                 throw new ValidationStreamException("Dataset requires a primary input");
             }
             storage.checkpoint();
-            var metadata = new DatasetMetadata(storage, codec, plan.subjects());
             new DatasetReferences(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
                     .check(hasReferencesOrLinks, cancellation);
             new RelationCardinalities(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
                     .check(hasRequiredAssociations, cancellation);
-            var context = new DatasetRuleContext(plan, storage, codec, metadata, objectStore, identities, options,
+            var context = new DatasetRuleContext(plan, storage, metadata, objectStore, identities, options,
                     completeDelivery, List.copyOf(primaryTopics), deliveredObjectTypes, cancellation);
             if (hasDeferredChecks) {
                 context.checkDeferredConstraints(local);
@@ -360,6 +366,8 @@ public final class DatasetValidationSession implements AutoCloseable {
         } catch (RuntimeException failure) {
             fail();
             throw failure;
+        } finally {
+            metadata.clear();
         }
     }
 
@@ -457,6 +465,7 @@ public final class DatasetValidationSession implements AutoCloseable {
         terminalFindings = null;
         inputs.clear();
         primaryTopics.clear();
+        metadata.clear();
         local.close();
         state = State.CLOSED;
     }

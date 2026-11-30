@@ -8,8 +8,10 @@ import guru.interlis.validation.InputId;
 import guru.interlis.validation.InputRole;
 import guru.interlis.validation.StorageArea;
 import guru.interlis.validation.ValidationLimitException;
+import guru.interlis.validation.ValidationObjectTable;
 import guru.interlis.validation.ValidationStorage;
 import guru.interlis.validation.ValidationStreamException;
+import org.h2.mvstore.MVStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -17,6 +19,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 
 import static guru.interlis.validation.mvstore.StorageParityTest.fixture;
 import static guru.interlis.validation.mvstore.StorageParityTest.reader;
@@ -29,15 +32,15 @@ class DiskFailureTest {
     void rejectsAnActualFileGrowthPastTheQuotaAndPoisonsTheStore() throws IOException {
         long quota = 96 * 1024;
         try (var disk = MvStoreValidationStorage.open(root, new MvStoreOptions(10_000, 2_000_000, quota, 1, 1))) {
-            var table = disk.table(StorageArea.OBJECTS);
-            table.put(new byte[]{1}, new byte[]{2});
+            var objects = disk.objects();
+            assertTrue(objects.putIfAbsent(new byte[]{1}, new byte[]{2}, Optional.empty()));
             disk.checkpoint();
             var error = assertThrows(ValidationLimitException.class, () -> {
-                table.put(new byte[]{2}, new byte[256 * 1024]);
+                objects.putIfAbsent(new byte[]{2}, new byte[]{3}, Optional.of(new byte[256 * 1024]));
                 disk.checkpoint();
             });
             assertEquals("MVStore temporary file quota exceeded", error.getMessage());
-            assertSame(error, assertThrows(ValidationLimitException.class, () -> table.get(new byte[]{1})));
+            assertSame(error, assertThrows(ValidationLimitException.class, () -> objects.getHeader(new byte[]{1})));
             try (var directories = Files.list(root)) {
                 var file = directories.findFirst().orElseThrow().resolve("validation.mv");
                 assertTrue(Files.size(file) <= quota);
@@ -76,13 +79,47 @@ class DiskFailureTest {
     void deliversAnUnobservedBackgroundWriteFailureAtClose() throws ReflectiveOperationException, IOException {
         var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(1_000_000));
         try (disk) {
-            var storeField = MvStoreValidationStorage.class.getDeclaredField("store");
-            assertTrue(storeField.trySetAccessible());
-            var store = (org.h2.mvstore.MVStore) storeField.get(disk);
+            var store = underlyingStore(disk);
             var writeFailure = new IOException("background write probe");
             store.backgroundExceptionHandler.uncaughtException(Thread.currentThread(), writeFailure);
             var reported = assertThrows(UncheckedIOException.class, disk::close);
             assertSame(writeFailure, reported.getCause().getCause());
+        }
+        try (var children = Files.list(root)) {
+            assertEquals(0, children.count());
+        }
+    }
+
+    @Test
+    void aHeaderWriteFailureMakesTheInstalledPayloadInaccessible() throws ReflectiveOperationException, IOException {
+        var fixture = fixture();
+        var token = CancellationToken.none();
+        try (var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(1_000_000));
+             var run = DatasetValidator.session(fixture.plan(), DatasetOptions.defaults(), disk);
+             var input = reader(fixture, """
+                     <Data i:bid='b'>
+                       <Item i:tid='i'><code>value</code><owner i:ref='o'/></Item>
+                       <Owner i:tid='o'/>
+                     </Data>
+                     """)) {
+            var objects = disk.objects();
+            var store = underlyingStore(disk);
+            assertTrue(objects.getPayload(new byte[]{1}).isEmpty());
+            assertFalse(store.getMapNames().contains("OBJECT_PAYLOADS"));
+            var headers = store.<byte[], byte[]>openMap("OBJECT_HEADERS");
+            // Reads on the closed H2 map still work. Its next write must fail.
+            store.removeMap(headers);
+            var failure = assertThrows(UncheckedIOException.class, () ->
+                    run.readInput(new InputDescriptor(new InputId("p"), InputRole.PRIMARY), input, token));
+
+            var payloads = store.<byte[], byte[]>openMap("OBJECT_PAYLOADS");
+            assertEquals(1, payloads.sizeAsLong());
+            assertTrue(headers.isEmpty());
+            var key = payloads.firstKey();
+            assertSame(failure, assertThrows(UncheckedIOException.class, () -> objects.getHeader(key)));
+            assertSame(failure, assertThrows(UncheckedIOException.class, () -> objects.getPayload(key)));
+            assertSame(failure, assertThrows(UncheckedIOException.class, disk::checkpoint));
+            assertThrows(ValidationStreamException.class, () -> run.finish(token));
         }
         try (var children = Files.list(root)) {
             assertEquals(0, children.count());
@@ -102,6 +139,11 @@ class DiskFailureTest {
                 @Override
                 public guru.interlis.validation.ValidationTable table(StorageArea area) {
                     return disk.table(area);
+                }
+
+                @Override
+                public ValidationObjectTable objects() {
+                    return disk.objects();
                 }
 
                 @Override
@@ -127,5 +169,11 @@ class DiskFailureTest {
                 assertThrows(ValidationStreamException.class, () -> run.finish(token));
             }
         }
+    }
+
+    private static MVStore underlyingStore(MvStoreValidationStorage disk) throws ReflectiveOperationException {
+        var storeField = MvStoreValidationStorage.class.getDeclaredField("store");
+        assertTrue(storeField.trySetAccessible());
+        return (MVStore) storeField.get(disk);
     }
 }

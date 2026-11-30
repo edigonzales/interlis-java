@@ -4,6 +4,7 @@ import guru.interlis.validation.EntryCursor;
 import guru.interlis.validation.StorageArea;
 import guru.interlis.validation.StorageUsage;
 import guru.interlis.validation.ValidationLimitException;
+import guru.interlis.validation.ValidationObjectTable;
 import guru.interlis.validation.ValidationStorage;
 import guru.interlis.validation.ValidationTable;
 import org.h2.mvstore.MVMap;
@@ -36,15 +37,17 @@ import java.util.function.Supplier;
 /** Disposable JVM byte store. Use it from a single caller and close it after the run. */
 public final class MvStoreValidationStorage implements ValidationStorage {
     private static final String FILE_NAME = "validation.mv";
+    private static final byte[] EMPTY_VALUE = {};
     private final Path directory;
     private final Path file;
     private final Object directoryKey;
     private final Object fileKey;
     private final MvStoreOptions options;
-    private final MVStore store;
-    private final QuotaFileStore fileStore;
+    private MVStore store;
+    private QuotaFileStore fileStore;
     private final AtomicReference<RuntimeException> failure = new AtomicReference<>();
     private final Map<StorageArea, Table> tables = new EnumMap<>(StorageArea.class);
+    private final ObjectTable objects;
     private final Set<Scan> scans = new HashSet<>();
     private long entries;
     private long bytes;
@@ -92,10 +95,9 @@ public final class MvStoreValidationStorage implements ValidationStorage {
                     .open();
             store = opened;
             for (var area : StorageArea.values()) {
-                var builder = new MVMap.Builder<byte[], byte[]>()
-                        .keyType(ByteArrayDataType.INSTANCE).valueType(ByteArrayDataType.INSTANCE);
-                tables.put(area, new Table(store.openMap(area.name(), builder)));
+                tables.put(area, new Table(openMap(area.name())));
             }
+            objects = new ObjectTable(new Table(openMap("OBJECT_HEADERS")));
             checkpoint();
         } catch (IOException | RuntimeException error) {
             var original = remember(error);
@@ -119,10 +121,22 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         }
     }
 
+    private MVMap<byte[], byte[]> openMap(String name) {
+        var builder = new MVMap.Builder<byte[], byte[]>()
+                .keyType(ByteArrayDataType.INSTANCE).valueType(ByteArrayDataType.INSTANCE);
+        return store.openMap(name, builder);
+    }
+
     @Override
     public ValidationTable table(StorageArea area) {
         requireOpen();
         return tables.get(Objects.requireNonNull(area, "area"));
+    }
+
+    @Override
+    public ValidationObjectTable objects() {
+        requireOpen();
+        return objects;
     }
 
     @Override
@@ -228,9 +242,21 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         }
         try {
             store.closeImmediately();
+        } catch (RuntimeException error) {
+            cleanupFailure = combine(cleanupFailure, error);
+        }
+        try {
             fileStore.close();
         } catch (RuntimeException error) {
             cleanupFailure = combine(cleanupFailure, error);
+        } finally {
+            // A closed MVMap still references its root, and closeImmediately does not clear page caches.
+            tables.values().forEach(table -> table.values = null);
+            tables.clear();
+            objects.headers.values = null;
+            objects.payloads = null;
+            store = null;
+            fileStore = null;
         }
         try {
             removeOwnedFiles(directory, directoryKey, file, fileKey, true);
@@ -271,8 +297,14 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         return first;
     }
 
+    private void requireCapacity(boolean newEntry, long growth) {
+        if (newEntry && entries == options.maxEntries() || growth > options.maxBytes() - bytes) {
+            throw new ValidationLimitException("MVStore logical validation storage budget exceeded");
+        }
+    }
+
     private final class Table implements ValidationTable {
-        private final MVMap<byte[], byte[]> values;
+        private MVMap<byte[], byte[]> values;
         private int openCursors;
 
         private Table(MVMap<byte[], byte[]> values) {
@@ -287,11 +319,15 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         @Override
         public Optional<byte[]> putIfAbsent(byte[] key, byte[] value) {
             Objects.requireNonNull(value, "value");
-            var previous = get(key);
-            if (previous.isEmpty()) {
-                put(key, value);
-            }
-            return previous;
+            return access(() -> {
+                var previous = values.get(Objects.requireNonNull(key, "key"));
+                if (previous != null) {
+                    return Optional.of(previous.clone());
+                }
+                requireWritable();
+                write(key, value, null);
+                return Optional.empty();
+            });
         }
 
         @Override
@@ -299,22 +335,27 @@ public final class MvStoreValidationStorage implements ValidationStorage {
             requireOpen();
             Objects.requireNonNull(key, "key");
             Objects.requireNonNull(value, "value");
+            requireWritable();
+            access(() -> {
+                write(key, value, values.get(key));
+                return null;
+            });
+        }
+
+        private void write(byte[] key, byte[] value, byte[] previous) {
+            long growth = previous == null ? (long) key.length + value.length : (long) value.length - previous.length;
+            requireCapacity(previous == null, growth);
+            values.put(key.clone(), value.length == 0 ? EMPTY_VALUE : value.clone());
+            bytes += growth;
+            if (previous == null) {
+                entries++;
+            }
+        }
+
+        private void requireWritable() {
             if (openCursors != 0) {
                 throw new IllegalStateException("Cannot mutate a table during a scan");
             }
-            access(() -> {
-                var previous = values.get(key);
-                long growth = previous == null ? (long) key.length + value.length : (long) value.length - previous.length;
-                if (previous == null && entries == options.maxEntries() || growth > options.maxBytes() - bytes) {
-                    throw new ValidationLimitException("MVStore logical validation storage budget exceeded");
-                }
-                values.put(key.clone(), value.clone());
-                bytes += growth;
-                if (previous == null) {
-                    entries++;
-                }
-                return null;
-            });
         }
 
         @Override
@@ -339,13 +380,74 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         }
     }
 
+    private final class ObjectTable implements ValidationObjectTable {
+        private final Table headers;
+        private MVMap<byte[], byte[]> payloads;
+
+        private ObjectTable(Table headers) {
+            this.headers = headers;
+        }
+
+        @Override
+        public boolean putIfAbsent(byte[] key, byte[] header, Optional<byte[]> payload) {
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(header, "header");
+            var data = payload.orElse(null);
+            return access(() -> {
+                if (headers.values.containsKey(key)) {
+                    return false;
+                }
+                headers.requireWritable();
+                long growth = (long) key.length + header.length;
+                if (data != null) {
+                    growth += (long) key.length + data.length;
+                }
+                requireCapacity(true, growth);
+                var storedKey = key.clone();
+                var storedHeader = header.clone();
+                try {
+                    if (data != null) {
+                        if (payloads == null) {
+                            payloads = openMap("OBJECT_PAYLOADS");
+                        }
+                        payloads.put(storedKey, data.clone());
+                    }
+                    headers.values.put(storedKey, storedHeader);
+                } catch (RuntimeException error) {
+                    // Neither part may remain readable after a failed paired write.
+                    throw deliver(error);
+                }
+                entries++;
+                bytes += growth;
+                return true;
+            });
+        }
+
+        @Override
+        public Optional<byte[]> getHeader(byte[] key) {
+            return headers.get(key);
+        }
+
+        @Override
+        public Optional<byte[]> getPayload(byte[] key) {
+            return access(() -> {
+                Objects.requireNonNull(key, "key");
+                return payloads == null ? Optional.empty() : Optional.ofNullable(payloads.get(key)).map(byte[]::clone);
+            });
+        }
+
+        @Override
+        public EntryCursor scanHeaders(byte[] inclusiveLower, Optional<byte[]> exclusiveUpper) {
+            return headers.scan(inclusiveLower, exclusiveUpper);
+        }
+    }
+
     private final class Scan implements EntryCursor {
         private final Table table;
-        private final org.h2.mvstore.Cursor<byte[], byte[]> cursor;
+        private org.h2.mvstore.Cursor<byte[], byte[]> cursor;
         private final Optional<byte[]> upper;
         private final MVStore.TxCounter pin;
         private boolean exhausted;
-        private boolean closed;
 
         private Scan(Table table, org.h2.mvstore.Cursor<byte[], byte[]> cursor, Optional<byte[]> upper,
                      MVStore.TxCounter pin) {
@@ -357,7 +459,7 @@ public final class MvStoreValidationStorage implements ValidationStorage {
 
         @Override
         public Optional<Entry> next() {
-            if (closed) {
+            if (cursor == null) {
                 throw new IllegalStateException("Validation cursor is closed");
             }
             return access(() -> {
@@ -375,8 +477,8 @@ public final class MvStoreValidationStorage implements ValidationStorage {
 
         @Override
         public void close() {
-            if (!closed) {
-                closed = true;
+            if (cursor != null) {
+                cursor = null;
                 scans.remove(this);
                 table.openCursors--;
                 store.deregisterVersionUsage(pin);

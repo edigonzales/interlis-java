@@ -7,8 +7,10 @@ import guru.interlis.model.ReferenceType;
 import guru.interlis.model.RoleSymbol;
 import guru.interlis.model.Symbol;
 import guru.interlis.model.SymbolId;
+import guru.interlis.model.SymbolRef;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.transfer.AttributeSlot;
+import guru.interlis.transfer.TransferIdentity;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferValue;
 import guru.interlis.transfer.TransferGeometry;
@@ -43,7 +45,7 @@ final class DatasetReferences {
         this.objects = objects;
         this.closedDelivery = completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET;
         this.report = report;
-        this.resolver = new ReferenceResolver(plan, identities, objects);
+        this.resolver = new ReferenceResolver(plan, identities, objects, metadata);
         this.identities = identities;
         this.relations = new RelationProjector(plan);
         this.links = storage.table(StorageArea.LINKS);
@@ -59,14 +61,15 @@ final class DatasetReferences {
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
                 cancellation.throwIfCancellationRequested();
                 var entry = next.orElseThrow();
-                var stored = objects.decodeRetained(entry);
-                if (stored.projected()) {
+                var header = objects.decodeHeader(entry);
+                if (header.projected()) {
                     continue;
                 }
-                var basket = metadata.basket(stored.basket());
+                var stored = objects.decodeRetained(entry, header);
+                var basket = stored.context();
                 var object = stored.event().object();
                 var context = new Context(basket, object, cancellation);
-                projectLinks(DatasetObjectStore.handle(entry), context);
+                projectLinks(header.handle(), context);
                 if (basket.selected()) {
                     fields(context, object.data(), new ArrayList<>());
                 }
@@ -77,19 +80,20 @@ final class DatasetReferences {
     private void identityConflict(ObjectHandle first, ObjectHandle duplicate) {
         var original = objects.getHeader(first);
         var stored = objects.getHeader(duplicate);
-        var input = metadata.input(stored.input());
-        var other = metadata.input(original.input());
-        report.identityConflict(stored.type(), identityLocation(stored, input),
-                List.of(other.descriptor().id().value(), original.identity().currentBasket().value(),
-                        input.descriptor().id().value(), stored.identity().currentBasket().value()),
-                identityLocation(original, other));
+        var input = metadata.basket(stored.basket()).input();
+        var identity = objects.identity(stored);
+        var other = metadata.basket(original.basket()).input();
+        var originalIdentity = objects.identity(original);
+        report.identityConflict(stored.type(), identityLocation(stored.type(), identity, input),
+                List.of(other.descriptor().id().value(), originalIdentity.currentBasket().value(),
+                        input.descriptor().id().value(), identity.currentBasket().value()),
+                identityLocation(original.type(), originalIdentity, other));
     }
 
-    private static DataLocation identityLocation(StoredValueCodec.StoredObjectHeader object,
+    private static DataLocation identityLocation(SymbolRef type, TransferIdentity id,
                                                  StoredValueCodec.StoredInput input) {
-        var id = object.identity();
         return new DataLocation(id.source().or(() -> input.header().source()), id.currentBasket(),
-                id.tid(), id.oid(), Optional.of(object.type()), List.of());
+                id.tid(), id.oid(), Optional.of(type), List.of());
     }
 
     private void projectLinks(ObjectHandle handle, Context context) {
@@ -116,7 +120,7 @@ final class DatasetReferences {
                 var path = List.<DataLocation.Step>of(new DataLocation.Slot(field.getKey()));
                 if (link.isEmpty()) {
                     var role = plan.symbol(field.getKey().symbol()).orElseThrow();
-                    report.referenceResult(object, role, location(context, path), ReferenceResolver.Missing.OPEN);
+                    report.referenceResult(object, role, () -> location(context, path), ReferenceResolver.Missing.OPEN);
                 } else {
                     for (var endpoint : link.orElseThrow().endpoints()) {
                         if (endpoint.supplied().orElse(null) instanceof TransferValue.Reference) {
@@ -127,7 +131,7 @@ final class DatasetReferences {
                 }
             } else if (basket.selected() && field.getValue() instanceof TransferValue.Malformed) {
                 var role = plan.symbol(field.getKey().symbol()).orElseThrow();
-                report.referenceResult(object, role, location(context, List.of(new DataLocation.Slot(field.getKey()))),
+                report.referenceResult(object, role, () -> location(context, List.of(new DataLocation.Slot(field.getKey()))),
                         ReferenceResolver.Missing.OPEN);
             }
         }
@@ -186,7 +190,7 @@ final class DatasetReferences {
             }
             case TransferValue.Malformed ignored -> {
                 if (slot instanceof RoleSymbol || type.orElse(null) instanceof ReferenceType) {
-                    report.referenceResult(context.object(), slot, location(context, path), ReferenceResolver.Missing.OPEN);
+                    report.referenceResult(context.object(), slot, () -> location(context, path), ReferenceResolver.Missing.OPEN);
                 }
             }
             case TransferValue.Structured structured -> fields(context, structured, path);
@@ -206,10 +210,12 @@ final class DatasetReferences {
     private void resolve(Context context, TransferValue.Reference reference, Symbol slot, List<SymbolId> roots,
                          boolean external, List<DataLocation.Step> path) {
         var basket = context.basket();
-        boolean closed = metadata.basketClosed(basket.handle().ordinal()) && (!external || closedDelivery);
-        var result = resolver.resolve(basket.handle(), basket.event(), basket.input().namespaces(),
-                reference, roots, external, closed);
-        report.referenceResult(context.object(), slot, location(context, path), result);
+        var result = resolver.resolve(basket, reference, roots, external);
+        if (result == ReferenceResolver.Missing.OPEN && (!external || closedDelivery)
+                && metadata.basketClosed(basket.handle().ordinal())) {
+            result = ReferenceResolver.Missing.CLOSED;
+        }
+        report.referenceResult(context.object(), slot, () -> location(context, path), result);
     }
 
     private static DataLocation location(Context context, List<DataLocation.Step> path) {

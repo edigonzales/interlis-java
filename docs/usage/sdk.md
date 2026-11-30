@@ -34,7 +34,7 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.13` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.14` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
 | Bridge | `interlis.compiler/2.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Quellformatierung | `2.0` | Formatierungsoptionen und Ergebnisvertrag |
@@ -46,6 +46,20 @@ Versionsmanifest stimmen in den gemeinsamen Feldern überein. Snapshot-
 und Schemahandles gehören zu ihrer Sitzung und Generation. Sie werden
 weder persistiert noch zwischen Clients übertragen.
 
+Die Java-API 0.14 ändert die Speicherschnittstelle für die
+Datensatzvalidierung. Eigene Implementierungen von `ValidationStorage`
+stellen die Objekttabelle über `objects()` bereit. `StorageArea.OBJECTS`
+entfällt. `ValidationObjectTable.putIfAbsent` schreibt den Objektkopf und
+eine optionale Nutzlast als einen logischen Eintrag. `getHeader` und
+`scanHeaders` liefern Objektköpfe. `getPayload` liest die Nutzlast gezielt.
+Zugriffe und Cursor geben eigene Bytearrays zurück.
+
+`StorageUsage.entries()` zählt einen Objektschlüssel einmal. Das Bytebudget
+erfasst alle gespeicherten Schlüssel und Werte, einschliesslich der Schlüssel
+und Werte separat abgelegter Nutzlasten. Die Reihenfolge der Objektschlüssel,
+der Cursorvertrag und der exklusive Besitz durch den laufenden Validator
+gelten auch für die Objekttabelle. Ein Speicherfehler beendet die Sitzung
+vor einem vollständigen Bericht.
 
 Die Java-API 0.13 erweitert die versiegelte Hierarchie `TransferValue` um
 gelieferte Werte, deren Interpretation fehlgeschlagen ist. Erschöpfende
