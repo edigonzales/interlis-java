@@ -92,7 +92,7 @@ public final class ValidationSession implements AutoCloseable {
      * the report. Failure makes this session terminal; close remains available.
      *
      * @throws ValidationStreamException if the validation context or event order is invalid
-     * @throws ValidationLimitException if a validation budget is exceeded
+     * @throws ValidationLimitException if a remaining value or evaluation limit is exceeded
      * @throws guru.interlis.execution.OperationCancelledException on cancellation
      */
     public void accept(TransferEvent event, CancellationToken cancellation) {
@@ -326,12 +326,17 @@ public final class ValidationSession implements AutoCloseable {
     }
 
     private void inspectObject(TransferEvent.ObjectEvent event, CancellationToken cancellation, boolean prepared) {
-        inspect(prepared ? event : NumericRounding.prepare(event, plan, basket, options, cancellation),
-                cancellation, !prepared);
+        if (prepared || !options.numericRounding()) {
+            inspect(event, cancellation, !prepared, false);
+        } else {
+            var rounded = NumericRounding.prepareLocal(event, plan, basket, cancellation);
+            inspect(rounded.event(), cancellation, false, rounded.malformed());
+        }
         objects = Math.incrementExact(objects);
     }
 
-    private void inspect(TransferEvent.ObjectEvent event, CancellationToken cancellation, boolean reportMalformed) {
+    private void inspect(TransferEvent.ObjectEvent event, CancellationToken cancellation,
+                         boolean findMalformed, boolean malformed) {
         var object = event.object();
         if (!object.identity().currentBasket().equals(basket.start().id())) {
             throw new ValidationStreamException("Object does not belong to the active basket");
@@ -341,7 +346,10 @@ public final class ValidationSession implements AutoCloseable {
             throw new ValidationStreamException("Object type does not belong to the validation plan");
         }
         checkObjectIdentity(object, objectPlan);
-        var budget = new ObjectBudget(cancellation, checkValueBudget(object, cancellation, reportMalformed));
+        if (malformed || findMalformed && containsMalformed(object.data(), cancellation)) {
+            reportMalformedValues(object, source, Optional.empty(), cancellation);
+        }
+        var objectContext = new ObjectContext(cancellation, false);
         var stack = new ArrayDeque<Iterator<PendingValue>>();
         stack.push(fields(objectPlan, object.data(), null, List.of()).iterator());
         boolean delete = event.operation().orElse(null) == TransferEvent.Operation.DELETE;
@@ -352,9 +360,9 @@ public final class ValidationSession implements AutoCloseable {
                     && plan.symbol(entry.getKey().symbol()).orElse(null) instanceof RoleSymbol) {
                 var association = plan.object(payload.type());
                 if (association != null && association.descriptor().kind() == SymbolKind.ASSOCIATION) {
-                    budget.consume();
+                    objectContext.checkCancellation();
                     var path = new ValuePath(null, new DataLocation.Slot(entry.getKey()));
-                    checkObjectConstraints(object, association, payload, path, delete, partial, basket, budget);
+                    checkObjectConstraints(object, association, payload, path, delete, partial, basket, objectContext);
                     stack.push(fields(association, payload, path, List.of(object.data())).iterator());
                 }
             }
@@ -366,23 +374,23 @@ public final class ValidationSession implements AutoCloseable {
                 stack.pop();
                 continue;
             }
-            budget.consume();
+            objectContext.checkCancellation();
             var pending = iterator.next();
-            var children = check(object, pending, delete, partial, budget);
+            var children = check(object, pending, delete, partial, objectContext);
             if (children.isPresent()) {
                 stack.push(children.orElseThrow());
             }
         }
-        checkRoles(object, objectPlan, delete || partial, budget);
-        checkObjectConstraints(object, objectPlan, object.data(), null, delete, partial, basket, budget);
+        checkRoles(object, objectPlan, delete || partial, objectContext);
+        checkObjectConstraints(object, objectPlan, object.data(), null, delete, partial, basket, objectContext);
     }
 
-    private void checkRoles(TransferObject object, ObjectValidationPlan objectPlan, boolean incomplete, ObjectBudget budget) {
+    private void checkRoles(TransferObject object, ObjectValidationPlan objectPlan, boolean incomplete, ObjectContext objectContext) {
         for (var slot : objectPlan.descriptor().slots()) {
             if (!(slot instanceof RoleSlot role)) {
                 continue;
             }
-            budget.consume();
+            objectContext.checkCancellation();
             var value = object.value(role.symbol());
             if (value.isEmpty() || value.orElseThrow() == TransferValue.Undefined.INSTANCE) {
                 if (!incomplete && plan.transferPlan().model(objectPlan.descriptor().model()).orElseThrow()
@@ -416,44 +424,44 @@ public final class ValidationSession implements AutoCloseable {
     private Stream<PendingValue> structureFields(TransferObject object, PendingValue pending,
                                                   ObjectValidationPlan child, TransferValue.Structured data,
                                                   ValuePath path, boolean partial, BasketContext context,
-                                                  ObjectBudget budget) {
-        checkObjectConstraints(object, child, data, path, false, partial, context, budget);
+                                                  ObjectContext objectContext) {
+        checkObjectConstraints(object, child, data, path, false, partial, context, objectContext);
         var ancestors = new ArrayList<>(pending.ancestors());
         ancestors.add(pending.container());
         return fields(child, data, path, List.copyOf(ancestors));
     }
 
     private Optional<Iterator<PendingValue>> check(TransferObject object, PendingValue pending, boolean delete,
-                                                   boolean partial, ObjectBudget budget) {
+                                                   boolean partial, ObjectContext objectContext) {
         var field = pending.field();
         var rules = field.values().get(pending.depth());
-        var children = checkValue(object, pending, delete, partial, basket, budget);
+        var children = checkValue(object, pending, delete, partial, basket, objectContext);
         if (pending.depth() != 0 || !field.derived() || delete
                 || plan.profile() == ValidationProfile.DATASET && plan.derivedNeedsDataset(field.slot().symbol().symbol())) {
             return children;
         }
-        var frame = new EvaluationFrame(plan, pending.container(), partial, budget::consume,
-                java.util.OptionalLong.empty(), budget.cancellation).withParents(pending.ancestors())
+        var frame = new EvaluationFrame(plan, pending.container(), partial, objectContext::checkCancellation,
+                java.util.OptionalLong.empty(), objectContext.cancellation).withParents(pending.ancestors())
                 .withLocalGeometry(location(object, ValuePath.steps(pending.path().parent())), basket.domains());
         var result = DerivedValueResolver.resolve(field.slot().attribute(), frame);
         var computed = checkDerivation(pending, result, effectiveType(rules, basket), partial,
                 location(object, ValuePath.steps(pending.path())));
         return pending.value().isPresent() ? children
-                : checkComputed(object, pending, computed, partial, basket, budget);
+                : checkComputed(object, pending, computed, partial, basket, objectContext);
     }
 
     private Optional<Iterator<PendingValue>> checkComputed(TransferObject object, PendingValue pending,
                                                            Optional<TransferValue> computed, boolean partial,
-                                                           BasketContext context, ObjectBudget budget) {
+                                                           BasketContext context, ObjectContext objectContext) {
         if (computed.isEmpty()) {
             return Optional.empty();
         }
         var value = pending.withValue(computed);
-        return checkValue(object, value, false, partial, context, budget);
+        return checkValue(object, value, false, partial, context, objectContext);
     }
 
     private Optional<Iterator<PendingValue>> checkValue(TransferObject object, PendingValue pending, boolean delete,
-                                                        boolean partial, BasketContext context, ObjectBudget budget) {
+                                                        boolean partial, BasketContext context, ObjectContext objectContext) {
         var field = pending.field();
         var rules = field.values().get(pending.depth());
         var value = pending.value();
@@ -516,7 +524,7 @@ public final class ValidationSession implements AutoCloseable {
         if (type.isPresent()) {
             concreteDomain.ifPresent(domain -> {
                 for (var declaration : rules.concreteUnsupported().getOrDefault(domain, List.of())) {
-                    budget.consume();
+                    objectContext.checkCancellation();
                     countConstraint(pending.owner(), Optional.of(field.slot().symbol()), declaration,
                             ConstraintStatus.UNSUPPORTED_EXPRESSION);
                 }
@@ -524,7 +532,7 @@ public final class ValidationSession implements AutoCloseable {
             for (var declaration : rules.constraints(concreteDomain)) {
                 if (declaration.definition() instanceof DomainConstraint domain) {
                     checkConstraint(object, pending.owner(), Optional.of(field.slot().symbol()), declaration,
-                            domain.condition(), actual, pending.path(), false, partial, context, budget);
+                            domain.condition(), actual, pending.path(), false, partial, context, objectContext);
                 }
             }
         }
@@ -532,12 +540,12 @@ public final class ValidationSession implements AutoCloseable {
             return Optional.empty();
         }
         if (actual instanceof TransferGeometry || damagedGeometry) {
-            geometry(object, pending, effective, actual, partial, type.isPresent(), context, budget);
+            geometry(object, pending, effective, actual, partial, type.isPresent(), context, objectContext);
             if (effective instanceof GeometryType curve && (actual instanceof InvalidGeometry
                     || GeometryRules.accepts(curve, (TransferGeometry) actual, partial))) {
                 var roots = curve.lineAttributes().stream().toList();
                 return Optional.of(GeometryRules.lineAttributes(actual, pending.path(),
-                        budget.cancellation::throwIfCancellationRequested).flatMap(line -> {
+                        objectContext.cancellation::throwIfCancellationRequested).flatMap(line -> {
                     var data = line.value();
                     var child = plan.object(data.type());
                     count(checked, pending, STRUCTURE);
@@ -545,10 +553,10 @@ public final class ValidationSession implements AutoCloseable {
                         violation(object, line.path(), field.slot().attribute(), STRUCTURE_TYPE_MISMATCH, List.of());
                         return Stream.empty();
                     }
-                    if (budget.isDeferredDerivation()) {
-                        recordUncheckedDerivedLineRules(data.type(), context, budget);
+                    if (objectContext.isDeferredDerivation()) {
+                        recordUncheckedDerivedLineRules(data.type(), context, objectContext);
                     }
-                    return structureFields(object, pending, child, data, line.path(), partial, context, budget);
+                    return structureFields(object, pending, child, data, line.path(), partial, context, objectContext);
                 }).iterator());
             }
             return Optional.empty();
@@ -571,7 +579,7 @@ public final class ValidationSession implements AutoCloseable {
             }
             return Optional.empty();
         }
-        var coverage = ScalarRules.check(plan, budget::consume, rules, actual, textLength, field.slot().attribute().languageVersion(),
+        var coverage = ScalarRules.check(plan, objectContext::checkCancellation, rules, actual, textLength, field.slot().attribute().languageVersion(),
                 field.charset(), (code, arguments) -> violation(object, pending, field.slot().attribute(), code, arguments));
         if (coverage != ScalarRules.Coverage.NOT_APPLICABLE) {
             count(coverage == ScalarRules.Coverage.CHECKED ? checked : unsupported, pending, VALUE_RANGE);
@@ -594,16 +602,16 @@ public final class ValidationSession implements AutoCloseable {
             if (child == null || !plan.assignable(structure, child)) {
                 violation(object, pending, field.slot().attribute(), STRUCTURE_TYPE_MISMATCH, List.of());
             } else {
-                return Optional.of(structureFields(object, pending, child, data, pending.path(), partial, context, budget)
+                return Optional.of(structureFields(object, pending, child, data, pending.path(), partial, context, objectContext)
                         .iterator());
             }
         }
         return Optional.empty();
     }
 
-    private void recordUncheckedDerivedLineRules(SymbolRef type, BasketContext context, ObjectBudget budget) {
+    private void recordUncheckedDerivedLineRules(SymbolRef type, BasketContext context, ObjectContext objectContext) {
         for (var rule : plan.uncheckedRules()) {
-            budget.cancellation.throwIfCancellationRequested();
+            objectContext.cancellation.throwIfCancellationRequested();
             if (rule.reason() == UncheckedRuleInfo.Reason.OUT_OF_SCOPE_GLOBAL && rule.slot().isEmpty()
                     && rule.objectType().equals(type)
                     && plan.symbol(rule.constraint().symbol()).orElse(null) instanceof ConstraintSymbol declaration
@@ -615,17 +623,17 @@ public final class ValidationSession implements AutoCloseable {
 
     private void checkObjectConstraints(TransferObject root, ObjectValidationPlan objectPlan,
                                         TransferValue.Structured current, ValuePath path,
-                                        boolean incomplete, boolean partial, BasketContext context, ObjectBudget budget) {
+                                        boolean incomplete, boolean partial, BasketContext context, ObjectContext objectContext) {
         for (var declaration : objectPlan.constraints()) {
             if (!ruleApplies(plan, declaration, context.topicScope())) {
                 continue;
             }
             if (declaration.definition() instanceof MandatoryConstraint mandatory) {
                 checkConstraint(root, objectPlan.descriptor().symbol(), Optional.empty(), declaration,
-                        mandatory.condition(), current, path, incomplete, partial, context, budget);
+                        mandatory.condition(), current, path, incomplete, partial, context, objectContext);
             } else if (declaration.definition() instanceof UniquenessConstraint unique) {
                 var status = incomplete ? ConstraintStatus.INCOMPLETE_CONTEXT
-                        : LocalUnique.check(unique, plan, current, path, partial, budget::consume,
+                        : LocalUnique.check(unique, plan, current, path, partial, objectContext::checkCancellation,
                                 (first, duplicate) -> violation(root, duplicate, declaration, LOCAL_UNIQUE_DUPLICATE,
                                         List.of(indices(first), indices(duplicate))));
                 countConstraint(objectPlan.descriptor().symbol(), Optional.empty(), declaration, status);
@@ -641,7 +649,7 @@ public final class ValidationSession implements AutoCloseable {
 
     private void checkConstraint(TransferObject root, SymbolRef owner, Optional<SymbolRef> slot,
                                  ConstraintSymbol declaration, ExpressionId expression, TransferValue current,
-                                 ValuePath path, boolean incomplete, boolean partial, BasketContext context, ObjectBudget budget) {
+                                 ValuePath path, boolean incomplete, boolean partial, BasketContext context, ObjectContext objectContext) {
         if (incomplete) {
             countConstraint(owner, slot, declaration, ConstraintStatus.INCOMPLETE_CONTEXT);
             return;
@@ -649,8 +657,8 @@ public final class ValidationSession implements AutoCloseable {
         if (plan.profile() == ValidationProfile.DATASET && plan.requiresDataset(plan.expression(expression))) {
             return;
         }
-        var result = plan.expression(expression).evaluate(new EvaluationFrame(plan, current, partial, budget::consume,
-                java.util.OptionalLong.empty(), budget.cancellation)
+        var result = plan.expression(expression).evaluate(new EvaluationFrame(plan, current, partial, objectContext::checkCancellation,
+                java.util.OptionalLong.empty(), objectContext.cancellation)
                 .withLocalGeometry(location(root, ValuePath.steps(path)), context.domains()));
         recordConstraint(root, owner, slot, declaration, path, result, null);
     }
@@ -723,15 +731,15 @@ public final class ValidationSession implements AutoCloseable {
         if (pending.value().isPresent() || computed.isEmpty()) {
             return Optional.empty();
         }
-        var budget = new ObjectBudget(frame.cancellation(), 0, frame.visit());
+        var objectContext = new ObjectContext(frame.cancellation(), true);
         var stack = new ArrayDeque<Iterator<PendingValue>>();
-        checkComputed(occurrence.object(), pending, computed, occurrence.partial(), context, budget)
+        checkComputed(occurrence.object(), pending, computed, occurrence.partial(), context, objectContext)
                 .ifPresent(stack::push);
         while (!stack.isEmpty()) {
             var iterator = stack.peek();
             if (iterator.hasNext()) {
-                budget.consume();
-                checkValue(occurrence.object(), iterator.next(), false, occurrence.partial(), context, budget)
+                objectContext.checkCancellation();
+                checkValue(occurrence.object(), iterator.next(), false, occurrence.partial(), context, objectContext)
                         .ifPresent(stack::push);
             } else {
                 stack.pop();
@@ -804,7 +812,7 @@ public final class ValidationSession implements AutoCloseable {
     }
 
     private void geometry(TransferObject object, PendingValue pending, TypeDescriptor type,
-                          TransferValue supplied, boolean partial, boolean concrete, BasketContext context, ObjectBudget budget) {
+                          TransferValue supplied, boolean partial, boolean concrete, BasketContext context, ObjectContext objectContext) {
         final CoordinateType vertices;
         final List<String> forms;
         var value = supplied instanceof TransferGeometry geometry ? geometry : null;
@@ -828,7 +836,7 @@ public final class ValidationSession implements AutoCloseable {
             return;
         }
         long before = violations;
-        var rules = new GeometryRules(vertices, forms, budget::consume, (code, suffix, arguments) -> {
+        var rules = new GeometryRules(vertices, forms, objectContext::checkCancellation, (code, suffix, arguments) -> {
             var path = geometryPath(pending.path(), suffix);
             violation(object, path, pending.field().slot().attribute(), code, arguments);
         }, plan.bindings().geometry().isPresent());
@@ -838,7 +846,7 @@ public final class ValidationSession implements AutoCloseable {
             if (type instanceof GeometryType geometry) {
                 count(incomplete, pending, TOPOLOGY);
                 for (var part : damage.parts()) {
-                    budget.consume();
+                    objectContext.checkCancellation();
                     var fragment = part.value();
                     boolean segment = !part.path().isEmpty()
                             && part.path().getLast().kind() == InvalidGeometry.Kind.SEGMENT;
@@ -849,7 +857,7 @@ public final class ValidationSession implements AutoCloseable {
                                 location(object, ValuePath.steps(geometryPath(pending.path(), GeometryRules.path(part.path())))),
                                 pending.field().slot().attribute(),
                                 new SlotKey(pending.owner(), pending.field().slot().symbol(), TOPOLOGY),
-                                partial, id -> effectiveCoordinate(id, context), budget::consume, segment);
+                                partial, id -> effectiveCoordinate(id, context), objectContext::checkCancellation, segment);
                     }
                 }
             }
@@ -867,7 +875,7 @@ public final class ValidationSession implements AutoCloseable {
             }
             checkTopology(geometry, value, location(object, ValuePath.steps(pending.path())),
                     pending.field().slot().attribute(), new SlotKey(pending.owner(), pending.field().slot().symbol(), TOPOLOGY),
-                    partial, id -> effectiveCoordinate(id, context), budget::consume);
+                    partial, id -> effectiveCoordinate(id, context), objectContext::checkCancellation);
         }
     }
 
@@ -1001,35 +1009,24 @@ public final class ValidationSession implements AutoCloseable {
         counts.merge(new SlotKey(pending.owner(), pending.field().slot().symbol(), family), 1L, Math::addExact);
     }
 
-    private long checkValueBudget(TransferObject object, CancellationToken cancellation, boolean reportMalformed) {
-        var stack = new ArrayDeque<Iterator<? extends TransferValue>>();
-        stack.push(object.data().values().values().iterator());
-        long visited = 0;
-        boolean malformed = false;
-        while (!stack.isEmpty()) {
+    static boolean containsMalformed(TransferValue value, CancellationToken cancellation) {
+        var pending = new ArrayDeque<Iterator<? extends TransferValue>>();
+        pending.push(List.of(value).iterator());
+        while (!pending.isEmpty()) {
             cancellation.throwIfCancellationRequested();
-            var current = stack.peek();
-            if (!current.hasNext()) {
-                stack.pop();
+            var iterator = pending.peek();
+            if (!iterator.hasNext()) {
+                pending.pop();
                 continue;
             }
-            visited = visit(visited);
-            var value = current.next();
-            if (reportMalformed && !malformed) {
-                malformed = hasMalformedValue(value);
+            var current = iterator.next();
+            if (hasMalformedValue(current)) {
+                return true;
             }
-            var children = valueChildren(value, cancellation);
-            if (children != null && (!(value instanceof TransferGeometry) || children.hasNext())) {
-                if (stack.size() > options.maxNestedDepth()) {
-                    throw new ValidationLimitException("Maximum value depth exceeded");
-                }
-                stack.push(children);
-            }
+            var children = valueChildren(current, cancellation);
+            if (children != null) pending.push(children);
         }
-        if (malformed) {
-            reportMalformedValues(object, source, Optional.empty(), cancellation);
-        }
-        return visited;
+        return false;
     }
 
     static boolean hasMalformedValue(TransferValue value) {
@@ -1037,7 +1034,7 @@ public final class ValidationSession implements AutoCloseable {
                 || value instanceof TransferValue.Reference ref && ref.invalidOrderPosition().isPresent();
     }
 
-    /** Visits occurrences after the same children have passed the object budgets. */
+    /** Reports all malformed occurrences in raw value order. */
     void reportMalformedValues(TransferObject object, Optional<SourceId> inputSource, Optional<InputId> input,
                                CancellationToken cancellation) {
         var stack = new ArrayDeque<Iterator<LocatedValue>>();
@@ -1115,13 +1112,6 @@ public final class ValidationSession implements AutoCloseable {
                     .map(GeometryRules.LineAttributes::value).iterator();
             default -> null;
         };
-    }
-
-    private long visit(long visited) {
-        if (visited == options.maxValuesPerObject()) {
-            throw new ValidationLimitException("Maximum inspected values per object exceeded");
-        }
-        return visited + 1;
     }
 
     private void violation(TransferObject object, PendingValue pending, Symbol declaration,
@@ -1242,31 +1232,9 @@ public final class ValidationSession implements AutoCloseable {
         }
     }
 
-    private final class ObjectBudget {
-        private final CancellationToken cancellation;
-        private long visited;
-        private final Runnable datasetVisit;
-
-        private ObjectBudget(CancellationToken cancellation, long visited) {
-            this(cancellation, visited, null);
-        }
-
-        private ObjectBudget(CancellationToken cancellation, long visited, Runnable datasetVisit) {
-            this.cancellation = cancellation;
-            this.visited = visited;
-            this.datasetVisit = datasetVisit;
-        }
-
-        boolean isDeferredDerivation() {
-            return datasetVisit != null;
-        }
-
-        void consume() {
+    private record ObjectContext(CancellationToken cancellation, boolean isDeferredDerivation) {
+        void checkCancellation() {
             cancellation.throwIfCancellationRequested();
-            visited = visit(visited);
-            if (datasetVisit != null) {
-                datasetVisit.run();
-            }
         }
     }
 

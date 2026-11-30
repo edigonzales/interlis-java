@@ -60,6 +60,14 @@ Speicherimplementierungen melden weiterhin Nutzung und echte
 Speicherfehler. Logische Mengen und temporäre Dateibytes dienen der
 Statistik.
 
+`ValidationOptions` konfiguriert in Java-API 0.15 die Zahl der
+Diagnosebeispiele und die numerische Rundung. `DatasetOptions`
+enthält die lokalen Optionen und den Lieferumfang. `DatasetLimits`
+entfällt. `FunctionContext.checkpoint()` fragt Cancellation ab.
+`JtsGeometryEngine.standard()` liefert die Geometrieengine ohne
+Komponentenquote. Die übrigen Grenzen der Wert- und Ausdrucksauswertung
+stehen in der [Transfer-Anleitung](transfer.md).
+
 Die Java-API 0.14 ändert die Speicherschnittstelle für die
 Datensatzvalidierung. Eigene Implementierungen von `ValidationStorage`
 stellen die Objekttabelle über `objects()` bereit. `StorageArea.OBJECTS`
@@ -251,7 +259,7 @@ Dokumentationsprojektion und Renderer kommen aus `interlis-projection`.
 
 `RuntimeBindings.withGeometry(engine)` bindet eine Host-Implementierung des
 neutralen Vertrags `GeometryEngine` explizit. Der Vertrag verwendet gebundene
-Geometriewerte, aufgelöste Modellparameter, Datenorte und ein Arbeitsbudget.
+Geometriewerte, aufgelöste Modellparameter, Datenorte und Abbruchprüfungen.
 Die vorhandenen lokalen Werteregelprüfungen benötigen keine Engine. Eine
 Geometrieoperation ohne erforderliche Engine oder Parameter bleibt ungeprüft.
 
@@ -310,7 +318,7 @@ Nachrechnen offenes Prädikat wird als ungeprüfter Fall ausgewiesen.
 Benutzerdefinierte Linienformen und der netzweite Vergleich von
 LINEATTR-Werten sind ausserhalb dieses Profils.
 
-Die Schlussprüfung einer AREA-Menge begrenzt die Vorbereitung auf
-600’000 Komponentenbesuche und den Vergleich auf 1’000’000 indizierte
-Flächenpaare. Datensatz- und Abbruchbudgets gelten zusätzlich.
+Bei der Schlussprüfung einer AREA-Menge verarbeitet die Engine die
+gelieferten Komponenten und die indizierten Flächenpaare. Sie prüft
+weiterhin Cancellation und die numerische Beweisbarkeit.
 Die JVM-Topologie ist vom lokalen WasmGC-Validator getrennt.

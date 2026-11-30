@@ -25,7 +25,6 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.*;
 
 /** Coverage and storage probes run outside the launcher timings, against its installed JARs. */
 public final class ValidatorStoreProbe {
@@ -65,13 +64,8 @@ public final class ValidatorStoreProbe {
         var plan = prepared.validation();
         var transfer = prepared.transfer();
         var coverage = new ActiveCoverage(plan);
-        var limits = DatasetLimits.defaults();
-        var defaults = ValidationOptions.defaults();
-        var local = new ValidationOptions(cli.maxDiagnostics(), defaults.maxNestedDepth(),
-                cli.budgets().getOrDefault(OBJECT_WORK, defaults.maxValuesPerObject()), defaults.numericRounding());
-        var dataset = new DatasetOptions(local, new DatasetLimits(limits.maxInputs(), limits.maxBaskets(),
-                limits.maxObjects(), limits.maxRecordBytes(), limits.maxRelationWork(),
-                cli.budgets().getOrDefault(CONSTRAINT_WORK, limits.maxConstraintWork()), limits.maxKeyBytes()),
+        var local = new ValidationOptions(cli.maxDiagnostics(), true);
+        var dataset = new DatasetOptions(local,
                 cli.has("--partial") ? DatasetScope.PARTIAL_DATASET : DatasetScope.SUPPLIED_DATASET);
         var backend = open(cli.storage(), temp);
         try (var storage = observation == null ? backend : observation.wrap(backend);
@@ -136,10 +130,7 @@ public final class ValidatorStoreProbe {
         var primary = transfer.models().stream()
                 .filter(model -> models.primaryModels().contains(model.name().declared().toString()))
                 .map(model -> model.symbol()).toList();
-        var areaComponents = options.budgets().get(AREA_COMPONENTS);
-        var geometry = areaComponents == null ? JtsGeometryEngine.standard()
-                : JtsGeometryEngine.withAreaComponentLimit(areaComponents);
-        var bindings = RuntimeBindings.empty().withGeometry(geometry);
+        var bindings = RuntimeBindings.empty().withGeometry(JtsGeometryEngine.standard());
         var validation = ((ValidationPlanningResult.Ready) ValidationPlanner.plan(transfer, ValidationProfile.DATASET,
                 bindings, primary)).plan();
         return new PreparedPlans(transfer, validation);

@@ -823,7 +823,7 @@ class GeometryExpressionIntegrationTest {
             }
             try (var storage = new InMemoryValidationStorage();
                  var validation = DatasetValidator.session(plan,
-                         new DatasetOptions(options, DatasetLimits.defaults(), DatasetScope.SUPPLIED_DATASET), storage)) {
+                         new DatasetOptions(options, DatasetScope.SUPPLIED_DATASET), storage)) {
                 validation.readInput(new InputDescriptor(new InputId("data"), InputRole.PRIMARY), reader, TOKEN);
                 return validation.finish(TOKEN);
             }

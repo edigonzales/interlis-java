@@ -30,16 +30,16 @@ import java.util.function.Consumer;
 final class NumericRounding {
     private final ValidationPlan plan;
     private final ValidationSession.BasketContext basket;
-    private final ValidationOptions options;
     private final CancellationToken cancellation;
     private final ArrayDeque<Runnable> pending = new ArrayDeque<>();
-    private long visits;
+    private final boolean findMalformed;
+    private boolean malformed;
 
     private NumericRounding(ValidationPlan plan, ValidationSession.BasketContext basket,
-                            ValidationOptions options, CancellationToken cancellation) {
+                            boolean findMalformed, CancellationToken cancellation) {
         this.plan = plan;
         this.basket = basket;
-        this.options = options;
+        this.findMalformed = findMalformed;
         this.cancellation = cancellation;
     }
 
@@ -48,23 +48,34 @@ final class NumericRounding {
         if (!options.numericRounding()) {
             return event;
         }
-        var rounding = new NumericRounding(plan, basket, options, cancellation);
+        return new NumericRounding(plan, basket, false, cancellation).round(event);
+    }
+
+    static Preparation prepareLocal(ObjectEvent event, ValidationPlan plan, ValidationSession.BasketContext basket,
+                                    CancellationToken cancellation) {
+        var rounding = new NumericRounding(plan, basket, true, cancellation);
+        return new Preparation(rounding.round(event), rounding.malformed);
+    }
+
+    record Preparation(ObjectEvent event, boolean malformed) { }
+
+    private ObjectEvent round(ObjectEvent event) {
         var object = event.object();
         var result = new ArrayList<TransferValue>(1);
-        rounding.value(object.data(), null, 0, 0, result::add);
-        while (!rounding.pending.isEmpty()) {
-            rounding.pending.pop().run();
+        value(object.data(), null, 0, result::add);
+        while (!pending.isEmpty()) {
+            pending.pop().run();
         }
         var data = (TransferValue.Structured) result.getFirst();
         return data == object.data() ? event
                 : new ObjectEvent(new TransferObject(object.identity(), data), event.operation(), event.consistency());
     }
 
-    private void value(TransferValue value, ObjectValidationPlan.FieldRule field, int level, int depth,
+    private void value(TransferValue value, ObjectValidationPlan.FieldRule field, int level,
                        Consumer<TransferValue> accept) {
-        visit();
-        if (depth > options.maxNestedDepth() + 1L) {
-            throw new ValidationLimitException("Maximum value depth exceeded");
+        checkCancellation();
+        if (findMalformed && !malformed) {
+            malformed = ValidationSession.hasMalformedValue(value);
         }
         switch (value) {
             case TransferValue.Structured structure -> {
@@ -72,7 +83,7 @@ final class NumericRounding {
                 var replacements = new ArrayList<java.util.Map.Entry<SymbolRef, TransferValue>>();
                 children(structure.values().entrySet().iterator(), (entry, next) -> {
                     var rule = type == null ? null : plan.field(type, entry.getKey().symbol());
-                    value(entry.getValue(), rule, 0, depth + 1, item -> {
+                    value(entry.getValue(), rule, 0, item -> {
                         if (item != entry.getValue()) {
                             replacements.add(java.util.Map.entry(entry.getKey(), item));
                         }
@@ -92,7 +103,7 @@ final class NumericRounding {
                 var items = new ArrayList<TransferValue>();
                 var changed = new boolean[1];
                 children(repeated.values().iterator(), (original, next) ->
-                    value(original, field, level + 1, depth + 1, item -> {
+                    value(original, field, level + 1, item -> {
                         items.add(item);
                         changed[0] |= item != original;
                         next.run();
@@ -108,11 +119,14 @@ final class NumericRounding {
                 };
                 if (axes != null || type instanceof GeometryType curve && curve.lineAttributes().isPresent()) {
                     if (value instanceof TransferGeometry geometry) {
-                        geometry(geometry, axes, depth, accept);
+                        geometry(geometry, axes, accept);
                     } else {
-                        damagedGeometry((InvalidGeometry) value, axes, depth, accept);
+                        damagedGeometry((InvalidGeometry) value, axes, accept);
                     }
                 } else {
+                    if (findMalformed && !malformed) {
+                        malformed = ValidationSession.containsMalformed(value, cancellation);
+                    }
                     accept.accept(value);
                 }
             }
@@ -145,31 +159,31 @@ final class NumericRounding {
                 : rule.type();
     }
 
-    private void geometry(TransferGeometry value, CoordinateType axes, int depth, Consumer<TransferValue> accept) {
+    private void geometry(TransferGeometry value, CoordinateType axes, Consumer<TransferValue> accept) {
         switch (value) {
             case Coordinate point -> accept.accept(coordinate(point, axes));
             case MultiCoordinate multi -> accept.accept(new MultiCoordinate(multi.coordinates().stream()
                     .map(point -> coordinate(point, axes)).toList()));
-            case Polyline line -> line(line, axes, depth, accept::accept);
+            case Polyline line -> line(line, axes, accept::accept);
             case MultiPolyline multi -> mapChildren(multi.lines(),
-                    (line, result) -> line(line, axes, depth, result),
+                    (line, result) -> line(line, axes, result),
                     lines -> accept.accept(new MultiPolyline(lines)));
-            case Surface surface -> surface(surface, axes, depth, accept::accept);
+            case Surface surface -> surface(surface, axes, accept::accept);
             case MultiSurface multi -> mapChildren(multi.surfaces(),
-                    (surface, result) -> surface(surface, axes, depth, result),
+                    (surface, result) -> surface(surface, axes, result),
                     surfaces -> accept.accept(new MultiSurface(surfaces)));
         }
     }
 
-    private void damagedGeometry(InvalidGeometry damage, CoordinateType axes, int depth, Consumer<TransferValue> accept) {
+    private void damagedGeometry(InvalidGeometry damage, CoordinateType axes, Consumer<TransferValue> accept) {
         mapChildren(damage.parts(), (part, result) -> {
-            visit();
+            checkCancellation();
             var path = part.path();
             boolean support = path.stream().anyMatch(step -> step.kind() == InvalidGeometry.Kind.SUPPORT);
             Consumer<TransferValue> replace = item -> result.accept(new InvalidGeometry.Part(path, item));
             switch (part.value()) {
-                case TransferGeometry geometry when !support -> geometry(geometry, axes, depth, replace);
-                case TransferValue.Structured attributes -> value(attributes, null, 0, depth + 1, replace);
+                case TransferGeometry geometry when !support -> geometry(geometry, axes, replace);
+                case TransferValue.Structured attributes -> value(attributes, null, 0, replace);
                 case NumberValue number when !support && axes != null && !path.isEmpty()
                         && path.getLast().kind() == InvalidGeometry.Kind.AXIS
                         && path.getLast().position() <= axes.dimensions() ->
@@ -179,35 +193,35 @@ final class NumericRounding {
         }, parts -> accept.accept(new InvalidGeometry(parts)));
     }
 
-    private void surface(Surface surface, CoordinateType axes, int depth, Consumer<Surface> accept) {
-        visit();
-        ring(surface.shell(), axes, depth, shell ->
-                mapChildren(surface.holes(), (hole, result) -> ring(hole, axes, depth, result),
+    private void surface(Surface surface, CoordinateType axes, Consumer<Surface> accept) {
+        checkCancellation();
+        ring(surface.shell(), axes, shell ->
+                mapChildren(surface.holes(), (hole, result) -> ring(hole, axes, result),
                         holes -> accept.accept(new Surface(shell, holes))));
     }
 
-    private void ring(Ring ring, CoordinateType axes, int depth, Consumer<Ring> accept) {
-        visit();
-        mapChildren(ring.lines(), (line, result) -> line(line, axes, depth, result),
+    private void ring(Ring ring, CoordinateType axes, Consumer<Ring> accept) {
+        checkCancellation();
+        mapChildren(ring.lines(), (line, result) -> line(line, axes, result),
                 lines -> accept.accept(new Ring(lines)));
     }
 
-    private void line(Polyline line, CoordinateType axes, int depth, Consumer<Polyline> accept) {
-        visit();
+    private void line(Polyline line, CoordinateType axes, Consumer<Polyline> accept) {
+        checkCancellation();
         var parts = axes == null ? line.parts() : line.parts().stream()
                 .map(part -> new CurvePart(coordinate(part.start(), axes), part.segments().stream().map(segment ->
                         switch (segment) {
                             case Straight straight -> (Segment) new Straight(coordinate(straight.end(), axes));
                             case Arc arc -> {
                                 // The intermediate point determines the curve and retains its supplied precision.
-                                visit();
+                                checkCancellation();
                                 yield new Arc(arc.support(), coordinate(arc.end(), axes), arc.radius());
                             }
                         }).toList())).toList();
         if (line.lineAttributes().isEmpty()) {
             accept.accept(new Polyline(parts));
         } else {
-            value(line.lineAttributes().orElseThrow(), null, 0, depth + 1, rounded ->
+            value(line.lineAttributes().orElseThrow(), null, 0, rounded ->
                     accept.accept(new Polyline(parts, Optional.of((TransferValue.Structured) rounded))));
         }
     }
@@ -221,7 +235,7 @@ final class NumericRounding {
     }
 
     private Coordinate coordinate(Coordinate coordinate, CoordinateType axes) {
-        visit();
+        checkCancellation();
         if (axes == null) {
             return coordinate;
         }
@@ -255,10 +269,7 @@ final class NumericRounding {
         return rounded.compareTo(exact) == 0 ? value : new NumberValue(rounded.toString(), rounded);
     }
 
-    private void visit() {
+    private void checkCancellation() {
         cancellation.throwIfCancellationRequested();
-        if (++visits > options.maxValuesPerObject()) {
-            throw new ValidationLimitException("Numeric rounding traversal budget exceeded");
-        }
     }
 }

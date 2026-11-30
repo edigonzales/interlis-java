@@ -6,7 +6,6 @@ import guru.interlis.transfer.TransferIdentity;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferValue;
-import guru.interlis.validation.DatasetLimits;
 import guru.interlis.validation.DatasetOptions;
 import guru.interlis.validation.DatasetRuleCoverage;
 import guru.interlis.validation.DatasetValidator;
@@ -15,7 +14,6 @@ import guru.interlis.validation.InputId;
 import guru.interlis.validation.InputRole;
 import guru.interlis.validation.StorageArea;
 import guru.interlis.validation.ValidationCode;
-import guru.interlis.validation.ValidationLimitException;
 import guru.interlis.validation.ValidationStreamException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -181,17 +179,18 @@ class DatasetStreamingTest {
     }
 
     @Test
-    void stopsTheGeneratedRelationRunAtItsWorkBudgetAndCleansUp() throws IOException {
+    void finishesGeneratedRelationsAndCleansUp() throws IOException {
         var fixture = fixture();
         var defaults = DatasetOptions.defaults();
-        var limits = new DatasetLimits(1, 1, 1_000, 100_000, 10);
-        var options = new DatasetOptions(defaults.localOptions(), limits, defaults.scope());
+        var options = defaults;
         try (var storage = MvStoreValidationStorage.open(root, MvStoreOptions.defaults());
              var run = DatasetValidator.session(fixture.plan(), options, storage);
              var input = generated(fixture, 128)) {
             run.readInput(PRIMARY, input, TOKEN);
-            var exhausted = assertThrows(ValidationLimitException.class, () -> run.finish(TOKEN));
-            assertEquals("Dataset relationship work limit exceeded", exhausted.getMessage());
+            var report = run.finish(TOKEN);
+            assertEquals(129, report.inspectedObjects());
+            assertTrue(report.examples().stream().anyMatch(finding ->
+                    finding.code() == guru.interlis.validation.ValidationCode.REFERENCE_TARGET_MISSING));
             assertThrows(ValidationStreamException.class, () -> run.finish(TOKEN));
         }
         assertClean();

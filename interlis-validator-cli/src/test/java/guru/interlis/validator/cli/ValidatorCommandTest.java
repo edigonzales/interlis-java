@@ -35,6 +35,13 @@ class ValidatorCommandTest {
     }
 
     @Test
+    void rejectsRemovedBudgetOptionBeforeReadingInput() {
+        var result = run("--json", "--budget", "object-work=1000", "missing.xtf");
+        assertFailed(result, 2, "options");
+        assertTrue(result.output().contains("Unknown option --budget"), result.output());
+    }
+
+    @Test
     void completesValidationPastTheFormerHeaderByteQuota() throws Exception {
         model(directory, "2.3", "");
         var comment = "<!--" + "x".repeat(512 * 1024) + "-->";

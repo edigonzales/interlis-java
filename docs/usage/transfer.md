@@ -160,7 +160,7 @@ try (var reader = new Xtf24Reader(transferPlan, input)) {
 
 Der Host besitzt Reader und Inputstream. `validate` liest bis zum
 bestätigten Quellenende und gibt erst dann einen Bericht zurück. Readerfehler,
-Abbruch und überschrittene Validatorbudgets brechen den Lauf ab. Wer bereits
+Abbruch und technische Fehler beenden den Lauf vor einem Bericht. Wer bereits
 neutrale Events liefert, kann eine eigene `ValidationSession` öffnen, Events
 synchron mit `accept` prüfen und nach `EndTransfer` einmal `finish` aufrufen.
 In diesem Fall bestätigt der Host selbst das Quellenende und liefert zum
@@ -169,7 +169,7 @@ Plan passende, strukturell dekodierte Events.
 Für ein bereits dekodiertes Einzelobjekt erhält
 `LocalValidator.validateObject(plan, basket, objectEvent, options, cancellation)`
 den originalen `StartBasket` und das `ObjectEvent` derselben Schemarevision.
-Die Prüfung verwendet die lokalen Regeln und Budgets für das Objekt sowie
+Die Prüfung verwendet die lokalen Regeln für das Objekt sowie
 die Domänenbindungen und den Konsistenzzustand des Baskets. Der Bericht zählt
 ein geprüftes Objekt und null geprüfte Baskets. Der Datenort übernimmt die
 Transferquelle aus der Objektidentität, falls vorhanden.
@@ -250,11 +250,11 @@ Flächen für nachweisbare Überlappungen. Wenn Flächen fehlen, bleiben
 die davon abhängigen Lückenaussagen offen.
 
 Der Bericht zählt alle erkannten Verstösse und behält standardmässig höchstens
-200 Beispiele mit Datenpfad und Modellherkunft. Die Standardbudgets pro Objekt
-sind 128 Ebenen und eine Million Wertbesuche, Slotprüfungen und Ausdrucksschritte
-zusammen. `ValidationOptions` erlaubt andere positive Grenzen. Die Sitzung
-behält keine Objektliste; Reader können für ihr Transferprotokoll eigene
-Identitätsmengen halten.
+200 Beispiele mit Datenpfad und Modellherkunft. Die Sitzung behält keine
+Objektliste. Reader können für ihr Transferprotokoll eigene Identitätsmengen
+halten. Die Tiefe des SDK-Wertbaums ist von der XML-Tiefengrenze der Reader
+getrennt. Einzelne Werte sowie Modell- und Ausdrucksauswertung können
+weiterhin technische Implementierungsgrenzen erreichen.
 
 ## Datensatzvalidierung
 
@@ -290,8 +290,7 @@ Für einen dateigestützten Lauf wählt der Host
 aus dem optionalen Modul `guru.interlis.validation.mvstore`.
 `tempRoot` ist ein vorhandenes Verzeichnis. Das Backend legt darin sein
 privates Arbeitsverzeichnis an und entfernt es beim Schliessen. Reader und
-Speicher bleiben im Besitz des Hosts. Die Session meldet Lese-, Budget- und
-Speicherfehler vor einem Bericht.
+Speicher bleiben im Besitz des Hosts. Die Session meldet Lese- und Speicherfehler vor einem Bericht.
 
 Der Datensatzplan behält Objektidentität und Herkunft für spätere
 Referenzprüfungen und Diagnosen. Wenn die geplanten Regeln keinen vollständigen
@@ -302,9 +301,7 @@ vollständige betreffende Feld. Bei nicht bestimmbaren Abhängigkeiten oder
 weiteren späteren Verbrauchern bleibt der benötigte Objektinhalt erhalten.
 Die lokalen Prüfungen erhalten das vollständige dekodierte Objekt. Objektkopf
 und Nutzlast sind getrennt lesbar. Ein Objekt mit leerer Projektion benötigt
-keine Nutzlast. Das Recordbudget gilt für die Summe der kodierten Bytes beider
-Komponenten. Die Objekttabelle zählt pro Objekt einen
-logischen Eintrag.
+keine Nutzlast. Die Objekttabelle zählt pro Objekt einen logischen Eintrag.
 
 Bei neutralen Transferereignissen bleibt `TransferIdentity.source()` eine
 optionale Herkunft des Objekts. Die Transferquelle aus `StartTransfer` und

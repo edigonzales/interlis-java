@@ -41,7 +41,7 @@ class XtfValidationIntegrationTest {
     private static final ValidationOptions OPTIONS = ValidationOptions.defaults();
 
     @Test
-    void appliesLineAttributeRulesAndBudgetsToDecodedValues() {
+    void appliesLineAttributeRulesToDecodedValues() {
         var schema = compile("""
                 INTERLIS 2.3;
                 MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
@@ -84,21 +84,7 @@ class XtfValidationIntegrationTest {
                 </TRANSFER>
                 """;
         var primary = new InputDescriptor(new InputId("primary"), InputRole.PRIMARY);
-        var limits = new ValidationOptions(10, 3, 1_000, false);
-        try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted("target")))) {
-            var error = assertThrows(ValidationLimitException.class,
-                    () -> LocalValidator.validate(ready(schema, transfer), reader, limits, RUN));
-            assertEquals("Maximum value depth exceeded", error.getMessage());
-        }
         var defaults = DatasetOptions.defaults();
-        var limited = new DatasetOptions(limits, defaults.limits(), defaults.scope());
-        try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted("target")));
-             var storage = new InMemoryValidationStorage();
-             var session = DatasetValidator.session(plan, limited, storage)) {
-            var error = assertThrows(ValidationLimitException.class, () -> session.readInput(
-                    new InputDescriptor(new InputId("reference"), InputRole.REFERENCE), reader, RUN));
-            assertEquals("Dataset value traversal budget exceeded", error.getMessage());
-        }
 
         for (var target : List.of("target", "missing")) {
             try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted(target)));

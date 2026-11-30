@@ -26,9 +26,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.AREA_COMPONENTS;
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.CONSTRAINT_WORK;
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.OBJECT_WORK;
 
 final class ValidatorCommand {
 
@@ -98,23 +95,14 @@ final class ValidatorCommand {
         var primary = transfer.models().stream()
                 .filter(model -> models.primaryModels().contains(model.name().declared().toString()))
                 .map(model -> model.symbol()).toList();
-        var areaComponents = options.budgets().get(AREA_COMPONENTS);
-        var geometry = areaComponents == null ? JtsGeometryEngine.standard()
-                : JtsGeometryEngine.withAreaComponentLimit(areaComponents);
-        var bindings = RuntimeBindings.empty().withGeometry(geometry);
+        var bindings = RuntimeBindings.empty().withGeometry(JtsGeometryEngine.standard());
         var plan = switch (ValidationPlanner.plan(transfer, ValidationProfile.DATASET, bindings, primary)) {
             case ValidationPlanningResult.Ready ready -> ready.plan();
             case ValidationPlanningResult.Rejected rejected ->
                     throw new Failure(5, output.phase, rejected.problems().toString());
         };
-        var defaults = ValidationOptions.defaults();
-        var local = new ValidationOptions(options.maxDiagnostics(), defaults.maxNestedDepth(),
-                options.budgets().getOrDefault(OBJECT_WORK, defaults.maxValuesPerObject()), defaults.numericRounding());
-        var limits = DatasetLimits.defaults();
-        var dataset = new DatasetOptions(local,
-                new DatasetLimits(limits.maxInputs(), limits.maxBaskets(), limits.maxObjects(), limits.maxRecordBytes(),
-                        limits.maxRelationWork(), options.budgets().getOrDefault(CONSTRAINT_WORK, limits.maxConstraintWork()),
-                        limits.maxKeyBytes()), output.scope);
+        var local = new ValidationOptions(options.maxDiagnostics(), true);
+        var dataset = new DatasetOptions(local, output.scope);
         var coverage = new ActiveCoverage(plan);
         ValidationReport report;
         output.phase = "storage";
@@ -150,9 +138,6 @@ final class ValidatorCommand {
             output.currentInput = path;
             if (!Files.isRegularFile(path)) throw new Failure(3, "input", "Not a regular file: " + path);
             if (!paths.add(path.toRealPath())) throw new Failure(2, "options", "Repeated input file: " + path);
-            if (paths.size() > DatasetLimits.defaults().maxInputs()) {
-                throw new Failure(3, "input", "Dataset input budget exceeded");
-            }
             output.phase = "header";
             var input = new ValidationInput(path, role, XtfHeaderProbe.inspect(path, token));
             output.inputs.add(input);

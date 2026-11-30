@@ -93,7 +93,7 @@ class ValidationSessionTest {
         events.add(new EndBasket(empty.id()));
         events.add(new EndTransfer());
         try (var reader = new Reader(fixture.transfer, events)) {
-            var report = LocalValidator.validate(fixture.plan, reader, new ValidationOptions(2, 16, 50), RUN);
+            var report = LocalValidator.validate(fixture.plan, reader, new ValidationOptions(2, true), RUN);
             assertEquals(ValidationReport.Result.FAILED_CHECKED_SCOPE, report.result());
             assertEquals(2, report.inspectedBaskets());
             assertEquals(10, report.inspectedObjects());
@@ -135,7 +135,7 @@ class ValidationSessionTest {
     }
 
     @Test
-    void cancelsBeforeReadingOrDuringAnObjectAndEnforcesItsBudget() {
+    void cancelsBeforeReadingOrDuringAnObject() {
         try (var reader = new Reader(fixture.transfer, List.of(fixture.start()))) {
             assertThrows(OperationCancelledException.class,
                     () -> LocalValidator.validate(fixture.plan, reader, ValidationOptions.defaults(), () -> true));
@@ -148,32 +148,6 @@ class ValidationSessionTest {
             var firstPoll = new AtomicBoolean(true);
             assertThrows(OperationCancelledException.class,
                     () -> session.accept(fixture.object(basket, 1, true), () -> !firstPoll.getAndSet(false)));
-            assertThrows(ValidationStreamException.class, session::finish);
-        }
-        try (var session = LocalValidator.session(fixture.plan, new ValidationOptions(2, 2, 1))) {
-            session.accept(fixture.start(), RUN);
-            session.accept(basket, RUN);
-            assertThrows(ValidationLimitException.class, () -> session.accept(fixture.object(basket, 1, true), RUN));
-            assertThrows(ValidationStreamException.class, session::finish);
-        }
-    }
-
-    @Test
-    void rejectsDeepNeutralValuesBeforePublishingAReport() {
-        var basket = fixture.basket("one");
-        var object = fixture.object(basket, 1, true).object();
-        TransferValue value = new TransferValue.Text("ok");
-        for (int i = 0; i < 20; i++) {
-            value = new TransferValue.Repeated(CollectionKind.LIST, List.of(value));
-        }
-        var deep = new TransferObject(object.identity(),
-                new TransferValue.Structured(object.type(), Map.of(fixture.code, value)));
-        try (var session = LocalValidator.session(fixture.plan, new ValidationOptions(2, 3, 100))) {
-            session.accept(fixture.start(), RUN);
-            session.accept(basket, RUN);
-            assertThrows(ValidationLimitException.class,
-                    () -> session.accept(new ObjectEvent(deep, Optional.empty(),
-                            TransferEvent.Consistency.COMPLETE), RUN));
             assertThrows(ValidationStreamException.class, session::finish);
         }
     }

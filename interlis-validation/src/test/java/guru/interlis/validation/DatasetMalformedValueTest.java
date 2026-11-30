@@ -1,6 +1,7 @@
 package guru.interlis.validation;
 
 import guru.interlis.execution.CancellationToken;
+import guru.interlis.model.CollectionKind;
 import guru.interlis.source.SourceId;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferIdentity;
@@ -22,8 +23,36 @@ import static guru.interlis.transfer.TransferIdentity.IdOrigin.SOURCE;
 import static guru.interlis.validation.ValidationCode.MALFORMED_TRANSFER_VALUE;
 import static guru.interlis.validation.ValidationCode.VALUE_OUT_OF_RANGE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 class DatasetMalformedValueTest {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void reportsMalformedDescendantsOfIncompatibleLocalContainers(boolean rounding) {
+        var dataset = DatasetRuleTestSupport.plan("""
+                CLASS Item =
+                  unreadable: MANDATORY 0..10;
+                  amount: MANDATORY 0..10;
+                END Item;
+                """);
+        var local = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(dataset.transferPlan())).plan();
+        var malformed = new TransferValue.Invalid("abc", "Invalid decimal lexeme", 21, 14);
+        var values = new TransferValue.Repeated(CollectionKind.LIST, List.of(malformed, malformed));
+        var amount = new TransferValue.NumberValue("99", BigDecimal.valueOf(99));
+        try (var input = reader(local, new InputId("delivery"), List.of(List.of(values, amount)))) {
+            var report = LocalValidator.validate(local, input, new ValidationOptions(10, rounding),
+                    CancellationToken.none());
+            assertEquals(1, report.inspectedObjects());
+            var findings = report.examples().stream()
+                    .filter(example -> example.code() == MALFORMED_TRANSFER_VALUE).toList();
+            assertEquals(List.of(new DataLocation.Index(1), new DataLocation.Index(2)),
+                    findings.stream().map(example -> example.data().path().getLast()).toList());
+            assertEquals(report.examples().subList(0, 2), findings);
+            assertEquals(1, report.examples().stream().filter(example -> example.code() == VALUE_OUT_OF_RANGE).count());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {1, 10})
     void countsEachDeliveredOccurrenceBeforeRetentionWithBoundedExamples(int maxExamples) {
@@ -37,8 +66,7 @@ class DatasetMalformedValueTest {
         var large = new TransferValue.NumberValue("99", BigDecimal.valueOf(99));
         var one = new TransferValue.NumberValue("1", BigDecimal.ONE);
         var token = CancellationToken.none();
-        var options = new DatasetOptions(new ValidationOptions(maxExamples, 128, 10_000),
-                DatasetLimits.defaults(), DatasetScope.SUPPLIED_DATASET);
+        var options = new DatasetOptions(new ValidationOptions(maxExamples, true), DatasetScope.SUPPLIED_DATASET);
         var referenceInput = new InputId("catalogue");
         var primaryInput = new InputId("delivery");
         try (var storage = new InMemoryValidationStorage();

@@ -26,7 +26,7 @@ class ValidationStreamingTest {
     void countsLargeStreamWithoutRetainingOwnersAndBoundsTheExamples() {
         var f = new Fixture();
         var examples = 3;
-        try (var session = f.open(new ValidationOptions(examples, 128, 1_000))) {
+        try (var session = f.open(new ValidationOptions(examples, true))) {
             for (int i = 1; i <= OBJECTS; i++) {
                 session.accept(f.object(i, i % 1_000 == 0), RUN);
             }
@@ -57,16 +57,11 @@ class ValidationStreamingTest {
     }
 
     @Test
-    void appliesDepthLimitToAValidNestedObjectAndDiscardsInterruptedRuns() {
+    void checksNestedObjectsAndDiscardsInterruptedRuns() {
         var f = new Fixture();
-        try (var session = f.open(new ValidationOptions(3, 4, 1_000))) {
+        try (var session = f.open(new ValidationOptions(3, true))) {
             session.accept(f.object(1, false), RUN);
             assertEquals(ValidationReport.Result.PASSED_CHECKED_SCOPE, f.finish(session).result());
-        }
-        try (var session = f.open(new ValidationOptions(3, 3, 1_000))) {
-            var limit = assertThrows(ValidationLimitException.class, () -> session.accept(f.object(1, false), RUN));
-            assertEquals("Maximum value depth exceeded", limit.getMessage());
-            assertThrows(ValidationStreamException.class, session::finish);
         }
         try (var session = f.open(ValidationOptions.defaults())) {
             session.accept(f.object(1, true), RUN);

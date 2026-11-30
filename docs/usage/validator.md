@@ -60,30 +60,19 @@ offenbleiben. Nachweisbare Verletzungen werden in beiden Modi gemeldet.
 Laufverzeichnis. Ein Objekt belegt einen logischen Speichereintrag mit
 separat lesbarem Objektkopf und optionaler Nutzlast. Die Speicherstatistik
 erfasst alle gespeicherten Schlüssel und Werte. Bei MVStore zählt dazu
-auch der Schlüssel der separat adressierten Nutzlast. Das Recordbudget
-pro Objekt gilt für die Summe aus kodiertem Kopf und kodierter Nutzlast.
+auch der Schlüssel der separat adressierten Nutzlast.
 Der File-Pool hält Schlüssel und Dateipositionen im JVM-Heap. Er hängt Werte
 auch beim Überschreiben an die Datei an. Frühere Werte zählen deshalb bis
-zum Schliessen zur Dateigrösse. Die Datensatzlimits betragen weiterhin
-1’024 Eingaben, 1 Million Baskets und 10 Millionen Objekte.
+zum Schliessen zur Dateigrösse.
 `--temp-dir DIRECTORY` wählt für die dateibasierten Speicher ein bestehendes
 Wurzelverzeichnis. Standardmässig dient `java.io.tmpdir` als Wurzel.
 Das Laufverzeichnis wird beim Schliessen des Speichers entfernt. Speicher- und
 Ressourcenfehler führen zu Exitcode 3.
 
-`--budget NAME=N` überschreibt ein Ressourcenbudget für den aktuellen Lauf.
-Der Wert ist eine positive Ganzzahl. Die Option lässt sich für verschiedene
-Budgets wiederholen. Jeder Name darf einmal angegeben werden. Ohne die
-Option gelten die folgenden Standardwerte.
-
-| Name | Standard | Geltungsbereich |
-|---|---:|---|
-| `object-work` | 1’000’000 | Arbeitsgrenze pro Objekt für Traversierung, Rundung und lokale Prüfung |
-| `area-components` | 600’000 | Komponentenbesuche je Durchgang für Koordinatenursprung und Aufbereitung einer AREA-Prüfung |
-| `constraint-work` | 10’000’000 | Gemeinsame Arbeitsgrenze für datensatzweite Regeln, Views und AREA-Prüfungen beim Datensatzabschluss |
-Die Reader prüfen die verbleibenden XML-Tiefen-, Zeichen- und Tokenlimits
-weiter. Ältere Aufrufe mit `--budget xtf23-object-events=N` erhalten
-einen Optionsfehler.
+Ältere Aufrufe mit `--budget` erhalten einen Optionsfehler.
+Die Reader prüfen weiterhin XML-Tiefe, einzelne Werte und Parserfortschritt.
+Die Validierung meldet noch bestehende Grenzen der Zahlen- und
+Ausdrucksverarbeitung als technische Fehler.
 
 ## Ausgabe und Exitcodes
 

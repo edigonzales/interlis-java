@@ -335,3 +335,56 @@ prüft die abgelegte Zeile, den leeren Identitätsindex und den terminalen
 Sitzungszustand. Der anschliessende vollständige Modullauf
 `:interlis-validation:test` bestand mit 245 Tests. Die ursprünglichen
 Läufe umfassten ausserdem 20 MVStore- und 46 Validator-CLI-Tests.
+
+### Datensatz, lokale Arbeit und tiefe Werte
+
+Der restliche P3.1-Diff entfernt die Mengenprüfungen in Datensatzaufnahme,
+Record- und Keybildung, Relations- und Constraintauswertung sowie die
+beiden AREA-Quoten. Die CLI weist `--budget` als unbekannte Option ab.
+Die in der Tabelle aufgeführten verbleibenden Implementierungsgrenzen
+gelten weiter. Die Funktionsbindung verwendet für kooperative
+Cancellation `FunctionContext.checkpoint()`.
+
+Der bisherige Budgetpass entfällt. Auf dem Datensatzpfad erkennt der
+Ownership-Pass weiterhin gelieferte Fehler vor Projektion und
+Subjektauswahl. Die lokale Rundung erkennt beschädigte Nachkommen
+während der nötigen Wertvorbereitung. Bei deaktivierter Rundung sucht
+ein Rohwertpass nach solchen Werten. Bereits erkannte beschädigte
+Objekte lösen die separate vollständige Meldung aller Vorkommen aus.
+Die Tests prüfen in beiden Rundungsmodi zwei Vorkommen desselben
+beschädigten Werts unter einem fachlich unpassenden Container und
+eine nachfolgende unabhängige Bereichsprüfung.
+
+Eine neutrale SDK-Probe liefert 420 Strukturebenen mit je einer
+LIST-Kante. Sie bestätigt die Runden- und Prüfwerte am Blatt, den
+Store-Roundtrip, die spätere Auswertung der gespeicherten Zielstruktur
+durch eine gebundene Funktion und den Befund für eine abweichende zweite
+Struktur. Die Probe prüft auch Kanonisierung und Abbruch beim Kodieren
+und Dekodieren. Der tiefe Wert verwendet die SDK-Ereignisfolge. Die
+separate XML-Tiefengrenze bleibt wirksam. Weitere Tests prüfen einen
+Record über 16 MiB und einen zusammengesetzten Schlüssel über 8 MiB.
+
+Die Validierungs-, Geometrie-, Speicher- und CLI-Modultests sind grün.
+Die gezielten Skalar-, Referenz- und Fehlerläufe ergaben vollständige,
+fachlich gleiche CLI-Berichte. Die Reader-plus-Local-Berichte beider
+XTF-Versionen stimmen bytegleich mit B überein. Im retained
+Referenzbestand stimmen vollständiger SDK-Bericht, logische Bytes und
+beobachtete Dateigrössen je Backend ebenfalls mit B überein. Rohdaten,
+Testzählungen und Probehashes stehen unter `p31-core` und in den
+gleichnamigen Messverzeichnissen. Diese paarweisen Gegenproben verwenden
+den letzten akzeptierten HEAD plus den jeweils aufgezeichneten Diff.
+Die vollständigen Zeit- und RSS-Gates gehören zu P3.4.
+
+Das unabhängige Review mit OpenCode 2.3.0 und
+`deepseek/deepseek-flash` bestätigte die Traversierung, die über
+`finish` benötigte späte Auswertung und die Abwesenheit der
+Pipelinequoten. Es beanstandete die alte AREA-Angabe in der SDK-
+Anleitung und forderte einen Grenzbeleg. Die zusätzliche AREA-Probe
+durchläuft 600’001 Positionsbesuche bereits im Ursprungspass, prüft
+alle 600’000 degenerierten Segmente und liefert `INVALID` mit
+600’000 Befunden. Die frühere Paargrenze von einer Million wird
+durch den Quell- und API-Abgleich mit `CurveCoverage` sowie die
+vorhandenen AREA-Skalierungsfälle abgedeckt. Die kleinen B/C-
+Kontrolltransfers überschreiten diese Paarzahl nicht.
+Die Messverzeichnisse binden C mit `candidate-revision.txt` an
+den tatsächlich verwendeten Diff und die Artefakthashes.

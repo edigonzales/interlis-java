@@ -108,8 +108,7 @@ class ReferenceResolutionTest {
         var plan = assertInstanceOf(ValidationPlanningResult.Ready.class,
                 ValidationPlanner.plan(transfer, ValidationProfile.DATASET)).plan();
         var input = new InputId("primary");
-        var options = new DatasetOptions(ValidationOptions.defaults(), DatasetLimits.defaults(),
-                closed ? DatasetScope.SUPPLIED_DATASET : DatasetScope.PARTIAL_DATASET);
+        var options = new DatasetOptions(ValidationOptions.defaults(), closed ? DatasetScope.SUPPLIED_DATASET : DatasetScope.PARTIAL_DATASET);
         try (var store = new InMemoryValidationStorage();
              var session = DatasetValidator.session(plan, options, store);
              var reader = reader(transfer, data)) {

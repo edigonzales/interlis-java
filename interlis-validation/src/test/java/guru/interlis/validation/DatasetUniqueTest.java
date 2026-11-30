@@ -181,7 +181,7 @@ class DatasetUniqueTest {
         var rules = plan.datasetRules().stream().map(DatasetRulePlan::key).toList();
         var token = CancellationToken.none();
         for (var scope : DatasetScope.values()) {
-            var options = new DatasetOptions(new ValidationOptions(2, 128, 1_000_000), DatasetLimits.defaults(), scope);
+            var options = new DatasetOptions(new ValidationOptions(2, true), scope);
             ValidationReport report;
             try (var storage = new InMemoryValidationStorage();
                  var run = DatasetValidator.session(plan, options, storage);
@@ -275,10 +275,7 @@ class DatasetUniqueTest {
         for (int i = 0; i < 256; i++) {
             rows.append("<Other i:tid='other").append(i).append("'/>");
         }
-        var defaults = DatasetLimits.defaults();
-        var limits = new DatasetLimits(defaults.maxInputs(), defaults.maxBaskets(), defaults.maxObjects(),
-                defaults.maxRecordBytes(), defaults.maxRelationWork(), 128, defaults.maxKeyBytes());
-        var options = new DatasetOptions(ValidationOptions.defaults(), limits, DatasetScope.PARTIAL_DATASET);
+        var options = new DatasetOptions(ValidationOptions.defaults(), DatasetScope.PARTIAL_DATASET);
         var token = CancellationToken.none();
         try (var storage = new InMemoryValidationStorage();
              var session = DatasetValidator.session(plan, options, storage);

@@ -42,7 +42,6 @@ final class DatasetRuleContext {
     private final List<SymbolRef> primaryTopics;
     private final Set<SymbolRef> deliveredTypes;
     private final CancellationToken cancellation;
-    private long remainingWork;
 
     DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, DatasetMetadata metadata,
                        DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
@@ -60,7 +59,6 @@ final class DatasetRuleContext {
         this.primaryTopics = primaryTopics;
         this.deliveredTypes = deliveredTypes;
         this.cancellation = cancellation;
-        this.remainingWork = options.limits().maxConstraintWork();
     }
 
     boolean populationClosed(SymbolRef root) {
@@ -83,9 +81,6 @@ final class DatasetRuleContext {
 
     void visit() {
         cancellation.throwIfCancellationRequested();
-        if (remainingWork-- == 0) {
-            throw new ValidationLimitException("Dataset constraint work limit exceeded");
-        }
     }
 
     GeometryEngine.Cursor geometryCursor(Predicate<StoredValueCodec.StoredObjectHeader> accepts,
@@ -494,7 +489,7 @@ final class DatasetRuleContext {
     }
 
     ValueSemantics semantics(Occurrence occurrence) {
-        return new ValueSemantics(plan, options.limits().maxKeyBytes(),
+        return new ValueSemantics(plan,
                 occurrence.partial(), plan.symbol(occurrence.object().type().symbol()).orElseThrow().header().languageVersion(),
                 this::visit, (reference, type) -> {
                     if (!(type instanceof ReferenceType target)) {

@@ -13,7 +13,6 @@ import guru.interlis.validation.DataLocation;
 import guru.interlis.validation.GeometryEngine;
 import guru.interlis.validation.GeometryWitness;
 import guru.interlis.validation.ValidationCode;
-import guru.interlis.validation.ValidationOptions;
 import guru.interlis.validation.jts.JtsGeometryEngine;
 import org.junit.jupiter.api.Test;
 import org.locationtech.jts.operation.polygonize.Polygonizer;
@@ -152,7 +151,7 @@ class CurveValidityTest {
     }
 
     @Test
-    void validatesDisjointHolesWithinTheStandardObjectBudget() {
+    void validatesManyDisjointHolesWithoutExhaustivePairWork() {
         var shell = ring("0,0", "100,0", "100,100", "0,100", "0,0");
         var holes = new ArrayList<Ring>();
         for (int i = 0; i < 600; i++) {
@@ -162,14 +161,45 @@ class CurveValidityTest {
             holes.add(ring(start, (x + 1) + "," + y, (x + 1) + "," + (y + 1), x + "," + (y + 1), start));
         }
         var visits = new AtomicLong();
-        long limit = ValidationOptions.defaults().maxValuesPerObject();
-        var control = new GeometryEngine.Control(() -> {
-            if (visits.incrementAndGet() > limit) {
-                fail("disjoint holes exhausted the standard object budget");
-            }
-        }, finding -> fail(finding.toString()));
+        var control = new GeometryEngine.Control(visits::incrementAndGet,
+                finding -> fail(finding.toString()));
         assertEquals(VALID, JtsGeometryEngine.standard().checkValue(
                 input(new Surface(shell, holes), GeometryKind.SURFACE, true, false), control));
+        assertTrue(visits.get() < 1_000_000, "disjoint holes should not need exhaustive pair work");
+    }
+
+    @Test
+    void checksAllDegenerateAreaSegmentsPastTheFormerComponentQuota() {
+        int count = 600_000;
+        var coordinate = point("0", "0");
+        var part = new CurvePart(coordinate, java.util.Collections.nCopies(count, new Straight(coordinate)));
+        var area = new Surface(new Ring(List.of(new Polyline(List.of(part)))), List.of());
+        var delivered = input(area, GeometryKind.AREA, true, false);
+        var source = new GeometryEngine.Source() {
+            @Override public boolean complete() { return true; }
+            @Override public GeometryEngine.Cursor open() {
+                return new GeometryEngine.Cursor() {
+                    private boolean read;
+
+                    @Override public Optional<GeometryEngine.Input> next() {
+                        if (read) return Optional.empty();
+                        read = true;
+                        return Optional.of(delivered);
+                    }
+
+                    @Override public void close() { }
+                };
+            }
+        };
+        var findings = new AtomicLong();
+        var visits = new AtomicLong();
+        var control = new GeometryEngine.Control(visits::incrementAndGet, finding -> {
+            assertEquals(GEOMETRY_DEGENERATE_SEGMENT, finding.code());
+            findings.incrementAndGet();
+        });
+        assertEquals(INVALID, JtsGeometryEngine.standard().checkCoverage(source, GeometryEngine.CoveragePurpose.AREA, control));
+        assertEquals(count, findings.get());
+        assertTrue(visits.get() > 2L * count);
     }
 
     @Test

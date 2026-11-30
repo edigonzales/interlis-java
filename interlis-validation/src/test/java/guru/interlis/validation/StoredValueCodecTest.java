@@ -36,6 +36,16 @@ import static guru.interlis.validation.ValidationPlannerTest.transfer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StoredValueCodecTest {
+    @Test
+    void roundTripsARecordPastTheFormerRecordByteQuota() {
+        var field = new TransferValue.Text("a".repeat(1_048_576));
+        var values = new TransferValue.Repeated(CollectionKind.LIST, java.util.Collections.nCopies(17, field));
+        var codec = new StoredValueCodec(PLAN);
+        byte[] bytes = codec.encode(values);
+        assertTrue(bytes.length > 16 * 1_048_576);
+        assertEquals(values, codec.decode(bytes));
+    }
+
     private static final ValidationPlan PLAN = plan("""
             STRUCTURE Detail = note : TEXT*80; END Detail;
             CLASS Shape =
@@ -58,13 +68,13 @@ class StoredValueCodecTest {
                         new Invalid("abc", "Invalid ordinate", 7, 16)),
                 new InvalidGeometry.Part(List.of(new InvalidGeometry.Step(InvalidGeometry.Kind.AXIS, 2)),
                         new NumberValue("1.0", new BigDecimal("1.0")))));
-        var codec = new StoredValueCodec(PLAN, 10_000);
+        var codec = new StoredValueCodec(PLAN);
         assertEquals(broken, codec.decode(codec.encode(broken)));
     }
 
     @Test
     void preservesEveryUtf16CodeUnitAndRejectsTruncatedText() {
-        var codec = new StoredValueCodec(PLAN, 160_000);
+        var codec = new StoredValueCodec(PLAN);
         for (var text : List.of("", "A\0Z", "café ÿ", "漢字€", "e\u0301", "\uD83D\uDE80", "\uD800x", "x\uDC00",
                 "é".repeat(65_537), "漢".repeat(65_537))) {
             var value = new Text(text);
@@ -84,7 +94,7 @@ class StoredValueCodecTest {
 
     @Test
     void preservesSignedDecimalsAtStoredIntegerBoundaries() {
-        var codec = new StoredValueCodec(PLAN, 20_000);
+        var codec = new StoredValueCodec(PLAN);
         for (var unscaled : List.of("-9223372036854775809", "-9223372036854775808", "-129", "-128", "-1",
                 "0", "127", "128", "255", "9223372036854775807", "9223372036854775808",
                 "-2147483649", "-2147483648", "-32769", "-32768", "32767", "32768", "2147483647", "2147483648")) {
@@ -102,7 +112,7 @@ class StoredValueCodecTest {
 
     @Test
     void readsTheObjectHeaderIndependentlyOfItsValues() {
-        var codec = new StoredValueCodec(PLAN, 200_000);
+        var codec = new StoredValueCodec(PLAN);
         var handle = new ObjectHandle(3);
         var type = type(PLAN, "Shape");
         var slot = slot(PLAN, type, "location");
@@ -156,22 +166,11 @@ class StoredValueCodecTest {
         assertThrows(UncheckedIOException.class, () -> codec.decodeObjectHeader(handle, payload));
         assertThrows(UncheckedIOException.class, () -> codec.decodeObject(header, Optional.of(encoded.header()), context));
 
-        var recordBytes = encoded.header().length + payload.length;
-        var limit = new StoredValueCodec(PLAN, recordBytes - 1);
-        assertThrows(ValidationLimitException.class,
-                () -> limit.encodeObject(handle, 7, event, identity.source(), null));
-        var withinLimit = new StoredValueCodec(PLAN, recordBytes);
-        var exactly = withinLimit.encodeObject(handle, 7, event, identity.source(), null);
-        assertArrayEquals(encoded.header(), exactly.header());
-        assertArrayEquals(payload, exactly.payload().orElseThrow());
-        assertThrows(ValidationLimitException.class, () -> limit.decodeObject(header, encoded.payload(), context));
-        assertThrows(ValidationLimitException.class, () -> new StoredValueCodec(PLAN, encoded.header().length - 1)
-                .decodeObjectHeader(handle, encoded.header()));
     }
 
     @Test
     void distinguishesAnEmptyFullObjectFromEmptyAndNonemptyProjections() {
-        var codec = new StoredValueCodec(PLAN, 20_000);
+        var codec = new StoredValueCodec(PLAN);
         var handle = new ObjectHandle(1);
         var context = basket(1, 1, new BasketId("b", IdOrigin.SOURCE), Optional.empty());
         var data = new Structured(type(PLAN, "Shape"), Map.of());
@@ -209,7 +208,7 @@ class StoredValueCodecTest {
 
     @Test
     void retainsMalformedOccurrencesInProjectedObjectsAndLinkEndpoints() {
-        var codec = new StoredValueCodec(PLAN, 20_000);
+        var codec = new StoredValueCodec(PLAN);
         var association = type(PLAN, "Link");
         var measures = slot(PLAN, association, "measures");
         var role = slot(PLAN, association, "items");
@@ -249,7 +248,7 @@ class StoredValueCodecTest {
 
     @Test
     void retainsExactValuesAndInvalidButDecodableGeometry() {
-        var codec = new StoredValueCodec(PLAN, 20_000);
+        var codec = new StoredValueCodec(PLAN);
         var type = type(PLAN, "Shape");
         var slot = slot(PLAN, type, "location");
         var undefined = new Structured(type, Map.of(slot, Undefined.INSTANCE));
@@ -289,7 +288,6 @@ class StoredValueCodecTest {
             assertThrows(UncheckedIOException.class, () -> codec.decode(Arrays.copyOf(encoded, encoded.length - 1)));
         }
         assertNotEquals(codec.decode(codec.encode(undefined)), codec.decode(codec.encode(missing)));
-        assertThrows(ValidationLimitException.class, () -> new StoredValueCodec(PLAN, 8).encode(number));
     }
 
     @Test
@@ -317,7 +315,7 @@ class StoredValueCodecTest {
                 """, new SourceRevision(1), "Checks", "French");
         var plan = assertInstanceOf(ValidationPlanningResult.Ready.class,
                 ValidationPlanner.plan(transfer(schema), ValidationProfile.DATASET)).plan();
-        var codec = new StoredValueCodec(plan, 20_000);
+        var codec = new StoredValueCodec(plan);
         var original = declared(plan, "Checks", "Data", "Item");
         var translated = declared(plan, "French", "Donnees", "Objet");
         var originalNote = slot(plan, original, "note");
@@ -376,7 +374,7 @@ class StoredValueCodecTest {
 
     @Test
     void rejectsUnknownAndForeignSymbolsAndReusesTheDeclaredReference() {
-        var codec = new StoredValueCodec(PLAN, 20_000);
+        var codec = new StoredValueCodec(PLAN);
         var shape = type(PLAN, "Shape");
         var data = new Structured(shape, Map.of());
         var encoded = codec.encode(data);
@@ -406,7 +404,7 @@ class StoredValueCodecTest {
 
     @Test
     void rejectsWrongRecordKindsMalformedFlagsAndImpossibleLengths() {
-        var codec = new StoredValueCodec(PLAN, 20_000);
+        var codec = new StoredValueCodec(PLAN);
         var encoded = codec.encode(new BooleanValue(true));
         assertThrows(UncheckedIOException.class, () -> codec.decodeLink(encoded));
         assertThrows(UncheckedIOException.class, () -> codec.decodeInput(encoded));
