@@ -26,6 +26,7 @@ class ValidationBudgetTest {
         assertFailure(run("--budget", "object-work"), 2, "options", "Expected NAME=N");
         assertFailure(run("--budget", "object-work="), 2, "options", "Expected NAME=N");
         assertFailure(run("--budget", "unknown=1"), 2, "options", "Unknown budget unknown");
+        assertFailure(run("--budget", "xtf23-object-events=1"), 2, "options", "Unknown budget xtf23-object-events");
         for (var value : List.of("object-work=0",
                 "object-work=-1", "area-components=1.5", "area-components=9223372036854775808")) {
             assertFailure(run("--budget", value), 2, "options", "requires a positive integer");
@@ -46,21 +47,6 @@ class ValidationBudgetTest {
         assertTrue(defaults.report().get("completed").getAsBoolean());
         assertEquals(1, defaults.report().get("objects").getAsInt());
         assertEquals(defaults, run("--budget", "object-work=1000", "--budget", "area-components=1000"));
-    }
-
-    @Test
-    void reappliesTheXmlEventBudgetForAnXtf23ObjectAfterExhaustion() throws IOException {
-        writeParcel();
-        var limited = run("--budget", "xtf23-object-events=1");
-        assertFailure(limited, 3, "transfer", "XML event budget of 1");
-        assertEquals("LIMIT_EXCEEDED",
-                limited.report().getAsJsonArray("diagnostics").get(0).getAsJsonObject().get("code").getAsString());
-
-        var recovered = run("--budget", "xtf23-object-events=1000");
-        assertEquals(0, recovered.exit(), recovered.report().toString());
-        assertTrue(recovered.report().get("completed").getAsBoolean());
-        assertEquals(1, recovered.report().get("objects").getAsInt());
-        assertEquals(run(), recovered);
     }
 
     @Test

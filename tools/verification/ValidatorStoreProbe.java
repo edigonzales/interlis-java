@@ -11,7 +11,6 @@ import guru.interlis.validation.jts.JtsGeometryEngine;
 import guru.interlis.validation.mvstore.FilePoolValidationStorage;
 import guru.interlis.validation.mvstore.MvStoreOptions;
 import guru.interlis.validation.mvstore.MvStoreValidationStorage;
-import guru.interlis.xtf23.Xtf23ReadLimits;
 import guru.interlis.xtf23.Xtf23Reader;
 import guru.interlis.xtf24.Xtf24Reader;
 import jdk.jfr.Recording;
@@ -75,8 +74,6 @@ public final class ValidatorStoreProbe {
                 limits.maxObjects(), limits.maxRecordBytes(), limits.maxRelationWork(),
                 cli.budgets().getOrDefault(CONSTRAINT_WORK, limits.maxConstraintWork()), limits.maxKeyBytes()),
                 cli.has("--partial") ? DatasetScope.PARTIAL_DATASET : DatasetScope.SUPPLIED_DATASET);
-        var xmlLimit = new Xtf23ReadLimits(cli.budgets().getOrDefault(XTF23_OBJECT_EVENTS,
-                Xtf23ReadLimits.defaults().maxObjectEvents()));
         var backend = open(cli.storage(), temp);
         try (var storage = observation == null ? backend : observation.wrap(backend);
              var run = DatasetValidator.session(plan, dataset, storage)) {
@@ -84,7 +81,7 @@ public final class ValidatorStoreProbe {
                 var source = new SourceId(input.path().toUri().toString());
                 try (var stream = Files.newInputStream(input.path());
                      var reader = input.header().xtf23()
-                             ? new Xtf23Reader(transfer, stream, Optional.of(source), xmlLimit)
+                             ? new Xtf23Reader(transfer, stream, Optional.of(source))
                              : new Xtf24Reader(transfer, stream, Optional.of(source));
                      var observed = coverage.observe(reader, transfer, input.role(), !cli.models().isEmpty())) {
                     run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), observed, TOKEN);

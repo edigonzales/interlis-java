@@ -31,7 +31,7 @@ import static javax.xml.stream.XMLStreamConstants.*;
 /**
  * Pull reader for XTF 2.4 FULL transfers. Returned events are immutable. Use
  * from one caller and close the reader when done. The caller owns the input.
- * Limits bound buffering and the transfer-wide identity index. Cancellation
+ * The reader retains transfer identities and applies limits to individual XML values. Cancellation
  * is observed during parsing and cannot interrupt a blocked host read.
  * Decoding does not validate model constraints.
  */
@@ -40,8 +40,6 @@ public final class Xtf24Reader extends TransferReader {
 
     private record BasketContext(StartBasket event, Set<SymbolRef> activeTypes,
                                  Map<SymbolRef, TypeRef> concreteTypes) {}
-
-    private record HeaderModels(List<String> names, long remaining) {}
 
     private final TransferPlan plan;
     private final Optional<SourceId> source;
@@ -126,7 +124,7 @@ public final class Xtf24Reader extends TransferReader {
         try (var input = new Xtf24Input(stream, limits)) {
             input.begin(Objects.requireNonNull(cancellation, "cancellation"));
             try {
-                return modelNames(input, limits).names();
+                return modelNames(input, limits);
             } catch (XMLStreamException failure) {
                 throw input.translate(failure);
             } finally {
@@ -135,7 +133,7 @@ public final class Xtf24Reader extends TransferReader {
         }
     }
 
-    private static HeaderModels modelNames(Xtf24Input input, Xtf24Limits limits) throws XMLStreamException {
+    private static List<String> modelNames(Xtf24Input input, Xtf24Limits limits) throws XMLStreamException {
         input.open();
         input.nextStart(ili("transfer"));
         input.requireAttributes(Set.of(new QName(XMLConstants.W3C_XML_SCHEMA_INSTANCE_NS_URI, "schemaLocation")));
@@ -144,7 +142,6 @@ public final class Xtf24Reader extends TransferReader {
         input.nextStart(ili("models"));
         input.requireAttributes(Set.of());
         Set<String> declaredNames = new java.util.LinkedHashSet<>();
-        long remaining = limits.maxObjectCodeUnits();
         while (input.nextTag() == START_ELEMENT) {
             input.require(START_ELEMENT, ili("model"));
             if (declaredNames.size() == Xtf24Wire.MAX_MODELS) {
@@ -152,7 +149,6 @@ public final class Xtf24Reader extends TransferReader {
             }
             input.requireAttributes(Set.of());
             String modelText = input.text();
-            remaining = chargeHeader(input, remaining, modelText);
             String modelName = modelText.trim();
             if (modelName.length() > limits.maxIdentifierCodeUnits()) {
                 throw input.error(LIMIT_EXCEEDED, "Header model name is too long");
@@ -168,14 +164,14 @@ public final class Xtf24Reader extends TransferReader {
         if (declaredNames.isEmpty()) {
             throw input.error(INVALID_WIRE, "XTF header needs at least one model");
         }
-        return new HeaderModels(List.copyOf(declaredNames), remaining);
+        return List.copyOf(declaredNames);
     }
 
     private StartTransfer startTransfer() throws XMLStreamException {
         var header = modelNames(input, limits);
         List<ModelDeclaration> models = new ArrayList<>();
         Set<SymbolRef> declared = new HashSet<>();
-        for (var model : names.models(header.names())) {
+        for (var model : names.models(header)) {
             if (!declared.add(model.symbol())) {
                 throw input.error(INVALID_WIRE, "Repeated header model");
             }
@@ -186,13 +182,6 @@ public final class Xtf24Reader extends TransferReader {
         input.nextTag();
         Optional<String> sender = optionalText(ili("sender"));
         Optional<String> comment = optionalText(ili("comment"));
-        long remaining = header.remaining();
-        if (sender.isPresent()) {
-            remaining = chargeHeader(input, remaining, sender.orElseThrow());
-        }
-        if (comment.isPresent()) {
-            chargeHeader(input, remaining, comment.orElseThrow());
-        }
         if (input.at(START_ELEMENT, ili("extensions"))) {
             input.requireAttributes(Set.of());
             if (input.nextTag() != END_ELEMENT) {
@@ -269,7 +258,6 @@ public final class Xtf24Reader extends TransferReader {
         if (input.at(START_ELEMENT, ili("delete")) || attribute("operation").isPresent()) {
             throw input.error(UNSUPPORTED, "Incremental object operation");
         }
-        input.beginObject();
         var type = names.objectOccurrence(input.cursor().getName(), basket.activeTypes(), profile);
         if (layout.embedded(type).isPresent()) {
             throw input.error(INVALID_WIRE, "Association belongs in an embedded XTF field");
@@ -283,17 +271,9 @@ public final class Xtf24Reader extends TransferReader {
         var tid = value.map(id -> new TransferId(id, IdOrigin.SOURCE));
         var oid = layout.identified(type) ? value.map(ObjectOid::new) : Optional.<ObjectOid>empty();
         var data = values.read(type, basket.concreteTypes(), structureTypes, basket.activeTypes());
-        input.endObject();
         var identity = new TransferIdentity(basket.event().id(), Optional.empty(), tid, oid, source);
         var object = new TransferObject(identity, data);
         return new ObjectEvent(object, Optional.empty(), Consistency.COMPLETE);
-    }
-
-    private static long chargeHeader(Xtf24Input input, long remaining, String text) {
-        if (remaining < text.length()) {
-            throw input.error(LIMIT_EXCEEDED, "XTF header exceeds its aggregate text limit");
-        }
-        return remaining - text.length();
     }
 
     private Optional<String> optionalText(QName name) throws XMLStreamException {

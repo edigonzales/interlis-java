@@ -34,7 +34,7 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.14` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.15` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
 | Bridge | `interlis.compiler/2.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Quellformatierung | `2.0` | Formatierungsoptionen und Ergebnisvertrag |
@@ -45,6 +45,12 @@ mit SDK 0.4 eingeführt.
 Versionsmanifest stimmen in den gemeinsamen Feldern überein. Snapshot-
 und Schemahandles gehören zu ihrer Sitzung und Generation. Sie werden
 weder persistiert noch zwischen Clients übertragen.
+
+Java-API 0.15 entfernt `Xtf23ReadLimits`. Verwende für den
+XTF-2.3-Reader den Konstruktor mit Plan, Inputstream und optionaler
+Quellidentität. `Xtf24Limits` nimmt XML-Tiefe, Skalar- und Namenslänge
+sowie Bytes je Parserfortschritt entgegen. Aufrufer geben keine
+aggregierten Objekt-, Ereignis- oder Identitätsquoten mehr an.
 
 Die Java-API 0.14 ändert die Speicherschnittstelle für die
 Datensatzvalidierung. Eigene Implementierungen von `ValidationStorage`

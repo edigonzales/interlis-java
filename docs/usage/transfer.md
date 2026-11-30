@@ -110,23 +110,19 @@ Referenztests prüfen tatsächlich mehrere Komponenten mit IOX.
 `Xtf24Exception` unterscheidet XML-, Sicherheits-, Wire-, Identitäts-, Limit-,
 I/O-, Konfigurations- und Unsupported-Fehler und liefert verfügbare Quellpositionen.
 Die gemeinsamen Sequenzfehler verwenden `TransferProtocolException`.
-`Xtf24Limits` begrenzt Tiefe, Skalare, technische Namen, objektweise Ereignisse
-und aggregierte Zeichen, Bytes eines Parserfortschritts sowie transferweite
-Identitäten. Zusätzlich gelten 64 Attribute und 64 Namespace-Deklarationen pro
-Element und 4096 Modelle im Header. DTD und externe Entities sind gesperrt.
-
-Beim XTF-2.3-Reader kann `Xtf23ReadLimits` das Standardbudget von
-1’000’000 XML-Ereignissen pro Objekt überschreiben. Der Zähler startet für
-jedes Objekt neu und erfasst auch die Ereignisse seiner verschachtelten Werte.
-Die weiteren XML-Sicherheitsgrenzen gelten unabhängig davon.
+`Xtf24Limits` begrenzt XML-Tiefe, einzelne Skalare, technische Namen und
+Bytes je Parserfortschritt. Beide XTF-Versionen prüfen Attribute,
+Namespace-Deklarationen, Identitäten und die Form des Protokolls. XTF 2.4
+erlaubt 64 Attribute und 64 Namespace-Deklarationen pro Element und
+4’096 Modelle im Header. DTD und externe Entities sind gesperrt.
 
 Reader und Writer puffern jeweils ein Objekt und behalten Identitätsmengen bis
-Abschluss, Fehler oder Close. Der Speicher wächst somit mit der Objektgrösse
-und der Anzahl eindeutiger IDs. Auch bei einer direkten Reader-Writer-Pipeline
-existieren die Identitätsindizes beider Instanzen. Die Limits sind Ressourcenbudgets
-und liefern keine feste Heap-Kapazitätsgarantie.
+Abschluss, Fehler oder Close. Der Speicher wächst mit der Objektgrösse und der
+Anzahl eindeutiger IDs. In einer direkten Reader-Writer-Pipeline existieren die
+Identitätsindizes beider Instanzen. Die Einzelgrenzen für XML liefern keine
+feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.14. Ein
+Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.15. Ein
 `TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
 `TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
 Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe

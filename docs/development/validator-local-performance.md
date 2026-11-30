@@ -243,3 +243,51 @@ den Produktmessungen.
 Reviewauftrag, Diffs, Checksummen, Befunde, Befehle und die Nachprüfung
 liegen in `p30/review` und `p30/review-followup`. Das Review ist auf
 P3.0 begrenzt.
+
+## P3.1 – XTF-Mengensteuerung
+
+Der erste Teilschritt entfernt die XTF-Mengenprüfungen aus der Inventur
+von B. XML-Ereignisse, aggregierte Objekt- und Protokollmengen sowie
+die Anzahl der XTF-2.4-Identitäten lösen keinen Abbruch mehr aus.
+Das betrifft Reader, XTF-2.4-Writer und die CLI-Headerprobe.
+Die Einzelgrenzen für XML-Tiefe, Parserfortschritt, Werte, Namen und
+Deklarationen sowie DTD-/Entity-Sperren, Identitätsprüfung und
+Cancellation gelten weiter. Die öffentliche Java-API steigt wegen des
+entfallenden `Xtf23ReadLimits` und der gekürzten `Xtf24Limits` auf 0.15.
+Die [SDK-Anleitung](../usage/sdk.md#getrennte-versionen) enthält die Migration.
+
+Mit Java 25 liefen `:interlis-xtf:test` (143 Tests),
+`:interlis-validator-cli:test` (46 Tests) und `CliApplicationTest`
+(12 Tests) erfolgreich. Die Tests lesen 17 MiB XTF-2.3-Text in einzelnen
+Werten und prüfen einen XTF-2.4-Roundtrip mit 340’000 Werten. Die CLI
+validiert nach einem Header von mehr als 8 MiB vollständig weiter.
+OpenCode 2.3.0 mit `deepseek/deepseek-flash` hat zusätzlich 1’000’001
+Objekte mit eindeutigen XTF-2.4-Identitäten bis EOF gelesen.
+
+B und der Zwischenstand lieferten identische CLI-Berichte in 8 gültigen
+Läufen, 14 Fehlerläufen und den Skalar-/AREA-/SURFACE-Kontrollen.
+Bei 30’000 Befunden je Sprachversion blieben die Transfers für alle
+60’036 Objekte vollständig geprüft. Für die uncommittete Lane C
+verweist die Commitspalte auf `0daffc77`. Der getestete Stand ist
+dieser Commit plus der eingefrorene `reviewed.diff` in
+`p31-xtf/review` (SHA-256 beginnt mit `8b47ed25`). Die gezielten
+Zeit- und Fehlerläufe speichern den Diff und die Installationshashes.
+Der unveränderte B-Runner wies die uncommittete C-Lane im ersten
+Fehleraufruf ab. Die lokale Replay-Kopie zeichnete den Diff auch dort
+auf. Die Zeitmessfunktionen blieben dabei unverändert.
+
+Die Singlepass-Kontrolle mit sechs Paaren ergab für 2.3
+`R/L/U = 1,025745 / 1,006585 / 1,045269` und für 2.4
+`1,023954 / 0,950744 / 1,102802`. Zehn zusätzliche alternierende
+2.3-Paare kompilierten denselben B-Probenquelltext auf beiden Lanes.
+Ihre Mediane betrugen 0,751 s und 0,743 s, das Intervall
+`1,034033 [0,942313, 1,134681]`. Der Hinweis auf langsamere
+2.3-Läufe bleibt dokumentiert. Das verbindliche B/C-Zeitgate wurde
+in diesem Teilschritt noch nicht ausgeführt.
+
+Das unabhängige Review gab den Teilschritt fachlich frei. Die Zuordnung
+der Rohdaten zum Diff wurde vervollständigt und ein leerer
+`finally`-Block aus dem XTF-2.3-Reader entfernt. Der gezielte Testlauf
+war grün und die Disassemblierung von `Xtf23Reader` ohne Debugdaten
+war bytegleich. Befehle, Rohwerte, Review und Nachprüfung stehen in
+`p31-xtf` und den zugehörigen Messverzeichnissen.

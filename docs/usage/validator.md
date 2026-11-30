@@ -83,11 +83,9 @@ Option gelten die folgenden Standardwerte.
 | `object-work` | 1’000’000 | Arbeitsgrenze pro Objekt für Traversierung, Rundung und lokale Prüfung |
 | `area-components` | 600’000 | Komponentenbesuche je Durchgang für Koordinatenursprung und Aufbereitung einer AREA-Prüfung |
 | `constraint-work` | 10’000’000 | Gemeinsame Arbeitsgrenze für datensatzweite Regeln, Views und AREA-Prüfungen beim Datensatzabschluss |
-| `xtf23-object-events` | 1’000’000 | XML-Ereignisse je XTF-2.3-Objekt einschliesslich seiner verschachtelten Werte |
-
-Bei einem Abbruch am XML-Ereignisbudget eines grossen XTF-2.3-Objekts kann
-der Lauf beispielsweise mit `--budget xtf23-object-events=2000000` wiederholt
-werden. Die Zeichen-, Tiefen- und weiteren XML-Sicherheitsgrenzen gelten weiter.
+Die Reader prüfen die verbleibenden XML-Tiefen-, Zeichen- und Tokenlimits
+weiter. Ältere Aufrufe mit `--budget xtf23-object-events=N` erhalten
+einen Optionsfehler.
 
 ## Ausgabe und Exitcodes
 

@@ -21,7 +21,6 @@ final class XtfHeaderProbe {
     private static final String ILI24 = "http://www.interlis.ch/xtf/2.4/INTERLIS";
     private static final int MAX_MODELS = 4096;
     private static final int MAX_NAME = 512;
-    private static final int MAX_HEADER_BYTES = 8 * 1024 * 1024;
 
     record Header(boolean xtf23, Map<String, Optional<String>> models) { }
 
@@ -147,31 +146,20 @@ final class XtfHeaderProbe {
 
     private static final class HeaderStream extends FilterInputStream {
         private final CancellationToken token;
-        private int remaining = MAX_HEADER_BYTES;
 
         HeaderStream(java.io.InputStream input, CancellationToken token) {
             super(input);
             this.token = token;
         }
 
-        private void check() throws IOException {
-            token.throwIfCancellationRequested();
-            if (remaining == 0) throw new IOException("XTF header exceeds the byte limit");
-        }
-
         @Override public int read() throws IOException {
-            check();
-            int value = in.read();
-            if (value >= 0) remaining--;
-            return value;
+            token.throwIfCancellationRequested();
+            return in.read();
         }
 
         @Override public int read(byte[] buffer, int offset, int length) throws IOException {
-            if (length == 0) return 0;
-            check();
-            int count = in.read(buffer, offset, Math.min(length, remaining));
-            if (count > 0) remaining -= count;
-            return count;
+            token.throwIfCancellationRequested();
+            return in.read(buffer, offset, length);
         }
     }
 }

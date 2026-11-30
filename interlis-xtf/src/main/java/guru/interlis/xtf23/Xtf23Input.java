@@ -23,26 +23,17 @@ import static javax.xml.stream.XMLStreamConstants.*;
 final class Xtf23Input {
     static final int MAX_TEXT = 1_048_576;
     static final int MAX_TOKEN_BYTES = 8 * MAX_TEXT;
-    static final int MAX_OBJECT_UNITS = 16 * MAX_TEXT;
     static final int MAX_DEPTH = 128;
     static final int MAX_ATTRIBUTES = 64;
     private static final int MAX_NAME = 1024;
 
     private final BorrowedInput input;
-    private final long maxObjectEvents;
     private XMLStreamReader xml;
     private int depth;
     private final ArrayDeque<NamespaceScope> namespaces = new ArrayDeque<>();
-    private long objectEvents = -1;
-    private long objectUnits;
 
     Xtf23Input(InputStream input) {
-        this(input, Xtf23ReadLimits.defaults());
-    }
-
-    Xtf23Input(InputStream input, Xtf23ReadLimits limits) {
         this.input = new BorrowedInput(Objects.requireNonNull(input, "input"));
-        this.maxObjectEvents = Objects.requireNonNull(limits, "limits").maxObjectEvents();
     }
 
     void begin(CancellationToken cancellation) {
@@ -90,42 +81,6 @@ final class Xtf23Input {
         return xml;
     }
 
-    void beginObject() {
-        objectEvents = maxObjectEvents;
-        objectUnits = MAX_OBJECT_UNITS;
-        accountObjectToken(START_ELEMENT);
-    }
-
-    void endObject() {
-        objectEvents = -1;
-    }
-
-    private void accountObjectToken(int token) {
-        if (objectEvents < 0) {
-            return;
-        }
-        if (objectEvents-- == 0) {
-            throw error(LIMIT_EXCEEDED, "XTF object exceeds its XML event budget of " + maxObjectEvents);
-        }
-        switch (token) {
-            case START_ELEMENT -> {
-                for (int i = 0; i < xml.getAttributeCount(); i++) {
-                    objectUnits -= xml.getAttributeValue(i).length();
-                }
-                for (int i = 0; i < xml.getNamespaceCount(); i++) {
-                    objectUnits -= Objects.toString(xml.getNamespaceURI(i), "").length();
-                }
-            }
-            case CHARACTERS, CDATA, SPACE, COMMENT -> objectUnits -= xml.getTextLength();
-            case PROCESSING_INSTRUCTION -> objectUnits -= Objects.toString(xml.getPIData(), "").length();
-            default -> { }
-        }
-        if (objectUnits < 0) {
-            throw error(LIMIT_EXCEEDED, "XTF object exceeds its XML character budget of " + MAX_OBJECT_UNITS
-                    + " UTF-16 code units");
-        }
-    }
-
     int next() throws XMLStreamException {
         input.cancellation.throwIfCancellationRequested();
         input.remaining = MAX_TOKEN_BYTES;
@@ -156,7 +111,6 @@ final class Xtf23Input {
                 namespaces.push(new NamespaceScope(depth, declarations));
             }
         }
-        accountObjectToken(token);
         return token;
     }
 
