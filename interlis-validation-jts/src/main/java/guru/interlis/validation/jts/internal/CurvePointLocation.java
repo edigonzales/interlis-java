@@ -4,9 +4,9 @@ import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.index.strtree.STRtree;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 
 import static guru.interlis.validation.jts.internal.CurveSegment.Point;
 import static guru.interlis.validation.jts.internal.Interval.OVERLAPS_ZERO;
@@ -52,8 +52,9 @@ final class CurvePointLocation {
             return envelopes[segment];
         }
 
+        /** Returns whether preparation has established that every endpoint is exact. */
         boolean exactEndpoints() {
-            return exactEndpoints;
+            return envelopes != null && exactEndpoints;
         }
 
         boolean hasArcs() {
@@ -106,11 +107,7 @@ final class CurvePointLocation {
             @SuppressWarnings("unchecked")
             List<IndexedSegment> ordered = (List<IndexedSegment>) candidates(ray, visit);
             ordered.sort(RING_ORDER);
-            var candidates = new ArrayList<Segment>(ordered.size());
-            for (var candidate : ordered) {
-                candidates.add(candidate.segment());
-            }
-            return CurvePointLocation.locate(candidates, point, visit);
+            return CurvePointLocation.locate(ordered, point, visit, IndexedSegment::segment);
         }
 
         private void prepareBounds(Runnable visit) {
@@ -145,11 +142,15 @@ final class CurvePointLocation {
     }
 
     static Position locate(List<Segment> boundary, Point point, Runnable visit) {
+        return locate(boundary, point, visit, Function.identity());
+    }
+
+    private static <T> Position locate(List<T> boundary, Point point, Runnable visit, Function<T, Segment> segmentOf) {
         var query = point.isExact() ? point : Point.exact(point.exactX(), point.exactY());
         int crossings = 0;
-        for (var segment : boundary) {
+        for (var entry : boundary) {
             visit.run();
-            var curve = segment.curve();
+            var curve = segmentOf.apply(entry).curve();
             if (!point.isExact() && !separated(curve, point)) {
                 return Position.UNDETERMINED;
             }
@@ -222,12 +223,17 @@ final class CurvePointLocation {
         var a = curve.start();
         var b = curve.end();
         if (a.isExact() && b.isExact()) {
+            int startY = a.exactY().compareTo(point.exactY());
+            int endY = b.exactY().compareTo(point.exactY());
+            if (startY == endY && startY != 0) {
+                return 0;
+            }
             int orientation = Point.orientation(a, b, point);
             if (orientation == 0 && between(point.exactX(), a.exactX(), b.exactX())
                     && between(point.exactY(), a.exactY(), b.exactY())) {
                 return ON_BOUNDARY;
             }
-            return crossing(a.exactY().compareTo(point.exactY()), b.exactY().compareTo(point.exactY()), orientation);
+            return crossing(startY, endY, orientation);
         }
         int digits = Interval.MAX_DIGITS;
         var x = point.xInterval(digits);

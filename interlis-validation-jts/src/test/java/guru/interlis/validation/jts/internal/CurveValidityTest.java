@@ -408,6 +408,38 @@ class CurveValidityTest {
     }
 
     @Test
+    void keepsContainmentWitnessOnTheFirstOffendingRingInEitherDirection() {
+        var middle = new Surface(ring("2,2", "8,2", "8,8", "2,8", "2,2"), List.of());
+        var frame = new Surface(ring("0,0", "10,0", "10,10", "0,10", "0,0"),
+                List.of(ring("3,3", "7,3", "7,7", "3,7", "3,3")));
+        var holeFirst = coverage(true, false, middle, frame);
+        assertEquals(List.of(GEOMETRY_AREA_OVERLAP), holeFirst.codes());
+        var holeWitness = holeFirst.findings().getFirst().witness().orElseThrow();
+        assertEquals(GeometryWitness.Kind.CONTAINED_BOUNDARY, holeWitness.kind());
+        assertEquals(0, holeWitness.x().compareTo(BigDecimal.valueOf(3)));
+        assertEquals(0, holeWitness.y().compareTo(BigDecimal.valueOf(3)));
+
+        var shellFirst = coverage(true, false, frame, middle);
+        assertEquals(List.of(GEOMETRY_AREA_OVERLAP), shellFirst.codes());
+        var shellWitness = shellFirst.findings().getFirst().witness().orElseThrow();
+        assertEquals(GeometryWitness.Kind.CONTAINED_BOUNDARY, shellWitness.kind());
+        assertEquals(0, shellWitness.x().compareTo(BigDecimal.valueOf(2)));
+        assertEquals(0, shellWitness.y().compareTo(BigDecimal.valueOf(2)));
+    }
+
+    @Test
+    void keepsACurvedEnclaveInTheExteriorOfAnExactStraightFrame() {
+        var frame = new Surface(ring("0,0", "10,0", "10,10", "0,10", "0,0"),
+                List.of(ring("3,3", "7,3", "7,7", "3,7", "3,3")));
+        var enclave = curvedFace("4,5", "5,6", "6,5", "4,5");
+        for (var order : List.of(new Surface[]{frame, enclave}, new Surface[]{enclave, frame})) {
+            var result = coverage(true, false, order);
+            assertEquals(VALID, result.status());
+            assertTrue(result.findings().isEmpty());
+        }
+    }
+
+    @Test
     void preservesTheExactGapBetweenTwoStraightLegsOfOneRing() {
         // The two horizontal legs have distinct y ordinates. Binary64 would put the top one through (8,10).
         var shell = ring("0,0", "8,0", "8,10", "2,10", "1,10.00000000000000002",

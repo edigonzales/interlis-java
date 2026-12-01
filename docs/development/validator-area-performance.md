@@ -443,3 +443,121 @@ Rohdaten, Eingabebefehle, Zähldifferenzen und Review-Ereignisse liegen in
 OpenCode 2.3.0 mit `deepseek/deepseek-flash`. Der Review hat P4.1 nach
 eigenen Gegenproben akzeptiert. Die aufgeführten Intervalle verwenden
 seither ausschliesslich zusammenhängende Messreihen.
+
+## P4.2 – Kontaktfreier Einschluss
+
+Die Randprüfung führt für jedes Flächenpaar einen Kontaktnachweis mit.
+Er beruht auf den konservativen Ring- und Segmentboxen sowie den
+vollständig ausgeführten exakten Randprädikaten. Nicht indexierbare
+Ringe, unentscheidbare Prädikate, gemeinsame Kanten und jeder andere
+erkannte Kontakt schliessen die Verkürzung aus. Eine erlaubte Linse
+hat beispielsweise echte Schnittbefunde und bleibt im Fragmentpfad.
+Ein Prädikat ohne Treffer braucht keine weiteren Kontaktobjekte.
+
+Ist ein gültiges Paar zertifiziert kontaktfrei, liegt jeder
+zusammenhängende normalisierte Rand in einer Komponente des Komplements
+aller relevanten Containergrenzen. Die Lage gegenüber der gefüllten
+Fläche ist deshalb entlang dieses Rands konstant. Die Engine prüft jede
+Schale und jedes Loch in beiden Richtungen. Sie verwendet je Rand den
+ersten exakten Anfangspunkt. Die übrigen Fragmentproben entfallen nur
+für diejenige Richtung, in der sämtliche Repräsentanten `OUTSIDE` ergeben.
+Jedes andere Ergebnis führt zur bisherigen Einschlussprüfung. Sie meldet
+den gleichen ersten Verstoss mit der bisherigen Position und Provenienz.
+
+Die Voraussetzung exakter Endpunkte gilt auf beiden Seiten. Der
+Container muss aus Geraden bestehen. Seine exakten Ortsprädikate können
+für diese Eingangspunkte keinen unentscheidbaren Strahl erzeugen. Der
+untersuchte Rand darf Bögen enthalten, weil das Argument nur dessen
+Zusammenhang und seine nachgewiesene Disjunktheit braucht. Bei einem
+gekrümmten Container kann auch fern vom Rand ein nahezu tangentialer
+Strahl unentscheidbar bleiben. Deshalb behält diese Richtung die
+ursprüngliche Folge der exakten Proben. Ein vollständiges brauchbares
+Flächenpaar in einer unvollständigen Population wird weiterhin geprüft.
+Lückenschlüsse bleiben an die Vollständigkeit der Population gebunden.
+
+Die vorhandene Ortsabfrage verarbeitet geordnete Indextreffer direkt.
+In der exakten Geradenprüfung können zwei strikt auf derselben Seite
+des horizontalen Strahls liegende Endpunkte weder Randlage noch einen
+Strahlschnitt ergeben. Für diese Segmente entfällt die Orientierungsrechnung.
+Gemischte Randfolgen behalten ihre Prüfreihenfolge. Die lokale Lochprüfung
+teilt wie seit P4.1 die Randvorbereitung und behält ihre eigenen Regeln
+für Lochlage, Kontaktzyklen und Ortszeugen.
+
+Gezielte Tests sichern den ersten Zeugen einer Überlappung, die in der
+ersten Richtung erst am Lochrand auffällt, und den Zeugen bei umgekehrter
+Reihenfolge. Eine vollständig im Loch eingeschlossene Bogenfläche bleibt
+in beiden Richtungen ausserhalb der gefüllten Fläche. Die Tests zu fast
+tangentialen Strahlen, nativer Transferidentität und Teilgeometrien
+decken den unveränderten Fragmentpfad ab.
+
+### Gezielte Prüfungen und Messreihen
+
+Die Mess-JARs und die Tests verwenden den sauberen Produktstand
+`b320e6701d2c045f67dbc71844818021de83506e`. Alle 91 Tests des
+Geometriemoduls und 13 CLI-Geometrietests liefen erfolgreich.
+Die acht eingefrorenen AREA-Zellen und die beschädigten Eingaben wurden
+mit vollständigen CLI-Berichten in beiden Lanes geprüft. Die beiden
+zusätzlichen Tests sichern den Einschlusszeugen und den Lochfall mit
+echtem Kreisbogen.
+Die elf gezielten SDK-Berichte sind bytegleich mit B.
+
+Die CLI-Stichprobe verwendet sechs aufeinanderfolgende alternierende
+Paare je Zelle. Für die direkten Messungen gelten acht frische
+Prozesspaare mit den in P4.0 festgelegten Parametern. Die vollständigen
+Zeit- und Peak-RSS-Gates folgen mit 20 Paaren in P4.4.
+
+| CLI-Zelle | Zeitquotient C/B [95-%-Intervall] | Peak-RSS-Quotient C/B [95-%-Intervall] | Stichprobenbefund |
+| --- | ---: | ---: | --- |
+| WithoutGaps 2.4 / Memory | 0,994 [0,962–1,027] | 0,992 [0,932–1,055] | Beide unentschieden |
+| FFF vollständig / MVStore | 0,845 [0,813–0,879] | 0,999 [0,905–1,104] | Kürzere Zeit, Peak-RSS unentschieden |
+| Geometriefall / Memory | 0,937 [0,845–1,038] | 0,951 [0,764–1,182] | Beide unentschieden |
+| Geologie SO / MVStore | 0,965 [0,894–1,042] | 0,949 [0,854–1,054] | Beide unentschieden |
+
+| Direktfall | Zeitquotient C/B [95-%-Intervall] | Threadallokationsquotient C/B [95-%-Intervall] |
+| --- | ---: | ---: |
+| Kämme mit je 128 Zähnen | 0,281 [0,275–0,287] | 0,708 [0,707–0,709] |
+| Streifen mit je 1’024 Segmenten | 0,723 [0,715–0,732] | 0,919 [0,919–0,919] |
+| Gemischter Rand mit 16 Nachbarn | 0,645 [0,625–0,665] | 0,733 [0,731–0,734] |
+
+### S3 und S4
+
+Die instrumentierten Worktrees verwenden dieselben zwölf disjunkten
+S4-Zählpunkte wie P4.0. Der gemeinsam ausgeführte Box- und Eignungspass
+in C zählt als ein Segmentbesuch je Segment. Die Auswahl eines
+Repräsentanten wird separat gezählt. Die Eingabemengen, Status,
+Cursor-Öffnungen und exakten Schnittaufrufe stimmen mit B überein.
+
+| Zähne je Kamm | Segmentbesuche B / C | Ortsabfragen B / C | Segmentbesuche Ortsabfrage B / C | Exakte Schnitte B / C | Fragmentproben B / C | `Control.visit` B / C |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 976 / 612 | 72 / 2 | 256 / 0 | 72 / 72 | 72 / 0 | 1’428 / 925 |
+| 16 | 2’384 / 1’156 | 136 / 2 | 1’024 / 0 | 136 / 136 | 136 / 0 | 3’220 / 1’725 |
+| 32 | 6’736 / 2’244 | 264 / 2 | 4’096 / 0 | 264 / 264 | 264 / 0 | 8’340 / 3’325 |
+| 64 | 21’584 / 4’420 | 520 / 2 | 16’384 / 0 | 520 / 520 | 520 / 0 | 24’724 / 6’525 |
+| 128 | 75’856 / 8’772 | 1’032 / 2 | 65’536 / 0 | 1’032 / 1’032 | 1’032 / 0 | 82’068 / 12’925 |
+
+C benutzt je Richtung eine Repräsentantenprobe. Die beiden
+Eignungsprüfungen und ihre Ringzählungen sind getrennt im TSV erfasst.
+Die Repräsentanten der eingefrorenen Kämme liegen ausserhalb der
+jeweiligen Y-Bereiche der Gegenränder. Ihre beiden Ortsabfragen liefern
+darum keine Segmentkandidaten. Die C-Summen der letzten zwei
+Grössenverdoppelungen wachsen um Faktoren 1,970 und 1,985. Beim
+Kontaktkamm bleiben alle 72 Fragmentproben erforderlich. Beim vollständig
+enthaltenen Fall bestätigt die Repräsentantenprobe keinen Aussenbefund.
+Die bisherige Fragmentprobe meldet denselben exakten Einschlusszeugen.
+
+Das vor der Reviewkorrektur auf `c2e47ee4` erfasste JFR-Profil des
+historischen Geometriefalls auf Memory enthält zehn GCs je Lane. Der
+höchste nach einer GC beobachtete Heap
+liegt bei 62,0 MB auf B und 62,4 MB auf C. Die geschätzten
+Allokationsgewichte liegen bei 1,25 und 1,29 GB. Die exakten
+Threadallokationen der Direktfälle stammen aus der separaten Tabelle.
+Rohdaten, Prüfkommandos, Zähldiff und das Read-only-Review mit OpenCode
+2.3.0 und `deepseek/deepseek-flash` liegen unter
+`build/validator-benchmark/p4/p42`. `followup` enthält die erneuten Tests,
+Proben und die korrigierten Instrumentierungsdaten. Das Review hat die fachliche Abkürzung
+bestätigt und zwei Robustheits- und Messbefunde benannt. Ein noch nicht
+vollständig vorbereiteter Ring kann die Eignung für die Abkürzung erst nach
+erfolgreicher Aufbereitung bestätigen. Die Repräsentantenauswahl hat einen
+eigenen Zähler ausserhalb der zwölf eingefrorenen S4-Kategorien. Die
+unabhängige Nachmessung des aktivierten Pfads verwendet die S3-/S4-Sonde
+und hält damit die fachlichen JUnit-Tests unabhängig von internen Pollingzahlen.

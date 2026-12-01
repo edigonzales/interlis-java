@@ -115,7 +115,9 @@ class CurvePointLocationTest {
             assertThrows(OperationCancelledException.class, () -> prepared.locate(query, () -> {
                 if (++visits[0] == interruption) cancelled.throwIfCancellationRequested();
             }));
+            assertEquals(interruption > boundary.size(), prepared.exactEndpoints());
             assertEquals(INSIDE, prepared.locate(query, () -> {}));
+            assertTrue(prepared.exactEndpoints());
         }
     }
 

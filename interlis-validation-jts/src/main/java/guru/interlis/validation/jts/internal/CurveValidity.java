@@ -55,6 +55,7 @@ final class CurveValidity {
         private final Set<Segment> shared = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         private final Map<Segment, List<Span>> permitted = new IdentityHashMap<>();
         private final Map<Segment, Set<Point>> contacts = new IdentityHashMap<>();
+        private boolean contactFree = true;
 
         void contact(Segment a, Segment b, Point point) {
             contacts.computeIfAbsent(a, ignored -> new HashSet<>()).add(point);
@@ -519,6 +520,9 @@ final class CurveValidity {
         control.visit().run();
         var leftBounds = a.bounds(control.visit());
         var rightBounds = b.bounds(control.visit());
+        if (leftBounds == null || rightBounds == null) {
+            pair.contactFree = false;
+        }
         if (leftBounds != null && rightBounds != null && !leftBounds.intersects(rightBounds)) {
             return Set.of();
         }
@@ -532,6 +536,7 @@ final class CurveValidity {
                 if (allowShared) {
                     boolean same = left.edge().equals(right.edge());
                     if (same || left.edge().equals(right.edge().reversed())) {
+                        pair.contactFree = false;
                         if (sameInteriorSide.isPresent() && same == sameInteriorSide.orElseThrow()) {
                             invalid(right.path(), left.path(), GEOMETRY_AREA_OVERLAP,
                                     "Faces have interior on the same side of a shared boundary",
@@ -549,15 +554,18 @@ final class CurveValidity {
                 var result = intersections(left, right);
                 if (result.undetermined()) {
                     uncertain();
+                    pair.contactFree = false;
                 }
+                if (result.hits().isEmpty()) {
+                    continue;
+                }
+                pair.contactFree = false;
                 var allowed = new HashSet<Point>();
                 for (var hit : result.hits()) {
                     if (sharedContact(left, right, hit)) {
                         allowed.add(hit.point());
                         contacts.add(hit.point());
-                        if (pair != null) {
-                            pair.contact(left, right, hit.point());
-                        }
+                        pair.contact(left, right, hit.point());
                     }
                 }
                 var conflict = conflicts(left.curve(), right.curve(), result.hits(), allowed);
@@ -568,13 +576,11 @@ final class CurveValidity {
                     var finding = code == GEOMETRY_AREA_OVERLAP && mismatch ? GEOMETRY_BOUNDARY_MISMATCH : code;
                     invalid(right.path(), left.path(), finding, conflict.detail(), kind(hit), hit.point());
                 }
-                if (pair != null) {
-                    conflict.lens().ifPresent(lens -> {
-                        pair.add(left, lens);
-                        pair.add(right, lens);
-                        pair.contact(left, right, lens.crossing());
-                    });
-                }
+                conflict.lens().ifPresent(lens -> {
+                    pair.add(left, lens);
+                    pair.add(right, lens);
+                    pair.contact(left, right, lens.crossing());
+                });
             }
         }
         return contacts;
@@ -674,13 +680,33 @@ final class CurveValidity {
     private GeometryEngine.Check statusAfterCoverage(SurfaceLocator first, SurfaceLocator second,
                                                      Map<Ring, Integer> orientations, boolean traceBoundary) {
         var pair = compareSurfaces(first, second, orientations);
-        if (status != INVALID) {
-            within(first, second.surface, pair, traceBoundary, false);
-        }
-        if (status != INVALID) {
-            within(second, first.surface, pair, traceBoundary, true);
-        }
+        checkContainment(first, second, pair, traceBoundary, false);
+        checkContainment(second, first, pair, traceBoundary, true);
         return status;
+    }
+
+    private void checkContainment(SurfaceLocator container, SurfaceLocator other, PairBoundaries pair,
+                                  boolean traceBoundary, boolean reverse) {
+        if (status != INVALID && !(status == VALID && pair.contactFree && outside(container, other))) {
+            within(container, other.surface, pair, traceBoundary, reverse);
+        }
+    }
+
+    private boolean outside(SurfaceLocator container, SurfaceLocator other) {
+        // After a complete contact-free comparison, the position is constant on each connected ring.
+        // Even a disjoint curved container can give an unresolved near-tangent ray in the full check.
+        for (var ring : container.prepared) {
+            if (!ring.exactEndpoints() || ring.hasArcs()) return false;
+        }
+        for (var ring : other.prepared) {
+            if (!ring.exactEndpoints() || ring.boundary().isEmpty()) return false;
+        }
+        for (var ring : other.prepared) {
+            control.visit().run();
+            var representative = ring.boundary().getFirst().curve().start();
+            if (container.locate(representative, control.visit()) != Position.OUTSIDE) return false;
+        }
+        return true;
     }
 
     private void within(SurfaceLocator locator, Surface other, PairBoundaries pair, boolean traceBoundary, boolean reverse) {
