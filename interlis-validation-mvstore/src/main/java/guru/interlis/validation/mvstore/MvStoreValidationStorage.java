@@ -3,7 +3,6 @@ package guru.interlis.validation.mvstore;
 import guru.interlis.validation.EntryCursor;
 import guru.interlis.validation.StorageArea;
 import guru.interlis.validation.StorageUsage;
-import guru.interlis.validation.ValidationLimitException;
 import guru.interlis.validation.ValidationObjectTable;
 import guru.interlis.validation.ValidationStorage;
 import guru.interlis.validation.ValidationTable;
@@ -42,9 +41,8 @@ public final class MvStoreValidationStorage implements ValidationStorage {
     private final Path file;
     private final Object directoryKey;
     private final Object fileKey;
-    private final MvStoreOptions options;
     private MVStore store;
-    private QuotaFileStore fileStore;
+    private MeasuredFileStore fileStore;
     private final AtomicReference<RuntimeException> failure = new AtomicReference<>();
     private final Map<StorageArea, Table> tables = new EnumMap<>(StorageArea.class);
     private final ObjectTable objects;
@@ -64,7 +62,6 @@ public final class MvStoreValidationStorage implements ValidationStorage {
     }
 
     private MvStoreValidationStorage(Path tempRoot, MvStoreOptions options) {
-        this.options = options;
         try {
             var root = tempRoot.toRealPath();
             if (Files.getFileStore(root).supportsFileAttributeView("posix")) {
@@ -78,7 +75,7 @@ public final class MvStoreValidationStorage implements ValidationStorage {
             throw new UncheckedIOException("Cannot create the validation store directory", error);
         }
         file = directory.resolve(FILE_NAME);
-        fileStore = new QuotaFileStore(options, failure);
+        fileStore = new MeasuredFileStore(options.cacheMiB());
         MVStore opened = null;
         BasicFileAttributes createdDirectory = null;
         BasicFileAttributes createdFile = null;
@@ -178,9 +175,6 @@ public final class MvStoreValidationStorage implements ValidationStorage {
             if (!currentFile.isRegularFile() || !Objects.equals(currentFile.fileKey(), fileKey)) {
                 throw new IOException("Validation store file was replaced");
             }
-            if (currentFile.size() > options.maxDiskBytes()) {
-                throw deliver(new ValidationLimitException("MVStore temporary file quota exceeded"));
-            }
             return currentFile;
         } catch (IOException error) {
             throw deliver(error);
@@ -192,8 +186,7 @@ public final class MvStoreValidationStorage implements ValidationStorage {
     }
 
     private RuntimeException remember(Throwable cause) {
-        var problem = cause instanceof ValidationLimitException limit ? limit
-                : cause instanceof UncheckedIOException io ? io
+        var problem = cause instanceof UncheckedIOException io ? io
                 : new UncheckedIOException("Validation MVStore failed", new IOException(cause));
         failure.compareAndSet(null, problem);
         return failure.get();
@@ -297,12 +290,6 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         return first;
     }
 
-    private void requireCapacity(boolean newEntry, long growth) {
-        if (newEntry && entries == options.maxEntries() || growth > options.maxBytes() - bytes) {
-            throw new ValidationLimitException("MVStore logical validation storage budget exceeded");
-        }
-    }
-
     private final class Table implements ValidationTable {
         private MVMap<byte[], byte[]> values;
         private int openCursors;
@@ -344,9 +331,9 @@ public final class MvStoreValidationStorage implements ValidationStorage {
 
         private void write(byte[] key, byte[] value, byte[] previous) {
             long growth = previous == null ? (long) key.length + value.length : (long) value.length - previous.length;
-            requireCapacity(previous == null, growth);
+            long updatedBytes = Math.addExact(bytes, growth);
             values.put(key.clone(), value.length == 0 ? EMPTY_VALUE : value.clone());
-            bytes += growth;
+            bytes = updatedBytes;
             if (previous == null) {
                 entries++;
             }
@@ -402,7 +389,7 @@ public final class MvStoreValidationStorage implements ValidationStorage {
                 if (data != null) {
                     growth += (long) key.length + data.length;
                 }
-                requireCapacity(true, growth);
+                long updatedBytes = Math.addExact(bytes, growth);
                 var storedKey = key.clone();
                 var storedHeader = header.clone();
                 try {
@@ -418,7 +405,7 @@ public final class MvStoreValidationStorage implements ValidationStorage {
                     throw deliver(error);
                 }
                 entries++;
-                bytes += growth;
+                bytes = updatedBytes;
                 return true;
             });
         }
@@ -486,26 +473,16 @@ public final class MvStoreValidationStorage implements ValidationStorage {
         }
     }
 
-    private static final class QuotaFileStore extends SingleFileStore {
-        private final long quota;
+    private static final class MeasuredFileStore extends SingleFileStore {
         private final AtomicLong peakBytes = new AtomicLong();
-        private final AtomicReference<RuntimeException> failure;
-
-        private QuotaFileStore(MvStoreOptions options, AtomicReference<RuntimeException> failure) {
+        private MeasuredFileStore(int cacheMiB) {
             super(Map.of());
-            this.quota = options.maxDiskBytes();
-            this.failure = failure;
-            setCacheSize(options.cacheMiB());
+            setCacheSize(cacheMiB);
         }
 
         @Override
         protected void writeFully(SFChunk chunk, long position, ByteBuffer source) {
-            if (position < 0 || position > quota - source.remaining()) {
-                var exceeded = new ValidationLimitException("MVStore temporary file quota exceeded");
-                failure.compareAndSet(null, exceeded);
-                throw exceeded;
-            }
-            long end = position + source.remaining();
+            long end = Math.addExact(position, source.remaining());
             super.writeFully(chunk, position, source);
             peakBytes.accumulateAndGet(end, Math::max);
         }

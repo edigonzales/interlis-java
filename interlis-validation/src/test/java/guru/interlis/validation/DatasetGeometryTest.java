@@ -33,13 +33,10 @@ class DatasetGeometryTest {
         for (int i = 0; i < 256; i++) {
             rows.append("<Other i:tid='other").append(i).append("'/>");
         }
-        var defaults = DatasetLimits.defaults();
-        var limits = new DatasetLimits(defaults.maxInputs(), defaults.maxBaskets(), defaults.maxObjects(),
-                defaults.maxRecordBytes(), defaults.maxRelationWork(), 128, defaults.maxKeyBytes());
 
         for (var scope : DatasetScope.values()) {
-            var options = new DatasetOptions(ValidationOptions.defaults(), limits, scope);
-            try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+            var options = new DatasetOptions(ValidationOptions.defaults(), scope);
+            try (var storage = new InMemoryValidationStorage();
                  var session = DatasetValidator.session(plan, options, storage);
                  var reference = reader(plan, basket("ref", "<Parcel i:tid='r'>" + POLYGON + "</Parcel>"));
                  var primary = reader(plan, basket("data", rows.toString()))) {

@@ -216,7 +216,7 @@ class DatasetScopeIntegrationTest {
                                                                TransferEvent.Consistency consistency) {
         var token = CancellationToken.none();
         var support = basket("reference", "<Target i:tid='" + tid + "'><amount>3</amount></Target>");
-        try (var storage = new InMemoryValidationStorage(1_000, 1_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
              var primary = reader(plan, source);
              var decoded = reader(plan, support);

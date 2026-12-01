@@ -110,23 +110,19 @@ Referenztests prüfen tatsächlich mehrere Komponenten mit IOX.
 `Xtf24Exception` unterscheidet XML-, Sicherheits-, Wire-, Identitäts-, Limit-,
 I/O-, Konfigurations- und Unsupported-Fehler und liefert verfügbare Quellpositionen.
 Die gemeinsamen Sequenzfehler verwenden `TransferProtocolException`.
-`Xtf24Limits` begrenzt Tiefe, Skalare, technische Namen, objektweise Ereignisse
-und aggregierte Zeichen, Bytes eines Parserfortschritts sowie transferweite
-Identitäten. Zusätzlich gelten 64 Attribute und 64 Namespace-Deklarationen pro
-Element und 4096 Modelle im Header. DTD und externe Entities sind gesperrt.
-
-Beim XTF-2.3-Reader kann `Xtf23ReadLimits` das Standardbudget von
-1’000’000 XML-Ereignissen pro Objekt überschreiben. Der Zähler startet für
-jedes Objekt neu und erfasst auch die Ereignisse seiner verschachtelten Werte.
-Die weiteren XML-Sicherheitsgrenzen gelten unabhängig davon.
+`Xtf24Limits` begrenzt XML-Tiefe, einzelne Skalare, technische Namen und
+Bytes je Parserfortschritt. Beide XTF-Versionen prüfen Attribute,
+Namespace-Deklarationen, Identitäten und die Form des Protokolls. XTF 2.4
+erlaubt 64 Attribute und 64 Namespace-Deklarationen pro Element und
+4’096 Modelle im Header. DTD und externe Entities sind gesperrt.
 
 Reader und Writer puffern jeweils ein Objekt und behalten Identitätsmengen bis
-Abschluss, Fehler oder Close. Der Speicher wächst somit mit der Objektgrösse
-und der Anzahl eindeutiger IDs. Auch bei einer direkten Reader-Writer-Pipeline
-existieren die Identitätsindizes beider Instanzen. Die Limits sind Ressourcenbudgets
-und liefern keine feste Heap-Kapazitätsgarantie.
+Abschluss, Fehler oder Close. Der Speicher wächst mit der Objektgrösse und der
+Anzahl eindeutiger IDs. In einer direkten Reader-Writer-Pipeline existieren die
+Identitätsindizes beider Instanzen. Die Einzelgrenzen für XML liefern keine
+feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.14. Ein
+Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.15. Ein
 `TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
 `TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
 Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe
@@ -164,7 +160,7 @@ try (var reader = new Xtf24Reader(transferPlan, input)) {
 
 Der Host besitzt Reader und Inputstream. `validate` liest bis zum
 bestätigten Quellenende und gibt erst dann einen Bericht zurück. Readerfehler,
-Abbruch und überschrittene Validatorbudgets brechen den Lauf ab. Wer bereits
+Abbruch und technische Fehler beenden den Lauf vor einem Bericht. Wer bereits
 neutrale Events liefert, kann eine eigene `ValidationSession` öffnen, Events
 synchron mit `accept` prüfen und nach `EndTransfer` einmal `finish` aufrufen.
 In diesem Fall bestätigt der Host selbst das Quellenende und liefert zum
@@ -173,7 +169,7 @@ Plan passende, strukturell dekodierte Events.
 Für ein bereits dekodiertes Einzelobjekt erhält
 `LocalValidator.validateObject(plan, basket, objectEvent, options, cancellation)`
 den originalen `StartBasket` und das `ObjectEvent` derselben Schemarevision.
-Die Prüfung verwendet die lokalen Regeln und Budgets für das Objekt sowie
+Die Prüfung verwendet die lokalen Regeln für das Objekt sowie
 die Domänenbindungen und den Konsistenzzustand des Baskets. Der Bericht zählt
 ein geprüftes Objekt und null geprüfte Baskets. Der Datenort übernimmt die
 Transferquelle aus der Objektidentität, falls vorhanden.
@@ -254,11 +250,11 @@ Flächen für nachweisbare Überlappungen. Wenn Flächen fehlen, bleiben
 die davon abhängigen Lückenaussagen offen.
 
 Der Bericht zählt alle erkannten Verstösse und behält standardmässig höchstens
-200 Beispiele mit Datenpfad und Modellherkunft. Die Standardbudgets pro Objekt
-sind 128 Ebenen und eine Million Wertbesuche, Slotprüfungen und Ausdrucksschritte
-zusammen. `ValidationOptions` erlaubt andere positive Grenzen. Die Sitzung
-behält keine Objektliste; Reader können für ihr Transferprotokoll eigene
-Identitätsmengen halten.
+200 Beispiele mit Datenpfad und Modellherkunft. Die Sitzung behält keine
+Objektliste. Reader können für ihr Transferprotokoll eigene Identitätsmengen
+halten. Die Tiefe des SDK-Wertbaums ist von der XML-Tiefengrenze der Reader
+getrennt. Einzelne Werte sowie Modell- und Ausdrucksauswertung können
+weiterhin technische Implementierungsgrenzen erreichen.
 
 ## Datensatzvalidierung
 
@@ -279,7 +275,7 @@ if (projection instanceof ValidationPlanningResult.Rejected rejected) {
 }
 var plan = ((ValidationPlanningResult.Ready) projection).plan();
 var options = DatasetOptions.defaults();
-try (var storage = new InMemoryValidationStorage(1_000_000, 256L * 1024 * 1024);
+try (var storage = new InMemoryValidationStorage();
      var run = DatasetValidator.session(plan, options, storage);
      var reader = new Xtf24Reader(transferPlan, input)) {
     run.readInput(new InputDescriptor(new InputId("survey"), InputRole.PRIMARY),
@@ -290,12 +286,11 @@ try (var storage = new InMemoryValidationStorage(1_000_000, 256L * 1024 * 1024);
 ```
 
 Für einen dateigestützten Lauf wählt der Host
-`MvStoreValidationStorage.open(tempRoot, MvStoreOptions.defaults(maxDiskBytes))`
+`MvStoreValidationStorage.open(tempRoot, MvStoreOptions.defaults())`
 aus dem optionalen Modul `guru.interlis.validation.mvstore`.
 `tempRoot` ist ein vorhandenes Verzeichnis. Das Backend legt darin sein
 privates Arbeitsverzeichnis an und entfernt es beim Schliessen. Reader und
-Speicher bleiben im Besitz des Hosts. Die Session meldet Lese-, Budget- und
-Speicherfehler vor einem Bericht.
+Speicher bleiben im Besitz des Hosts. Die Session meldet Lese- und Speicherfehler vor einem Bericht.
 
 Der Datensatzplan behält Objektidentität und Herkunft für spätere
 Referenzprüfungen und Diagnosen. Wenn die geplanten Regeln keinen vollständigen
@@ -306,9 +301,7 @@ vollständige betreffende Feld. Bei nicht bestimmbaren Abhängigkeiten oder
 weiteren späteren Verbrauchern bleibt der benötigte Objektinhalt erhalten.
 Die lokalen Prüfungen erhalten das vollständige dekodierte Objekt. Objektkopf
 und Nutzlast sind getrennt lesbar. Ein Objekt mit leerer Projektion benötigt
-keine Nutzlast. Das Recordbudget gilt für die Summe der kodierten Bytes beider
-Komponenten. Die Objekttabelle und ihr Eintragsbudget zählen pro Objekt einen
-logischen Eintrag.
+keine Nutzlast. Die Objekttabelle zählt pro Objekt einen logischen Eintrag.
 
 Bei neutralen Transferereignissen bleibt `TransferIdentity.source()` eine
 optionale Herkunft des Objekts. Die Transferquelle aus `StartTransfer` und

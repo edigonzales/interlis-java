@@ -55,39 +55,24 @@ Der Standardumfang ist `supplied-dataset`. `--partial` prüft einen partiellen
 Bestand. Beispielsweise kann ein fehlendes externes Referenzziel darin
 offenbleiben. Nachweisbare Verletzungen werden in beiden Modi gemeldet.
 
-`--storage memory` ist der Standard und hält bis zu 1 Million Speichereinträge
-und 256 MiB logische Daten im Arbeitsspeicher. `--storage mvstore` und
-`--storage file-pool` verwenden ein privates Laufverzeichnis mit bis zu
-50 Millionen Einträgen und je 4 GiB für logische Daten und Dateigrösse.
-Ein Objekt belegt einen logischen Speichereintrag mit separat lesbarem
-Objektkopf und optionaler Nutzlast. Das Bytebudget erfasst alle gespeicherten
-Schlüssel und Werte. Bei MVStore zählt dazu auch der Schlüssel der separat
-adressierten Nutzlast. Das Recordbudget pro Objekt gilt für die Summe aus
-kodiertem Kopf und kodierter Nutzlast.
+`--storage memory` ist der Standard und hält die Daten im Arbeitsspeicher.
+`--storage mvstore` und `--storage file-pool` verwenden ein privates
+Laufverzeichnis. Ein Objekt belegt einen logischen Speichereintrag mit
+separat lesbarem Objektkopf und optionaler Nutzlast. Die Speicherstatistik
+erfasst alle gespeicherten Schlüssel und Werte. Bei MVStore zählt dazu
+auch der Schlüssel der separat adressierten Nutzlast.
 Der File-Pool hält Schlüssel und Dateipositionen im JVM-Heap. Er hängt Werte
-auch beim Überschreiben an die Datei an. Dadurch zählen frühere Werte
-bis zum Schliessen zur Dateigrösse. Alle Speicher unterliegen den Datensatzlimits
-von 1’024 Eingaben, 1 Million Baskets und 10 Millionen Objekten.
+auch beim Überschreiben an die Datei an. Frühere Werte zählen deshalb bis
+zum Schliessen zur Dateigrösse.
 `--temp-dir DIRECTORY` wählt für die dateibasierten Speicher ein bestehendes
 Wurzelverzeichnis. Standardmässig dient `java.io.tmpdir` als Wurzel.
-Das Laufverzeichnis wird beim Schliessen des Speichers entfernt. Erreichte
-Ressourcenlimits führen zu Exitcode 3.
+Das Laufverzeichnis wird beim Schliessen des Speichers entfernt. Speicher- und
+Ressourcenfehler führen zu Exitcode 3.
 
-`--budget NAME=N` überschreibt ein Ressourcenbudget für den aktuellen Lauf.
-Der Wert ist eine positive Ganzzahl. Die Option lässt sich für verschiedene
-Budgets wiederholen. Jeder Name darf einmal angegeben werden. Ohne die
-Option gelten die folgenden Standardwerte.
-
-| Name | Standard | Geltungsbereich |
-|---|---:|---|
-| `object-work` | 1’000’000 | Arbeitsgrenze pro Objekt für Traversierung, Rundung und lokale Prüfung |
-| `area-components` | 600’000 | Komponentenbesuche je Durchgang für Koordinatenursprung und Aufbereitung einer AREA-Prüfung |
-| `constraint-work` | 10’000’000 | Gemeinsame Arbeitsgrenze für datensatzweite Regeln, Views und AREA-Prüfungen beim Datensatzabschluss |
-| `xtf23-object-events` | 1’000’000 | XML-Ereignisse je XTF-2.3-Objekt einschliesslich seiner verschachtelten Werte |
-
-Bei einem Abbruch am XML-Ereignisbudget eines grossen XTF-2.3-Objekts kann
-der Lauf beispielsweise mit `--budget xtf23-object-events=2000000` wiederholt
-werden. Die Zeichen-, Tiefen- und weiteren XML-Sicherheitsgrenzen gelten weiter.
+Ältere Aufrufe mit `--budget` erhalten einen Optionsfehler.
+Die Reader prüfen weiterhin XML-Tiefe, einzelne Werte und Parserfortschritt.
+Die Validierung meldet noch bestehende Grenzen der Zahlen- und
+Ausdrucksverarbeitung als technische Fehler.
 
 ## Ausgabe und Exitcodes
 

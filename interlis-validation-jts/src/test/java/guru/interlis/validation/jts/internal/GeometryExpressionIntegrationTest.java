@@ -821,9 +821,9 @@ class GeometryExpressionIntegrationTest {
             if (profile == ValidationProfile.LOCAL_ONLY) {
                 return LocalValidator.validate(plan, reader, options, TOKEN);
             }
-            try (var storage = new InMemoryValidationStorage(1000, 1_000_000);
+            try (var storage = new InMemoryValidationStorage();
                  var validation = DatasetValidator.session(plan,
-                         new DatasetOptions(options, DatasetLimits.defaults(), DatasetScope.SUPPLIED_DATASET), storage)) {
+                         new DatasetOptions(options, DatasetScope.SUPPLIED_DATASET), storage)) {
                 validation.readInput(new InputDescriptor(new InputId("data"), InputRole.PRIMARY), reader, TOKEN);
                 return validation.finish(TOKEN);
             }

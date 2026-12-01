@@ -69,7 +69,7 @@ public interface GeometryEngine {
         }
     }
 
-    /** The caller supplies a cancellation-aware budget and a bounded finding sink. */
+    /** The caller supplies a cancellation checkpoint and a bounded finding sink. */
     record Control(Runnable visit, Consumer<Finding> findings) {
         public Control {
             Objects.requireNonNull(visit, "visit");

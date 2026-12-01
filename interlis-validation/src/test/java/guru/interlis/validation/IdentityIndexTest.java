@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class IdentityIndexTest {
     @Test
     void separatesInputsAndKeepsStableCollisionsAmbiguous() {
-        try (var storage = new InMemoryValidationStorage(20, 1_000)) {
+        try (var storage = new InMemoryValidationStorage()) {
             var index = new IdentityIndex(storage);
             var one = new ObjectHandle(1);
             var two = new ObjectHandle(2);
@@ -33,7 +33,7 @@ class IdentityIndexTest {
     @Test
     void keepsTemporaryKeysCompactAndLossless() {
         var identifiers = List.of("A", "A\0", "\ud800", "\ufffd", "\ud800\udc00", "é", "\uffff", "AB", "ÿ");
-        try (var storage = new InMemoryValidationStorage(20, 1_000)) {
+        try (var storage = new InMemoryValidationStorage()) {
             var index = new IdentityIndex(storage);
             for (int i = 0; i < identifiers.size(); i++) {
                 index.addTemporary(1, identifiers.get(i), new ObjectHandle(i + 1));

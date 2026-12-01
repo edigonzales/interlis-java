@@ -118,26 +118,7 @@ class RelationCardinalityTest {
         assertEquals(List.of("100", "0", "99"), report.examples().getFirst().arguments());
     }
 
-    @Test
-    void stopsOnRelationshipWorkExhaustionWithoutAReport() {
-        var failure = assertThrows(ValidationLimitException.class, () -> validateModel("""
-                CLASS A = END A;
-                CLASS B = END B;
-                ASSOCIATION Link =
-                  a -- {1} A;
-                  b -- {0..*} B;
-                END Link;
-                """, "COMPLETE", "<A i:tid='a1'/><B i:tid='b1'/>",
-                new DatasetLimits(1, 1, 2, 10_000, 1)));
-        assertEquals("Dataset relationship work limit exceeded", failure.getMessage());
-    }
-
     static ValidationReport validateModel(String declarations, String consistency, String data) {
-        return validateModel(declarations, consistency, data, DatasetLimits.defaults());
-    }
-
-    private static ValidationReport validateModel(String declarations, String consistency, String data,
-                                                  DatasetLimits limits) {
         var schema = compile("""
                 INTERLIS 2.4;
                 MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
@@ -156,9 +137,8 @@ class RelationCardinalityTest {
                   <i:datasection><Data i:bid="basket" i:consistency="%s">%s</Data></i:datasection>
                 </i:transfer>
                 """.formatted(consistency, data);
-        var defaults = DatasetOptions.defaults();
-        var options = new DatasetOptions(defaults.localOptions(), limits, defaults.scope());
-        try (var store = new InMemoryValidationStorage(10_000, 4_000_000);
+        var options = DatasetOptions.defaults();
+        try (var store = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, options, store);
              var reader = new Xtf24Reader(transfer, new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             var token = CancellationToken.none();

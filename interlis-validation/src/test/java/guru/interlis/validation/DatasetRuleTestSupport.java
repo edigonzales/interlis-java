@@ -54,7 +54,7 @@ final class DatasetRuleTestSupport {
     }
 
     static DatasetObjectStore objectStore(ValidationPlan plan, ValidationStorage storage) {
-        var codec = new StoredValueCodec(plan, DatasetLimits.defaults().maxRecordBytes());
+        var codec = new StoredValueCodec(plan);
         return new DatasetObjectStore(storage, codec, new DatasetMetadata(storage, codec, plan.subjects()));
     }
 
@@ -71,9 +71,9 @@ final class DatasetRuleTestSupport {
     }
 
     static ValidationReport validate(ValidationPlan plan, DatasetScope scope, Input... inputs) {
-        var options = new DatasetOptions(ValidationOptions.defaults(), DatasetLimits.defaults(), scope);
+        var options = new DatasetOptions(ValidationOptions.defaults(), scope);
         var token = CancellationToken.none();
-        try (var storage = new InMemoryValidationStorage(10_000, 10_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, options, storage)) {
             for (var input : inputs) {
                 try (var reader = reader(plan, input.baskets())) {

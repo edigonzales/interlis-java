@@ -29,10 +29,6 @@ final class Xtf24Input implements AutoCloseable {
     private final Xtf24Limits limits;
     private final XMLInputFactory factory;
     private XMLStreamReader xml;
-    private long objectTokens = -1;
-    private long objectUnits;
-    private long operationTokens;
-    private long operationUnits;
     private int depth;
     private final ArrayDeque<NamespaceScope> namespaces = new ArrayDeque<>();
 
@@ -44,8 +40,6 @@ final class Xtf24Input implements AutoCloseable {
 
     void begin(CancellationToken cancellation) {
         input.cancellation = cancellation;
-        operationTokens = limits.maxObjectEvents();
-        operationUnits = limits.maxObjectCodeUnits();
     }
 
     void finish() {
@@ -119,57 +113,6 @@ final class Xtf24Input implements AutoCloseable {
         }
     }
 
-    void beginObject() {
-        objectTokens = limits.maxObjectEvents();
-        objectUnits = limits.maxObjectCodeUnits();
-        accountToken(START_ELEMENT);
-    }
-
-    void endObject() {
-        objectTokens = -1;
-    }
-
-    private void accountToken(int token) {
-        boolean object = objectTokens >= 0;
-        long tokens = object ? objectTokens : operationTokens;
-        long units = object ? objectUnits : operationUnits;
-        if (tokens == 0) {
-            throw error(LIMIT_EXCEEDED, "XTF content exceeds its XML event budget");
-        }
-        if (token == START_ELEMENT) {
-            units = charge(units, xml.getLocalName().length());
-            units = charge(units, xml.getNamespaceURI() == null ? 0 : xml.getNamespaceURI().length());
-            for (int i = 0; i < xml.getAttributeCount(); i++) {
-                units = charge(units, xml.getAttributeValue(i).length());
-                units = charge(units, xml.getAttributeLocalName(i).length());
-                units = charge(units, Objects.toString(xml.getAttributeNamespace(i), "").length());
-            }
-            for (int i = 0; i < xml.getNamespaceCount(); i++) {
-                units = charge(units, Objects.toString(xml.getNamespaceURI(i), "").length());
-                units = charge(units, Objects.toString(xml.getNamespacePrefix(i), "").length());
-            }
-        } else if (token == CHARACTERS || token == CDATA || token == SPACE || token == COMMENT) {
-            units = charge(units, xml.getTextLength());
-        } else if (token == PROCESSING_INSTRUCTION) {
-            units = charge(units, Objects.toString(xml.getPIData(), "").length());
-            units = charge(units, xml.getPITarget().length());
-        }
-        if (object) {
-            objectTokens = tokens - 1;
-            objectUnits = units;
-        } else {
-            operationTokens = tokens - 1;
-            operationUnits = units;
-        }
-    }
-
-    private long charge(long remaining, int units) {
-        if (remaining < units) {
-            throw error(LIMIT_EXCEEDED, "XTF content exceeds its aggregate UTF-16 budget");
-        }
-        return remaining - units;
-    }
-
     int next() throws XMLStreamException {
         input.cancellation.throwIfCancellationRequested();
         input.remaining = limits.maxParserAdvanceBytes();
@@ -205,7 +148,6 @@ final class Xtf24Input implements AutoCloseable {
                 }
             }
         }
-        accountToken(token);
         if (token == START_ELEMENT) {
             depth++;
             if (xml.getNamespaceCount() > 0) {

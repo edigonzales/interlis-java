@@ -23,9 +23,6 @@ final class Xtf24IdentityScope {
         if (seen.contains(id)) {
             throw Xtf24Wire.failure(DUPLICATE_ID, "Duplicate basket or object identity");
         }
-        if (seen.size() >= limits.maxIdentities()) {
-            throw Xtf24Wire.failure(LIMIT_EXCEEDED, "XTF 2.4 identity limit exceeded");
-        }
         seen.add(id);
     }
 

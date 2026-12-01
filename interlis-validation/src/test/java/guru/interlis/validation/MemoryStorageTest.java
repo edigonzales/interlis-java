@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class MemoryStorageTest {
     @Test
     void ordersBytesAndOwnsStoredAndReturnedArrays() {
-        try (var storage = new InMemoryValidationStorage(3, 6)) {
+        try (var storage = new InMemoryValidationStorage()) {
             var table = storage.table(StorageArea.RULE_KEYS);
             byte[] key = {(byte) 0xff};
             byte[] value = {42};
@@ -34,16 +34,18 @@ class MemoryStorageTest {
     }
 
     @Test
-    void rejectsOverBudgetWritesWithoutReplacingExistingValues() {
-        try (var storage = new InMemoryValidationStorage(1, 4)) {
+    void countsReplacedValuesAndEntriesAcrossTables() {
+        try (var storage = new InMemoryValidationStorage()) {
             var table = storage.table(StorageArea.RULE_KEYS);
             byte[] key = {1};
             assertTrue(table.putIfAbsent(key, new byte[]{7, 8}).isEmpty());
             assertArrayEquals(new byte[]{7, 8}, table.putIfAbsent(key, new byte[]{9}).orElseThrow());
-            assertThrows(ValidationLimitException.class, () -> table.put(key, new byte[4]));
-            assertThrows(ValidationLimitException.class, () -> storage.table(StorageArea.LINKS).put(new byte[]{2}, new byte[0]));
-            assertArrayEquals(new byte[]{7, 8}, table.get(key).orElseThrow());
-            assertEquals(new StorageUsage(1, 3), storage.usage());
+            table.put(key, new byte[4]);
+            var links = storage.table(StorageArea.LINKS);
+            links.put(new byte[]{2}, new byte[0]);
+            assertArrayEquals(new byte[4], table.get(key).orElseThrow());
+            assertArrayEquals(new byte[0], links.get(new byte[]{2}).orElseThrow());
+            assertEquals(new StorageUsage(2, 6), storage.usage());
         }
     }
 }

@@ -76,7 +76,7 @@ public final class DatasetValidationSession implements AutoCloseable {
         this.plan = plan;
         this.options = options;
         this.storage = storage;
-        this.codec = new StoredValueCodec(plan, options.limits().maxRecordBytes());
+        this.codec = new StoredValueCodec(plan);
         if (storage.usage().entries() != 0) {
             throw new IllegalArgumentException("Dataset storage must be empty");
         }
@@ -98,15 +98,13 @@ public final class DatasetValidationSession implements AutoCloseable {
             Objects.requireNonNull(input, "input");
             Objects.requireNonNull(reader, "reader");
             Objects.requireNonNull(cancellation, "cancellation").throwIfCancellationRequested();
+            codec.cancellation(cancellation);
             var readerPlan = reader.transferPlan();
             if (plan.transferPlan().schema() != readerPlan.schema()) {
                 throw new ValidationStreamException("Reader belongs to another schema revision");
             }
             if (inputs.containsKey(input.id())) {
                 throw new ValidationStreamException("Duplicate dataset input id");
-            }
-            if (inputs.size() == options.limits().maxInputs()) {
-                throw new ValidationLimitException("Dataset input budget exceeded");
             }
             long inputOrdinal = inputs.size() + 1L;
             boolean checkLocal = input.role() == InputRole.PRIMARY;
@@ -141,6 +139,8 @@ public final class DatasetValidationSession implements AutoCloseable {
         } catch (RuntimeException failure) {
             fail();
             throw failure;
+        } finally {
+            codec.cancellation(CancellationToken.none());
         }
     }
 
@@ -176,9 +176,6 @@ public final class DatasetValidationSession implements AutoCloseable {
                 if (start.kind() != TransferEvent.BasketKind.FULL) {
                     throw new ValidationStreamException("Dataset inputs must contain FULL baskets");
                 }
-                if (baskets == options.limits().maxBaskets()) {
-                    throw new ValidationLimitException("Dataset basket budget exceeded");
-                }
                 context.selectedBasket = plan.subjects().selects(descriptor.role(), start);
                 if (context.selectedBasket) {
                     primaryTopics.add(start.topic());
@@ -212,9 +209,6 @@ public final class DatasetValidationSession implements AutoCloseable {
                 if (selected) {
                     selectedObjectTypes.add(object.type());
                 }
-                if (objects == options.limits().maxObjects()) {
-                    throw new ValidationLimitException("Dataset object budget exceeded");
-                }
                 var handle = new ObjectHandle(++objects);
                 var prepared = NumericRounding.prepare(occurrence, plan, context.validationBasket, options.localOptions(), cancellation);
                 objectStore.add(handle, context.basketOrdinal, prepared, context.source, projection);
@@ -244,11 +238,9 @@ public final class DatasetValidationSession implements AutoCloseable {
     private Set<SymbolRef> checkHandles(TransferObject object, boolean selected, InputId input,
                                        Optional<SourceId> source, CancellationToken cancellation) {
         var root = object.data();
-        var projection = options.localOptions().maxNestedDepth() <= StoredValueCodec.MAX_DEPTH
-                ? plan.retention().slots(root.type()) : null;
+        var projection = plan.retention().slots(root.type());
         var pending = new ArrayDeque<java.util.Iterator<? extends TransferValue>>();
         pending.push(List.of(root).iterator());
-        long visits = 0;
         boolean malformed = false;
         while (!pending.isEmpty()) {
             cancellation.throwIfCancellationRequested();
@@ -256,10 +248,6 @@ public final class DatasetValidationSession implements AutoCloseable {
             if (!iterator.hasNext()) {
                 pending.pop();
                 continue;
-            }
-            if (++visits > options.localOptions().maxValuesPerObject()
-                    || pending.size() > options.localOptions().maxNestedDepth() + 1L) {
-                throw new ValidationLimitException("Dataset value traversal budget exceeded");
             }
             var value = iterator.next();
             if (!malformed) {
@@ -298,9 +286,8 @@ public final class DatasetValidationSession implements AutoCloseable {
             }
             var children = ValidationSession.valueChildren(value, cancellation);
             if (children != null) {
-                // The stored geometry format also nests curve parts and their ordinates.
                 if (projection != null && (value instanceof TransferGeometry || value instanceof TransferValue.InvalidGeometry)
-                        && (pending.size() > StoredValueCodec.MAX_DEPTH - 4 || children.hasNext())) {
+                        && children.hasNext()) {
                     projection = null;
                 }
                 pending.push(children);
@@ -338,6 +325,7 @@ public final class DatasetValidationSession implements AutoCloseable {
         state = State.SEALED;
         try {
             Objects.requireNonNull(cancellation, "cancellation").throwIfCancellationRequested();
+            codec.cancellation(cancellation);
             if (!primary) {
                 throw new ValidationStreamException("Dataset requires a primary input");
             }
@@ -367,6 +355,7 @@ public final class DatasetValidationSession implements AutoCloseable {
             fail();
             throw failure;
         } finally {
+            codec.cancellation(CancellationToken.none());
             metadata.clear();
         }
     }

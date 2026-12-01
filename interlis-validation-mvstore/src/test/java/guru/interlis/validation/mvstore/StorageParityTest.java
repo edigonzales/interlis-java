@@ -22,7 +22,6 @@ import guru.interlis.validation.InputRole;
 import guru.interlis.validation.StorageArea;
 import guru.interlis.validation.StorageUsage;
 import guru.interlis.validation.ValidationCode;
-import guru.interlis.validation.ValidationLimitException;
 import guru.interlis.validation.ValidationPlan;
 import guru.interlis.validation.ValidationPlanner;
 import guru.interlis.validation.ValidationPlanningResult;
@@ -84,9 +83,8 @@ class StorageParityTest {
                 </Data>
                 """;
         for (var content : List.of(valid, DATA)) {
-            try (var memory = new InMemoryValidationStorage(10_000, 1_000_000);
-                 var disk = MvStoreValidationStorage.open(directory, new MvStoreOptions(10_000, 1_000_000,
-                         4_000_000, 1, 1))) {
+            try (var memory = new InMemoryValidationStorage();
+                 var disk = MvStoreValidationStorage.open(directory, new MvStoreOptions(1, 1))) {
                 var memoryReport = validate(fixture, memory, content);
                 var diskReport = validate(fixture, disk, content);
                 assertEquals(memoryReport, diskReport);
@@ -104,7 +102,7 @@ class StorageParityTest {
 
     @Test
     void preservesUnsignedOrderingAndOwnsArraysAcrossACheckpointWithACursor() {
-        try (var disk = MvStoreValidationStorage.open(directory, new MvStoreOptions(50, 100_000, 1_000_000, 1, 1))) {
+        try (var disk = MvStoreValidationStorage.open(directory, new MvStoreOptions(1, 1))) {
             var table = disk.table(StorageArea.RULE_KEYS);
             byte[] key = {(byte) 0xff};
             byte[] value = {10};
@@ -130,17 +128,15 @@ class StorageParityTest {
     }
 
     @Test
-    void countsEachObjectOnceAndChargesAllOfItsKeyAndValueBytes() {
-        try (var memory = new InMemoryValidationStorage(2, 7);
-             var pool = FilePoolValidationStorage.open(directory, new MvStoreOptions(2, 7, 4, 1, 1));
-             var disk = MvStoreValidationStorage.open(directory, new MvStoreOptions(2, 9, 1_000_000, 1, 1))) {
+    void countsEachObjectOnceAndIncludesAllOfItsKeyAndValueBytes() {
+        try (var memory = new InMemoryValidationStorage();
+             var pool = FilePoolValidationStorage.open(directory);
+             var disk = MvStoreValidationStorage.open(directory, new MvStoreOptions(1, 1))) {
             for (var storage : List.of(memory, pool, disk)) {
                 var objects = storage.objects();
                 byte[] key = {0, 1};
                 byte[] header = {2};
                 byte[] payload = {3, 4, 5};
-                assertThrows(ValidationLimitException.class,
-                        () -> objects.putIfAbsent(key, header, Optional.of(new byte[8])));
                 assertEquals(new StorageUsage(0, 0), storage.usage());
                 assertTrue(objects.getHeader(key).isEmpty());
                 assertTrue(objects.getPayload(key).isEmpty());
@@ -171,10 +167,10 @@ class StorageParityTest {
                 assertTrue(objects.putIfAbsent(new byte[]{1}, new byte[0], Optional.empty()));
                 assertArrayEquals(new byte[0], objects.getHeader(new byte[]{1}).orElseThrow());
                 assertTrue(objects.getPayload(new byte[]{1}).isEmpty());
-                assertThrows(ValidationLimitException.class,
-                        () -> objects.putIfAbsent(new byte[0], new byte[0], Optional.empty()));
+                assertTrue(objects.putIfAbsent(new byte[0], new byte[0], Optional.empty()));
+                assertArrayEquals(new byte[0], objects.getHeader(new byte[0]).orElseThrow());
                 storage.checkpoint();
-                assertEquals(new StorageUsage(2, storage == disk ? 9 : 7), storage.usage());
+                assertEquals(new StorageUsage(3, storage == disk ? 9 : 7), storage.usage());
             }
         }
     }

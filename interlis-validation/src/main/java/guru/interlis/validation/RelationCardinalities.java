@@ -35,7 +35,6 @@ final class RelationCardinalities {
     private final RelationOrdering ordering;
     private final RelationPaths paths;
     private final CompositionGraph composition;
-    private long remainingWork;
     private boolean hasMalformedLinks;
     private long lastCompleteBasket;
     private boolean lastBasketComplete;
@@ -56,7 +55,6 @@ final class RelationCardinalities {
         this.ordering = new RelationOrdering(storage, plan);
         this.paths = new RelationPaths(temporary);
         this.composition = new CompositionGraph(storage);
-        this.remainingWork = options.limits().maxRelationWork();
     }
 
     void check(boolean hasRequiredAssociations, CancellationToken cancellation) {
@@ -325,9 +323,6 @@ final class RelationCardinalities {
 
     private void spendWork(CancellationToken cancellation) {
         cancellation.throwIfCancellationRequested();
-        if (remainingWork-- == 0) {
-            throw new ValidationLimitException("Dataset relationship work limit exceeded");
-        }
     }
 
     private void checkGroup(RelationGroups.Group group) {

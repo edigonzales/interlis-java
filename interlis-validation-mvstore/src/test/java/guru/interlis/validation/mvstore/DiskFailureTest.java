@@ -7,7 +7,6 @@ import guru.interlis.validation.InputDescriptor;
 import guru.interlis.validation.InputId;
 import guru.interlis.validation.InputRole;
 import guru.interlis.validation.StorageArea;
-import guru.interlis.validation.ValidationLimitException;
 import guru.interlis.validation.ValidationObjectTable;
 import guru.interlis.validation.ValidationStorage;
 import guru.interlis.validation.ValidationStreamException;
@@ -29,55 +28,8 @@ class DiskFailureTest {
     @TempDir Path root;
 
     @Test
-    void rejectsAnActualFileGrowthPastTheQuotaAndPoisonsTheStore() throws IOException {
-        long quota = 96 * 1024;
-        try (var disk = MvStoreValidationStorage.open(root, new MvStoreOptions(10_000, 2_000_000, quota, 1, 1))) {
-            var objects = disk.objects();
-            assertTrue(objects.putIfAbsent(new byte[]{1}, new byte[]{2}, Optional.empty()));
-            disk.checkpoint();
-            var error = assertThrows(ValidationLimitException.class, () -> {
-                objects.putIfAbsent(new byte[]{2}, new byte[]{3}, Optional.of(new byte[256 * 1024]));
-                disk.checkpoint();
-            });
-            assertEquals("MVStore temporary file quota exceeded", error.getMessage());
-            assertSame(error, assertThrows(ValidationLimitException.class, () -> objects.getHeader(new byte[]{1})));
-            try (var directories = Files.list(root)) {
-                var file = directories.findFirst().orElseThrow().resolve("validation.mv");
-                assertTrue(Files.size(file) <= quota);
-            }
-        }
-        try (var directories = Files.list(root)) {
-            assertEquals(0, directories.count());
-        }
-    }
-
-    @Test
-    void removesAnOwnedPartialStoreWhenTheInitialWriteExceedsQuota() throws IOException {
-        var foreign = Files.writeString(root.resolve("host-owned.txt"), "keep");
-        var options = new MvStoreOptions(10, 1_000, 1, 1, 1);
-        var error = assertThrows(ValidationLimitException.class, () -> MvStoreValidationStorage.open(root, options));
-        assertEquals("MVStore temporary file quota exceeded", error.getMessage());
-        try (var files = Files.list(root)) {
-            assertEquals(java.util.List.of(foreign), files.toList());
-        }
-    }
-
-    @Test
-    void preservesThePreviousValueWhenALogicalBudgetRejectsAReplacement() {
-        try (var disk = MvStoreValidationStorage.open(root, new MvStoreOptions(1, 4, 1_000_000, 1, 1))) {
-            var table = disk.table(StorageArea.RULE_KEYS);
-            table.put(new byte[]{1}, new byte[]{3, 4});
-            assertThrows(ValidationLimitException.class, () -> table.put(new byte[]{1}, new byte[4]));
-            assertThrows(ValidationLimitException.class, () -> table.put(new byte[]{2}, new byte[]{5}));
-            assertArrayEquals(new byte[]{3, 4}, table.get(new byte[]{1}).orElseThrow());
-            assertEquals(1, disk.usage().entries());
-            assertEquals(3, disk.usage().bytes());
-        }
-    }
-
-    @Test
     void deliversAnUnobservedBackgroundWriteFailureAtClose() throws ReflectiveOperationException, IOException {
-        var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(1_000_000));
+        var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults());
         try (disk) {
             var store = underlyingStore(disk);
             var writeFailure = new IOException("background write probe");
@@ -94,7 +46,7 @@ class DiskFailureTest {
     void aHeaderWriteFailureMakesTheInstalledPayloadInaccessible() throws ReflectiveOperationException, IOException {
         var fixture = fixture();
         var token = CancellationToken.none();
-        try (var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(1_000_000));
+        try (var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults());
              var run = DatasetValidator.session(fixture.plan(), DatasetOptions.defaults(), disk);
              var input = reader(fixture, """
                      <Data i:bid='b'>
@@ -131,7 +83,7 @@ class DiskFailureTest {
         var fixture = fixture();
         var plan = fixture.plan();
         var token = CancellationToken.none();
-        try (var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(1_000_000));
+        try (var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults());
              var input = reader(fixture, "<Data i:bid='b'><Owner i:tid='o'/></Data>")) {
             var fault = new ValidationStorage() {
                 private int checkpoints;

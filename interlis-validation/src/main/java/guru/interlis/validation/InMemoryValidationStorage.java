@@ -11,24 +11,17 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
 
-/** Heap storage bounded by logical entry count and total key and value bytes. */
+/** Heap storage with usage statistics for logical entries and key and value bytes. */
 public final class InMemoryValidationStorage implements ValidationStorage {
     private final Map<StorageArea, Table> tables = new EnumMap<>(StorageArea.class);
     private final ObjectTable objects = new ObjectTable();
     private final List<Scan<?>> scans = new ArrayList<>();
-    private final long maxEntries;
-    private final long maxBytes;
     private long entries;
     private long bytes;
     private boolean closed;
 
-    public InMemoryValidationStorage(long maxEntries, long maxBytes) {
-        if (maxEntries < 1 || maxBytes < 1) {
-            throw new IllegalArgumentException("Storage limits must be positive");
-        }
-        this.maxEntries = maxEntries;
-        this.maxBytes = maxBytes;
-    }
+    /** Creates an empty store owned by the caller. */
+    public InMemoryValidationStorage() { }
 
     @Override
     public ValidationTable table(StorageArea area) {
@@ -70,12 +63,6 @@ public final class InMemoryValidationStorage implements ValidationStorage {
         }
     }
 
-    private void requireCapacity(boolean newEntry, long growth) {
-        if (newEntry && entries == maxEntries || growth > maxBytes - bytes) {
-            throw new ValidationLimitException("In-memory validation storage budget exceeded");
-        }
-    }
-
     private static Optional<byte[]> copy(byte[] value) {
         return value == null ? Optional.empty() : Optional.of(value.clone());
     }
@@ -109,12 +96,12 @@ public final class InMemoryValidationStorage implements ValidationStorage {
             index.requireWritable();
             var previous = index.values.get(key);
             long growth = previous == null ? (long) key.length + value.length : (long) value.length - previous.length;
-            requireCapacity(previous == null, growth);
+            long updatedBytes = Math.addExact(bytes, growth);
             index.values.put(key.clone(), value.clone());
             if (previous == null) {
                 entries++;
             }
-            bytes += growth;
+            bytes = updatedBytes;
         }
 
         @Override
@@ -139,10 +126,10 @@ public final class InMemoryValidationStorage implements ValidationStorage {
             }
             index.requireWritable();
             long growth = (long) key.length + header.length + (data == null ? 0 : data.length);
-            requireCapacity(true, growth);
+            long updatedBytes = Math.addExact(bytes, growth);
             index.values.put(key.clone(), new ObjectParts(header.clone(), data == null ? null : data.clone()));
             entries++;
-            bytes += growth;
+            bytes = updatedBytes;
             return true;
         }
 

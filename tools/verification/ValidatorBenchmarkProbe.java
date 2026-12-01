@@ -52,6 +52,10 @@ class ValidatorBenchmarkProbe {
             if (!summarizePairs(Path.of(args[1]), args[2])) System.exit(1);
             return;
         }
+        if (args[0].equals("singlepass-pairs")) {
+            if (!summarizeSinglepassPairs(Path.of(args[1]))) System.exit(1);
+            return;
+        }
         var token = CancellationToken.none();
         var xtf = Path.of(args[1]);
         var model = "Scalar" + args[0];
@@ -86,6 +90,7 @@ class ValidatorBenchmarkProbe {
             throw new IllegalStateException(report.toString());
         }
         long checked = report.coverage().checked().stream().mapToLong(rule -> rule.occurrences()).sum();
+        if (args.length == 3) Files.writeString(Path.of(args[2]), report.toString());
         System.out.printf("%s\t%d\t%d\t%d\t%d\t%d%n",
                 args[0], elapsed, allocated, report.inspectedObjects(), report.detectedViolations(), checked);
     }
@@ -170,6 +175,7 @@ class ValidatorBenchmarkProbe {
     private static boolean summarizePairs(Path runs, String mode) throws java.io.IOException {
         boolean geologyRss = mode.equals("geology-rss");
         boolean p2 = mode.equals("p2-main");
+        boolean p3 = mode.equals("p3-main");
         var cells = new LinkedHashMap<List<String>, Sample[][]>();
         for (var row : Files.readAllLines(runs).stream().skip(1).toList()) {
             var fields = row.split("\t", -1);
@@ -190,11 +196,11 @@ class ValidatorBenchmarkProbe {
             }
             cell[pair][lane] = new Sample(Double.parseDouble(fields[5]), Long.parseLong(fields[6]) / 1048576.0);
         }
-        int expectedCells = geologyRss ? 1 : p2 ? 23 : 20;
+        int expectedCells = geologyRss ? 1 : p2 || p3 ? 23 : 20;
         if (cells.size() != expectedCells || geologyRss && !cells.containsKey(List.of("so-geology", "mvstore"))) {
             throw new IllegalArgumentException("Expected " + expectedCells + " cells, got " + cells.keySet());
         }
-        if (p2 && !cells.keySet().stream().allMatch(ValidatorBenchmarkProbe::isP2Cell)) {
+        if ((p2 || p3) && !cells.keySet().stream().allMatch(ValidatorBenchmarkProbe::isP2Cell)) {
             throw new IllegalArgumentException("Unexpected workload/backend cells: " + cells.keySet());
         }
         System.out.println("| Workload / storage | Baseline time s | Candidate time s | Time R [L, U] | Time decision"
@@ -219,10 +225,10 @@ class ValidatorBenchmarkProbe {
                     .contains(workload)) {
                 timeTarget = 0.85;
                 upperTarget = 0.95;
-            } else if (!p2 && !filePool && workload.equals("unique-four-23")) {
+            } else if (!p2 && !p3 && !filePool && workload.equals("unique-four-23")) {
                 timeTarget = 0.65;
                 upperTarget = 0.75;
-            } else if (!p2 && (workload.equals("unique-text-23") || workload.equals("unique-composite-24"))) {
+            } else if (!p2 && !p3 && (workload.equals("unique-text-23") || workload.equals("unique-composite-24"))) {
                 timeTarget = 0.80;
                 upperTarget = 0.90;
             }
@@ -232,11 +238,54 @@ class ValidatorBenchmarkProbe {
                     : p2 && time.upper() > 1 ? "Inconclusive"
                     : timeTarget < 1 ? "Target missed" : "Inconclusive";
             String rssDecision = rssProven ? "Passed" : rss.lower() > 1 ? "Regression"
-                    : rss.ratio() > 1 ? "Open" : p2 ? "Inconclusive (check retention)" : "Inconclusive";
+                    : rss.ratio() > 1 ? "Open" : p2 || p3 ? "Inconclusive (check retention)" : "Inconclusive";
             passed &= geologyRss ? rssProven : timePass && rss.ratio() <= 1;
             System.out.printf(Locale.ROOT, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |%n",
                     String.join(" / ", name), time.baseline(), time.candidate(), time.interval(), timeDecision,
                     rss.baseline(), rss.candidate(), rss.interval(), rssDecision);
+        }
+        return passed;
+    }
+
+    private static boolean summarizeSinglepassPairs(Path runs) throws java.io.IOException {
+        var cells = new LinkedHashMap<String, Sample[][]>();
+        for (var row : Files.readAllLines(runs).stream().skip(1).toList()) {
+            var fields = row.split("\t", -1);
+            String version = fields[3];
+            int pair = Integer.parseInt(fields[0]) - 1;
+            int lane = switch (fields[1]) {
+                case "B" -> 0;
+                case "C" -> 1;
+                default -> throw new IllegalArgumentException("Unexpected measurement lane " + fields[1]);
+            };
+            long nanos = Long.parseLong(fields[4]);
+            var cell = cells.computeIfAbsent(version, ignored -> new Sample[22][2]);
+            if (pair < 0 || pair >= cell.length || cell[pair][lane] != null
+                    || lane != pair % 2 && cell[pair][pair % 2] == null
+                    || nanos <= 0 || Long.parseLong(fields[5]) <= 0
+                    || !fields[6].equals("60036") || !fields[7].equals("0") || !fields[8].equals("1740108")) {
+                throw new IllegalArgumentException("Invalid Singlepass run " + row);
+            }
+            cell[pair][lane] = new Sample(nanos / 1e9, 0);
+        }
+        if (!cells.keySet().equals(java.util.Set.of("23", "24"))) {
+            throw new IllegalArgumentException("Expected both XTF versions, got " + cells.keySet());
+        }
+        System.out.println("| XTF | Baseline time s | Candidate time s | Time R [L, U] | Time decision |");
+        System.out.println("| --- | ---: | ---: | ---: | --- |");
+        boolean passed = true;
+        for (var entry : cells.entrySet()) {
+            for (var pair : entry.getValue()) {
+                if (pair[0] == null || pair[1] == null) {
+                    throw new IllegalArgumentException("Missing Singlepass sample for XTF " + entry.getKey());
+                }
+            }
+            var time = comparison(entry.getValue(), Sample::seconds);
+            boolean timePass = time.ratio() <= 1 && time.upper() <= 1;
+            passed &= timePass;
+            System.out.printf(Locale.ROOT, "| %s | %s | %s | %s | %s |%n",
+                    entry.getKey(), time.baseline(), time.candidate(), time.interval(),
+                    timePass ? "Passed" : time.lower() > 1 ? "Regression" : "Inconclusive");
         }
         return passed;
     }

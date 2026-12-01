@@ -19,7 +19,12 @@ import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.function.Consumer;
+
+import guru.interlis.execution.CancellationToken;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,20 +60,19 @@ final class StoredValueCodec {
     private static final int CONSISTENCY_SHIFT = 8;
     private static final int HEADER_FLAGS = (1 << 10) - 1;
     private static final int HEADER_PREFIX = 2 * Long.BYTES + Integer.BYTES + Short.BYTES;
-    static final int MAX_DEPTH = 128;
     private final ValidationPlan plan;
-    private final int maxBytes;
+    private CancellationToken cancellation = CancellationToken.none();
 
-    StoredValueCodec(ValidationPlan plan, int maxBytes) {
+    StoredValueCodec(ValidationPlan plan) {
         this.plan = plan;
-        if (maxBytes < 1) {
-            throw new IllegalArgumentException("Value byte limit must be positive");
-        }
-        this.maxBytes = maxBytes;
+    }
+
+    void cancellation(CancellationToken cancellation) {
+        this.cancellation = cancellation;
     }
 
     byte[] encode(TransferValue value) {
-        return encodeRecord(VALUE, out -> write(out, value, 0));
+        return encodeRecord(VALUE, out -> write(out, value));
     }
 
     byte[] encodeLink(RelationProjector.Link link) {
@@ -78,7 +82,7 @@ final class StoredValueCodec {
             optional(out, link.embeddedField(), field -> symbol(out, field));
             list(out, link.endpoints(), endpoint -> {
                 symbol(out, endpoint.role());
-                optional(out, endpoint.supplied(), value -> write(out, value, 0));
+                optional(out, endpoint.supplied(), value -> write(out, value));
                 optional(out, endpoint.implicitTarget(), target -> out.writeLong(target.ordinal()));
             });
         });
@@ -90,7 +94,7 @@ final class StoredValueCodec {
             var association = symbol(in);
             var field = optional(in, () -> symbol(in));
             var endpoints = list(in, () -> new RelationProjector.Endpoint(symbol(in),
-                    optional(in, () -> read(in, 0)),
+                    optional(in, () -> read(in)),
                     optional(in, () -> new ObjectHandle(in.readLong()))));
             return new RelationProjector.Link(source, association, field, endpoints);
         });
@@ -216,11 +220,7 @@ final class StoredValueCodec {
             flags |= HAS_OID;
             headerSize += minimumTextBytes(oid.value());
         }
-        if (headerSize > maxBytes) {
-            throw new ValidationLimitException("Stored value exceeds the byte budget");
-        }
-        // Latin-1 identifiers fit exactly; wider UTF-16 text can still grow within the record budget.
-        var head = new RecordOutput(maxBytes, (int) headerSize);
+        var head = new RecordOutput(Math.toIntExact(headerSize));
         head.writeByte(OBJECT);
         head.writeLong(handle.ordinal());
         head.writeLong(basket);
@@ -235,13 +235,13 @@ final class StoredValueCodec {
             return new EncodedObject(header, Optional.empty());
         }
         int fieldCount = fields;
-        var payload = encodeRecord(PAYLOAD, maxBytes - header.length, out -> {
+        var payload = encodeRecord(PAYLOAD, out -> {
             out.writeLong(handle.ordinal());
             out.writeInt(fieldCount);
             for (var field : values.entrySet()) {
                 if (projection == null || projection.contains(field.getKey())) {
                     symbol(out, field.getKey());
-                    write(out, field.getValue(), 1);
+                    write(out, field.getValue());
                 }
             }
         });
@@ -310,12 +310,9 @@ final class StoredValueCodec {
         Structured data;
         if (payload.isPresent()) {
             var bytes = payload.orElseThrow();
-            if (bytes.length > maxBytes - header.bytes.length) {
-                throw new ValidationLimitException("Stored value exceeds the byte budget");
-            }
             data = decodeRecord(PAYLOAD, bytes, in -> {
                 checkHandle(header.handle(), in);
-                var structure = readStructured(in, header.type(), 0);
+                var structure = readStructured(in, header.type());
                 if (header.projected() && structure.values().isEmpty()) {
                     throw new IOException("Dataset projection payload has no fields");
                 }
@@ -375,24 +372,17 @@ final class StoredValueCodec {
     }
 
     private byte[] encodeRecord(int kind, Write<RecordOutput> encode) {
-        return encodeRecord(kind, maxBytes, encode);
-    }
-
-    private byte[] encodeRecord(int kind, int limit, Write<RecordOutput> encode) {
-        var out = new RecordOutput(limit);
+        var out = new RecordOutput(128);
         out.writeByte(kind);
         encode.accept(out);
         return out.toByteArray();
     }
 
     TransferValue decode(byte[] bytes) {
-        return decodeRecord(VALUE, bytes, in -> read(in, 0));
+        return decodeRecord(VALUE, bytes, in -> read(in));
     }
 
     private <T> T decodeRecord(int kind, byte[] bytes, ReadRecord<T> read) {
-        if (bytes.length > maxBytes) {
-            throw new ValidationLimitException("Stored value exceeds the byte budget");
-        }
         try {
             var in = new RecordInput(bytes);
             if (in.readUnsignedByte() != kind) {
@@ -410,8 +400,272 @@ final class StoredValueCodec {
         }
     }
 
-    private void write(RecordOutput out, TransferValue value, int depth) {
-        depth(depth);
+    private static boolean nested(int tag) {
+        return switch (tag) {
+            case STRUCTURED_TAG, 11, INVALID_GEOMETRY_TAG, 15, 16, 17, 18 -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean nested(TransferValue value) {
+        return switch (value) {
+            case Structured _, Repeated _, InvalidGeometry _, Polyline _, MultiPolyline _, Surface _, MultiSurface _ -> true;
+            default -> false;
+        };
+    }
+
+    private void write(RecordOutput out, TransferValue value) {
+        if (!nested(value)) {
+            writeScalar(out, value);
+            return;
+        }
+        var pending = new ArrayDeque<Runnable>();
+        writeTree(out, value, pending);
+        while (!pending.isEmpty()) {
+            cancellation.throwIfCancellationRequested();
+            pending.pop().run();
+        }
+    }
+
+    private void writeTree(RecordOutput out, TransferValue value, ArrayDeque<Runnable> pending) {
+        switch (value) {
+            case Structured structure -> {
+                out.writeByte(STRUCTURED_TAG);
+                symbol(out, structure.type());
+                out.writeInt(structure.values().size());
+                writeItems(structure.values().entrySet().iterator(), pending, field -> {
+                    symbol(out, field.getKey());
+                    writeTree(out, field.getValue(), pending);
+                });
+            }
+            case Repeated collection -> {
+                out.writeByte(11);
+                out.writeByte(collection.kind().ordinal());
+                writeValues(out, collection.values(), pending);
+            }
+            case InvalidGeometry geometry -> {
+                out.writeByte(INVALID_GEOMETRY_TAG);
+                out.writeInt(geometry.parts().size());
+                writeItems(geometry.parts().iterator(), pending, part -> {
+                    list(out, part.path(), step -> {
+                        out.writeByte(step.kind().ordinal());
+                        out.writeInt(step.position());
+                    });
+                    writeTree(out, part.value(), pending);
+                });
+            }
+            case Polyline line -> {
+                out.writeByte(15);
+                list(out, line.parts(), part -> {
+                    cancellation.throwIfCancellationRequested();
+                    writeScalar(out, part.start());
+                    list(out, part.segments(), segment -> {
+                        cancellation.throwIfCancellationRequested();
+                        out.writeBoolean(segment instanceof Arc);
+                        writeScalar(out, segment.end());
+                        if (segment instanceof Arc arc) {
+                            writeScalar(out, arc.support());
+                            optional(out, arc.radius(), radius -> {
+                                out.writeByte(radius.convention().ordinal());
+                                writeScalar(out, radius.sourceValue());
+                            });
+                        }
+                    });
+                });
+                optional(out, line.lineAttributes(), attributes -> writeTree(out, attributes, pending));
+            }
+            case MultiPolyline multi -> {
+                out.writeByte(16);
+                writeValues(out, multi.lines(), pending);
+            }
+            case Surface surface -> {
+                out.writeByte(17);
+                pending.push(() -> {
+                    out.writeInt(surface.holes().size());
+                    writeItems(surface.holes().iterator(), pending, ring -> writeValues(out, ring.lines(), pending));
+                });
+                writeValues(out, surface.shell().lines(), pending);
+            }
+            case MultiSurface multi -> {
+                out.writeByte(18);
+                writeValues(out, multi.surfaces(), pending);
+            }
+            default -> writeScalar(out, value);
+        }
+    }
+
+    private void writeValues(RecordOutput out, List<? extends TransferValue> values, ArrayDeque<Runnable> pending) {
+        out.writeInt(values.size());
+        writeItems(values.iterator(), pending, value -> writeTree(out, value, pending));
+    }
+
+    private static <T> void writeItems(Iterator<T> items, ArrayDeque<Runnable> pending, Consumer<T> write) {
+        if (items.hasNext()) {
+            pending.push(new Runnable() {
+                @Override public void run() {
+                    var item = items.next();
+                    if (items.hasNext()) pending.push(this);
+                    write.accept(item);
+                }
+            });
+        }
+    }
+
+    private TransferValue read(RecordInput in) throws IOException {
+        int tag = in.readUnsignedByte();
+        if (!nested(tag)) return readScalar(in, tag);
+        var pending = new ReadTasks();
+        readTree(in, tag, pending, pending);
+        return pending.finish(cancellation);
+    }
+
+    private void readTree(RecordInput in, int tag, ReadTasks pending, Consumer<TransferValue> accept)
+            throws IOException {
+        switch (tag) {
+            case STRUCTURED_TAG -> {
+                var type = symbol(in);
+                readFields(in, pending, type, new LinkedHashMap<>(), length(in), accept);
+            }
+            case 11 -> {
+                var kind = enumValue(in, COLLECTION_KINDS);
+                readValues(in, pending, TransferValue.class, values -> accept.accept(new Repeated(kind, values)));
+            }
+            case INVALID_GEOMETRY_TAG -> {
+                var parts = new ArrayList<InvalidGeometry.Part>();
+                readItems(length(in), pending, () -> {
+                    var path = list(in, () -> new InvalidGeometry.Step(enumValue(in, GEOMETRY_STEPS), in.readInt()));
+                    readTree(in, in.readUnsignedByte(), pending, value -> parts.add(new InvalidGeometry.Part(path, value)));
+                }, () -> accept.accept(new InvalidGeometry(parts)));
+            }
+            case 15 -> {
+                var parts = list(in, () -> {
+                    cancellation.throwIfCancellationRequested();
+                    var start = readPoint(in);
+                    return new CurvePart(start, list(in, () -> {
+                        cancellation.throwIfCancellationRequested();
+                        boolean arc = in.readBoolean();
+                        var end = readPoint(in);
+                        return arc ? new Arc(readPoint(in), end, optional(in, () -> {
+                            var convention = enumValue(in, RADIUS_CONVENTIONS);
+                            return new ArcRadius(readNumber(in), convention);
+                        })) : new Straight(end);
+                    }));
+                });
+                if (in.readBoolean()) {
+                    requireTag(in, STRUCTURED_TAG);
+                    pending.push(() -> readTree(in, STRUCTURED_TAG, pending,
+                            value -> accept.accept(new Polyline(parts, Optional.of((Structured) value)))));
+                } else {
+                    accept.accept(new Polyline(parts));
+                }
+            }
+            case 16 -> readValues(in, pending, Polyline.class, lines -> accept.accept(new MultiPolyline(lines)));
+            case 17 -> readValues(in, pending, Polyline.class, lines -> {
+                var shell = new Ring(lines);
+                pending.push(() -> {
+                    var holes = new ArrayList<Ring>();
+                    readItems(length(in), pending,
+                            () -> readValues(in, pending, Polyline.class, hole -> holes.add(new Ring(hole))),
+                            () -> accept.accept(new Surface(shell, holes)));
+                });
+            });
+            case 18 -> readValues(in, pending, Surface.class, surfaces -> accept.accept(new MultiSurface(surfaces)));
+            default -> accept.accept(readScalar(in, tag));
+        }
+    }
+
+    private void readFields(RecordInput in, ReadTasks pending, SymbolRef type,
+                            Map<SymbolRef, TransferValue> fields, int count, Consumer<TransferValue> accept)
+            throws IOException {
+        for (int remaining = count; remaining > 0; remaining--) {
+            cancellation.throwIfCancellationRequested();
+            var slot = symbol(in);
+            if (fields.containsKey(slot)) throw new IOException("Duplicate key in stored value");
+            int tag = in.readUnsignedByte();
+            if (nested(tag)) {
+                // Resume this structure after the child, regardless of the nesting depth.
+                int next = remaining - 1;
+                pending.push(() -> readFields(in, pending, type, fields, next, accept));
+                pending.push(() -> readTree(in, tag, pending, value -> fields.put(slot, value)));
+                return;
+            }
+            fields.put(slot, readScalar(in, tag));
+        }
+        cancellation.throwIfCancellationRequested();
+        accept.accept(new Structured(type, fields));
+    }
+
+    private <T extends TransferValue> void readValues(RecordInput in, ReadTasks pending, Class<T> type,
+                                                       Consumer<List<T>> accept) throws IOException {
+        var values = new ArrayList<T>();
+        readItems(length(in), pending, () -> {
+            int tag = in.readUnsignedByte();
+            if (nested(tag)) {
+                readTree(in, tag, pending, value -> values.add(type.cast(value)));
+            } else {
+                values.add(type.cast(readScalar(in, tag)));
+            }
+        }, () -> accept.accept(values));
+    }
+
+    private static void readItems(int count, ReadTasks pending, ReadTask item, ReadTask finish) {
+        pending.push(new ReadTask() {
+            private int remaining = count;
+
+            @Override public void run() throws IOException {
+                if (remaining == 0) {
+                    finish.run();
+                } else {
+                    remaining--;
+                    pending.push(this);
+                    item.run();
+                }
+            }
+        });
+    }
+
+    private static final class ReadTasks implements Consumer<TransferValue> {
+        private ArrayDeque<ReadTask> tasks;
+        private TransferValue result;
+
+        void push(ReadTask task) {
+            if (tasks == null) tasks = new ArrayDeque<>(4);
+            tasks.push(task);
+        }
+
+        @Override public void accept(TransferValue value) {
+            result = value;
+        }
+
+        TransferValue finish(CancellationToken cancellation) throws IOException {
+            while (tasks != null && !tasks.isEmpty()) {
+                cancellation.throwIfCancellationRequested();
+                tasks.pop().run();
+            }
+            return result;
+        }
+    }
+
+    @FunctionalInterface
+    private interface ReadTask {
+        void run() throws IOException;
+    }
+
+    private static void requireTag(RecordInput in, int tag) throws IOException {
+        if (in.readUnsignedByte() != tag) throw new IOException("Unexpected stored value tag");
+    }
+
+    private static NumberValue readNumber(RecordInput in) throws IOException {
+        requireTag(in, 3);
+        return new NumberValue(in.readText(), decimal(in));
+    }
+
+    private static Coordinate readPoint(RecordInput in) throws IOException {
+        requireTag(in, 13);
+        return new Coordinate(list(in, () -> readNumber(in)));
+    }
+
+    private void writeScalar(RecordOutput out, TransferValue value) {
         switch (value) {
             case Undefined ignored -> out.writeByte(0);
             case Text v -> { out.writeByte(1); out.writeText(v.value()); }
@@ -435,20 +689,6 @@ final class StoredValueCodec {
             case Oid v -> { out.writeByte(7); out.writeText(v.lexeme()); }
             case ClassName v -> { out.writeByte(8); list(out, v.name().segments(), out::writeText); }
             case AttributePath v -> { out.writeByte(9); list(out, v.name().segments(), out::writeText); }
-            case Structured v -> {
-                out.writeByte(STRUCTURED_TAG);
-                symbol(out, v.type());
-                out.writeInt(v.values().size());
-                for (var field : v.values().entrySet()) {
-                    symbol(out, field.getKey());
-                    write(out, field.getValue(), depth + 1);
-                }
-            }
-            case Repeated v -> {
-                out.writeByte(11);
-                out.writeByte(v.kind().ordinal());
-                list(out, v.values(), x -> write(out, x, depth + 1));
-            }
             case Invalid v -> {
                 out.writeByte(INVALID_TAG);
                 writeInvalid(out, v);
@@ -460,16 +700,6 @@ final class StoredValueCodec {
                     out.writeText(component.getKey());
                     writeInvalid(out, component.getValue());
                 }
-            }
-            case InvalidGeometry v -> {
-                out.writeByte(INVALID_GEOMETRY_TAG);
-                list(out, v.parts(), part -> {
-                    list(out, part.path(), step -> {
-                        out.writeByte(step.kind().ordinal());
-                        out.writeInt(step.position());
-                    });
-                    write(out, part.value(), depth + 1);
-                });
             }
             case Reference v -> {
                 boolean invalidOrder = v.invalidOrderPosition().isPresent();
@@ -487,39 +717,20 @@ final class StoredValueCodec {
                     optional(out, v.orderPosition(), x -> bytes(out, x.toByteArray()));
                 }
             }
-            case Coordinate v -> { out.writeByte(13); list(out, v.ordinates(), x -> write(out, x, depth + 1)); }
-            case MultiCoordinate v -> { out.writeByte(14); list(out, v.coordinates(), x -> write(out, x, depth + 1)); }
-            case Polyline v -> {
-                out.writeByte(15);
-                list(out, v.parts(), part -> {
-                    write(out, part.start(), depth + 1);
-                    list(out, part.segments(), segment -> {
-                        out.writeBoolean(segment instanceof Arc);
-                        write(out, segment.end(), depth + 1);
-                        if (segment instanceof Arc arc) {
-                            write(out, arc.support(), depth + 1);
-                            optional(out, arc.radius(), radius -> {
-                                out.writeByte(radius.convention().ordinal());
-                                write(out, radius.sourceValue(), depth + 1);
-                            });
-                        }
-                    });
+            case Coordinate v -> { out.writeByte(13); list(out, v.ordinates(), x -> writeScalar(out, x)); }
+            case MultiCoordinate v -> {
+                out.writeByte(14);
+                list(out, v.coordinates(), point -> {
+                    cancellation.throwIfCancellationRequested();
+                    writeScalar(out, point);
                 });
-                optional(out, v.lineAttributes(), x -> write(out, x, depth + 1));
             }
-            case MultiPolyline v -> { out.writeByte(16); list(out, v.lines(), x -> write(out, x, depth + 1)); }
-            case Surface v -> {
-                out.writeByte(17);
-                writeRing(out, v.shell(), depth);
-                list(out, v.holes(), ring -> writeRing(out, ring, depth));
-            }
-            case MultiSurface v -> { out.writeByte(18); list(out, v.surfaces(), x -> write(out, x, depth + 1)); }
+            default -> throw new IllegalArgumentException("Expected a scalar record value");
         }
     }
 
-    private TransferValue read(RecordInput in, int depth) throws IOException {
-        depth(depth);
-        return switch (in.readUnsignedByte()) {
+    private TransferValue readScalar(RecordInput in, int tag) throws IOException {
+        return switch (tag) {
             case 0 -> Undefined.INSTANCE;
             case 1 -> new Text(in.readText());
             case 2 -> new BooleanValue(in.readBoolean());
@@ -537,8 +748,6 @@ final class StoredValueCodec {
             case 7 -> new Oid(in.readText());
             case 8 -> new ClassName(new QualifiedName(list(in, in::readText)));
             case 9 -> new AttributePath(new QualifiedName(list(in, in::readText)));
-            case STRUCTURED_TAG -> readStructured(in, symbol(in), depth);
-            case 11 -> new Repeated(enumValue(in, COLLECTION_KINDS), list(in, () -> read(in, depth + 1)));
             case 12 -> readReference(in, false);
             case INVALID_TAG -> readInvalid(in);
             case INVALID_REFERENCE_TAG -> {
@@ -548,27 +757,12 @@ final class StoredValueCodec {
                 }
                 yield new InvalidReference(components);
             }
-            case INVALID_GEOMETRY_TAG -> new InvalidGeometry(list(in, () -> new InvalidGeometry.Part(
-                    list(in, () -> new InvalidGeometry.Step(enumValue(in, GEOMETRY_STEPS), in.readInt())),
-                    read(in, depth + 1))));
             case INVALID_ORDER_REFERENCE_TAG -> readReference(in, true);
-            case 13 -> new Coordinate(list(in, () -> (NumberValue) read(in, depth + 1)));
-            case 14 -> new MultiCoordinate(list(in, () -> (Coordinate) read(in, depth + 1)));
-            case 15 -> new Polyline(list(in, () -> {
-                var start = (Coordinate) read(in, depth + 1);
-                return new CurvePart(start, list(in, () -> {
-                    boolean arc = in.readBoolean();
-                    var end = (Coordinate) read(in, depth + 1);
-                    return arc ? new Arc((Coordinate) read(in, depth + 1), end,
-                            optional(in, () -> {
-                                var convention = enumValue(in, RADIUS_CONVENTIONS);
-                                return new ArcRadius((NumberValue) read(in, depth + 1), convention);
-                            })) : new Straight(end);
-                }));
-            }), optional(in, () -> (Structured) read(in, depth + 1)));
-            case 16 -> new MultiPolyline(list(in, () -> (Polyline) read(in, depth + 1)));
-            case 17 -> new Surface(readRing(in, depth), list(in, () -> readRing(in, depth)));
-            case 18 -> new MultiSurface(list(in, () -> (Surface) read(in, depth + 1)));
+            case 13 -> new Coordinate(list(in, () -> readNumber(in)));
+            case 14 -> new MultiCoordinate(list(in, () -> {
+                cancellation.throwIfCancellationRequested();
+                return readPoint(in);
+            }));
             default -> throw new IOException("Unknown stored value tag");
         };
     }
@@ -595,20 +789,13 @@ final class StoredValueCodec {
                 : new Reference(target, targetBasket, external, optional(in, () -> in.readInteger()));
     }
 
-    private Structured readStructured(RecordInput in, SymbolRef type, int depth) throws IOException {
+    private Structured readStructured(RecordInput in, SymbolRef type) throws IOException {
         var fields = new LinkedHashMap<SymbolRef, TransferValue>();
         for (int n = length(in); n > 0; n--) {
-            putUnique(fields, symbol(in), read(in, depth + 1));
+            cancellation.throwIfCancellationRequested();
+            putUnique(fields, symbol(in), read(in));
         }
         return new Structured(type, fields);
-    }
-
-    private void writeRing(RecordOutput out, Ring ring, int depth) {
-        list(out, ring.lines(), line -> write(out, line, depth + 1));
-    }
-
-    private Ring readRing(RecordInput in, int depth) throws IOException {
-        return new Ring(list(in, () -> (Polyline) read(in, depth + 1)));
     }
 
     private void symbol(RecordOutput out, SymbolRef ref) {
@@ -617,12 +804,6 @@ final class StoredValueCodec {
 
     private SymbolRef symbol(RecordInput in) throws IOException {
         return plan.storedSymbol(in.readInt());
-    }
-
-    private static void depth(int depth) {
-        if (depth > MAX_DEPTH) {
-            throw new ValidationLimitException("Stored value exceeds the depth budget");
-        }
     }
 
     private static void bytes(RecordOutput out, byte[] value) {
@@ -724,27 +905,18 @@ final class StoredValueCodec {
     }
 
     static final class RecordOutput {
-        private final int limit;
         private byte[] data;
         private int position;
 
-        RecordOutput(int limit) {
-            this(limit, Math.min(limit, 128));
-        }
-
-        RecordOutput(int limit, int initialSize) {
-            this.limit = limit;
+        RecordOutput(int initialSize) {
             data = new byte[initialSize];
         }
 
         private int reserve(int length) {
-            if (length > limit - position) {
-                throw new ValidationLimitException("Stored value exceeds the byte budget");
-            }
             int start = position;
-            position += length;
+            position = Math.addExact(position, length);
             if (position > data.length) {
-                int growth = (int) Math.min(limit, 2L * data.length);
+                int growth = (int) Math.min(Integer.MAX_VALUE, 2L * data.length);
                 data = Arrays.copyOf(data, Math.max(position, growth));
             }
             return start;
@@ -899,7 +1071,7 @@ final class StoredValueCodec {
             if (length == 0) {
                 throw new IOException("Empty stored integer");
             }
-            return new BigInteger(data, take(length), length);
+            return new BigInteger(readBytes(length));
         }
     }
 

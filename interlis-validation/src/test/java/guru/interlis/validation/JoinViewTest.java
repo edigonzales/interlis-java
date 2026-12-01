@@ -183,17 +183,16 @@ class JoinViewTest {
     }
 
     @Test
-    void failsTheRunWhenCandidateBudgetIsExhausted() {
+    void checksEveryOrderedPairWithThreeJoinCandidates() {
         var plan = plan("""
                 CLASS Item = amount: 0..10; END Item;
                 VIEW Pairs JOIN OF a~Item,b~Item; =
                   MANDATORY CONSTRAINT a->amount == b->amount;
                 END Pairs;
                 """);
-        var limits = new DatasetLimits(10, 10, 100, 10_000, 1_000, 12, 10_000);
-        var options = new DatasetOptions(ValidationOptions.defaults(), limits, DatasetScope.PARTIAL_DATASET);
+        var options = new DatasetOptions(ValidationOptions.defaults(), DatasetScope.PARTIAL_DATASET);
         var token = guru.interlis.execution.CancellationToken.none();
-        try (var storage = new InMemoryValidationStorage(1_000, 100_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, options, storage);
              var reader = reader(plan, basket("basket", """
                      <Item i:tid='one'><amount>1</amount></Item>
@@ -201,7 +200,8 @@ class JoinViewTest {
                      <Item i:tid='three'><amount>3</amount></Item>
                      """))) {
             run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
-            assertThrows(ValidationLimitException.class, () -> run.finish(token));
+            var report = run.finish(token);
+            assertEquals(6, report.detectedViolations());
             assertThrows(IllegalStateException.class, () -> run.finish(token));
         }
     }

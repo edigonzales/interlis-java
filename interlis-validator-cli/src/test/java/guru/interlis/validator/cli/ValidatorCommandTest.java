@@ -35,6 +35,24 @@ class ValidatorCommandTest {
     }
 
     @Test
+    void rejectsRemovedBudgetOptionBeforeReadingInput() {
+        var result = run("--json", "--budget", "object-work=1000", "missing.xtf");
+        assertFailed(result, 2, "options");
+        assertTrue(result.output().contains("Unknown option --budget"), result.output());
+    }
+
+    @Test
+    void completesValidationPastTheFormerHeaderByteQuota() throws Exception {
+        model(directory, "2.3", "");
+        var comment = "<!--" + "x".repeat(512 * 1024) + "-->";
+        write("input.xtf", legacy("<name>valid</name>").replace("<MODELS>", comment.repeat(17) + "<MODELS>"));
+        var result = run("--json", "--offline", "input.xtf");
+        assertEquals(0, result.exit(), result.output());
+        assertTrue(result.json().get("completed").getAsBoolean());
+        assertEquals(1, result.json().get("objects").getAsInt());
+    }
+
+    @Test
     void validatesXtf23FullWithAnyOidOnAConcreteTopic() throws Exception {
         write("Checks.ili", """
                 INTERLIS 2.3;

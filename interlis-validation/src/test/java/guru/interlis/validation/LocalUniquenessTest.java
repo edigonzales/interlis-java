@@ -193,19 +193,12 @@ class LocalUniquenessTest {
     }
 
     @Test
-    void chargesLocalIndexWorkToTheObjectBudget() {
+    void keepsCheckingLocalUniqueAfterFillingTheExampleLimit() {
         var f = new Fixture(MODEL);
         var entries = new TransferValue.Repeated(CollectionKind.BAG,
                 java.util.Collections.nCopies(100, f.entry("Entry", "a", "1")));
         var data = Map.<SymbolRef, TransferValue>of(f.ref("Item", "entries"), entries);
-        // With these inputs, the value and field walks finish below 750 visits.
-        // Evaluating two key paths per entry raises the total above that limit.
-        try (var session = f.session(new ValidationOptions(1, 128, 750))) {
-            var basket = f.startBasket(session, "b1");
-            assertThrows(ValidationLimitException.class, () -> f.accept(session, basket, "o1", data, RUN));
-            assertThrows(ValidationStreamException.class, session::finish);
-        }
-        try (var session = f.session(new ValidationOptions(1, 128, 2_000))) {
+        try (var session = f.session(new ValidationOptions(1, true))) {
             var basket = f.startBasket(session, "b1");
             f.accept(session, basket, "o1", data, RUN);
             session.accept(new TransferEvent.EndBasket(basket), RUN);

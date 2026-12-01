@@ -79,8 +79,7 @@ final class IdentityIndex {
 
     private static byte[] temporary(long input, String value, ObjectHandle handle) {
         int fixed = 1 + Long.BYTES + Integer.BYTES + (handle == null ? 0 : Long.BYTES);
-        int largest = Math.addExact(fixed, Math.multiplyExact(Character.BYTES, value.length()));
-        var key = new StoredValueCodec.RecordOutput(largest, fixed + value.length());
+        var key = new StoredValueCodec.RecordOutput(Math.addExact(fixed, value.length()));
         key.writeByte(0);
         key.writeLong(input);
         // Temporary identities are addressed by exact prefix. Stable collision scans retain their legacy order.

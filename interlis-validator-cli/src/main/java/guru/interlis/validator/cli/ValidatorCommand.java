@@ -13,7 +13,6 @@ import guru.interlis.validation.mvstore.FilePoolValidationStorage;
 import guru.interlis.validation.mvstore.MvStoreOptions;
 import guru.interlis.validation.mvstore.MvStoreValidationStorage;
 import guru.interlis.xtf23.Xtf23Exception;
-import guru.interlis.xtf23.Xtf23ReadLimits;
 import guru.interlis.xtf23.Xtf23Reader;
 import guru.interlis.xtf24.Xtf24Exception;
 import guru.interlis.xtf24.Xtf24Reader;
@@ -27,14 +26,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.AREA_COMPONENTS;
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.CONSTRAINT_WORK;
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.OBJECT_WORK;
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.XTF23_OBJECT_EVENTS;
 
 final class ValidatorCommand {
-    private static final long MEMORY_BYTES = 256L * 1024 * 1024;
-    private static final long DISK_BYTES = 4L * 1024 * 1024 * 1024;
 
     private ValidatorCommand() { }
 
@@ -102,26 +95,15 @@ final class ValidatorCommand {
         var primary = transfer.models().stream()
                 .filter(model -> models.primaryModels().contains(model.name().declared().toString()))
                 .map(model -> model.symbol()).toList();
-        var areaComponents = options.budgets().get(AREA_COMPONENTS);
-        var geometry = areaComponents == null ? JtsGeometryEngine.standard()
-                : JtsGeometryEngine.withAreaComponentLimit(areaComponents);
-        var bindings = RuntimeBindings.empty().withGeometry(geometry);
+        var bindings = RuntimeBindings.empty().withGeometry(JtsGeometryEngine.standard());
         var plan = switch (ValidationPlanner.plan(transfer, ValidationProfile.DATASET, bindings, primary)) {
             case ValidationPlanningResult.Ready ready -> ready.plan();
             case ValidationPlanningResult.Rejected rejected ->
                     throw new Failure(5, output.phase, rejected.problems().toString());
         };
-        var defaults = ValidationOptions.defaults();
-        var local = new ValidationOptions(options.maxDiagnostics(), defaults.maxNestedDepth(),
-                options.budgets().getOrDefault(OBJECT_WORK, defaults.maxValuesPerObject()), defaults.numericRounding());
-        var limits = DatasetLimits.defaults();
-        var dataset = new DatasetOptions(local,
-                new DatasetLimits(limits.maxInputs(), limits.maxBaskets(), limits.maxObjects(), limits.maxRecordBytes(),
-                        limits.maxRelationWork(), options.budgets().getOrDefault(CONSTRAINT_WORK, limits.maxConstraintWork()),
-                        limits.maxKeyBytes()), output.scope);
+        var local = new ValidationOptions(options.maxDiagnostics(), true);
+        var dataset = new DatasetOptions(local, output.scope);
         var coverage = new ActiveCoverage(plan);
-        var objectEvents = options.budgets().get(XTF23_OBJECT_EVENTS);
-        var xtf23Limits = objectEvents == null ? Xtf23ReadLimits.defaults() : new Xtf23ReadLimits(objectEvents);
         ValidationReport report;
         output.phase = "storage";
         try (var storage = openStorage(options, cwd);
@@ -131,7 +113,7 @@ final class ValidatorCommand {
                 output.phase = "transfer";
                 for (var input : inputs) {
                     output.currentInput = input.path();
-                    read(input, transfer, run, coverage, !options.models().isEmpty(), xtf23Limits, token);
+                    read(input, transfer, run, coverage, !options.models().isEmpty(), token);
                 }
                 output.currentInput = null;
                 output.phase = "validation";
@@ -156,9 +138,6 @@ final class ValidatorCommand {
             output.currentInput = path;
             if (!Files.isRegularFile(path)) throw new Failure(3, "input", "Not a regular file: " + path);
             if (!paths.add(path.toRealPath())) throw new Failure(2, "options", "Repeated input file: " + path);
-            if (paths.size() > DatasetLimits.defaults().maxInputs()) {
-                throw new Failure(3, "input", "Dataset input budget exceeded");
-            }
             output.phase = "header";
             var input = new ValidationInput(path, role, XtfHeaderProbe.inspect(path, token));
             output.inputs.add(input);
@@ -168,21 +147,21 @@ final class ValidatorCommand {
 
     private static ValidationStorage openStorage(ValidatorOptions options, Path cwd) {
         return switch (options.storage()) {
-            case MEMORY -> new InMemoryValidationStorage(1_000_000, MEMORY_BYTES);
+            case MEMORY -> new InMemoryValidationStorage();
             case MVSTORE -> MvStoreValidationStorage.open(options.tempDir().map(cwd::resolve)
-                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))), MvStoreOptions.defaults(DISK_BYTES));
+                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))), MvStoreOptions.defaults());
             case FILE_POOL -> FilePoolValidationStorage.open(options.tempDir().map(cwd::resolve)
-                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))), MvStoreOptions.defaults(DISK_BYTES));
+                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))));
         };
     }
 
     private static void read(ValidationInput input, TransferPlan transfer, DatasetValidationSession run,
-                             ActiveCoverage coverage, boolean explicitPrimary, Xtf23ReadLimits xtf23Limits,
+                             ActiveCoverage coverage, boolean explicitPrimary,
                              CancellationToken token) throws IOException {
         var source = new SourceId(input.path().toUri().toString());
         try (var stream = Files.newInputStream(input.path());
              var reader = input.header().xtf23()
-                     ? new Xtf23Reader(transfer, stream, Optional.of(source), xtf23Limits)
+                     ? new Xtf23Reader(transfer, stream, Optional.of(source))
                      : new Xtf24Reader(transfer, stream, Optional.of(source));
              var observed = coverage.observe(reader, transfer, input.role(), explicitPrimary)) {
             run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), observed, token);

@@ -36,7 +36,7 @@ class RelationGroupsTest {
 
     @Test
     void groupsTernaryCounterpartsAndCountsTargetsOnce() {
-        try (var store = new InMemoryValidationStorage(100, 10_000)) {
+        try (var store = new InMemoryValidationStorage()) {
             var groups = new RelationGroups(store, PLAN);
             var role = roles("Triple").getFirst();
             var a = new ObjectHandle(1);
@@ -61,7 +61,7 @@ class RelationGroupsTest {
         var ordered = new ArrayList<>(roles("Triple"));
         ordered.addAll(roles("AnotherTriple"));
         ordered.sort(Comparator.comparing(RelationGroupsTest::legacyRolePrefix, Arrays::compareUnsigned));
-        try (var store = new InMemoryValidationStorage(100, 10_000)) {
+        try (var store = new InMemoryValidationStorage()) {
             var groups = new RelationGroups(store, PLAN);
             var counterpart = new ObjectHandle(1);
             for (var role : ordered.reversed()) {
@@ -75,7 +75,7 @@ class RelationGroupsTest {
 
     @Test
     void rejectsAStoredRoleOrdinalOutsideThePlan() {
-        try (var store = new InMemoryValidationStorage(100, 10_000)) {
+        try (var store = new InMemoryValidationStorage()) {
             var groups = new RelationGroups(store, PLAN);
             var key = RelationGroups.tupleKey((byte) 0, Integer.MAX_VALUE, List.of(new ObjectHandle(1)), Long.BYTES)
                     .putLong(0).array();
@@ -86,7 +86,7 @@ class RelationGroupsTest {
 
     @Test
     void rejectsACounterpartCountThatExceedsTheStoredTuple() {
-        try (var store = new InMemoryValidationStorage(100, 10_000)) {
+        try (var store = new InMemoryValidationStorage()) {
             var groups = new RelationGroups(store, PLAN);
             var role = roles("Triple").getFirst();
             var key = RelationGroups.tupleKey((byte) 0, PLAN.storedSymbolId(role), List.of(), Long.BYTES)

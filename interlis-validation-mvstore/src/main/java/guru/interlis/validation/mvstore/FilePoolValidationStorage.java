@@ -3,7 +3,6 @@ package guru.interlis.validation.mvstore;
 import guru.interlis.validation.EntryCursor;
 import guru.interlis.validation.StorageArea;
 import guru.interlis.validation.StorageUsage;
-import guru.interlis.validation.ValidationLimitException;
 import guru.interlis.validation.ValidationObjectTable;
 import guru.interlis.validation.ValidationStorage;
 import guru.interlis.validation.ValidationTable;
@@ -37,7 +36,6 @@ public final class FilePoolValidationStorage implements ValidationStorage {
     private final Object directoryKey;
     private final Object fileKey;
     private final FileChannel channel;
-    private final MvStoreOptions options;
     private final Map<StorageArea, Table> tables = new EnumMap<>(StorageArea.class);
     private final ObjectTable objects = new ObjectTable();
     private final Set<Scan> scans = new HashSet<>();
@@ -47,9 +45,9 @@ public final class FilePoolValidationStorage implements ValidationStorage {
     private boolean closed;
     private UncheckedIOException failure;
 
-    /** Opens one private run directory beneath an existing host directory with the supplied storage quotas. */
-    public static FilePoolValidationStorage open(Path tempRoot, MvStoreOptions options) {
-        Objects.requireNonNull(options, "options");
+    /** Opens one private run directory beneath an existing host directory and owns only its new directory and file. */
+    public static FilePoolValidationStorage open(Path tempRoot) {
+        Objects.requireNonNull(tempRoot, "tempRoot");
         try {
             var root = tempRoot.toRealPath();
             var directory = Files.getFileStore(root).supportsFileAttributeView("posix")
@@ -66,7 +64,7 @@ public final class FilePoolValidationStorage implements ValidationStorage {
                 channel = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE,
                         LinkOption.NOFOLLOW_LINKS);
                 var result = new FilePoolValidationStorage(directory, file, directoryKey, createdFile.fileKey(),
-                        channel, options);
+                        channel);
                 result.checkpoint();
                 return result;
             } catch (IOException | RuntimeException failure) {
@@ -91,13 +89,12 @@ public final class FilePoolValidationStorage implements ValidationStorage {
     }
 
     private FilePoolValidationStorage(Path directory, Path file, Object directoryKey, Object fileKey,
-                                      FileChannel channel, MvStoreOptions options) {
+                                      FileChannel channel) {
         this.directory = directory;
         this.file = file;
         this.directoryKey = directoryKey;
         this.fileKey = fileKey;
         this.channel = channel;
-        this.options = options;
     }
 
     @Override
@@ -293,12 +290,8 @@ public final class FilePoolValidationStorage implements ValidationStorage {
             long size = (long) data.length + Math.max(0, payloadLength);
             long growth = previous == null ? key.length + size
                     : size - previous.length() - Math.max(0, previous.payloadLength());
-            if (previous == null && entries == options.maxEntries() || growth > options.maxBytes() - bytes) {
-                throw new ValidationLimitException("File pool logical validation storage budget exceeded");
-            }
-            if (size > options.maxDiskBytes() - fileBytes) {
-                throw new ValidationLimitException("Validation file pool temporary file quota exceeded");
-            }
+            long updatedFileBytes = Math.addExact(fileBytes, size);
+            long updatedBytes = Math.addExact(bytes, growth);
             var reference = size == 0 && payload == null ? EMPTY_VALUE : new Value(fileBytes, data.length, payloadLength);
             if (size != 0) {
                 append(data, payload);
@@ -309,8 +302,8 @@ public final class FilePoolValidationStorage implements ValidationStorage {
             } else {
                 values.replace(key, reference);
             }
-            fileBytes += size;
-            bytes += growth;
+            fileBytes = updatedFileBytes;
+            bytes = updatedBytes;
         }
 
         @Override

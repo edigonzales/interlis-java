@@ -219,8 +219,12 @@ Zeitkampagne.
 ```sh
 lib="$B/interlis-validator-cli/build/install/interlis-validator/lib"
 probe="$VALIDATOR_BENCHMARK_ROOT/p20-structure/reviewed"
+mkdir -p "$probe/sources"
+for name in ValidatorStoreProbe LegacyValidatorStoreReads; do
+  git show "5a440a02b00facb0fb200957e9767a190c931809:tools/verification/$name.java" > "$probe/sources/$name.java"
+done
 "$JAVA_HOME/bin/javac" -cp "$lib/*" -d "$probe/classes" \
-  tools/verification/ValidatorStoreProbe.java tools/verification/LegacyValidatorStoreReads.java
+  "$probe/sources/ValidatorStoreProbe.java" "$probe/sources/LegacyValidatorStoreReads.java"
 ```
 
 ## Vertrag für den Objektstore

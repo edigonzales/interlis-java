@@ -286,15 +286,15 @@ run() {
     case $mode in
         probe|profile|baseline) selection=${5:-all} ;;
         geology-rss) selection=geology-rss ;;
-        p2-main) selection=p2-all ;;
+        p2-main|p3-main) selection=p2-all ;;
         p2-damaged) selection=p2-reference ;;
         p2-frequent-24) selection=p2-frequent-24 ;;
     esac
     git -C "$baseline_tree" diff --quiet HEAD
-    if [ "$mode" = p2-main ]; then
+    if [ "$mode" = p2-main ] || [ "$mode" = p3-main ]; then
         for tree in "$baseline_tree" "$candidate_tree"; do
             if [ -n "$(git -C "$tree" status --porcelain)" ]; then
-                printf 'Paired P2 measurements require a clean worktree: %s\n' "$tree" >&2
+                printf 'Paired measurements require a clean worktree: %s\n' "$tree" >&2
                 exit 1
             fi
         done
@@ -336,7 +336,7 @@ run() {
     printf 'workload\tbackend\tpair\tlane\tcommit\tseconds\trss_bytes\texit\tcleaned\texpected_exit\texpected_objects\texpected_violations\tinput_variant\n' \
         > "$output/timing.tsv"
     case $mode in
-        main|p2-main|geology-rss) pairs=22 ;;
+        main|p2-main|p3-main|geology-rss) pairs=22 ;;
         baseline) pairs=4 ;;
         probe) pairs=2 ;;
         profile) pairs=1 ;;
@@ -418,10 +418,30 @@ run() {
     failed=0
     verify_reports || failed=1
     if [ "$mode" = profile ]; then summarize_recordings; fi
-    if [ "$mode" = main ] || [ "$mode" = p2-main ] || [ "$mode" = geology-rss ]; then
+    case $mode in
+    main|p2-main|p3-main|geology-rss)
         "$JAVA_HOME/bin/java" -cp "${candidate%/bin/interlis-validator}/lib/*" \
             tools/verification/ValidatorBenchmarkProbe.java pairs "$output/runs.tsv" "$mode" \
-            > "$output/results.md" || failed=1
+            > "$output/results.md" || failed=1 ;;
+    esac
+    if [ "$mode" = p3-main ]; then
+        singlepass_output="$output/singlepass"
+        singlepass "$baseline_tree" "$candidate_tree" "$4/singlepass" 22 paired
+        "$JAVA_HOME/bin/java" -cp "${candidate%/bin/interlis-validator}/lib/*" \
+            tools/verification/ValidatorBenchmarkProbe.java singlepass-pairs "$singlepass_output/runs.tsv" \
+            > "$singlepass_output/results.md" || failed=1
+        for version in 23 24; do
+            for lane in B C; do
+                executable=$baseline
+                if [ "$lane" = C ]; then executable=$candidate; fi
+                perl -e 'alarm shift; exec @ARGV or die $!' "$timeout_seconds" "$JAVA_HOME/bin/java" \
+                    -Xms256m -Xmx2g -XX:+UseG1GC -cp "${executable%/bin/interlis-validator}/lib/*" \
+                    tools/verification/ValidatorBenchmarkProbe.java "$version" "$inputs/scalar-$version/valid.xtf" \
+                    "$singlepass_output/$version-$lane.report" > "$singlepass_output/$version-$lane.replay.tsv"
+            done
+            diff -u "$singlepass_output/$version-B.report" "$singlepass_output/$version-C.report" \
+                > "$singlepass_output/$version-report.diff" || failed=1
+        done
     fi
     return "$failed"
 }
@@ -498,17 +518,26 @@ controls() {
         tools/verification/ValidatorBenchmarkProbe.java controls "$output" "$lanes"
 }
 
-singlepass() {
+singlepass() (
     baseline_tree=$(cd "$1" && pwd)
     candidate_tree=$(cd "$2" && pwd)
     output="$root/$3"
+    singlepass_pairs=${4:-2}
+    singlepass_order=${5:-}
     mkdir "$output"
     verify_inputs
+    for lane in B C; do
+        tree=$baseline_tree
+        if [ "$lane" = C ]; then tree=$candidate_tree; fi
+        probe=tools/verification/ValidatorBenchmarkProbe.java
+        if [ "$singlepass_order" = paired ]; then probe="$tree/$probe"; fi
+        shasum -a 256 "$probe" > "$output/$lane-probe.sha256"
+    done
     printf 'pair\tlane\tcommit\tversion\tnanoseconds\tallocated_bytes\tobjects\tviolations\tlocal_checks\n' \
         > "$output/runs.tsv"
     for version in 23 24; do
-        for pair in $(seq "${4:-2}"); do
-            if [ "$baseline_tree" = "$candidate_tree" ]; then
+        for pair in $(seq "$singlepass_pairs"); do
+            if [ "$baseline_tree" = "$candidate_tree" ] && [ "$singlepass_order" != paired ]; then
                 order=B
             else case $((pair % 2)) in
                 1) order="B C" ;;
@@ -517,11 +546,23 @@ singlepass() {
             for lane in $order; do
                 tree=$baseline_tree
                 if [ "$lane" = C ]; then tree=$candidate_tree; fi
+                probe=tools/verification/ValidatorBenchmarkProbe.java
+                if [ "$singlepass_order" = paired ]; then probe="$tree/$probe"; fi
                 revision=$(git -C "$tree" rev-parse HEAD)
                 # Same heap and GC flags as the CLI. Model and plan preparation precede the timer.
-                time=$("$JAVA_HOME/bin/java" -Xms256m -Xmx2g -XX:+UseG1GC \
+                set -- perl -e 'alarm shift; exec @ARGV or die $!' "$timeout_seconds" \
+                    "$JAVA_HOME/bin/java" -Xms256m -Xmx2g -XX:+UseG1GC \
                     -cp "$tree/interlis-validator-cli/build/install/interlis-validator/lib/*" \
-                    tools/verification/ValidatorBenchmarkProbe.java "$version" "$inputs/scalar-$version/valid.xtf")
+                    "$probe" "$version" "$inputs/scalar-$version/valid.xtf"
+                sample="$output/$version-$pair-$lane"
+                printf '%s\n' "$@" > "$sample.command.txt"
+                exit_code=0
+                time=$("$@" 2> "$sample.stderr.log") || exit_code=$?
+                if [ "$exit_code" != 0 ]; then
+                    printf '%s\n' "$time" > "$sample.stdout.log"
+                    printf 'Singlepass failed for %s (exit %s)\n' "$sample" "$exit_code" >&2
+                    return "$exit_code"
+                fi
                 printf '%s\t%s\t%s\t%s\n' "$pair" "$lane" "$revision" "$time" >> "$output/runs.tsv"
             done
         done
@@ -530,19 +571,19 @@ singlepass() {
         if ($4 in checks && checks[$4] != $9) exit 1
         checks[$4] = $9
     }' "$output/runs.tsv"
-}
+)
 
 case ${1:-} in
     prepare) shift; prepare "$@" ;;
     prepare-p2) prepare_p2 "$p2_inputs" p2-reference ;;
     prepare-p2-extra) prepare_p2 "$p2_extra_inputs" p2-extra "$inputs/scalar-24/valid.xtf" ;;
-    main|p2-main|geology-rss|baseline|probe|profile|damaged|damaged-profile|p2-damaged|p2-frequent-24) run "$@" ;;
+    main|p2-main|p3-main|geology-rss|baseline|probe|profile|damaged|damaged-profile|p2-damaged|p2-frequent-24) run "$@" ;;
     controls) shift; controls "$@" ;;
     singlepass) shift; singlepass "$@" ;;
     *)
         printf '%s\n' "Usage: $0 prepare [prepared-real-input-directory]" \
             "       $0 prepare-p2|prepare-p2-extra" \
-            "       $0 main|p2-main|geology-rss|damaged|damaged-profile|p2-damaged|p2-frequent-24 BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
+            "       $0 main|p2-main|p3-main|geology-rss|damaged|damaged-profile|p2-damaged|p2-frequent-24 BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
             "       $0 baseline|probe|profile BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [scalar|geometry|geology-rss|dataset|cores|reference-scalar|historical|p2-reference|all]" \
             "       $0 controls BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
             "       $0 singlepass BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [PAIRS]" \

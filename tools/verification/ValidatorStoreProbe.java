@@ -11,7 +11,6 @@ import guru.interlis.validation.jts.JtsGeometryEngine;
 import guru.interlis.validation.mvstore.FilePoolValidationStorage;
 import guru.interlis.validation.mvstore.MvStoreOptions;
 import guru.interlis.validation.mvstore.MvStoreValidationStorage;
-import guru.interlis.xtf23.Xtf23ReadLimits;
 import guru.interlis.xtf23.Xtf23Reader;
 import guru.interlis.xtf24.Xtf24Reader;
 import jdk.jfr.Recording;
@@ -26,12 +25,10 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
-import static guru.interlis.validator.cli.ValidatorOptions.Budget.*;
 
 /** Coverage and storage probes run outside the launcher timings, against its installed JARs. */
 public final class ValidatorStoreProbe {
     private static final CancellationToken TOKEN = CancellationToken.none();
-    private static final long MIB = 1024L * 1024;
     private static volatile Object lastResult;
 
     private ValidatorStoreProbe() { }
@@ -67,16 +64,9 @@ public final class ValidatorStoreProbe {
         var plan = prepared.validation();
         var transfer = prepared.transfer();
         var coverage = new ActiveCoverage(plan);
-        var limits = DatasetLimits.defaults();
-        var defaults = ValidationOptions.defaults();
-        var local = new ValidationOptions(cli.maxDiagnostics(), defaults.maxNestedDepth(),
-                cli.budgets().getOrDefault(OBJECT_WORK, defaults.maxValuesPerObject()), defaults.numericRounding());
-        var dataset = new DatasetOptions(local, new DatasetLimits(limits.maxInputs(), limits.maxBaskets(),
-                limits.maxObjects(), limits.maxRecordBytes(), limits.maxRelationWork(),
-                cli.budgets().getOrDefault(CONSTRAINT_WORK, limits.maxConstraintWork()), limits.maxKeyBytes()),
+        var local = new ValidationOptions(cli.maxDiagnostics(), true);
+        var dataset = new DatasetOptions(local,
                 cli.has("--partial") ? DatasetScope.PARTIAL_DATASET : DatasetScope.SUPPLIED_DATASET);
-        var xmlLimit = new Xtf23ReadLimits(cli.budgets().getOrDefault(XTF23_OBJECT_EVENTS,
-                Xtf23ReadLimits.defaults().maxObjectEvents()));
         var backend = open(cli.storage(), temp);
         try (var storage = observation == null ? backend : observation.wrap(backend);
              var run = DatasetValidator.session(plan, dataset, storage)) {
@@ -84,7 +74,7 @@ public final class ValidatorStoreProbe {
                 var source = new SourceId(input.path().toUri().toString());
                 try (var stream = Files.newInputStream(input.path());
                      var reader = input.header().xtf23()
-                             ? new Xtf23Reader(transfer, stream, Optional.of(source), xmlLimit)
+                             ? new Xtf23Reader(transfer, stream, Optional.of(source))
                              : new Xtf24Reader(transfer, stream, Optional.of(source));
                      var observed = coverage.observe(reader, transfer, input.role(), !cli.models().isEmpty())) {
                     run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), observed, TOKEN);
@@ -140,21 +130,17 @@ public final class ValidatorStoreProbe {
         var primary = transfer.models().stream()
                 .filter(model -> models.primaryModels().contains(model.name().declared().toString()))
                 .map(model -> model.symbol()).toList();
-        var areaComponents = options.budgets().get(AREA_COMPONENTS);
-        var geometry = areaComponents == null ? JtsGeometryEngine.standard()
-                : JtsGeometryEngine.withAreaComponentLimit(areaComponents);
-        var bindings = RuntimeBindings.empty().withGeometry(geometry);
+        var bindings = RuntimeBindings.empty().withGeometry(JtsGeometryEngine.standard());
         var validation = ((ValidationPlanningResult.Ready) ValidationPlanner.plan(transfer, ValidationProfile.DATASET,
                 bindings, primary)).plan();
         return new PreparedPlans(transfer, validation);
     }
 
     private static ValidationStorage open(ValidatorOptions.Storage backend, Path temp) {
-        var disk = MvStoreOptions.defaults(4_096 * MIB);
         return switch (backend) {
-            case MEMORY -> new InMemoryValidationStorage(1_000_000, 256 * MIB);
-            case MVSTORE -> MvStoreValidationStorage.open(temp, disk);
-            case FILE_POOL -> FilePoolValidationStorage.open(temp, disk);
+            case MEMORY -> new InMemoryValidationStorage();
+            case MVSTORE -> MvStoreValidationStorage.open(temp, MvStoreOptions.defaults());
+            case FILE_POOL -> FilePoolValidationStorage.open(temp);
         };
     }
 

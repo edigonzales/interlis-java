@@ -4,7 +4,6 @@ import guru.interlis.validation.GeometryEngine;
 import guru.interlis.validation.DataLocation;
 import guru.interlis.validation.GeometryWitness;
 import guru.interlis.validation.ValidationCode;
-import guru.interlis.validation.ValidationLimitException;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.index.strtree.STRtree;
 
@@ -27,7 +26,6 @@ import static guru.interlis.validation.jts.internal.LensHeight.Radicals;
 import static guru.interlis.validation.jts.internal.TransferGeometryAdapter.*;
 
 final class CurveCoverage {
-    private static final int MAX_FACE_PAIRS = 1_000_000;
 
     private record Face(GeometryEngine.Input source, Surface surface, Envelope bounds) {}
     private record Boundary(GeometryEngine.Input source, Segment segment) {}
@@ -43,21 +41,11 @@ final class CurveCoverage {
     }
 
     static GeometryEngine.Check check(GeometryEngine.Source source, GeometryEngine.CoveragePurpose purpose,
-                                      GeometryEngine.Control control, long maxAreaComponents) {
-        var remaining = new long[]{maxAreaComponents};
-        var limited = new GeometryEngine.Control(() -> {
-            control.visit().run();
-            if (remaining[0] == 0) {
-                throw new ValidationLimitException("Geometry coverage exceeds its prepared component budget");
-            }
-            remaining[0]--;
-        }, control.findings());
-        var origin = coverageOrigin(source, control, limited.visit());
+                                      GeometryEngine.Control control) {
+        var origin = coverageOrigin(source, control, control.visit());
         if (origin == null) {
             origin = new Position(BigDecimal.ZERO, BigDecimal.ZERO);
         }
-        // The origin prepass and preparation each stay within the component budget.
-        remaining[0] = maxAreaComponents;
 
         var faces = new ArrayList<Face>();
         // The normalized rings keep these orientations for the lifetime of this coverage check.
@@ -87,7 +75,7 @@ final class CurveCoverage {
                     // An incomplete boundary cannot establish either the interior or its side of an edge.
                     continue;
                 }
-                var adapted = new TransferGeometryAdapter(input, limited, origin).read();
+                var adapted = new TransferGeometryAdapter(input, control, origin).read();
                 var validity = new CurveValidity(input, new GeometryEngine.Control(control.visit(),
                         source.reportLocalFindings() ? control.findings() : ignored -> {}));
                 inputOrientations.clear();
@@ -122,7 +110,6 @@ final class CurveCoverage {
         }
         boolean traceBoundary = purpose == GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS && complete;
         var submerged = new IdentityHashMap<Segment, List<Span>>();
-        int pairs = 0;
         for (int i = 0; i < faces.size(); i++) {
             var first = faces.get(i);
             // Keep at most the first face's point-location indices across comparisons.
@@ -132,9 +119,6 @@ final class CurveCoverage {
                 int j = (Integer) candidate;
                 if (j <= i) {
                     continue;
-                }
-                if (++pairs > MAX_FACE_PAIRS) {
-                    throw new ValidationLimitException("Geometry coverage exceeds its face pair budget");
                 }
                 var second = faces.get(j);
                 if (firstLocator == null) {
