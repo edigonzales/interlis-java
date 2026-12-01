@@ -112,7 +112,7 @@ final class CurveCoverage {
         var submerged = new IdentityHashMap<Segment, List<Span>>();
         for (int i = 0; i < faces.size(); i++) {
             var first = faces.get(i);
-            // Keep at most the first face's point-location indices across comparisons.
+            // Keep at most the first face's prepared rings across comparisons.
             CurveValidity.SurfaceLocator firstLocator = null;
             for (Object candidate : index.query(first.bounds())) {
                 control.visit().run();

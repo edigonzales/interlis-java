@@ -304,3 +304,142 @@ installierte OpenCode-Desktop-CLI 2.3.0 mit `deepseek/deepseek-flash`.
 Das Read-only-Review akzeptierte P4.0 nach eigenen Gegenproben. Die
 Präzisierungen aus dem Review stehen in den jeweiligen Abschnitten.
 Review-Ereignisse und Modellbestätigung liegen im Unterverzeichnis `review`.
+
+## P4.1 – Wiederverwendung und räumliche Kandidaten
+
+Ein `PreparedRing` hält die konservative Ringbox und die Segmentboxen
+des normalisierten Rands. Randkontakt und indizierte Ortsabfrage nutzen
+denselben bedarfsweise gebauten `STRtree`. Die Einfügereihenfolge und die
+JTS-Trefferreihenfolge für Randkontakt entsprechen B. Bei Ortsabfragen
+auf gemischten Ringen sortiert die Engine die Treffer wie auf B nach der
+ursprünglichen Ringposition. So bleibt ein frühes unentscheidbares
+Bogenprädikat vor einem späteren Randtreffer sichtbar. Nicht endlich
+projizierbare Boxen führen zurück zur vollständigen Kandidatenprüfung.
+Die Vorbereitung veröffentlicht erst vollständig gebaute Boxen und
+Indizes. Eine abgebrochene Probe kann denselben Ring erneut vorbereiten.
+
+Bei disjunkten Ringboxen entfällt der Randkontakt. Die Einschlussprüfung
+läuft im bisherigen Fachpfad weiter, auch für ein Loch ausserhalb seiner
+Schale. Die lokale Lochprüfung teilt dieselbe vorbereitete Schale über
+ihre Nachbarlöcher. Die Dataset-Coverage hält den aktiven ersten
+Flächenlocator über seine Nachbarn. Der Locator des jeweils anderen
+Paarelements wird nach dem Vergleich freigegeben. Die lokale Prüfung
+eines Multi-Werts hält ihre Locator- und Indexzustände bis zum Ende der
+aktuellen Multi-Prüfung.
+
+Für lokale Multi-Komponenten prüft eine räumliche Auswahl die bereits
+normalisierten, gültigen Komponenten in der bisherigen Paarreihenfolge.
+Die Komponentenbox umfasst sämtliche Ringe. Bei exakten Geraden
+beweist eine disjunkte Box auch, dass die Ortsabfrage weder einen
+Einschluss noch ein unentscheidbares Prädikat liefern kann. Bei
+Bögen genügt für diesen Ausschluss nur eine disjunkte Y-Projektion.
+Ein horizontal getrennter Bogen kann bei überlappenden Y-Bereichen einen
+fast tangentialen, numerisch unentscheidbaren Strahl erzeugen. Die
+Gegenprobe hält diesen B-Status fest. Für fehlgeschlagene lokale Prüfungen
+und nicht indexierbare Komponenten bleibt die vollständige Paarfolge
+erhalten. Die Gegenprobe mit einem entwichenen Loch prüft dabei auch die
+Reihenfolge und die exakten Zeugen der unabhängigen Kreuzungen.
+
+Der Origin-Pass braucht die exakten Ordinaten der gesamten ausgewählten
+Population vor der Projektion. B und C lesen die Auswahl einmal für den
+Ursprung und einmal zur Adaptierung und Normalisierung. Der lokal geprüfte
+Zustand entsteht in einem anderen Lebenszyklus und teilweise mit anderen
+Randregeln. Eine zweite lokale Validierung im Coverage-Kontext erhält die
+Auswahl brauchbarer Komponenten ohne zusätzliche Retention der
+Rohwerte. Zwei Aufbereitungen über diese Kontextgrenze bleiben deshalb
+zulässig. Innerhalb des aktiven Vergleichs teilen Indizes nur Boxen aus
+demselben normalisierten Ring und derselben Projektion. Typ, Sprachfassung,
+Toleranz, transferierte Randidentität und Provenienz bleiben in den
+jeweiligen exakten Prädikaten. Der öffentliche SDK-Vertrag bleibt 0.15.
+
+### Tests und gezielte Laufzeitkontrolle
+
+Der saubere Messworktree verwendet den Produkt- und Teststand
+`4983163e33f86fb141efc84ea04ffb91577fa35c`. `:interlis-validation-jts:test`
+bestand mit 89 Tests und `:interlis-validator-cli:test --tests '*GeometryTest'`
+mit 13 Tests. Der Validator-Launcher wurde mit `:interlis-validator-cli:installDist`
+gebaut. Die CLI-Geometrietests enthalten die native 2D- und 3D-Randidentität
+für beide Transferfassungen sowie die Radius- und Bogenfälle.
+
+32 vollständige CLI-Läufe der acht AREA-Zellen, vier Läufe zum historischen
+Geometriefall und zwölf Läufe mit beschädigten Eingaben lieferten die
+erwarteten Ergebnisse. Die paarweisen CLI-Berichte stimmen einschliesslich
+Diagnosereihenfolge, Datenorten und Zeugen überein. Das gilt auch für den
+vollständigen FFF-Lauf mit dem erwarteten offenen Metadaten-Scope.
+Die vollständigen SDK-Berichte stimmen in allen elf gezielten Zellen
+überein. Das umfasst die acht neuen AREA-Zellen sowie den historischen
+Geometriefall auf allen drei Backends.
+
+Die gezielten Zeitproben enthalten sechs oder acht alternierende
+Prozesspaare je zusammenhängender Messreihe und verwenden die eingefrorenen
+Eingaben. Die separaten ersten zwei Paare unter `area-probe` und
+`geometry-probe` bleiben als Funktions- und Orientierungsläufe erhalten.
+Die nativen AREA-2.3- und AREA-2.4-Zellen auf Memory und MVStore sowie die
+FFF-File-Pool-Zelle wurden in diesen Probeläufen mit je zwei Paaren
+vollständig geprüft. Für sie wird hier kein Intervall angegeben.
+Ein Intervall, das 1 einschliesst, lässt den Vergleich offen. Die
+verbindliche Auswertung erfolgt in der vollständigen P4.4-Matrix.
+
+| CLI-Zelle | Paare | Zeitquotient C/B [95-%-Intervall] | Peak-RSS-Quotient C/B [95-%-Intervall] |
+| --- | ---: | ---: | ---: |
+| WithoutGaps 2.4 / Memory | 6 | 0,960 [0,929–0,992] | 0,980 [0,923–1,040] |
+| WithoutGaps 2.4 / MVStore | 6 | 0,997 [0,958–1,037] | 1,045 [0,945–1,157] |
+| Geometriefall / Memory | 6 | 0,996 [0,949–1,045] | 0,977 [0,873–1,093] |
+| Geologie SO / MVStore | 8 | 0,959 [0,928–0,991] | 1,067 [0,993–1,147] |
+| Gebäude SO / MVStore | 8 | 0,988 [0,970–1,007] | 1,008 [0,967–1,051] |
+| FFF vollständig / MVStore | 6 | 0,937 [0,907–0,969] | 0,963 [0,837–1,108] |
+
+| Direktfall | Zeitquotient C/B [95-%-Intervall] | Threadallokationsquotient C/B [95-%-Intervall] |
+| --- | ---: | ---: |
+| Gemischter Rand mit 16 Nachbarn | 0,942 [0,902–0,983] | 0,900 [0,899–0,900] |
+| 256 disjunkte lokale Multi-Komponenten | 0,026 [0,025–0,027] | 0,030 [0,030–0,030] |
+| Kontaktfreie Kämme mit je 128 Zähnen | 1,007 [0,988–1,026] | 0,977 [0,977–0,977] |
+
+### Direkte Arbeitszähler
+
+Die Zählerbuilds messen B und C in getrennten instrumentierten Worktrees.
+Die P4.1-Zähler unterscheiden mögliche Flächenpaare, geometrisch geprüfte
+Flächenpaare, geprüfte Ringboxen, überlebende Ringpaare, Kandidaten
+innerhalb dieser Ringpaare und einzelne exakte Randprädikate. Die
+ursprünglichen Messfälle und die getrennten Messpunkte bleiben erhalten.
+
+| Nachbarn des 67-Segment-Rands | B / C Indexaufbauten lokal | B / C Randindexaufbauten in Coverage | B / C separate Ortsindizes | B / C exakte Randprädikate |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 / 1 | 1 / 1 | 1 / 0 | 12 / 12 |
+| 4 | 2 / 1 | 4 / 1 | 1 / 0 | 66 / 66 |
+| 16 | 2 / 1 | 16 / 1 | 1 / 0 | 282 / 282 |
+
+Der Coverage-Index in C wurde in allen drei Fällen tatsächlich für
+Randkontakt und Ortsabfragen verwendet. Beim 16-Nachbarn-Fall entfallen
+32 von 65 Ringpaaren vor dem Segmentindex. B baute für sie Indexe und
+fragte diese ab. Exakte Schnittprädikate waren bei diesen disjunkten
+Ringboxen bereits auf B null. Bei 16, 64 und 256
+disjunkten lokalen Multi-Komponenten sinken die geometrisch geprüften
+Flächenpaare von 120, 2’016 und 32’640 jeweils auf null. Die lokalen
+Selbstprüfungen bleiben mit 64, 256 und 1’024 exakten Aufrufen gleich.
+Bei der Kammprobe prüfen B und C je zwei Source-Pässe, vier gelieferte
+Werte und 1’032 adaptierte Segmente. Die Zahl der dort ausgeführten
+Ortsabfragen gehört zur Abnahme von P4.2.
+
+### Speicher an den Phasengrenzen
+
+Die SDK-Speicherproben verwenden getrennte Prozesse für Allokation und
+Live-Heap nach einer erzwungenen GC. Die MVStore-B-Werte stammen aus
+der passenden P4.0-Phasenmessung. Store-Einträge und logische Storebytes
+sind in allen drei Vergleichen identisch. Die Phasenschnappschüsse für
+Geologie zeigen bei C einen höheren belegten und committed Heap bei
+nahezu gleichem Live-Heap. Die Differenz an dieser Phasengrenze ist
+ungeklärt. Das dazugehörige Peak-RSS-Intervall bleibt unentschieden.
+P4.4 prüft diese Phasengrenze und das RSS-Gate erneut.
+
+| Zelle | B / C Threadallokation Aufnahme MiB | B / C Threadallokation Abschluss MiB | B / C Heap-used Abschluss MiB | B / C Heap-committed MiB | B / C Live-Heap MiB | Storebytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Geologie SO / MVStore | 3’416,20 / 3’293,06 | 1,73 / 1,73 | 42,53 / 163,48 | 310 / 381 | 13,25 / 13,32 | 1’945’383 |
+| FFF vollständig / MVStore | 3’322,75 / 3’305,70 | 4’588,97 / 4’150,28 | 478,21 / 396,13 | 621 / 679 | 62,42 / 62,46 | 43’983’495 |
+| WithoutGaps 2.4 / Memory | 4’255,15 / 4’259,69 | 12’622,46 / 12’569,81 | 120,07 / 125,13 | 567 / 567 | 11,82 / 11,78 | 6’499’703 |
+
+Rohdaten, Eingabebefehle, Zähldifferenzen und Review-Ereignisse liegen in
+`build/validator-benchmark/p4/p41`. Die unabhängige Prüfung verwendet
+OpenCode 2.3.0 mit `deepseek/deepseek-flash`. Der Review hat P4.1 nach
+eigenen Gegenproben akzeptiert. Die aufgeführten Intervalle verwenden
+seither ausschliesslich zusammenhängende Messreihen.

@@ -22,12 +22,14 @@ final class CurvePointLocation {
 
     private CurvePointLocation() {}
 
-    /** Prepares a ring with exact endpoints for repeated exact point queries. */
+    /** Holds the conservative bounds and a lazily built index of one active ring. */
     static final class PreparedRing {
         private static final Comparator<IndexedSegment> RING_ORDER = Comparator.comparingInt(IndexedSegment::offset);
 
         private final List<Segment> boundary;
-        private boolean attempted;
+        private Envelope[] envelopes;
+        private Envelope bounds;
+        private boolean exactEndpoints = true;
         private boolean hasArcs;
         private STRtree index;
 
@@ -37,6 +39,48 @@ final class CurvePointLocation {
             this.boundary = boundary;
         }
 
+        List<Segment> boundary() {
+            return boundary;
+        }
+
+        Envelope bounds(Runnable visit) {
+            prepareBounds(visit);
+            return bounds;
+        }
+
+        Envelope envelope(int segment) {
+            return envelopes[segment];
+        }
+
+        boolean exactEndpoints() {
+            return exactEndpoints;
+        }
+
+        boolean hasArcs() {
+            return hasArcs;
+        }
+
+        List<?> candidates(Envelope query, Runnable visit) {
+            prepareBounds(visit);
+            if (bounds == null || !finite(query)) {
+                return boundary;
+            }
+            if (index == null) {
+                var tree = new STRtree();
+                for (int i = 0; i < boundary.size(); i++) {
+                    visit.run();
+                    var segment = boundary.get(i);
+                    tree.insert(envelopes[i], hasArcs ? new IndexedSegment(i, segment) : segment);
+                }
+                index = tree;
+            }
+            return index.query(query);
+        }
+
+        static Segment segment(Object candidate) {
+            return candidate instanceof IndexedSegment indexed ? indexed.segment() : (Segment) candidate;
+        }
+
         Position locate(Point point, Runnable visit) {
             if (boundary.size() < MIN_INDEXED_RING_SIZE || !point.isExact()) {
                 return CurvePointLocation.locate(boundary, point, visit);
@@ -44,11 +88,8 @@ final class CurvePointLocation {
             if (!Double.isFinite(point.x()) || !Double.isFinite(point.y())) {
                 return CurvePointLocation.locate(boundary, point, visit);
             }
-            if (!attempted) {
-                index = prepareIndex(visit);
-                attempted = true;
-            }
-            if (index == null) {
+            prepareBounds(visit);
+            if (!exactEndpoints || bounds == null) {
                 return CurvePointLocation.locate(boundary, point, visit);
             }
             visit.run();
@@ -57,13 +98,13 @@ final class CurvePointLocation {
             if (!hasArcs) {
                 // Exact straight predicates cannot return an undetermined result.
                 @SuppressWarnings("unchecked")
-                List<Segment> candidates = index.query(ray);
-                return CurvePointLocation.locate(candidates, point, visit);
+                List<Segment> hits = (List<Segment>) candidates(ray, visit);
+                return CurvePointLocation.locate(hits, point, visit);
             }
 
             // Curved predicates can return UNDETERMINED before a later segment returns BOUNDARY.
             @SuppressWarnings("unchecked")
-            List<IndexedSegment> ordered = index.query(ray);
+            List<IndexedSegment> ordered = (List<IndexedSegment>) candidates(ray, visit);
             ordered.sort(RING_ORDER);
             var candidates = new ArrayList<Segment>(ordered.size());
             for (var candidate : ordered) {
@@ -72,28 +113,34 @@ final class CurvePointLocation {
             return CurvePointLocation.locate(candidates, point, visit);
         }
 
-        private STRtree prepareIndex(Runnable visit) {
-            for (var segment : boundary) {
-                visit.run();
-                var curve = segment.curve();
-                if (!curve.start().isExact() || !curve.end().isExact()) {
-                    return null;
-                }
-                hasArcs |= curve instanceof CircularArc;
+        private void prepareBounds(Runnable visit) {
+            if (envelopes != null) {
+                return;
             }
-            var tree = new STRtree();
-            int offset = 0;
-            for (var segment : boundary) {
+            var prepared = new Envelope[boundary.size()];
+            var extent = new Envelope();
+            boolean indexable = true;
+            boolean exact = true;
+            boolean arcs = false;
+            for (int i = 0; i < boundary.size(); i++) {
                 visit.run();
-                var bounds = segment.curve().envelope();
-                if (!Double.isFinite(bounds.getMinX()) || !Double.isFinite(bounds.getMaxX())
-                        || !Double.isFinite(bounds.getMinY()) || !Double.isFinite(bounds.getMaxY())) {
-                    return null;
-                }
-                tree.insert(bounds, hasArcs ? new IndexedSegment(offset, segment) : segment);
-                offset++;
+                var curve = boundary.get(i).curve();
+                exact &= curve.start().isExact() && curve.end().isExact();
+                arcs |= curve instanceof CircularArc;
+                var envelope = curve.envelope();
+                prepared[i] = envelope;
+                indexable &= finite(envelope);
+                extent.expandToInclude(envelope);
             }
-            return tree;
+            envelopes = prepared;
+            bounds = indexable ? extent : null;
+            exactEndpoints = exact;
+            hasArcs = arcs;
+        }
+
+        private static boolean finite(Envelope envelope) {
+            return Double.isFinite(envelope.getMinX()) && Double.isFinite(envelope.getMaxX())
+                    && Double.isFinite(envelope.getMinY()) && Double.isFinite(envelope.getMaxY());
         }
     }
 
