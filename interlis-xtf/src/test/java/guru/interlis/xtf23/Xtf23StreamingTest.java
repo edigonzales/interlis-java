@@ -1,6 +1,7 @@
 package guru.interlis.xtf23;
 
 import guru.interlis.transfer.TransferEvent;
+import guru.interlis.transfer.TransferValue;
 import guru.interlis.transfer.TransferPlan;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -11,7 +12,6 @@ import java.io.InputStream;
 import java.io.SequenceInputStream;
 import java.util.Enumeration;
 
-import static guru.interlis.xtf23.Xtf23Exception.Reason.LIMIT_EXCEEDED;
 import static guru.interlis.xtf23.Xtf23TestData.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -65,20 +65,24 @@ final class Xtf23StreamingTest {
     }
 
     @Test
-    void limitsTheSumOfTextInOneObjectEvenWhenEachValueFits() {
-        String description = "<Reference23.Records.Detail><description>" + "x".repeat(Xtf23Input.MAX_TEXT)
+    void readsAnObjectPastTheFormerAggregateTextQuota() {
+        String text = "x".repeat(Xtf23Input.MAX_TEXT);
+        String description = "<Reference23.Records.Detail><description>" + text
                 + "</description></Reference23.Records.Detail>";
         String xml = document(MODELS, """
                 <Reference23.Records BID="basket"><Reference23.Records.Item TID="item">
                   <details>%s</details>
                 </Reference23.Records.Item></Reference23.Records>
-                """.formatted(description.repeat(Xtf23Input.MAX_OBJECT_UNITS / Xtf23Input.MAX_TEXT + 1)));
+                """.formatted(description.repeat(17)));
         try (var reader = new Xtf23Reader(plan, input(xml))) {
-            reader.readNext(TOKEN);
-            reader.readNext(TOKEN);
-            var failure = assertThrows(Xtf23Exception.class, () -> reader.readNext(TOKEN));
-            assertEquals(LIMIT_EXCEEDED, failure.reason());
-            assertTrue(failure.getMessage().contains("object exceeds"), failure::getMessage);
+            var events = readAll(reader);
+            var object = assertInstanceOf(TransferEvent.ObjectEvent.class, events.get(2)).object();
+            var details = assertInstanceOf(TransferValue.Repeated.class,
+                    object.data().values().values().iterator().next());
+            assertEquals(17, details.values().size());
+            var detail = assertInstanceOf(TransferValue.Structured.class, details.values().getLast());
+            assertEquals(new TransferValue.Text(text), detail.values().values().iterator().next());
+            assertInstanceOf(TransferEvent.EndTransfer.class, events.getLast());
         }
     }
 }

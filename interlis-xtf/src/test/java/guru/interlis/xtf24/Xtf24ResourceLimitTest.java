@@ -1,7 +1,9 @@
 package guru.interlis.xtf24;
 
 import guru.interlis.execution.CancellationToken;
+import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferPlan;
+import guru.interlis.transfer.TransferValue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -30,7 +32,7 @@ class Xtf24ResourceLimitTest {
 
     @Test
     void enforcesScalarBoundaryAcrossParserTextChunksInBothDirections() {
-        var limits = new Xtf24Limits(128, 64, 4096, 1_000_000, 16_777_216, 8_388_608, 1_000_000);
+        var limits = new Xtf24Limits(128, 64, 4096, 8_388_608);
         String exact = document("<x>" + "r".repeat(64) + "</x>");
         readLimited(limits, exact);
         writeLimited(limits, exact);
@@ -42,30 +44,17 @@ class Xtf24ResourceLimitTest {
     }
 
     @Test
-    void enforcesDepthEventAndAggregateObjectLimits() {
-        var depth = new Xtf24Limits(5, 1024, 4096, 1_000_000, 16_777_216, 8_388_608, 1_000_000);
+    void enforcesXmlDepthInBothDirections() {
+        var depth = new Xtf24Limits(5, 1024, 4096, 8_388_608);
         readLimited(depth, document("<x>ok</x>"));
         exceeds(() -> readLimited(depth, document("<z><nested/></z>")));
         exceeds(() -> writeLimited(depth, document("<z><nested/></z>")));
 
-        var events = new Xtf24Limits(128, 1024, 4096, 20, 16_777_216, 8_388_608, 1_000_000);
-        readLimited(events, document("<y>a</y>".repeat(3)));
-        exceeds(() -> readLimited(events, document("<y>a</y>".repeat(12))));
-        exceeds(() -> writeLimited(events, document("<y>a</y>".repeat(12))));
-
-        var volume = new Xtf24Limits(128, 1024, 4096, 1_000_000, 1000, 8_388_608, 1_000_000);
-        readLimited(volume, document(("<y>" + "r".repeat(100) + "</y>").repeat(3)));
-        exceeds(() -> readLimited(volume, document(("<y>" + "r".repeat(100) + "</y>").repeat(12))));
-        exceeds(() -> writeLimited(volume, document(("<y>" + "r".repeat(100) + "</y>").repeat(12))));
     }
 
     @Test
-    void enforcesIdentityIdentifierAndParserAdvanceLimits() {
-        var identities = new Xtf24Limits(128, 1024, 4096, 1_000_000, 16_777_216, 8_388_608, 1);
-        exceeds(() -> readLimited(identities, document("")));
-        exceeds(() -> writeLimited(identities, document("")));
-
-        var identifier = new Xtf24Limits(128, 1024, 16, 1_000_000, 16_777_216, 8_388_608, 1_000_000);
+    void enforcesIdentifierAndParserAdvanceLimits() {
+        var identifier = new Xtf24Limits(128, 1024, 16, 8_388_608);
         String atLimit = document("").replace("i:tid=\"one\"", "i:tid=\"" + "i".repeat(16) + "\"");
         readLimited(identifier, atLimit);
         writeLimited(identifier, atLimit);
@@ -73,7 +62,7 @@ class Xtf24ResourceLimitTest {
         exceeds(() -> readLimited(identifier, above));
         exceeds(() -> writeLimited(identifier, above));
 
-        var advance = new Xtf24Limits(128, 4096, 4096, 1_000_000, 16_777_216, 512, 1_000_000);
+        var advance = new Xtf24Limits(128, 4096, 4096, 512);
         String largeComment = document("").replace("<T ", "<!--" + "x".repeat(2000) + "--><T ");
         exceeds(() -> readLimited(advance, largeComment));
         byte[] bytes = largeComment.getBytes(StandardCharsets.UTF_8);
@@ -90,15 +79,28 @@ class Xtf24ResourceLimitTest {
     }
 
     @Test
-    void enforcesHeaderAndNamespaceBudgetsBeforeObjectsExist() {
-        var limits = new Xtf24Limits(128, 4096, 4096, 1_000_000, 1000, 8_388_608, 1_000_000);
-        String header = document("").replace("<i:models>", "<!--" + "c".repeat(1100) + "--><i:models>");
-        exceeds(() -> readLimited(limits, header));
+    void enforcesNamespaceDeclarationsBeforeObjectsExist() {
         var namespaces = new StringBuilder();
         for (int i = 0; i < 65; i++) {
             namespaces.append(" xmlns:p").append(i).append("=\"urn:").append(i).append("\"");
         }
         exceeds(() -> readLimited(Xtf24Limits.defaults(), document("").replace("<i:transfer ", "<i:transfer" + namespaces + " ")));
+    }
+
+    @Test
+    void roundTripsACollectionPastTheFormerEventAndObjectTextQuotas() {
+        int count = 340_000;
+        String value = "r".repeat(50);
+        var events = read(plan, document(("<y>" + value + "</y>").repeat(count)));
+        var object = assertInstanceOf(TransferEvent.ObjectEvent.class, events.get(2)).object();
+        var values = assertInstanceOf(TransferValue.Repeated.class, object.data().values().values().iterator().next());
+        assertEquals(count, values.values().size());
+        assertEquals(new TransferValue.Text(value), values.values().getLast());
+        var output = new ByteArrayOutputStream();
+        try (var writer = new Xtf24Writer(plan, output)) {
+            events.forEach(writer::write);
+        }
+        assertEquals(events, read(plan, output.toString(StandardCharsets.UTF_8)));
     }
 
     static String document(String values) {

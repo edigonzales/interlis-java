@@ -28,7 +28,7 @@ import static guru.interlis.xtf24.Xtf24Exception.Reason.*;
 import static javax.xml.stream.XMLStreamConstants.*;
 
 final class Xtf24ValueReader {
-    private record Slot(int order, Xtf24Layout.Field field) {}
+    private record Slot(int order, Xtf24Layout.Field field, TypeDescriptor type, TypeDescriptor element) {}
 
     private final Xtf24Input input;
     private final Xtf24Layout layout;
@@ -36,6 +36,7 @@ final class Xtf24ValueReader {
     private final Xtf24References references;
     private final Xtf24GeometryCodec geometry;
     private final Xtf24ReadProfile profile;
+    private final Map<SymbolRef, Map<QName, Slot>> fieldIndexes = new HashMap<>();
     private Consistency consistency = Consistency.COMPLETE;
 
     Xtf24ValueReader(guru.interlis.transfer.TransferPlan plan, Xtf24Input input, Xtf24Layout layout,
@@ -50,6 +51,7 @@ final class Xtf24ValueReader {
 
     void basketConsistency(Consistency consistency) {
         this.consistency = consistency;
+        fieldIndexes.clear();
     }
 
     Structured read(ObjectDescriptor object, Map<SymbolRef, TypeRef> concreteTypes,
@@ -60,12 +62,11 @@ final class Xtf24ValueReader {
     private Structured read(ObjectDescriptor object, Map<SymbolRef, TypeRef> concreteTypes,
                             Set<SymbolRef> structureTypes, Set<SymbolRef> activeTypes, boolean payloadOnly)
             throws XMLStreamException {
-        var slots = new HashMap<QName, Slot>();
-        var fields = layout.fields(object, activeTypes, payloadOnly);
-        for (int order = 0; order < fields.size(); order++) {
-            var field = fields.get(order);
-            if (slots.putIfAbsent(field.name(), new Slot(order, field)) != null) {
-                throw input.error(UNSUPPORTED, "Ambiguous XTF field layout");
+        var slots = payloadOnly ? null : fieldIndexes.get(object.symbol());
+        if (slots == null) {
+            slots = indexFields(object, concreteTypes, activeTypes, payloadOnly);
+            if (!payloadOnly) {
+                fieldIndexes.put(object.symbol(), slots);
             }
         }
 
@@ -98,9 +99,9 @@ final class Xtf24ValueReader {
                 continue;
             }
             var attribute = (AttributeSlot) field.slot();
-            var type = layout.type(attribute.declaredType(), concreteTypes);
+            var type = slot.type();
             if (type instanceof CollectionType collection) {
-                var element = layout.type(new TypeRef(attribute.symbol().snapshot(), collection.elementType()), concreteTypes);
+                var element = slot.element();
                 var items = new ArrayList<TransferValue>();
                 do {
                     if (profile == Xtf24ReadProfile.DMAV_1_1 && element instanceof StructureValueType structureType) {
@@ -122,7 +123,28 @@ final class Xtf24ValueReader {
         return new Structured(object.symbol(), values);
     }
 
-    private TransferValue.Reference readReference(boolean external, boolean ordered, boolean stable)
+    private Map<QName, Slot> indexFields(ObjectDescriptor object, Map<SymbolRef, TypeRef> concreteTypes,
+                                        Set<SymbolRef> activeTypes, boolean payloadOnly) {
+        var slots = new HashMap<QName, Slot>();
+        var fields = layout.fields(object, activeTypes, payloadOnly);
+        for (int order = 0; order < fields.size(); order++) {
+            var field = fields.get(order);
+            TypeDescriptor type = null;
+            TypeDescriptor element = null;
+            if (field.slot() instanceof AttributeSlot attribute) {
+                type = layout.type(attribute.declaredType(), concreteTypes);
+                if (type instanceof CollectionType collection) {
+                    element = layout.type(new TypeRef(attribute.symbol().snapshot(), collection.elementType()), concreteTypes);
+                }
+            }
+            if (slots.putIfAbsent(field.name(), new Slot(order, field, type, element)) != null) {
+                throw input.error(UNSUPPORTED, "Ambiguous XTF field layout");
+            }
+        }
+        return slots;
+    }
+
+    private TransferValue readReference(boolean external, boolean ordered, boolean stable)
             throws XMLStreamException {
         var raw = references.read(input);
         if (input.nextTag() != END_ELEMENT) {
@@ -194,7 +216,7 @@ final class Xtf24ValueReader {
                 yield value;
             }
             case TEXT, FORMATTED, OID, BOOLEAN, ENUMERATION, ALIGNMENT, NUMERIC, CLASS_VALUE, ATTRIBUTE_PATH ->
-                    Xtf24Scalars.read(type, input.text(), limits);
+                    Xtf24Scalars.read(type, input.text(), limits, input);
             default -> throw input.error(UNSUPPORTED, "XTF 2.4 value type " + type.kind());
         };
     }

@@ -81,7 +81,10 @@ final class LocalUnique {
         if (a == MISSING_RUNTIME_CONTEXT || b == MISSING_RUNTIME_CONTEXT) {
             return MISSING_RUNTIME_CONTEXT;
         }
-        return a == UNSUPPORTED_VALUE || b == UNSUPPORTED_VALUE ? UNSUPPORTED_VALUE : CHECKED;
+        if (a == UNSUPPORTED_VALUE || b == UNSUPPORTED_VALUE) {
+            return UNSUPPORTED_VALUE;
+        }
+        return a == INCOMPLETE_CONTEXT || b == INCOMPLETE_CONTEXT ? INCOMPLETE_CONTEXT : CHECKED;
     }
 
     private record KeyField(ExpressionProgram program, TypeDescriptor type) { }
@@ -111,6 +114,10 @@ final class LocalUnique {
         private void walk(TransferValue value, ValuePath path, int next, TypeDescriptor expected) {
             visit.run();
             if (value == TransferValue.Undefined.INSTANCE) {
+                return;
+            }
+            if (value instanceof TransferValue.Malformed) {
+                gap(INCOMPLETE_CONTEXT);
                 return;
             }
             if (expected instanceof CollectionType collection) {
@@ -160,6 +167,10 @@ final class LocalUnique {
             if (value == TransferValue.Undefined.INSTANCE) {
                 return;
             }
+            if (value instanceof TransferValue.Malformed) {
+                gap(INCOMPLETE_CONTEXT);
+                return;
+            }
             if (!(value instanceof TransferValue.Structured structured)) {
                 gap(UNSUPPORTED_VALUE);
                 return;
@@ -173,10 +184,13 @@ final class LocalUnique {
             var candidateStatus = CHECKED;
             var context = context(structured);
             for (var field : fields) {
-                switch (semantics.key(field.program().evaluate(context), field.type())) {
+                var result = field.program().evaluate(context);
+                switch (semantics.key(result, field.type())) {
                     case ValueSemantics.Gap.UNDEFINED -> { return; }
                     case ValueSemantics.Gap.MISSING_CONTEXT -> candidateStatus = MISSING_RUNTIME_CONTEXT;
-                    case ValueSemantics.Gap.INVALID_VALUE, ValueSemantics.Gap.UNSUPPORTED ->
+                    case ValueSemantics.Gap.INVALID_VALUE -> candidateStatus = combine(candidateStatus,
+                            result instanceof EvaluationResult.BlockedByViolation ? INCOMPLETE_CONTEXT : UNSUPPORTED_VALUE);
+                    case ValueSemantics.Gap.UNSUPPORTED ->
                             candidateStatus = combine(candidateStatus, UNSUPPORTED_VALUE);
                     case ValueSemantics.Known known -> parts.add(known.key());
                 }

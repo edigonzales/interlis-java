@@ -238,6 +238,126 @@ class GeometryExpressionIntegrationTest {
     }
 
     @Test
+    void checksIndependentExactSegmentsOfALineWithoutBridgingAnUnreadableEndpoint() {
+        var declarations = """
+                CLASS Item =
+                  edge : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX Point;
+                END Item;
+                """;
+        var data = "<Item i:tid='line'><edge><g:polyline>" + point(0, 0) + point(0, 0)
+                + "<g:arc><g:c1>4</g:c1><g:c2>0</g:c2><g:a1>2</g:a1><g:a2>2</g:a2><g:r>-2</g:r></g:arc>"
+                + "<g:coord><g:c1>abc</g:c1><g:c2>0</g:c2></g:coord>" + point(4, 0)
+                + "</g:polyline></edge></Item>";
+        var report = validate24(declarations, data, true);
+        assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE, ValidationCode.GEOMETRY_DEGENERATE_SEGMENT,
+                ValidationCode.GEOMETRY_INVALID_ARC), codes(report));
+        var topology = report.examples().stream().skip(1).map(finding -> finding.data().path()).toList();
+        var segment = DataLocation.GeometryComponent.Kind.SEGMENT;
+        assertEquals(List.of(new DataLocation.GeometryComponent(segment, 1), new DataLocation.GeometryComponent(segment, 2)),
+                topology.stream().map(List::getLast).toList());
+        assertEquals(List.of(3, 3), topology.stream().map(List::size).toList());
+    }
+
+    @Test
+    void checksTheCrossingOfAnIntactBoundaryWhenAnotherBoundaryIsUnreadable() {
+        var declarations = """
+                CLASS Item =
+                  shape : SURFACE WITH (STRAIGHTS) VERTEX Point;
+                  active : BOOLEAN;
+                END Item;
+                """;
+        var exterior = "<g:polyline>" + point(0, 0) + point(4, 4) + point(0, 4) + point(4, 0) + point(0, 0)
+                + "</g:polyline>";
+        var damaged = ring(1, 1, 2, 2).replaceFirst("<g:c1>2</g:c1>", "<g:c1>abc</g:c1>");
+        var report = validate24(declarations, item("<g:surface><g:exterior>" + exterior
+                + "</g:exterior><g:interior>" + damaged + "</g:interior></g:surface>", true), true);
+        assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE, ValidationCode.GEOMETRY_SELF_INTERSECTION),
+                codes(report));
+        var evidence = report.examples().getLast().geometryEvidence().orElseThrow();
+        var ring = new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.RING, 1);
+        var line = new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.LINE, 1);
+        var segment = DataLocation.GeometryComponent.Kind.SEGMENT;
+        var paths = List.of(evidence.location().path(), evidence.relatedData().orElseThrow().path());
+        assertTrue(paths.stream().allMatch(path -> path.subList(1, 3).equals(List.of(ring, line))));
+        assertEquals(Set.of(new DataLocation.GeometryComponent(segment, 1),
+                new DataLocation.GeometryComponent(segment, 3)), Set.of(paths.getFirst().getLast(), paths.getLast().getLast()));
+    }
+
+    @Test
+    void stillFindsProvenAreaOverlapWithAnUnreadableFaceInEitherFormat() {
+        var declaration = """
+                CLASS Item =
+                  shape : AREA WITH (STRAIGHTS) VERTEX Point WITHOUT OVERLAPS > 0.001;
+                  active : BOOLEAN;
+                END Item;
+                """;
+        var legacy = "<Checks.Data.Item TID='outer'>" + surface23(0, 0, 5, 5) + "</Checks.Data.Item>"
+                + "<Checks.Data.Item TID='inner'>" + surface23(1, 1, 3, 3) + "</Checks.Data.Item>"
+                + object23("damaged", 6, 9).replaceFirst("<C1>9</C1>", "<C1>abc</C1>");
+        var current = item(SQUARE, true).replace("parcel", "outer")
+                + item("<g:surface><g:exterior>" + ring(1, 1, 3, 3) + "</g:exterior></g:surface>", true)
+                        .replace("parcel", "inner")
+                + item("<g:surface><g:exterior>" + ring(6, 6, 9, 9).replaceFirst("<g:c1>9</g:c1>", "<g:c1>abc</g:c1>")
+                        + "</g:exterior></g:surface>", true).replace("parcel", "damaged");
+
+        for (var report : List.of(validate23(declaration, legacy), validate24(declaration, current, true))) {
+            assertEquals(3, report.inspectedObjects());
+            assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE, ValidationCode.GEOMETRY_AREA_OVERLAP), codes(report));
+            var evidence = report.examples().getLast().geometryEvidence().orElseThrow();
+            assertEquals(Set.of("outer", "inner"), Set.of(evidence.location().tid().orElseThrow().value(),
+                    evidence.relatedData().orElseThrow().tid().orElseThrow().value()));
+            var area = report.coverage().datasetRules().getFirst();
+            assertEquals(DatasetRuleCoverage.Outcome.VIOLATED, area.outcome());
+            assertEquals(3, area.candidates());
+            assertEquals(2, area.evaluations());
+            assertEquals(1, area.undecidedCandidates());
+        }
+    }
+
+    @Test
+    void leavesWithoutGapsUnresolvedWhenAnUnreadableFaceCouldFillTheHole() {
+        var declaration = """
+                CLASS Item =
+                  shape : SURFACE WITH (STRAIGHTS) VERTEX Point;
+                  active : BOOLEAN;
+                  SET CONSTRAINT INTERLIS.areAreasWithoutGaps(ALL, UNDEFINED, >>shape);
+                END Item;
+                """;
+        var hole = item(DONUT, true);
+        var missing = ring(1, 1, 2, 2).replaceFirst("<g:c1>2</g:c1>", "<g:c1>abc</g:c1>");
+        var report = validate24(declaration, hole + item(
+                "<g:surface><g:exterior>" + missing + "</g:exterior></g:surface>", true).replace("parcel", "fill"), true);
+        assertEquals(2, report.inspectedObjects());
+        assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE), codes(report));
+        var withoutGaps = report.coverage().datasetRules().getFirst();
+        assertEquals(DatasetRuleCoverage.Outcome.UNDETERMINED, withoutGaps.outcome());
+        assertEquals(0, withoutGaps.violations());
+    }
+
+    @Test
+    void comparesIntactSurfacesInTheOriginalPositionsOfADamagedMultiarea() {
+        var declaration = """
+                CLASS Item =
+                  shape : MULTIAREA WITH (STRAIGHTS) VERTEX Point WITHOUT OVERLAPS > 0.001;
+                  active : BOOLEAN;
+                END Item;
+                """;
+        var view = validate24(declaration, item("<g:multisurface>"
+                + SQUARE.replaceFirst("<g:c1>4</g:c1>", "<g:c1>abc</g:c1>")
+                + "<g:surface><g:exterior>" + ring(0, 0, 5, 5) + "</g:exterior></g:surface>"
+                + "<g:surface><g:exterior>" + ring(1, 1, 3, 3) + "</g:exterior></g:surface>"
+                + "</g:multisurface>", true), true);
+        assertEquals(1, view.inspectedObjects());
+        assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE, ValidationCode.GEOMETRY_AREA_OVERLAP), codes(view));
+        var evidence = view.examples().getLast().geometryEvidence().orElseThrow();
+        var paths = List.of(evidence.location().path(), evidence.relatedData().orElseThrow().path());
+        assertEquals(Set.of(new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.SURFACE, 2),
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.SURFACE, 3)),
+                Set.of(paths.getFirst().get(1), paths.getLast().get(1)));
+        assertEquals(1, view.coverage().datasetRules().getFirst().undecidedCandidates());
+    }
+
+    @Test
     void evaluatesAttributeAreaFunctionInXtf23() {
         var declarations = """
                 CLASS Item =
@@ -701,9 +821,9 @@ class GeometryExpressionIntegrationTest {
             if (profile == ValidationProfile.LOCAL_ONLY) {
                 return LocalValidator.validate(plan, reader, options, TOKEN);
             }
-            try (var storage = new InMemoryValidationStorage(1000, 1_000_000);
+            try (var storage = new InMemoryValidationStorage();
                  var validation = DatasetValidator.session(plan,
-                         new DatasetOptions(options, DatasetLimits.defaults(), DatasetScope.SUPPLIED_DATASET), storage)) {
+                         new DatasetOptions(options, DatasetScope.SUPPLIED_DATASET), storage)) {
                 validation.readInput(new InputDescriptor(new InputId("data"), InputRole.PRIMARY), reader, TOKEN);
                 return validation.finish(TOKEN);
             }
@@ -756,8 +876,12 @@ class GeometryExpressionIntegrationTest {
     }
 
     private static String surface23(int x0, int x1) {
+        return surface23(x0, 0, x1, 2);
+    }
+
+    private static String surface23(int x0, int y0, int x1, int y1) {
         return "<shape><SURFACE><BOUNDARY><POLYLINE>"
-                + point23(x0, 0) + point23(x1, 0) + point23(x1, 2) + point23(x0, 2) + point23(x0, 0)
+                + point23(x0, y0) + point23(x1, y0) + point23(x1, y1) + point23(x0, y1) + point23(x0, y0)
                 + "</POLYLINE></BOUNDARY></SURFACE></shape>";
     }
 

@@ -12,7 +12,7 @@ import java.util.Set;
 record ValidatorOptions(List<Path> primary, List<Path> reference, List<String> repositories,
                         List<String> models, Set<String> flags, Storage storage, Optional<Path> tempDir,
                         int maxDiagnostics) {
-    enum Storage { MEMORY, MVSTORE }
+    enum Storage { MEMORY, MVSTORE, FILE_POOL }
 
     private static final Set<String> FLAGS = Set.of("--help", "--version", "--offline", "--verbose", "--partial", "--json");
     private static final Set<String> VALUES = Set.of("--repository", "--model", "--refdata", "--storage",
@@ -52,7 +52,8 @@ record ValidatorOptions(List<Path> primary, List<Path> reference, List<String> r
                     case "--storage" -> storage = switch (value) {
                         case "memory" -> Storage.MEMORY;
                         case "mvstore" -> Storage.MVSTORE;
-                        default -> throw new IllegalArgumentException("Expected memory or mvstore for --storage");
+                        case "file-pool" -> Storage.FILE_POOL;
+                        default -> throw new IllegalArgumentException("Expected memory, mvstore or file-pool for --storage");
                     };
                     case "--max-diagnostics" -> maxDiagnostics = diagnosticLimit(value);
                     default -> throw new IllegalStateException("Unexpected option " + arg);
@@ -73,8 +74,8 @@ record ValidatorOptions(List<Path> primary, List<Path> reference, List<String> r
         } else if (primary.isEmpty()) {
             throw new IllegalArgumentException("Expected at least one primary XTF file");
         }
-        if (tempDir.isPresent() && storage != Storage.MVSTORE) {
-            throw new IllegalArgumentException("--temp-dir requires --storage mvstore");
+        if (tempDir.isPresent() && storage == Storage.MEMORY) {
+            throw new IllegalArgumentException("--temp-dir requires --storage mvstore or --storage file-pool");
         }
         return new ValidatorOptions(List.copyOf(primary), List.copyOf(reference), List.copyOf(repositories),
                 List.copyOf(models), Set.copyOf(flags), storage, tempDir, maxDiagnostics);
@@ -97,7 +98,7 @@ record ValidatorOptions(List<Path> primary, List<Path> reference, List<String> r
     static String usage() {
         return """
                 Usage: interlis-validator [--repository LOCATION] [--model NAME] [--refdata FILE]
-                       [--offline] [--partial] [--storage memory|mvstore] [--temp-dir DIRECTORY]
+                       [--offline] [--partial] [--storage memory|mvstore|file-pool] [--temp-dir DIRECTORY]
                        [--max-diagnostics N] [--json] [--verbose] [--] FILE [FILE ...]
                        interlis-validator --help
                        interlis-validator --version [--json]

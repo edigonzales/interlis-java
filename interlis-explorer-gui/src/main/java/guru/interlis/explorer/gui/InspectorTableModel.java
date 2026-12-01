@@ -269,6 +269,7 @@ final class InspectorTableModel extends AbstractTableModel {
         return switch (value) {
             case null -> "Absent";
             case TransferValue.Undefined ignored -> "Undefined";
+            case TransferValue.Malformed ignored -> "Invalid value";
             case TransferValue.Text text -> text.value();
             case TransferValue.BooleanValue flag -> flag.value() ? "TRUE" : "FALSE";
             case TransferValue.Enumeration enumeration -> String.join(".", enumeration.path());

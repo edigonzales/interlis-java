@@ -55,15 +55,24 @@ Der Standardumfang ist `supplied-dataset`. `--partial` prüft einen partiellen
 Bestand. Beispielsweise kann ein fehlendes externes Referenzziel darin
 offenbleiben. Nachweisbare Verletzungen werden in beiden Modi gemeldet.
 
-`--storage memory` hält bis zu 1 Million Speichereinträge und 256 MiB
-logische Daten im Arbeitsspeicher. `--storage mvstore` verwendet ein privates
-Laufverzeichnis mit bis zu 50 Millionen Einträgen und je 4 GiB für logische
-Daten und Dateigrösse. Beide Speicher unterliegen den Datensatzlimits
-von 1’024 Eingaben, 1 Million Baskets und 10 Millionen Objekten.
-`--temp-dir DIRECTORY` wählt bei MVStore ein bestehendes Wurzelverzeichnis.
-Standardmässig dient `java.io.tmpdir` als Wurzel. Das Laufverzeichnis wird beim
-Schliessen des Speichers entfernt. Erreichte Ressourcenlimits führen zu
-Exitcode 3.
+`--storage memory` ist der Standard und hält die Daten im Arbeitsspeicher.
+`--storage mvstore` und `--storage file-pool` verwenden ein privates
+Laufverzeichnis. Ein Objekt belegt einen logischen Speichereintrag mit
+separat lesbarem Objektkopf und optionaler Nutzlast. Die Speicherstatistik
+erfasst alle gespeicherten Schlüssel und Werte. Bei MVStore zählt dazu
+auch der Schlüssel der separat adressierten Nutzlast.
+Der File-Pool hält Schlüssel und Dateipositionen im JVM-Heap. Er hängt Werte
+auch beim Überschreiben an die Datei an. Frühere Werte zählen deshalb bis
+zum Schliessen zur Dateigrösse.
+`--temp-dir DIRECTORY` wählt für die dateibasierten Speicher ein bestehendes
+Wurzelverzeichnis. Standardmässig dient `java.io.tmpdir` als Wurzel.
+Das Laufverzeichnis wird beim Schliessen des Speichers entfernt. Speicher- und
+Ressourcenfehler führen zu Exitcode 3.
+
+Ältere Aufrufe mit `--budget` erhalten einen Optionsfehler.
+Die Reader prüfen weiterhin XML-Tiefe, einzelne Werte und Parserfortschritt.
+Die Validierung meldet noch bestehende Grenzen der Zahlen- und
+Ausdrucksverarbeitung als technische Fehler.
 
 ## Ausgabe und Exitcodes
 
@@ -88,11 +97,18 @@ und `inputs`. Die Liste `inputs` nennt erkannte Dateien mit `path`, `role`
 und `format` (`xtf23` oder `xtf24`). Bei einem Datenlauf erscheint
 `scope` als `supplied-dataset` oder `partial-dataset`.
 `completed` bestätigt das Erreichen des Dateiendes aller Eingaben, den
-Datensatzabschluss und das Schliessen der Ressourcen. Nach abgeschlossenem
+Datensatzabschluss und das Schliessen der Ressourcen. Die Prüfung läuft bei
+abgrenzbaren Darstellungsfehlern in bekannten Feldern bis zum Ende weiter.
+Bei erreichtem Abschluss liefert sie Exitcode 1, `completed: true` und
+die festgestellten Wertbefunde. Offene Regelanwendungen erscheinen
+in `unchecked`. Nach abgeschlossenem
 Datenlauf folgen `objects` (geprüfte Primärobjekte), `violations`, `diagnosticsTruncated`,
 `diagnostics` und `unchecked`. Ein Diagnosebeispiel enthält den Code und die
 Meldung sowie bei Datenbefunden `arguments`, `location`, `ruleLocation` und
-`relatedLocations`. Ein räumlich belegter Geometriebefund ergänzt
+`relatedLocations`. Ein `MALFORMED_TRANSFER_VALUE`-Befund nennt in
+`location` die Eingabe als `input`, verfügbare XML-Positionen als `line`
+und `column` und gegebenenfalls die betroffene Referenzkomponente als
+`component`. Ein räumlich belegter Geometriebefund ergänzt
 `geometryEvidence` mit `code`, `detail`, `location`, `relatedLocations` und
 `witness`. Bei einem Lückenbefund enthält `relatedLocations` die weiteren
 beteiligten Flächen mit ihren Randpfaden, einschliesslich eingeschlossener
