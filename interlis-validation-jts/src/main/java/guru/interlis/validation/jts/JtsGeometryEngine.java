@@ -7,7 +7,7 @@ import guru.interlis.validation.jts.internal.CurveChecks;
 public final class JtsGeometryEngine implements GeometryEngine {
     private static final JtsGeometryEngine STANDARD = new JtsGeometryEngine();
 
-    private JtsGeometryEngine() { }
+    private JtsGeometryEngine() {}
 
     /** Returns the shared stateless engine. Each invocation owns its temporary geometry. */
     public static JtsGeometryEngine standard() {

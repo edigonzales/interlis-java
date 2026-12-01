@@ -105,23 +105,15 @@ class Xtf24BlackboxTest {
     }
 
     @Test
-    void rejectsFragmentBreakout() {
+    void rejectsFragmentBreakoutAndMalformedBase64() {
         var events = read(plan, transfer("<xml/>"));
         for (String xml : List.of("</fragment><outside/>", "<broken>", "<!DOCTYPE x><x/>")) {
             var changed = withValue(events, "xml", new XmlFragment(xml));
             assertThrows(Xtf24Exception.class, () -> write(plan, changed));
         }
-    }
-
-    @Test
-    void retainsMalformedBase64AndRejectsWritingIt() {
         for (String base64 : List.of("AA$=", "A", "AB==", "AAAA=", "AA==junk")) {
-            var events = read(plan, transfer("<bin>" + base64 + "</bin>"));
-            var invalid = assertInstanceOf(TransferValue.Invalid.class, field(events, "bin"));
-            assertEquals(base64, invalid.lexeme());
-            assertInstanceOf(TransferEvent.EndTransfer.class, events.getLast());
             assertEquals(Xtf24Exception.Reason.INVALID_WIRE,
-                    assertThrows(Xtf24Exception.class, () -> write(plan, events)).reason());
+                    assertThrows(Xtf24Exception.class, () -> read(plan, transfer("<bin>" + base64 + "</bin>"))).reason());
         }
     }
 

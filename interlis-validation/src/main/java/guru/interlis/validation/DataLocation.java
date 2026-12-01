@@ -15,46 +15,23 @@ import java.util.Optional;
  * a basket. Basket findings can omit the object type. No wire position is inferred.
  */
 public record DataLocation(Optional<SourceId> source, Optional<BasketId> basket, Optional<TransferId> tid,
-                           Optional<ObjectOid> oid, Optional<SymbolRef> objectType, List<Step> path,
-                           Optional<WireLocation> wire) {
+                           Optional<ObjectOid> oid, Optional<SymbolRef> objectType, List<Step> path) {
     public DataLocation {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(basket, "basket");
         Objects.requireNonNull(tid, "tid");
         Objects.requireNonNull(oid, "oid");
         Objects.requireNonNull(objectType, "objectType");
-        Objects.requireNonNull(wire, "wire");
         path = List.copyOf(path);
         if (basket.isEmpty() && (tid.isPresent() || oid.isPresent())) {
             throw new IllegalArgumentException("Object identity needs a basket");
         }
     }
 
-    /** Creates a data location without additional wire provenance. */
-    public DataLocation(Optional<SourceId> source, Optional<BasketId> basket, Optional<TransferId> tid,
-                        Optional<ObjectOid> oid, Optional<SymbolRef> objectType, List<Step> path) {
-        this(source, basket, tid, oid, objectType, path, Optional.empty());
-    }
-
     /** Creates a location within a delivered basket. */
     public DataLocation(Optional<SourceId> source, BasketId basket, Optional<TransferId> tid,
                         Optional<ObjectOid> oid, Optional<SymbolRef> objectType, List<Step> path) {
         this(source, Optional.of(basket), tid, oid, objectType, path);
-    }
-
-    /**
-     * Value-level provenance from a transfer adapter. Line and column are one-based,
-     * or {@code -1} when unavailable. The input id is present for dataset inputs and
-     * the component identifies an adapter field within a reference, if applicable.
-     */
-    public record WireLocation(Optional<InputId> input, int line, int column, Optional<String> component) {
-        public WireLocation {
-            Objects.requireNonNull(input, "input");
-            Objects.requireNonNull(component, "component");
-            if (line < -1 || line == 0 || column < -1 || column == 0) {
-                throw new IllegalArgumentException("Invalid wire position");
-            }
-        }
     }
 
     /** One segment in the data path. */
@@ -77,7 +54,7 @@ public record DataLocation(Optional<SourceId> source, Optional<BasketId> basket,
         }
 
         /** Component in the immutable geometry tree. */
-        public enum Kind { COORDINATE, SURFACE, RING, LINE, PART, START, SEGMENT, SUPPORT, END, AXIS, RADIUS }
+        public enum Kind { COORDINATE, SURFACE, RING, LINE, PART, START, SEGMENT, SUPPORT, END, AXIS }
     }
 
     /** One-based collection position. */

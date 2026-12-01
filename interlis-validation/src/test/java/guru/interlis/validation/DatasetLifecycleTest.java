@@ -4,26 +4,19 @@ import guru.interlis.execution.CancellationToken;
 import guru.interlis.execution.OperationCancelledException;
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.QualifiedName;
-import guru.interlis.source.SourceId;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferIdentity;
-import guru.interlis.transfer.TransferIdentity.BasketId;
-import guru.interlis.transfer.TransferIdentity.IdOrigin;
-import guru.interlis.transfer.TransferIdentity.TransferId;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferValue;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static guru.interlis.validation.DatasetRuleTestSupport.objectStore;
 import static guru.interlis.validation.ValidationPlannerTest.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,7 +34,7 @@ class DatasetLifecycleTest {
     @Test
     void acceptsEachStoreOnlyOnceEvenForAnEmptyDelivery() {
         var fixture = new Fixture();
-        try (var store = new InMemoryValidationStorage()) {
+        try (var store = new InMemoryValidationStorage(100, 100_000)) {
             try (var run = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(), store);
                  var reader = fixture.reader(false, false, null)) {
                 assertThrows(IllegalArgumentException.class,
@@ -58,7 +51,7 @@ class DatasetLifecycleTest {
     void preservesSeparateInputsAndValidatesOnlyPrimarySubjects() {
         var f = new Fixture();
         for (boolean referenceFirst : List.of(true, false)) {
-            try (var store = new InMemoryValidationStorage();
+            try (var store = new InMemoryValidationStorage(100, 100_000);
                  var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
                  var a = f.reader(true, false, null);
                  var b = f.reader(true, true, null)) {
@@ -76,14 +69,10 @@ class DatasetLifecycleTest {
                         report.coverage().datasetRules().getFirst().outcome());
                 assertFalse(a.closed);
                 assertFalse(b.closed);
-                var objects = objectStore(f.plan, store);
-                try (var cursor = objects.scan()) {
-                    var firstEntry = cursor.next().orElseThrow();
-                    var secondEntry = cursor.next().orElseThrow();
-                    var first = objects.decodeRetained(firstEntry, objects.decodeHeader(firstEntry));
-                    var second = objects.decodeRetained(secondEntry, objects.decodeHeader(secondEntry));
-                    assertTrue(first.projected());
-                    assertTrue(second.projected());
+                try (var cursor = store.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty())) {
+                    var codec = new StoredValueCodec(f.plan.snapshotId(), 100_000);
+                    var first = codec.decodeObject(cursor.next().orElseThrow().value());
+                    var second = codec.decodeObject(cursor.next().orElseThrow().value());
                     assertNotEquals(first.input(), second.input());
                     assertEquals(first.event().object().identity().tid(), second.event().object().identity().tid());
                     assertTrue(cursor.next().isEmpty());
@@ -94,120 +83,16 @@ class DatasetLifecycleTest {
     }
 
     @Test
-    void preservesNeutralObjectSourcesAndRepeatedIdentifiersAcrossInputs() {
-        var fixture = new Fixture();
-        var transferSource = new SourceId("file:///delivered.xtf");
-        var lastSource = new SourceId("urn:archive:survey");
-        var firstBasket = new BasketId("shared", IdOrigin.SOURCE);
-        var secondBasket = new BasketId("shared", IdOrigin.SYNTHETIC);
-        var repeatedTid = new TransferId("same", IdOrigin.SYNTHETIC);
-        var absent = new TransferIdentity(firstBasket, Optional.empty(), Optional.of(repeatedTid), Optional.empty(),
-                Optional.empty());
-        var inherited = new TransferIdentity(firstBasket, Optional.of(firstBasket),
-                Optional.of(new TransferId("same-source", IdOrigin.SOURCE)), Optional.empty(),
-                Optional.of(new SourceId(transferSource.value())));
-        var overridden = new TransferIdentity(firstBasket, Optional.of(new BasketId("shared", IdOrigin.SYNTHETIC)),
-                Optional.of(new TransferId("other-source", IdOrigin.SOURCE)), Optional.empty(), Optional.of(lastSource));
-        var second = new TransferIdentity(secondBasket, Optional.of(new BasketId("original", IdOrigin.SOURCE)),
-                Optional.of(repeatedTid), Optional.empty(), Optional.empty());
-        try (var storage = new InMemoryValidationStorage();
-             var session = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(), storage);
-             var firstInput = fixture.reader(Optional.of(transferSource), firstBasket, "a", absent, inherited, overridden);
-             var secondInput = fixture.reader(Optional.empty(), secondBasket, "b", second)) {
-            session.readInput(input(lastSource.value(), InputRole.PRIMARY), firstInput, RUN);
-            session.readInput(input("file:///host-only.xtf", InputRole.PRIMARY), secondInput, RUN);
-            var report = session.finish(RUN);
-            assertEquals(4, report.inspectedObjects());
-            assertEquals(0, report.detectedViolations());
-
-            var identities = new ArrayList<TransferIdentity>();
-            var ordinals = new ArrayList<BasketHandle>();
-            var objects = objectStore(fixture.plan, storage);
-            try (var cursor = objects.scan()) {
-                for (var entry = cursor.next(); entry.isPresent(); entry = cursor.next()) {
-                    var row = entry.orElseThrow();
-                    var stored = objects.decodeRetained(row, objects.decodeHeader(row));
-                    identities.add(stored.event().object().identity());
-                    ordinals.add(new BasketHandle(stored.input(), stored.basket()));
-                }
-            }
-            assertEquals(List.of(absent, inherited, overridden, second), identities);
-            assertEquals(4, ordinals.size());
-            assertEquals(1, ordinals.subList(0, 3).stream().distinct().count());
-            assertNotEquals(ordinals.getFirst().input(), ordinals.getLast().input());
-            assertNotEquals(ordinals.getFirst().ordinal(), ordinals.getLast().ordinal());
-        }
-    }
-
-    @Test
-    void failsTheSessionIfTheIdentityIndexWriteFailsAfterTheObjectWrite() {
-        var fixture = new Fixture();
-        var failure = new UncheckedIOException(new IOException("Identity index write failed"));
-        try (var store = new InMemoryValidationStorage();
-             var session = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(),
-                     failIdentityWrites(store, failure));
-             var reader = fixture.reader(true, false, null)) {
-            assertSame(failure, assertThrows(UncheckedIOException.class,
-                    () -> session.readInput(input("primary", InputRole.PRIMARY), reader, RUN)));
-            assertEquals(4, store.usage().entries());
-            try (var headers = store.objects().scanHeaders(new byte[0], Optional.empty());
-                 var identities = store.table(StorageArea.IDENTITIES).scan(new byte[0], Optional.empty())) {
-                var header = headers.next().orElseThrow();
-                assertTrue(store.objects().getPayload(header.key()).isPresent());
-                assertTrue(headers.next().isEmpty());
-                assertTrue(identities.next().isEmpty());
-            }
-            assertEquals(0, session.findings().detectedViolations());
-            assertThrows(ValidationStreamException.class, () -> session.finish(RUN));
-        }
-    }
-
-    private static ValidationStorage failIdentityWrites(ValidationStorage storage, UncheckedIOException failure) {
-        var identities = storage.table(StorageArea.IDENTITIES);
-        var failing = new ValidationTable() {
-            @Override public Optional<byte[]> get(byte[] key) {
-                return identities.get(key);
-            }
-            @Override public Optional<byte[]> putIfAbsent(byte[] key, byte[] value) {
-                throw failure;
-            }
-            @Override public void put(byte[] key, byte[] value) {
-                throw failure;
-            }
-            @Override public EntryCursor scan(byte[] lower, Optional<byte[]> upper) {
-                return identities.scan(lower, upper);
-            }
-        };
-        return new ValidationStorage() {
-            @Override public ValidationTable table(StorageArea area) {
-                return area == StorageArea.IDENTITIES ? failing : storage.table(area);
-            }
-            @Override public ValidationObjectTable objects() {
-                return storage.objects();
-            }
-            @Override public void checkpoint() {
-                storage.checkpoint();
-            }
-            @Override public StorageUsage usage() {
-                return storage.usage();
-            }
-            @Override public void close() {
-                storage.close();
-            }
-        };
-    }
-
-    @Test
     void acceptsEmptyPrimaryButRejectsFailureBeforeSecondInputEof() {
         var f = new Fixture();
-        try (var store = new InMemoryValidationStorage();
+        try (var store = new InMemoryValidationStorage(100, 100_000);
              var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
              var empty = f.reader(false, false, null)) {
             run.readInput(input("empty", InputRole.PRIMARY), empty, RUN);
             assertEquals(0, run.finish(RUN).inspectedObjects());
         }
         var failure = new IllegalStateException("source failed after EndTransfer");
-        try (var store = new InMemoryValidationStorage();
+        try (var store = new InMemoryValidationStorage(100, 100_000);
              var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
              var first = f.reader(true, false, null);
              var second = f.reader(false, false, failure)) {
@@ -225,13 +110,13 @@ class DatasetLifecycleTest {
     void rejectsNeutralIncrementalObjectOperationsBeforeStorage() {
         var fixture = new Fixture();
         for (var operation : TransferEvent.Operation.values()) {
-            try (var store = new InMemoryValidationStorage();
+            try (var store = new InMemoryValidationStorage(100, 100_000);
                  var session = DatasetValidator.session(fixture.plan, DatasetOptions.defaults(), store);
                  var reader = fixture.reader(true, false, null, Optional.of(operation))) {
                 var failure = assertThrows(ValidationStreamException.class,
                         () -> session.readInput(input("incremental", InputRole.PRIMARY), reader, RUN));
                 assertTrue(failure.getMessage().contains(operation.name()));
-                try (var objects = store.objects().scanHeaders(new byte[0], Optional.empty());
+                try (var objects = store.table(StorageArea.OBJECTS).scan(new byte[0], Optional.empty());
                      var identities = store.table(StorageArea.IDENTITIES).scan(new byte[0], Optional.empty())) {
                     assertTrue(objects.next().isEmpty());
                     assertTrue(identities.next().isEmpty());
@@ -246,14 +131,14 @@ class DatasetLifecycleTest {
     void rejectsForeignEmptyHeadersAndCancellationAtSeal() {
         var f = new Fixture();
         var foreign = new Fixture(MODEL);
-        try (var store = new InMemoryValidationStorage();
+        try (var store = new InMemoryValidationStorage(100, 100_000);
              var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
              var empty = foreign.reader(false, false, null)) {
             assertThrows(ValidationStreamException.class,
                     () -> run.readInput(input("foreign", InputRole.PRIMARY), empty, RUN));
             assertThrows(ValidationStreamException.class, () -> run.finish(RUN));
         }
-        try (var store = new InMemoryValidationStorage();
+        try (var store = new InMemoryValidationStorage(100, 100_000);
              var run = DatasetValidator.session(f.plan, DatasetOptions.defaults(), store);
              var empty = f.reader(false, false, null)) {
             run.readInput(input("empty", InputRole.PRIMARY), empty, RUN);
@@ -289,50 +174,27 @@ class DatasetLifecycleTest {
 
         Reader reader(boolean object, boolean invalid, RuntimeException failure,
                       Optional<TransferEvent.Operation> operation) {
+            var model = schema.rootModels().getFirst();
+            var q = schema.queries();
+            var topic = q.findQualifiedName(QualifiedName.of("Checks", "Data")).getFirst();
+            var item = q.findQualifiedName(QualifiedName.of("Checks", "Data", "Item")).getFirst();
+            var code = q.findQualifiedName(QualifiedName.of("Checks", "Data", "Item", "code")).getFirst();
             var events = new ArrayList<TransferEvent>();
-            events.add(start(Optional.empty()));
+            events.add(new TransferEvent.StartTransfer(Optional.empty(), Optional.empty(), Optional.empty(), List.of(
+                    new TransferEvent.ModelDeclaration(model, LanguageVersion.ILI24, Optional.empty(), Optional.empty()))));
             if (object) {
-                var bid = new BasketId("b", IdOrigin.SOURCE);
-                var tid = new TransferId("same", IdOrigin.SOURCE);
-                events.add(basket(bid));
+                var bid = new TransferIdentity.BasketId("b", TransferIdentity.IdOrigin.SOURCE);
+                var tid = new TransferIdentity.TransferId("same", TransferIdentity.IdOrigin.SOURCE);
+                events.add(new TransferEvent.StartBasket(bid, topic, List.of(), TransferEvent.BasketKind.FULL,
+                        TransferEvent.Consistency.COMPLETE, Optional.empty(), Optional.empty(), Optional.empty(), List.of()));
                 var id = new TransferIdentity(bid, Optional.empty(), Optional.of(tid), Optional.empty(), Optional.empty());
-                events.add(object(id, invalid ? "long" : "ok", operation));
+                var value = new TransferValue.Structured(item, Map.of(code, new TransferValue.Text(invalid ? "long" : "ok")));
+                events.add(new TransferEvent.ObjectEvent(new TransferObject(id, value), operation,
+                        TransferEvent.Consistency.COMPLETE));
                 events.add(new TransferEvent.EndBasket(bid));
             }
             events.add(new TransferEvent.EndTransfer());
             return new Reader(transfer, events, failure);
-        }
-
-        Reader reader(Optional<SourceId> source, BasketId bid, String valuePrefix, TransferIdentity... identities) {
-            var events = new ArrayList<TransferEvent>();
-            events.add(start(source));
-            events.add(basket(bid));
-            for (int i = 0; i < identities.length; i++) {
-                events.add(object(identities[i], valuePrefix + i, Optional.empty()));
-            }
-            events.add(new TransferEvent.EndBasket(bid));
-            events.add(new TransferEvent.EndTransfer());
-            return new Reader(transfer, events, null);
-        }
-
-        private TransferEvent.StartTransfer start(Optional<SourceId> source) {
-            return new TransferEvent.StartTransfer(source, Optional.empty(), Optional.empty(), List.of(
-                    new TransferEvent.ModelDeclaration(schema.rootModels().getFirst(), LanguageVersion.ILI24,
-                            Optional.empty(), Optional.empty())));
-        }
-
-        private TransferEvent.StartBasket basket(BasketId bid) {
-            var topic = schema.queries().findQualifiedName(QualifiedName.of("Checks", "Data")).getFirst();
-            return new TransferEvent.StartBasket(bid, topic, List.of(), TransferEvent.BasketKind.FULL,
-                    TransferEvent.Consistency.COMPLETE, Optional.empty(), Optional.empty(), Optional.empty(), List.of());
-        }
-
-        private TransferEvent.ObjectEvent object(TransferIdentity id, String value, Optional<TransferEvent.Operation> operation) {
-            var q = schema.queries();
-            var item = q.findQualifiedName(QualifiedName.of("Checks", "Data", "Item")).getFirst();
-            var code = q.findQualifiedName(QualifiedName.of("Checks", "Data", "Item", "code")).getFirst();
-            var data = new TransferValue.Structured(item, Map.of(code, new TransferValue.Text(value)));
-            return new TransferEvent.ObjectEvent(new TransferObject(id, data), operation, TransferEvent.Consistency.COMPLETE);
         }
     }
 

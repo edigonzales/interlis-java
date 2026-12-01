@@ -41,7 +41,7 @@ class XtfValidationIntegrationTest {
     private static final ValidationOptions OPTIONS = ValidationOptions.defaults();
 
     @Test
-    void appliesLineAttributeRulesToDecodedValues() {
+    void appliesLineAttributeRulesAndBudgetsToDecodedValues() {
         var schema = compile("""
                 INTERLIS 2.3;
                 MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
@@ -84,31 +84,25 @@ class XtfValidationIntegrationTest {
                 </TRANSFER>
                 """;
         var primary = new InputDescriptor(new InputId("primary"), InputRole.PRIMARY);
-        var defaults = DatasetOptions.defaults();
+        var limits = new ValidationOptions(10, 3, 1_000, false);
         try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted("target")))) {
-            reader.readNext(RUN).orElseThrow();
-            var start = assertInstanceOf(TransferEvent.StartBasket.class, reader.readNext(RUN).orElseThrow());
-            var source = assertInstanceOf(TransferEvent.ObjectEvent.class, reader.readNext(RUN).orElseThrow());
-            var context = ValidationSession.BasketContext.of(start, plan);
-            var rounded = NumericRounding.prepare(source, plan, context, OPTIONS, RUN);
-            var suppliedSurface = assertInstanceOf(TransferGeometry.Surface.class,
-                    source.object().data().values().values().iterator().next());
-            var roundedSurface = assertInstanceOf(TransferGeometry.Surface.class,
-                    rounded.object().data().values().values().iterator().next());
-            var suppliedLine = suppliedSurface.shell().lines().getFirst();
-            var roundedLine = roundedSurface.shell().lines().getFirst();
-            assertSame(suppliedLine.parts().getFirst(), roundedLine.parts().getFirst());
-            var before = suppliedLine.lineAttributes().orElseThrow();
-            var after = roundedLine.lineAttributes().orElseThrow();
-            assertNotSame(before, after);
-            var label = schema.queries().findQualifiedName(QualifiedName.of("Checks", "Data", "Marks", "label")).getFirst();
-            assertSame(before.value(label).orElseThrow(), after.value(label).orElseThrow());
-            assertSame(rounded, NumericRounding.prepare(rounded, plan, context, OPTIONS, RUN));
+            var error = assertThrows(ValidationLimitException.class,
+                    () -> LocalValidator.validate(ready(schema, transfer), reader, limits, RUN));
+            assertEquals("Maximum value depth exceeded", error.getMessage());
+        }
+        var defaults = DatasetOptions.defaults();
+        var limited = new DatasetOptions(limits, defaults.limits(), defaults.scope());
+        try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted("target")));
+             var storage = new InMemoryValidationStorage(100, 1_000_000);
+             var session = DatasetValidator.session(plan, limited, storage)) {
+            var error = assertThrows(ValidationLimitException.class, () -> session.readInput(
+                    new InputDescriptor(new InputId("reference"), InputRole.REFERENCE), reader, RUN));
+            assertEquals("Dataset value traversal budget exceeded", error.getMessage());
         }
 
         for (var target : List.of("target", "missing")) {
             try (var reader = new Xtf23Reader(transfer, xtfInput(input.formatted(target)));
-                 var storage = new InMemoryValidationStorage();
+                 var storage = new InMemoryValidationStorage(100, 1_000_000);
                  var session = DatasetValidator.session(plan, defaults, storage)) {
                 session.readInput(primary, reader, RUN);
                 var report = session.finish(RUN);

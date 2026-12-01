@@ -1,11 +1,6 @@
 package guru.interlis.validation.jts.internal;
 
-import org.locationtech.jts.geom.Envelope;
-import org.locationtech.jts.index.strtree.STRtree;
-
 import java.math.BigDecimal;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 import static guru.interlis.validation.jts.internal.CurveSegment.Point;
@@ -18,84 +13,8 @@ final class CurvePointLocation {
 
     private static final int ON_BOUNDARY = -1;
     private static final int UNDETERMINED = -2;
-    private static final int MIN_INDEXED_RING_SIZE = 32;
 
     private CurvePointLocation() {}
-
-    /** Prepares a ring with exact endpoints for repeated exact point queries. */
-    static final class PreparedRing {
-        private static final Comparator<IndexedSegment> RING_ORDER = Comparator.comparingInt(IndexedSegment::offset);
-
-        private final List<Segment> boundary;
-        private boolean attempted;
-        private boolean hasArcs;
-        private STRtree index;
-
-        private record IndexedSegment(int offset, Segment segment) {}
-
-        PreparedRing(List<Segment> boundary) {
-            this.boundary = boundary;
-        }
-
-        Position locate(Point point, Runnable visit) {
-            if (boundary.size() < MIN_INDEXED_RING_SIZE || !point.isExact()) {
-                return CurvePointLocation.locate(boundary, point, visit);
-            }
-            if (!Double.isFinite(point.x()) || !Double.isFinite(point.y())) {
-                return CurvePointLocation.locate(boundary, point, visit);
-            }
-            if (!attempted) {
-                index = prepareIndex(visit);
-                attempted = true;
-            }
-            if (index == null) {
-                return CurvePointLocation.locate(boundary, point, visit);
-            }
-            visit.run();
-            // A ray can meet only segments whose outward envelopes intersect it.
-            var ray = new Envelope(point.x(), Double.MAX_VALUE, point.y(), point.y());
-            if (!hasArcs) {
-                // Exact straight predicates cannot return an undetermined result.
-                @SuppressWarnings("unchecked")
-                List<Segment> candidates = index.query(ray);
-                return CurvePointLocation.locate(candidates, point, visit);
-            }
-
-            // Curved predicates can return UNDETERMINED before a later segment returns BOUNDARY.
-            @SuppressWarnings("unchecked")
-            List<IndexedSegment> ordered = index.query(ray);
-            ordered.sort(RING_ORDER);
-            var candidates = new ArrayList<Segment>(ordered.size());
-            for (var candidate : ordered) {
-                candidates.add(candidate.segment());
-            }
-            return CurvePointLocation.locate(candidates, point, visit);
-        }
-
-        private STRtree prepareIndex(Runnable visit) {
-            for (var segment : boundary) {
-                visit.run();
-                var curve = segment.curve();
-                if (!curve.start().isExact() || !curve.end().isExact()) {
-                    return null;
-                }
-                hasArcs |= curve instanceof CircularArc;
-            }
-            var tree = new STRtree();
-            int offset = 0;
-            for (var segment : boundary) {
-                visit.run();
-                var bounds = segment.curve().envelope();
-                if (!Double.isFinite(bounds.getMinX()) || !Double.isFinite(bounds.getMaxX())
-                        || !Double.isFinite(bounds.getMinY()) || !Double.isFinite(bounds.getMaxY())) {
-                    return null;
-                }
-                tree.insert(bounds, hasArcs ? new IndexedSegment(offset, segment) : segment);
-                offset++;
-            }
-            return tree;
-        }
-    }
 
     static Position locate(List<Segment> boundary, Point point, Runnable visit) {
         var query = point.isExact() ? point : Point.exact(point.exactX(), point.exactY());

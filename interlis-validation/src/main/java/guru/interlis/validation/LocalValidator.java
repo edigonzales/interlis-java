@@ -17,7 +17,7 @@ public final class LocalValidator {
      * propagated as supplied.
      *
      * @throws ValidationStreamException if the events lack the required validation context
-     * @throws ValidationLimitException if a remaining value or evaluation limit is exceeded
+     * @throws ValidationLimitException if a validation budget is exceeded
      * @throws guru.interlis.execution.OperationCancelledException on cancellation
      */
     public static ValidationReport validate(ValidationPlan plan, TransferReader reader,
@@ -44,7 +44,7 @@ public final class LocalValidator {
      *
      * @throws IllegalArgumentException if the plan does not use the local profile
      * @throws ValidationStreamException if the basket or object lacks the required validation context
-     * @throws ValidationLimitException if a remaining value or evaluation limit is exceeded
+     * @throws ValidationLimitException if a validation budget is exceeded
      * @throws guru.interlis.execution.OperationCancelledException on cancellation
      */
     public static ValidationReport validateObject(ValidationPlan plan, TransferEvent.StartBasket basket,

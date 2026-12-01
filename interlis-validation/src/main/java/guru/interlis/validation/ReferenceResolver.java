@@ -1,6 +1,7 @@
 package guru.interlis.validation;
 
 import guru.interlis.model.LanguageVersion;
+import guru.interlis.model.QualifiedName;
 import guru.interlis.model.SymbolId;
 import guru.interlis.transfer.TransferIdentity.ObjectOid;
 import guru.interlis.transfer.TransferIdentity.TransferId;
@@ -11,63 +12,52 @@ import java.util.ArrayList;
 import java.util.HashSet;
 
 import java.util.List;
+import java.util.Map;
 
 /** Resolves a reference against the sealed occurrence index. */
 final class ReferenceResolver {
     private final ValidationPlan plan;
     private final IdentityIndex identities;
     private final DatasetObjectStore objects;
-    private final DatasetMetadata metadata;
 
-    ReferenceResolver(ValidationPlan plan, IdentityIndex identities, DatasetObjectStore objects,
-                      DatasetMetadata metadata) {
+    ReferenceResolver(ValidationPlan plan, IdentityIndex identities, DatasetObjectStore objects) {
         this.plan = plan;
         this.identities = identities;
         this.objects = objects;
-        this.metadata = metadata;
     }
 
-    Result resolve(DatasetMetadata.Basket source, Reference reference, List<SymbolId> allowedRoots, boolean external) {
+    Result resolve(BasketHandle source, StartBasket sourceBasket, Map<String, QualifiedName> namespaces, Reference reference,
+                   List<SymbolId> allowedRoots, boolean external, boolean closedExtent) {
         var candidates = switch (reference.target()) {
-            case TransferId tid -> identities.temporaryTarget(source.handle().input(), tid.value());
+            case TransferId tid -> identities.temporaryTarget(source.input(), tid.value());
             case ObjectOid oid -> {
-                var identity = StableIdentity.bind(source.input().namespaces(), oid.value());
+                var identity = StableIdentity.bind(namespaces, oid.value());
                 yield identities.stableTarget(identity.namespace(), identity.value());
             }
         };
         return switch (candidates) {
-            case IdentityIndex.Missing ignored -> Missing.OPEN;
+            case IdentityIndex.Missing ignored -> closedExtent ? Missing.CLOSED : Missing.OPEN;
             case IdentityIndex.Ambiguous conflict -> new Ambiguous(conflict.first(), conflict.second());
-            case IdentityIndex.Found candidate -> check(source, reference, allowedRoots, external, candidate.handle());
+            case IdentityIndex.Found candidate -> check(source, sourceBasket, reference, allowedRoots, external, candidate.handle());
         };
     }
 
-    private Result check(DatasetMetadata.Basket source, Reference reference, List<SymbolId> allowedRoots,
+    private Result check(BasketHandle source, StartBasket sourceBasket, Reference reference, List<SymbolId> allowedRoots,
                          boolean external, ObjectHandle handle) {
-        var target = objects.getHeader(handle);
-        var descriptor = plan.transferPlan().object(target.type()).orElseThrow();
+        var target = objects.get(handle);
+        var object = target.event().object();
+        var descriptor = plan.transferPlan().object(object.type()).orElseThrow();
         if (!ModelValueRules.specializes(plan, descriptor, allowedRoots)) {
             return new InvalidTarget(handle, Reason.TYPE);
         }
-        boolean sameBasket = source.handle().ordinal() == target.basket();
-        var sourceBasket = source.event();
-        var targetBid = reference.targetBasket().orElse(null);
-        if (!sameBasket) {
-            if (targetBid == null) {
-                var sourceTopic = plan.transferPlan().topic(sourceBasket.topic()).orElseThrow();
-                if (plan.transferPlan().model(sourceTopic.model()).orElseThrow().languageVersion() == LanguageVersion.ILI23) {
-                    return new InvalidTarget(handle, Reason.BASKET);
-                }
-            }
-            if (!external || descriptor.topic().filter(topic -> !topicReachable(sourceBasket, topic)).isPresent()) {
-                return new InvalidTarget(handle, Reason.BASKET);
-            }
-        }
-        if (targetBid != null) {
-            var basket = sameBasket ? sourceBasket : metadata.basket(target.basket()).event();
-            if (!targetBid.value().equals(basket.id().value())) {
-                return new InvalidTarget(handle, Reason.BASKET);
-            }
+        boolean sameBasket = source.input() == target.input() && source.ordinal() == target.basket();
+        var sourceTopic = plan.transferPlan().topic(sourceBasket.topic()).orElseThrow();
+        boolean missingBasketId = !sameBasket && reference.targetBasket().isEmpty()
+                && plan.transferPlan().model(sourceTopic.model()).orElseThrow().languageVersion() == LanguageVersion.ILI23;
+        if (missingBasketId || (!sameBasket && (!external || descriptor.topic().filter(topic -> !topicReachable(sourceBasket, topic)).isPresent()))
+                || reference.targetBasket()
+                .filter(basket -> !basket.value().equals(object.identity().currentBasket().value())).isPresent()) {
+            return new InvalidTarget(handle, Reason.BASKET);
         }
         return new Found(handle);
     }

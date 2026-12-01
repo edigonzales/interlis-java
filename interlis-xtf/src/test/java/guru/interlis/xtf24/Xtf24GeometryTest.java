@@ -8,10 +8,6 @@ import guru.interlis.transfer.TransferGeometry.*;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferValue;
-import guru.interlis.transfer.TransferValue.Invalid;
-import guru.interlis.transfer.TransferValue.InvalidGeometry;
-import guru.interlis.transfer.TransferValue.InvalidGeometry.Part;
-import guru.interlis.transfer.TransferValue.InvalidGeometry.Step;
 import guru.interlis.transfer.TransferValue.NumberValue;
 import guru.interlis.transfer.TransferValue.Structured;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,7 +23,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 
-import static guru.interlis.transfer.TransferValue.InvalidGeometry.Kind.*;
 import static guru.interlis.xtf24.Xtf24EnvelopeTest.read;
 import static guru.interlis.xtf24.Xtf24EnvelopeTest.write;
 import static guru.interlis.xtf24.Xtf24TestSchemas.plan;
@@ -134,11 +129,6 @@ class Xtf24GeometryTest {
                 assertThrows(Xtf24Exception.class,
                         () -> read(plan, transfer("<line>" + line(start, invalid) + "</line>", false),
                                 Xtf24ReadProfile.DMAV_1_1)).reason());
-
-        var badDmav = dmav.replace("2570010.110", "bad-support").replace("1200000.440", "bad-end");
-        var bad = read(plan, transfer("<line>" + line(start, badDmav) + "</line>", false), Xtf24ReadProfile.DMAV_1_1);
-        assertEquals(List.of("bad-support", "bad-end"), errors(assertInstanceOf(InvalidGeometry.class, field(bad, "line")))
-                .stream().map(part -> ((Invalid) part.value()).lexeme()).toList());
     }
 
     @Test
@@ -182,70 +172,6 @@ class Xtf24GeometryTest {
         assertEquals(new MultiPolyline(List.of()), field(empty, "lines"));
         assertEquals(new MultiSurface(List.of()), field(empty, "shapes"));
         assertEquals(empty, read(plan, write(plan, empty)));
-    }
-
-    @Test
-    void preservesIndependentPartsAndFailurePathsInDamagedMultiGeometries() {
-        var goodLine = line(point("0", "0"), point("4", "0"), point("4", "4"), point("0", "0"));
-        var goodSurface = "<g:surface><g:exterior>" + goodLine + "</g:exterior></g:surface>";
-        var invalidArc = """
-                <g:arc><g:c1>bad-end</g:c1><g:c2>5</g:c2>
-                  <g:a1>3</g:a1><g:a2>bad-support</g:a2><g:r>bad-radius</g:r>
-                </g:arc>
-                """;
-        var badLine = line(point("bad-start", "0"), point("1", "1"), invalidArc, point("7", "8"));
-        var badShell = line(point("0", "0"), point("bad-shell", "3"));
-        var badSurface = "<g:surface><g:exterior>" + badShell + "</g:exterior><g:interior>" + goodLine
-                + "</g:interior></g:surface>";
-        var events = read(plan, transfer("""
-                <points><g:multicoord>%s%s%s</g:multicoord></points>
-                <lines><g:multipolyline>%s%s</g:multipolyline></lines>
-                <shapes><g:multisurface>%s%s</g:multisurface></shapes>
-                <area>%s</area>
-                """.formatted(point("1", "2"), point("bad-x", "bad-y"), point("5", "6"),
-                badLine, goodLine, badSurface, goodSurface, goodSurface), false));
-        var points = assertInstanceOf(InvalidGeometry.class, field(events, "points"));
-        assertEquals(List.of(
-                List.of(new Step(COORDINATE, 2), new Step(AXIS, 1)),
-                List.of(new Step(COORDINATE, 2), new Step(AXIS, 2))), errors(points).stream().map(Part::path).toList());
-        assertEquals(List.of("1", "2"), lexemes(assertInstanceOf(Coordinate.class, part(points, new Step(COORDINATE, 1)))));
-        assertEquals(List.of("5", "6"), lexemes(assertInstanceOf(Coordinate.class, part(points, new Step(COORDINATE, 3)))));
-
-        var lines = assertInstanceOf(InvalidGeometry.class, field(events, "lines"));
-        var line = new Step(LINE, 1);
-        var curve = new Step(PART, 1);
-        var arc = new Step(SEGMENT, 2);
-        assertEquals(List.of(
-                List.of(line, curve, new Step(START, 1), new Step(AXIS, 1)),
-                List.of(line, curve, arc, new Step(END, 1), new Step(AXIS, 1)),
-                List.of(line, curve, arc, new Step(SUPPORT, 1), new Step(AXIS, 2)),
-                List.of(line, curve, arc, new Step(RADIUS, 1))), errors(lines).stream().map(Part::path).toList());
-        assertEquals(List.of("bad-start", "bad-end", "bad-support", "bad-radius"), errors(lines).stream()
-                .map(fragment -> ((Invalid) fragment.value()).lexeme()).toList());
-        assertTrue(errors(lines).stream().map(fragment -> (Invalid) fragment.value())
-                .allMatch(invalid -> invalid.line() > 0 && invalid.column() > 0));
-        assertEquals(List.of("7", "8"), lexemes(assertInstanceOf(Coordinate.class, part(lines, line, curve,
-                new Step(SEGMENT, 3), new Step(END, 1)))));
-        assertInstanceOf(Polyline.class, part(lines, new Step(LINE, 2)));
-
-        var shapes = assertInstanceOf(InvalidGeometry.class, field(events, "shapes"));
-        assertEquals(List.of(new Step(SURFACE, 1), new Step(RING, 1), new Step(LINE, 1), curve,
-                new Step(SEGMENT, 1), new Step(END, 1), new Step(AXIS, 1)), errors(shapes).getFirst().path());
-        assertInstanceOf(Polyline.class, part(shapes, new Step(SURFACE, 1), new Step(RING, 2), new Step(LINE, 1)));
-        assertEquals(field(events, "area"), part(shapes, new Step(SURFACE, 2)));
-        assertInstanceOf(TransferEvent.EndTransfer.class, events.getLast());
-        assertEquals(Xtf24Exception.Reason.INVALID_WIRE,
-                assertThrows(Xtf24Exception.class, () -> write(plan, events)).reason());
-    }
-
-    @Test
-    void preservesGeometryStructureAndResourceFailuresAfterMalformedOrdinate() {
-        var missingAxis = transfer("<point2><g:coord><g:c1>bad</g:c1></g:coord></point2>", false);
-        assertEquals(Xtf24Exception.Reason.INVALID_WIRE,
-                assertThrows(Xtf24Exception.class, () -> read(plan, missingAxis)).reason());
-        var excessiveExponent = transfer("<point2>" + point("bad", "1e999999") + "</point2>", false);
-        assertEquals(Xtf24Exception.Reason.LIMIT_EXCEEDED,
-                assertThrows(Xtf24Exception.class, () -> read(plan, excessiveExponent)).reason());
     }
 
     @Test
@@ -330,15 +256,6 @@ class Xtf24GeometryTest {
 
     private static List<String> lexemes(Coordinate coordinate) {
         return coordinate.ordinates().stream().map(NumberValue::lexeme).toList();
-    }
-
-    private static List<Part> errors(InvalidGeometry geometry) {
-        return geometry.parts().stream().filter(part -> part.value() instanceof Invalid).toList();
-    }
-
-    private static TransferValue part(InvalidGeometry geometry, Step... path) {
-        var expected = List.of(path);
-        return geometry.parts().stream().filter(part -> part.path().equals(expected)).findFirst().orElseThrow().value();
     }
 
     private static org.w3c.dom.Document parsed(String xml) throws Exception {

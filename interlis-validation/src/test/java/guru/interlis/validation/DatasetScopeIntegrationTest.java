@@ -99,47 +99,6 @@ class DatasetScopeIntegrationTest {
     }
 
     @Test
-    void diagnosesMalformedReferenceDataAndStillReadsOtherFieldsOfTheTarget() {
-        var plan = plan("""
-                CLASS Target =
-                  OID AS INTERLIS.UUIDOID;
-                  unreadable: 0..10;
-                  usable: 0..10;
-                  localOnly: 0..10;
-                END Target;
-                STRUCTURE Link =
-                  peer: REFERENCE TO (EXTERNAL) Target;
-                  MANDATORY CONSTRAINT Unreadable: peer->unreadable >= 5;
-                  MANDATORY CONSTRAINT Usable: peer->usable == 7;
-                END Link;
-                CLASS Item = link: Link; END Item;
-                """);
-        var source = primary("primary", basket("data", """
-                <Item i:tid="item"><link><Link><peer i:ref="%s"/></Link></link></Item>
-                """.formatted(OID)));
-        var reference = reference("support", basket("reference", """
-                <Target i:tid="%s">
-                  <unreadable>abc</unreadable><usable>7</usable><localOnly>99</localOnly>
-                </Target>
-                """.formatted(OID)));
-        var checked = validate(plan, DatasetScope.SUPPLIED_DATASET, source, reference);
-        assertEquals(1, checked.inspectedObjects());
-        assertEquals(1, checked.detectedViolations());
-        assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE), codes(checked));
-        var location = checked.examples().getFirst().data();
-        assertEquals(Optional.of(new InputId("support")), location.wire().orElseThrow().input());
-        assertEquals("reference", location.basket().orElseThrow().value());
-        assertEquals(OID, location.oid().orElseThrow().value());
-        var slot = assertInstanceOf(DataLocation.Slot.class, location.path().getFirst());
-        assertEquals("unreadable", plan.symbol(slot.symbol().symbol()).orElseThrow().name().value());
-        assertTrue(checked.coverage().checked().stream().anyMatch(rule ->
-                rule.family() == ValidationCoverage.RuleFamily.REFERENTIAL_INTEGRITY && rule.occurrences() == 1));
-        assertEquals(List.of("Unreadable:INCOMPLETE_CONTEXT", "Usable:CHECKED"),
-                checked.coverage().constraints().stream().map(rule ->
-                        plan.symbol(rule.constraint().symbol()).orElseThrow().name().value() + ":" + rule.status()).toList());
-    }
-
-    @Test
     void keepsMissingTargetsOpenInAnIncompleteReferenceBasket() {
         var plan = plan("""
                 CLASS Target = OID AS INTERLIS.UUIDOID; amount: 0..10; END Target;
@@ -216,7 +175,7 @@ class DatasetScopeIntegrationTest {
                                                                TransferEvent.Consistency consistency) {
         var token = CancellationToken.none();
         var support = basket("reference", "<Target i:tid='" + tid + "'><amount>3</amount></Target>");
-        try (var storage = new InMemoryValidationStorage();
+        try (var storage = new InMemoryValidationStorage(1_000, 1_000_000);
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
              var primary = reader(plan, source);
              var decoded = reader(plan, support);

@@ -80,10 +80,6 @@ final class CurveValidity {
     }
 
     GeometryEngine.Check check(Result value) {
-        return check(value, null);
-    }
-
-    GeometryEngine.Check check(Result value, Map<Ring, Integer> orientations) {
         control.visit().run();
         origin = value.origin();
         if (value.check() != VALID) {
@@ -94,21 +90,16 @@ final class CurveValidity {
             if (part.segments().isEmpty() && !input.partial()) {
                 invalid(part.path(), GEOMETRY_DEGENERATE_SEGMENT, "Line has no segments", part.start());
             }
-            var segments = part.segments();
-            if (segments.size() > 1) {
-                boolean boundaryPart = switch (input.type().geometryKind()) {
-                    case POLYLINE, MULTIPOLYLINE -> false;
-                    case SURFACE, AREA, MULTISURFACE, MULTIAREA -> true;
-                };
-                if (boundaryPart || input.type().withoutOverlaps()) {
-                    boolean loop = part.start().equals(segments.getLast().edge().end());
-                    selfIntersections(segments, loop, !boundaryPart, boundaryPart);
-                }
+            if (input.type().withoutOverlaps()) {
+                var segments = part.segments();
+                boolean loop = !segments.isEmpty()
+                        && part.start().equals(segments.getLast().edge().end());
+                selfIntersections(segments, loop, true);
             }
         }
         if (!input.partial()) {
             for (Surface surface : value.surfaces()) {
-                checkedSurfaces.add(surface(surface, orientations));
+                checkedSurfaces.add(surface(surface));
             }
             for (int i = 0; i < value.surfaces().size(); i++) {
                 for (int j = 0; j < i; j++) {
@@ -119,7 +110,7 @@ final class CurveValidity {
         return input.partial() && status == VALID ? MISSING_PARAMETERS : status;
     }
 
-    private Surface surface(Surface surface, Map<Ring, Integer> orientations) {
+    private Surface surface(Surface surface) {
         var rings = rings(surface);
         List<List<Segment>> segments = new ArrayList<>();
         for (Ring ring : rings) {
@@ -141,12 +132,9 @@ final class CurveValidity {
             var ring = rings.get(i);
             var boundary = segments.get(i);
             if (!repeatedVertex(boundary)) {
-                selfIntersections(boundary, true, false, false);
+                selfIntersections(boundary, true, false);
             }
             int orientation = areaOrientation(boundary, control.visit());
-            if (orientations != null) {
-                orientations.put(ring, orientation);
-            }
             if (orientation == 0 && boundary.stream().anyMatch(segment -> segment.curve() instanceof CircularArc)) {
                 uncertain();
             } else if (orientation == 0 && status != INVALID) {
@@ -405,7 +393,7 @@ final class CurveValidity {
         return true;
     }
 
-    private void selfIntersections(List<Segment> segments, boolean closed, boolean line, boolean properCrossingsOnly) {
+    private void selfIntersections(List<Segment> segments, boolean closed, boolean line) {
         var index = new STRtree();
         var contacts = new LinkedHashMap<Point, Set<List<GeometryComponent>>>();
         for (int i = 0; i < segments.size(); i++) {
@@ -425,10 +413,7 @@ final class CurveValidity {
                 if (result.undetermined()) {
                     uncertain();
                 }
-                var hits = properCrossingsOnly ? result.hits().stream()
-                        .filter(hit -> hit.kind() == CurveIntersections.Kind.CROSSING || sharedContact(a, b, hit)).toList()
-                        : result.hits();
-                if (line && hits.stream().allMatch(hit -> sharedContact(a, b, hit))) {
+                if (line && result.hits().stream().allMatch(hit -> sharedContact(a, b, hit))) {
                     continue;
                 }
                 var allowed = new HashSet<Point>();
@@ -439,10 +424,10 @@ final class CurveValidity {
                     allowed.add(a.curve().start());
                 }
                 if (!line || input.language() == LanguageVersion.ILI24) {
-                    hits.stream().filter(hit -> sharedContact(a, b, hit))
+                    result.hits().stream().filter(hit -> sharedContact(a, b, hit))
                             .map(CurveIntersections.Hit::point).forEach(allowed::add);
                 }
-                var conflict = conflicts(a.curve(), b.curve(), hits, allowed);
+                var conflict = conflicts(a.curve(), b.curve(), result.hits(), allowed);
                 conflict.hit().ifPresent(hit -> {
                     if (hit.kind() == CurveIntersections.Kind.CONTACT && hit.point().isExact()) {
                         var paths = contacts.computeIfAbsent(hit.point(), ignored -> new LinkedHashSet<>());
@@ -587,15 +572,14 @@ final class CurveValidity {
     }
 
     private void compareSurfaces(Surface first, Surface second) {
-        statusAfterCoverage(new SurfaceLocator(first), new SurfaceLocator(second), null, false);
+        statusAfterCoverage(first, second, false, false);
     }
 
-    private PairBoundaries compareSurfaces(Surface first, Surface second, Map<Ring, Integer> orientations) {
+    private PairBoundaries compareSurfaces(Surface first, Surface second, boolean allowShared) {
         control.visit().run();
         var left = rings(first);
         var right = rings(second);
         var pair = new PairBoundaries();
-        boolean allowShared = orientations != null;
         for (int i = 0; i < left.size(); i++) {
             var a = flat(left.get(i));
             for (int j = 0; j < right.size(); j++) {
@@ -603,8 +587,8 @@ final class CurveValidity {
                 var b = flat(right.get(j));
                 Optional<Boolean> sameSide = Optional.empty();
                 if (allowShared) {
-                    int leftOrientation = orientations.get(left.get(i));
-                    int rightOrientation = orientations.get(right.get(j));
+                    int leftOrientation = areaOrientation(a, control.visit());
+                    int rightOrientation = areaOrientation(b, control.visit());
                     if (leftOrientation == 0 || rightOrientation == 0) {
                         uncertain();
                     } else {
@@ -619,31 +603,29 @@ final class CurveValidity {
 
     record CoveragePair(GeometryEngine.Check check, Map<Segment, List<Span>> submerged) {}
 
-    CoveragePair coveragePair(SurfaceLocator first, GeometryEngine.Input firstSource, SurfaceLocator second,
-                              Map<Ring, Integer> orientations, Optional<LensHeight.Tolerance> tolerance,
-                              TransferGeometryAdapter.Position projectionOrigin, boolean traceBoundary) {
+    CoveragePair coveragePair(Surface first, GeometryEngine.Input firstSource, Surface second,
+                              Optional<LensHeight.Tolerance> tolerance, TransferGeometryAdapter.Position projectionOrigin,
+                              boolean traceBoundary) {
         relatedSource = firstSource;
         overlap = tolerance;
         origin = projectionOrigin;
-        return new CoveragePair(statusAfterCoverage(first, second, orientations, traceBoundary), submerged);
+        return new CoveragePair(statusAfterCoverage(first, second, true, traceBoundary), submerged);
     }
 
     private final Map<Segment, List<Span>> submerged = new IdentityHashMap<>();
 
-    private GeometryEngine.Check statusAfterCoverage(SurfaceLocator first, SurfaceLocator second,
-                                                     Map<Ring, Integer> orientations, boolean traceBoundary) {
-        var pair = compareSurfaces(first.surface, second.surface, orientations);
+    private GeometryEngine.Check statusAfterCoverage(Surface first, Surface second, boolean allowShared, boolean traceBoundary) {
+        var pair = compareSurfaces(first, second, allowShared);
         if (status != INVALID) {
-            within(first, second.surface, pair, traceBoundary, false);
+            within(first, second, pair, traceBoundary, false);
         }
         if (status != INVALID) {
-            within(second, first.surface, pair, traceBoundary, true);
+            within(second, first, pair, traceBoundary, true);
         }
         return status;
     }
 
-    private void within(SurfaceLocator locator, Surface other, PairBoundaries pair, boolean traceBoundary, boolean reverse) {
-        var container = locator.surface;
+    private void within(Surface container, Surface other, PairBoundaries pair, boolean traceBoundary, boolean reverse) {
         for (var ring : rings(other)) {
             for (var segment : flat(ring)) {
                 control.visit().run();
@@ -662,7 +644,7 @@ final class CurveValidity {
                 }
                 for (var fragment : fragments) {
                     control.visit().run();
-                    var found = probe(locator, curve, fragment.span(), contacts);
+                    var found = probe(container, curve, fragment.span(), contacts);
                     if (found == null || found.position() != Position.INSIDE) {
                         continue;
                     }
@@ -684,10 +666,10 @@ final class CurveValidity {
 
     private record Containment(Point point, Position position) {}
 
-    private Containment probe(SurfaceLocator locator, CurveSegment curve, Span fragment, Set<Point> contacts) {
+    private Containment probe(Surface container, CurveSegment curve, Span fragment, Set<Point> contacts) {
         for (var endpoint : List.of(fragment.start(), fragment.end())) {
             if (!contacts.contains(endpoint)) {
-                var position = locate(locator, endpoint);
+                var position = locate(container, endpoint);
                 if (position == Position.INSIDE || position == Position.OUTSIDE) {
                     return new Containment(endpoint, position);
                 }
@@ -696,7 +678,7 @@ final class CurveValidity {
         if (!(curve instanceof CircularArc)) {
             if (fragment.start().equals(curve.start()) && fragment.end().equals(curve.end())) {
                 var middle = CurvePointLocation.midpoint(curve);
-                return new Containment(middle, locate(locator, middle));
+                return new Containment(middle, locate(container, middle));
             }
         }
         for (int digits = Interval.INITIAL_DIGITS; digits <= Interval.MAX_DIGITS; digits *= 2) {
@@ -727,9 +709,9 @@ final class CurveValidity {
                 x = Interval.exact(start.exactX(), digits).add(vx.multiply(fraction));
                 y = Interval.exact(start.exactY(), digits).add(vy.multiply(fraction));
             }
-            if (separated(locator.surface, x, y)) {
+            if (separated(container, x, y)) {
                 var middle = new Point(x.middle(), y.middle());
-                return new Containment(middle, locate(locator, middle));
+                return new Containment(middle, locate(container, middle));
             }
         }
         uncertain();
@@ -765,40 +747,18 @@ final class CurveValidity {
         return true;
     }
 
-    private Position locate(SurfaceLocator locator, Point point) {
-        var position = locator.locate(point, control.visit());
-        if (position == Position.UNDETERMINED) {
-            uncertain();
+    private Position locate(Surface container, Point point) {
+        var shell = locate(flat(container.shell()), point);
+        if (shell != Position.INSIDE) {
+            return shell;
         }
-        return position;
-    }
-
-    static final class SurfaceLocator {
-        private final Surface surface;
-        private final CurvePointLocation.PreparedRing shell;
-        private final List<CurvePointLocation.PreparedRing> holes;
-
-        SurfaceLocator(Surface surface) {
-            this.surface = surface;
-            shell = new CurvePointLocation.PreparedRing(flat(surface.shell()));
-            holes = surface.holes().stream()
-                    .map(ring -> new CurvePointLocation.PreparedRing(flat(ring))).toList();
-        }
-
-        Position locate(Point point, Runnable visit) {
-            var outer = shell.locate(point, visit);
-            if (outer != Position.INSIDE) {
-                return outer;
+        for (var hole : container.holes()) {
+            var position = locate(flat(hole), point);
+            if (position != Position.OUTSIDE) {
+                return position == Position.INSIDE ? Position.OUTSIDE : position;
             }
-            for (var hole : holes) {
-                var position = hole.locate(point, visit);
-                if (position != Position.OUTSIDE) {
-                    return position == Position.INSIDE ? Position.OUTSIDE : position;
-                }
-            }
-            return Position.INSIDE;
         }
-
+        return Position.INSIDE;
     }
 
     static List<Fragment> fragments(CurveSegment curve, List<Span> spans, Runnable visit) {
@@ -880,6 +840,14 @@ final class CurveValidity {
         }
         uncertain();
         return new Containment(null, Position.UNDETERMINED);
+    }
+
+    private Position locate(List<Segment> boundary, Point point) {
+        var position = CurvePointLocation.locate(boundary, point, control.visit());
+        if (position == Position.UNDETERMINED) {
+            uncertain();
+        }
+        return position;
     }
 
     static double signedArea(List<Segment> boundary) {

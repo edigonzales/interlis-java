@@ -208,12 +208,6 @@ final class ValidationOutput {
         location.oid().ifPresent(oid -> result.addProperty("oid", oid.value()));
         location.objectType().ifPresent(type -> result.addProperty("objectType", name(type, graph)));
         result.addProperty("path", path(location, graph));
-        location.wire().ifPresent(wire -> {
-            wire.input().ifPresent(input -> result.addProperty("input", input.value()));
-            if (wire.line() > 0) result.addProperty("line", wire.line());
-            if (wire.column() > 0) result.addProperty("column", wire.column());
-            wire.component().ifPresent(component -> result.addProperty("component", component));
-        });
         return result;
     }
 
@@ -256,14 +250,7 @@ final class ValidationOutput {
         location.tid().ifPresent(tid -> value.append(" TID=").append(tid.value()));
         location.oid().ifPresent(oid -> value.append(" OID=").append(oid.value()));
         location.objectType().ifPresent(type -> value.append(" ").append(name(type, graph)));
-        value.append(path(location, graph));
-        location.wire().ifPresent(wire -> {
-            wire.component().ifPresent(component -> value.append("/").append(component));
-            if (wire.line() > 0) value.append(" line ").append(wire.line());
-            if (wire.column() > 0) value.append(" column ").append(wire.column());
-            if (location.source().isEmpty()) wire.input().ifPresent(input -> value.append(" input ").append(input.value()));
-        });
-        return value.toString();
+        return value.append(path(location, graph)).toString();
     }
 
     private static String path(DataLocation location, SemanticGraph graph) {

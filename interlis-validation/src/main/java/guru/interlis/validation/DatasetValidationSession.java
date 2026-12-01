@@ -5,13 +5,9 @@ import guru.interlis.model.ExistenceConstraint;
 import guru.interlis.model.PlausibilityConstraint;
 import guru.interlis.model.SetConstraint;
 import guru.interlis.model.SymbolId;
-import guru.interlis.model.SymbolKind;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.model.UniquenessConstraint;
-import guru.interlis.source.SourceId;
 import guru.interlis.transfer.TransferEvent;
-import guru.interlis.transfer.TransferGeometry;
-import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferValue;
 
@@ -19,14 +15,12 @@ import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 /** Single-caller dataset run. Inputs and storage remain owned by the caller. */
 public final class DatasetValidationSession implements AutoCloseable {
@@ -37,17 +31,11 @@ public final class DatasetValidationSession implements AutoCloseable {
     private final DatasetOptions options;
     private final ValidationStorage storage;
     private final StoredValueCodec codec;
-    private final DatasetMetadata metadata;
     private final DatasetObjectStore objectStore;
     private final IdentityIndex identities;
     private final ValidationSession local;
     private final Map<InputId, Long> inputs = new HashMap<>();
     private final LinkedHashSet<SymbolRef> primaryTopics;
-    private final Set<SymbolRef> deliveredObjectTypes = new HashSet<>();
-    private final Set<SymbolRef> selectedObjectTypes = new HashSet<>();
-    private boolean hasReferencesOrLinks;
-    private boolean hasDeferredChecks;
-    private boolean hasRequiredAssociations;
     private State state = State.OPEN;
     private long baskets;
     private long objects;
@@ -76,15 +64,14 @@ public final class DatasetValidationSession implements AutoCloseable {
         this.plan = plan;
         this.options = options;
         this.storage = storage;
-        this.codec = new StoredValueCodec(plan);
+        this.codec = new StoredValueCodec(plan.snapshotId(), options.limits().maxRecordBytes());
         if (storage.usage().entries() != 0) {
             throw new IllegalArgumentException("Dataset storage must be empty");
         }
         if (storage.table(StorageArea.METADATA).putIfAbsent(new byte[]{0}, new byte[0]).isPresent()) {
             throw new IllegalArgumentException("Dataset storage is already in use");
         }
-        this.metadata = new DatasetMetadata(storage, codec, plan.subjects());
-        this.objectStore = new DatasetObjectStore(storage, codec, metadata);
+        this.objectStore = new DatasetObjectStore(storage, codec);
         this.identities = new IdentityIndex(storage);
         this.local = new ValidationSession(plan, options.localOptions());
         this.primaryTopics = new LinkedHashSet<>(plan.subjects().rootTopics());
@@ -98,13 +85,15 @@ public final class DatasetValidationSession implements AutoCloseable {
             Objects.requireNonNull(input, "input");
             Objects.requireNonNull(reader, "reader");
             Objects.requireNonNull(cancellation, "cancellation").throwIfCancellationRequested();
-            codec.cancellation(cancellation);
             var readerPlan = reader.transferPlan();
             if (plan.transferPlan().schema() != readerPlan.schema()) {
                 throw new ValidationStreamException("Reader belongs to another schema revision");
             }
             if (inputs.containsKey(input.id())) {
                 throw new ValidationStreamException("Duplicate dataset input id");
+            }
+            if (inputs.size() == options.limits().maxInputs()) {
+                throw new ValidationLimitException("Dataset input budget exceeded");
             }
             long inputOrdinal = inputs.size() + 1L;
             boolean checkLocal = input.role() == InputRole.PRIMARY;
@@ -139,8 +128,6 @@ public final class DatasetValidationSession implements AutoCloseable {
         } catch (RuntimeException failure) {
             fail();
             throw failure;
-        } finally {
-            codec.cancellation(CancellationToken.none());
         }
     }
 
@@ -148,7 +135,6 @@ public final class DatasetValidationSession implements AutoCloseable {
                            CancellationToken cancellation) {
         return switch (event) {
             case TransferEvent.StartTransfer start -> {
-                context.source = start.source();
                 for (var declaration : start.models()) {
                     requireSnapshot(declaration.model());
                     var model = plan.transferPlan().model(declaration.model()).orElseThrow(
@@ -176,13 +162,12 @@ public final class DatasetValidationSession implements AutoCloseable {
                 if (start.kind() != TransferEvent.BasketKind.FULL) {
                     throw new ValidationStreamException("Dataset inputs must contain FULL baskets");
                 }
-                context.selectedBasket = plan.subjects().selects(descriptor.role(), start);
-                if (context.selectedBasket) {
+                if (baskets == options.limits().maxBaskets()) {
+                    throw new ValidationLimitException("Dataset basket budget exceeded");
+                }
+                if (plan.subjects().selects(descriptor.role(), start)) {
                     primaryTopics.add(start.topic());
                     primaryTopics.addAll(start.additionalTopics());
-                }
-                if (descriptor.role() == InputRole.PRIMARY && !hasRequiredAssociations) {
-                    hasRequiredAssociations = RelationCardinalities.hasRequiredAssociations(plan, start);
                 }
                 completeDelivery &= start.consistency() == TransferEvent.Consistency.COMPLETE;
                 context.basket = start;
@@ -203,15 +188,13 @@ public final class DatasetValidationSession implements AutoCloseable {
                 if (context.basket == null || plan.object(object.type()) == null) {
                     throw new ValidationStreamException("Dataset object is outside the plan or basket");
                 }
-                boolean selected = context.selectedBasket;
-                var projection = checkHandles(object, selected, descriptor.id(), context.source, cancellation);
-                deliveredObjectTypes.add(object.type());
-                if (selected) {
-                    selectedObjectTypes.add(object.type());
+                checkHandles(object.data(), cancellation);
+                if (objects == options.limits().maxObjects()) {
+                    throw new ValidationLimitException("Dataset object budget exceeded");
                 }
                 var handle = new ObjectHandle(++objects);
                 var prepared = NumericRounding.prepare(occurrence, plan, context.validationBasket, options.localOptions(), cancellation);
-                objectStore.add(handle, context.basketOrdinal, prepared, context.source, projection);
+                objectStore.add(handle, new BasketHandle(input, context.basketOrdinal), prepared);
                 object.identity().tid().ifPresent(tid -> identities.addTemporary(input, tid.value(), handle));
                 object.identity().oid().ifPresent(oid -> {
                     var key = StableIdentity.bind(context.namespaces, oid.value());
@@ -221,7 +204,8 @@ public final class DatasetValidationSession implements AutoCloseable {
                     completeDelivery = false;
                     storage.table(StorageArea.TEMPORARY).put(metadataKey((byte) 9, context.basketOrdinal), new byte[0]);
                 }
-                yield selected ? Optional.of(prepared) : Optional.empty();
+                yield plan.subjects().selects(descriptor.role(), context.basket)
+                        ? Optional.of(prepared) : Optional.empty();
             }
             case TransferEvent.EndBasket ignored -> {
                 context.basket = null;
@@ -235,13 +219,10 @@ public final class DatasetValidationSession implements AutoCloseable {
         };
     }
 
-    private Set<SymbolRef> checkHandles(TransferObject object, boolean selected, InputId input,
-                                       Optional<SourceId> source, CancellationToken cancellation) {
-        var root = object.data();
-        var projection = plan.retention().slots(root.type());
+    private void checkHandles(TransferValue.Structured root, CancellationToken cancellation) {
         var pending = new ArrayDeque<java.util.Iterator<? extends TransferValue>>();
         pending.push(List.of(root).iterator());
-        boolean malformed = false;
+        long visits = 0;
         while (!pending.isEmpty()) {
             cancellation.throwIfCancellationRequested();
             var iterator = pending.peek();
@@ -249,71 +230,37 @@ public final class DatasetValidationSession implements AutoCloseable {
                 pending.pop();
                 continue;
             }
-            var value = iterator.next();
-            if (!malformed) {
-                malformed = ValidationSession.hasMalformedValue(value);
+            if (++visits > options.localOptions().maxValuesPerObject()
+                    || pending.size() > options.localOptions().maxNestedDepth() + 1L) {
+                throw new ValidationLimitException("Dataset value traversal budget exceeded");
             }
+            var value = iterator.next();
             if (value instanceof TransferValue.Structured data) {
                 requireSnapshot(data.type());
                 var type = plan.object(data.type());
                 if (type == null) {
                     throw new ValidationStreamException("Dataset value type is outside the plan");
                 }
-                if (projection != null && plan.retention().slots(data.type()) == null) {
-                    projection = null;
-                }
-                if (selected && !hasDeferredChecks && plan.objectMayHaveDeferredChecks(data.type())) {
-                    hasDeferredChecks = true;
-                }
-                if (!hasReferencesOrLinks && type.descriptor().kind() == SymbolKind.ASSOCIATION) {
-                    hasReferencesOrLinks = true;
-                }
                 for (var field : data.values().entrySet()) {
                     cancellation.throwIfCancellationRequested();
                     var slot = field.getKey();
                     requireSnapshot(slot);
-                    if (!hasSlot(type, slot)) {
-                        if (!embeddedField(slot, field.getValue())) {
-                            throw new ValidationStreamException("Dataset value slot is outside its type");
-                        }
-                        hasReferencesOrLinks = true;
-                        projection = null;
+                    if (type.descriptor().slots().stream().noneMatch(candidate -> candidate.symbol().equals(slot))
+                            && !embeddedField(slot, field.getValue())) {
+                        throw new ValidationStreamException("Dataset value slot is outside its type");
                     }
                 }
-            } else if (value instanceof TransferValue.Reference || value instanceof TransferValue.InvalidReference) {
-                hasReferencesOrLinks = true;
-                projection = null;
             }
-            var children = ValidationSession.valueChildren(value, cancellation);
+            var children = ValidationSession.valueChildren(value, options.localOptions(), cancellation);
             if (children != null) {
-                if (projection != null && (value instanceof TransferGeometry || value instanceof TransferValue.InvalidGeometry)
-                        && children.hasNext()) {
-                    projection = null;
-                }
                 pending.push(children);
             }
         }
-        if (malformed) {
-            local.reportMalformedValues(object, source, Optional.of(input), cancellation);
-        }
-        return projection;
-    }
-
-    private static boolean hasSlot(ObjectValidationPlan type, SymbolRef slot) {
-        var field = type.field(slot.symbol());
-        if (field != null && field.slot().symbol().equals(slot)) {
-            return true;
-        }
-        // The path index also has declaration aliases and omits non-attribute slots.
-        for (var candidate : type.descriptor().slots()) {
-            if (candidate.symbol().equals(slot)) return true;
-        }
-        return false;
     }
 
     private boolean embeddedField(SymbolRef slot, TransferValue value) {
         return plan.symbol(slot.symbol()).orElse(null) instanceof guru.interlis.model.RoleSymbol
-                && (value instanceof TransferValue.Reference || value instanceof TransferValue.Malformed
+                && (value instanceof TransferValue.Reference
                     || value instanceof TransferValue.Structured structure
                         && plan.object(structure.type()) != null
                         && plan.object(structure.type()).descriptor().kind() == guru.interlis.model.SymbolKind.ASSOCIATION);
@@ -325,23 +272,18 @@ public final class DatasetValidationSession implements AutoCloseable {
         state = State.SEALED;
         try {
             Objects.requireNonNull(cancellation, "cancellation").throwIfCancellationRequested();
-            codec.cancellation(cancellation);
             if (!primary) {
                 throw new ValidationStreamException("Dataset requires a primary input");
             }
             storage.checkpoint();
-            new DatasetReferences(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
-                    .check(hasReferencesOrLinks, cancellation);
-            new RelationCardinalities(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
-                    .check(hasRequiredAssociations, cancellation);
-            var context = new DatasetRuleContext(plan, storage, metadata, objectStore, identities, options,
-                    completeDelivery, List.copyOf(primaryTopics), deliveredObjectTypes, cancellation);
-            if (hasDeferredChecks) {
-                context.checkDeferredConstraints(local);
-            }
+            new DatasetReferences(plan, storage, codec, objectStore, identities, options, completeDelivery, local).check(cancellation);
+            new RelationCardinalities(plan, storage, codec, objectStore, identities, options, completeDelivery, local).check(cancellation);
+            var context = new DatasetRuleContext(plan, storage, codec, objectStore, identities, options,
+                    completeDelivery, List.copyOf(primaryTopics), cancellation);
+            context.checkDeferredConstraints(local);
             new ViewExecutor(context).check(local);
             var coverage = new ArrayList<>(checkDatasetRules(context));
-            coverage.addAll(new GeometryScopeRunner(context).check(local, selectedObjectTypes));
+            coverage.addAll(new GeometryScopeRunner(context).check(local));
             cancellation.throwIfCancellationRequested();
             storage.checkpoint();
             var report = local.finishDataset(coverage, options.scope());
@@ -354,51 +296,32 @@ public final class DatasetValidationSession implements AutoCloseable {
         } catch (RuntimeException failure) {
             fail();
             throw failure;
-        } finally {
-            codec.cancellation(CancellationToken.none());
-            metadata.clear();
         }
     }
 
     private List<DatasetRuleCoverage> checkDatasetRules(DatasetRuleContext context) {
-        var uniqueGroups = new LinkedHashMap<SymbolId, UniqueGroup>();
-        int ruleOrdinal = 0;
+        var uniqueGroups = new LinkedHashMap<SymbolId, List<DatasetRulePlan>>();
         for (var rule : plan.datasetRules()) {
             context.visit();
-            int ordinal = ruleOrdinal++;
             if (rule.declaration().definition() instanceof UniquenessConstraint) {
                 var canonical = plan.canonical(rule.key().declaration().symbol());
-                uniqueGroups.computeIfAbsent(canonical, ignored -> new UniqueGroup(ordinal, new ArrayList<>()))
-                        .rules().add(rule);
+                uniqueGroups.computeIfAbsent(canonical, ignored -> new ArrayList<>()).add(rule);
             }
         }
-        var uniqueChecks = new LinkedHashMap<RuleKey, DatasetUnique>();
-        for (var group : uniqueGroups.values()) {
-            uniqueChecks.put(group.rules().getFirst().key(), new DatasetUnique(context, local, group.rules(), group.ordinal()));
-        }
-        // The SDK permits host functions with observable call order, including through derivations.
-        boolean shared = plan.bindings().functions().isEmpty();
-        if (shared && !uniqueChecks.isEmpty()) {
-            DatasetUnique.collect(context, uniqueChecks.values(), deliveredObjectTypes, hasReferencesOrLinks);
-        }
         var coverage = new HashMap<RuleKey, List<DatasetRuleCoverage>>();
-        ruleOrdinal = 0;
+        int ruleOrdinal = 0;
         for (var rule : plan.datasetRules()) {
             context.visit();
             int ordinal = ruleOrdinal++;
             switch (rule.declaration().definition()) {
                 case UniquenessConstraint ignored -> {
-                    var check = uniqueChecks.remove(rule.key());
-                    if (check != null) {
-                        if (!shared) {
-                            DatasetUnique.collect(context, List.of(check), deliveredObjectTypes, hasReferencesOrLinks);
-                        }
-                        coverage.put(rule.key(), check.finish());
+                    var group = uniqueGroups.remove(plan.canonical(rule.key().declaration().symbol()));
+                    if (group != null) {
+                        coverage.put(rule.key(), new DatasetUnique(context, local, group, ordinal).check());
                     }
                 }
                 case ExistenceConstraint existence -> coverage.put(rule.key(),
-                        List.of(new DatasetExistence(context, local, rule, existence, ordinal)
-                                .check(selectedObjectTypes, deliveredObjectTypes)));
+                        List.of(new DatasetExistence(context, local, rule, existence, ordinal).check()));
                 default -> { }
             }
         }
@@ -415,8 +338,6 @@ public final class DatasetValidationSession implements AutoCloseable {
         }
         return plan.datasetRules().stream().flatMap(rule -> coverage.getOrDefault(rule.key(), List.of()).stream()).toList();
     }
-
-    private record UniqueGroup(int ordinal, List<DatasetRulePlan> rules) { }
 
     private void requireTopic(SymbolRef topic) {
         requireSnapshot(topic);
@@ -454,16 +375,13 @@ public final class DatasetValidationSession implements AutoCloseable {
         terminalFindings = null;
         inputs.clear();
         primaryTopics.clear();
-        metadata.clear();
         local.close();
         state = State.CLOSED;
     }
 
     private static final class InputState {
-        Optional<SourceId> source = Optional.empty();
         private TransferEvent.StartBasket basket;
         private ValidationSession.BasketContext validationBasket;
-        private boolean selectedBasket;
         private long basketOrdinal;
         private boolean ended;
         private Map<String, guru.interlis.model.QualifiedName> namespaces = Map.of();

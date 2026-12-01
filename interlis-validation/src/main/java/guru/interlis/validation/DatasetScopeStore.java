@@ -9,51 +9,26 @@ final class DatasetScopeStore {
     private static final byte TAG = 6;
     private final ValidationTable table;
     private final int rule;
-    private long currentOrdinal = -1;
-    private Scope current;
 
     DatasetScopeStore(ValidationTable table, int rule) {
         this.table = table;
         this.rule = rule;
     }
 
-    /** The scope is mutable until the next scope access or flush. */
-    Scope get(long ordinal) {
-        if (currentOrdinal != ordinal) {
-            flush();
-            current = table.get(key(ordinal)).map(DatasetScopeStore::read).orElse(null);
-            currentOrdinal = ordinal;
-        }
-        return current;
+    Optional<Scope> get(long ordinal) {
+        return table.get(key(ordinal)).map(DatasetScopeStore::read);
     }
 
     void put(long ordinal, Scope scope) {
-        if (currentOrdinal != ordinal) {
-            flush();
-            currentOrdinal = ordinal;
-        }
-        current = scope;
-    }
-
-    void flush() {
-        if (current != null) {
-            writeCurrent();
-        }
-        current = null;
-        currentOrdinal = -1;
-    }
-
-    private void writeCurrent() {
-        var counts = current.counts();
+        var counts = scope.counts();
         var value = ByteBuffer.allocate(2 + 7 * Long.BYTES)
-                .put((byte) current.completeness().ordinal()).put((byte) (counts.selected ? 1 : 0))
+                .put((byte) scope.completeness().ordinal()).put((byte) (counts.selected ? 1 : 0))
                 .putLong(counts.candidates).putLong(counts.evaluations).putLong(counts.satisfied).putLong(counts.violations)
                 .putLong(counts.undecided).putLong(counts.unsupported).putLong(counts.unsupportedValues);
-        table.put(key(currentOrdinal), value.array());
+        table.put(key(ordinal), value.array());
     }
 
     void forScopes(BiConsumer<Long, Scope> consumer) {
-        flush();
         var upper = ByteBuffer.allocate(1 + Integer.BYTES).put(TAG).putInt(Math.incrementExact(rule)).array();
         try (var cursor = table.scan(key(0), Optional.of(upper))) {
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {

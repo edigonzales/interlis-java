@@ -1,7 +1,6 @@
 package guru.interlis.validation;
 
 import guru.interlis.execution.CancellationToken;
-import guru.interlis.model.SymbolRef;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.xtf23.Xtf23Reader;
@@ -13,14 +12,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Optional;
 
 import static guru.interlis.validation.ValidationCode.DATASET_UNIQUE_DUPLICATE;
-import static guru.interlis.validation.ValidationCode.INVALID_TEMPORAL_VALUE;
-import static guru.interlis.validation.ValidationCode.MALFORMED_TRANSFER_VALUE;
-import static guru.interlis.validation.ValidationCode.MANDATORY_CONSTRAINT_FALSE;
 import static guru.interlis.validation.ValidationCode.REFERENCE_TARGET_MISSING;
-import static guru.interlis.validation.ValidationCode.VALUE_OUT_OF_RANGE;
 import static guru.interlis.validation.ValidationPlannerTest.compile;
 import static guru.interlis.validation.ValidationPlannerTest.transfer;
 import static org.junit.jupiter.api.Assertions.*;
@@ -65,136 +59,6 @@ class XtfDatasetIntegrationTest {
         assertEquals(2, first.detectedViolations());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"23", "24"})
-    void checksLaterValuesObjectsAndBasketsAfterMalformedScalars(String version) throws IOException {
-        var plan = DatasetRuleTestSupport.plan("2." + version.charAt(1), """
-                STRUCTURE Child =
-                  level : MANDATORY 0..10;
-                  sibling : 0..10;
-                END Child;
-                CLASS Item =
-                  amount : MANDATORY 0..10;
-                  active : BOOLEAN;
-                  colour : (red, blue);
-                  later : 0..10;
-                  children : LIST {0..3} OF Child;
-                  day : INTERLIS.XMLDate;
-                  time : INTERLIS.XMLTime;
-                  stamp : INTERLIS.XMLDateTime;
-                  MANDATORY CONSTRAINT amount >= 0;
-                  MANDATORY CONSTRAINT NOT (DEFINED(children)) OR
-                      (INTERLIS.elementCount(children) == 3 AND children[3]->level == 3);
-                  MANDATORY CONSTRAINT NOT (DEFINED(children)) OR children[2]->level >= 0;
-                  UNIQUE amount;
-                END Item;
-                """);
-        var fixture = new Fixture(version, plan.transferPlan(), plan);
-        var report = fixture.validate("malformed-scalars");
-        assertEquals(ValidationReport.Result.FAILED_CHECKED_SCOPE, report.result());
-        assertEquals(2, report.inspectedBaskets());
-        assertEquals(4, report.inspectedObjects());
-        assertEquals(11, report.detectedViolations(), report.examples().toString());
-
-        var malformed = report.examples().stream().filter(d -> d.code() == MALFORMED_TRANSFER_VALUE).toList();
-        assertEquals(List.of("abc", "maybe", "red..blue", "bad-child", "soon", "?"),
-                malformed.stream().map(d -> d.arguments().getLast()).toList());
-        assertEquals(List.of("early", "early", "early", "early", "middle", "late"),
-                malformed.stream().map(d -> d.data().tid().orElseThrow().value()).toList());
-        assertEquals(List.of("first", "first", "first", "first", "first", "second"),
-                malformed.stream().map(d -> d.data().basket().orElseThrow().value()).toList());
-        var child = malformed.get(3).data();
-        assertEquals(List.of(slot(plan, "Item", "children"), new DataLocation.Index(2), slot(plan, "Child", "level")),
-                child.path());
-        var wire = child.wire().orElseThrow();
-        assertEquals(Optional.of(new InputId("malformed-scalars")), wire.input());
-        var lines = new String(bytes(version, "malformed-scalars.xtf"), StandardCharsets.UTF_8).lines().toList();
-        var fieldLine = lines.get(wire.line() - 1);
-        assertTrue(fieldLine.contains("<level>bad-child</level>"), fieldLine);
-        assertTrue(wire.column() > fieldLine.indexOf("<level>"), wire.toString());
-
-        assertEquals(List.of(List.of(slot(plan, "Item", "later")),
-                        List.of(slot(plan, "Item", "children"), new DataLocation.Index(2), slot(plan, "Child", "sibling"))),
-                report.examples().stream().filter(d -> d.code() == VALUE_OUT_OF_RANGE).map(d -> d.data().path()).toList());
-        assertEquals(List.of(List.of(slot(plan, "Item", "time")), List.of(slot(plan, "Item", "stamp"))),
-                report.examples().stream().filter(d -> d.code() == INVALID_TEMPORAL_VALUE).map(d -> d.data().path()).toList());
-        var duplicate = report.examples().stream().filter(d -> d.code() == DATASET_UNIQUE_DUPLICATE).toList();
-        assertEquals(1, duplicate.size());
-        assertEquals("middle", duplicate.getFirst().data().tid().orElseThrow().value());
-        assertEquals("late", duplicate.getFirst().relatedData().orElseThrow().tid().orElseThrow().value());
-
-        var unique = report.coverage().datasetRules().getFirst();
-        assertEquals(DatasetRuleCoverage.Outcome.VIOLATED, unique.outcome());
-        assertEquals(4, unique.candidates());
-        assertEquals(3, unique.evaluations());
-        assertEquals(1, unique.violations());
-        assertEquals(1, unique.undecidedCandidates());
-        assertEquals(4, constraintOccurrences(plan, report, "Item", 1, ValidationCoverage.ConstraintStatus.CHECKED));
-        assertEquals(1, constraintOccurrences(plan, report, "Item", 2, ValidationCoverage.ConstraintStatus.INCOMPLETE_CONTEXT));
-        assertEquals(1, constraintOccurrences(plan, report, "Item", 0, ValidationCoverage.ConstraintStatus.INCOMPLETE_CONTEXT));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"23", "24"})
-    void recoversMalformedReferenceFieldsWithoutLosingReadableTargets(String version) {
-        var plan = DatasetRuleTestSupport.plan("2." + version.charAt(1), """
-                CLASS Owner = END Owner;
-                CLASS Item = amount : 0..10; END Item;
-                ASSOCIATION Link =
-                  owner -- {0..*} Owner;
-                  items (ORDERED) -- {0..*} Item;
-                  MANDATORY CONSTRAINT items->amount == 5;
-                END Link;
-                """);
-        var contents = version.equals("23") ? """
-                <Checks.Data BID="references">
-                  <Checks.Data.Link><owner REF="o1"/><items REF="i1" ORDER_POS="abc"/></Checks.Data.Link>
-                  <Checks.Data.Link><owner REF="o1"/><items REF="" ORDER_POS="3"/></Checks.Data.Link>
-                  <Checks.Data.Owner TID="o1"/>
-                  <Checks.Data.Item TID="i1"><amount>6</amount></Checks.Data.Item>
-                </Checks.Data>
-                """ : """
-                <Data i:bid="references">
-                  <Link><owner i:ref="o1"/><items i:ref="i1" i:order_pos="abc"/></Link>
-                  <Link><owner i:ref="o1"/><items i:ref="" i:order_pos="3"/></Link>
-                  <Owner i:tid="o1"/>
-                  <Item i:tid="i1"><amount>6</amount></Item>
-                </Data>
-                """;
-        var report = DatasetRuleTestSupport.validate(plan, DatasetScope.SUPPLIED_DATASET,
-                DatasetRuleTestSupport.primary("references", contents));
-        assertEquals(4, report.inspectedObjects());
-        assertEquals(3, report.detectedViolations(), report.examples().toString());
-        assertEquals(List.of(MALFORMED_TRANSFER_VALUE, MALFORMED_TRANSFER_VALUE, MANDATORY_CONSTRAINT_FALSE),
-                report.examples().stream().map(ValidationDiagnostic::code).toList());
-        var malformedOrder = report.examples().getFirst().data();
-        var malformedRef = report.examples().get(1).data();
-        assertEquals(List.of(slot(plan, "Link", "items")), malformedOrder.path());
-        assertEquals(malformedOrder.path(), malformedRef.path());
-        var orderWire = malformedOrder.wire().orElseThrow();
-        var refWire = malformedRef.wire().orElseThrow();
-        assertEquals("orderPosition", orderWire.component().orElseThrow());
-        assertEquals(version.equals("23") ? "REF" : "ref", refWire.component().orElseThrow());
-        assertEquals(orderWire.line() + 1, refWire.line());
-        assertEquals(1, constraintOccurrences(plan, report, "Link", 0, ValidationCoverage.ConstraintStatus.CHECKED));
-        assertEquals(1, constraintOccurrences(plan, report, "Link", 0, ValidationCoverage.ConstraintStatus.INCOMPLETE_CONTEXT));
-    }
-
-    private static DataLocation.Slot slot(ValidationPlan plan, String owner, String name) {
-        SymbolRef type = DatasetRuleTestSupport.type(plan, owner);
-        return plan.transferPlan().object(type).orElseThrow().slots().stream()
-                .map(member -> member.symbol()).filter(symbol -> plan.symbol(symbol.symbol()).orElseThrow()
-                        .name().value().equals(name)).map(DataLocation.Slot::new).findFirst().orElseThrow();
-    }
-
-    private static long constraintOccurrences(ValidationPlan plan, ValidationReport report, String owner,
-                                              int position, ValidationCoverage.ConstraintStatus status) {
-        var rule = plan.object(DatasetRuleTestSupport.type(plan, owner)).constraints().get(position);
-        return report.coverage().constraints().stream()
-                .filter(count -> count.status() == status && count.constraint().symbol().equals(rule.id()))
-                .mapToLong(ValidationCoverage.ConstraintCount::occurrences).sum();
-    }
-
     private static Fixture fixture(String version) throws IOException {
         var schema = compile(new String(bytes(version, "Checks.ili"), StandardCharsets.UTF_8));
         var transfer = transfer(schema);
@@ -213,14 +77,13 @@ class XtfDatasetIntegrationTest {
     private record Fixture(String version, TransferPlan transfer, ValidationPlan plan) {
         ValidationReport validate(String... samples) throws IOException {
             var token = CancellationToken.none();
-            try (var storage = new InMemoryValidationStorage();
+            try (var storage = new InMemoryValidationStorage(10_000, 2_000_000);
                  var session = DatasetValidator.session(plan, DatasetOptions.defaults(), storage)) {
                 for (var sample : samples) {
                     var source = new ByteArrayInputStream(bytes(version, sample + ".xtf"));
                     try (TransferReader reader = version.equals("23")
                             ? new Xtf23Reader(transfer, source) : new Xtf24Reader(transfer, source)) {
                         session.readInput(new InputDescriptor(new InputId(sample), InputRole.PRIMARY), reader, token);
-                        assertTrue(reader.readNext(token).isEmpty());
                     }
                 }
                 return session.finish(token);

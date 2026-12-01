@@ -38,7 +38,7 @@ class Xtf24ValueTest {
                 MODEL Values AT "https://example.org" VERSION "1" =
                   XMLNS "urn:values";
                   DOMAIN TextId = OID TEXT*3; NumericId = OID 0..1000;
-                  STRUCTURE Detail = label: TEXT; amount: 0..9; END Detail;
+                  STRUCTURE Detail = label: TEXT; END Detail;
                   TOPIC Data =
                     CLASS Item =
                       required : MANDATORY TEXT;
@@ -46,10 +46,8 @@ class Xtf24ValueTest {
                       note : MTEXT;
                       enabled : BOOLEAN;
                       choice : (root(a,b), other);
-                      aligned : HALIGNMENT;
                       exact : 0.00..10.00;
                       day : INTERLIS.XMLDate;
-                      time : INTERLIS.XMLTime;
                       stamp : INTERLIS.XMLDateTime;
                       oid : TextId;
                       numericOid : NumericId;
@@ -159,62 +157,11 @@ class Xtf24ValueTest {
     }
 
     @Test
-    void rejectsWritingMalformedCollectionElements() {
-        var events = read(plan, document(""));
-        var invalid = new TransferValue.Invalid("abc", "Expected decimal", 8, 4);
-        var collection = new Repeated(CollectionKind.LIST,
-                List.of(new NumberValue("1", BigDecimal.ONE), invalid));
-        var failure = assertThrows(Xtf24Exception.class, () -> write(plan, withValue(events, "order", collection)));
-        assertEquals(Xtf24Exception.Reason.INVALID_WIRE, failure.reason());
-        assertTrue(failure.getMessage().contains("Cannot write a malformed XTF value"), failure::getMessage);
-    }
-
-    @Test
-    void retainsMalformedScalarLexemesAndContinuesAcrossFieldsObjectsAndBaskets() {
-        var events = read(plan, transfer("""
-                <Data i:bid="b"><Item i:tid="1">
-                  <title>line&#xA;break</title><enabled>maybe</enabled><choice>root..a</choice><aligned>bad-name</aligned>
-                  <exact>abc</exact><day>2026-02-31</day><time>01:2:03</time><stamp>soon</stamp>
-                  <oid>invalid/id</oid><numericOid>ids:abc</numericOid>
-                  <className>single</className><attributeName>Wrong..field</attributeName>
-                  <order>1</order><order>abc</order><order>3</order>
-                  <detail><Detail><label>bad&#xA;line</label><amount>2</amount></Detail></detail>
-                  <detail><Detail><label>after</label></Detail></detail>
-                </Item><Item i:tid="2"><exact>123</exact></Item></Data>
-                <Data i:bid="c"><Item i:tid="3"><enabled>true</enabled></Item></Data>
-                """));
-        var first = object(events);
-        java.util.Map.ofEntries(
-                java.util.Map.entry("title", "line\nbreak"), java.util.Map.entry("enabled", "maybe"),
-                java.util.Map.entry("choice", "root..a"), java.util.Map.entry("aligned", "bad-name"),
-                java.util.Map.entry("exact", "abc"), java.util.Map.entry("time", "01:2:03"),
-                java.util.Map.entry("stamp", "soon"), java.util.Map.entry("oid", "invalid/id"),
-                java.util.Map.entry("numericOid", "ids:abc"), java.util.Map.entry("className", "single"),
-                java.util.Map.entry("attributeName", "Wrong..field")).forEach((name, original) ->
-                        assertMalformed(original, field(first, name)));
-        assertEquals(new Text("2026-02-31"), field(first, "day"));
-        var values = assertInstanceOf(Repeated.class, field(first, "order")).values();
-        assertEquals(3, values.size());
-        assertEquals(new NumberValue("1", BigDecimal.ONE), values.getFirst());
-        assertMalformed("abc", values.get(1));
-        assertEquals(new NumberValue("3", BigDecimal.valueOf(3)), values.getLast());
-        var details = assertInstanceOf(Repeated.class, field(first, "detail")).values();
-        var nested = List.copyOf(assertInstanceOf(Structured.class, details.getFirst()).values().values());
-        assertMalformed("bad\nline", nested.getFirst());
-        assertEquals(new NumberValue("2", BigDecimal.TWO), nested.getLast());
-        assertEquals(List.of(new Text("after")), List.copyOf(assertInstanceOf(Structured.class,
-                details.getLast()).values().values()));
-        assertEquals(new NumberValue("123", BigDecimal.valueOf(123)),
-                field(assertInstanceOf(ObjectEvent.class, events.get(3)).object(), "exact"));
-        assertEquals(new BooleanValue(true), field(assertInstanceOf(ObjectEvent.class, events.get(6)).object(), "enabled"));
-        assertEquals(9, events.size());
-        assertInstanceOf(TransferEvent.EndTransfer.class, events.getLast());
-    }
-
-    @Test
-    void rejectsStructuralWireErrorsAndKeepsNumericLimits() {
-        for (String fields : List.of("<title>x</title><title>y</title>", "<enabled>true</enabled><title>out of order</title>",
-                "<detail><Detail/><Detail/></detail>", "<exact><child/></exact>", "<unexpected/>")) {
+    void rejectsWireGrammarAndAmbiguousMultiplicity() {
+        for (String fields : List.of("<enabled>maybe</enabled>", "<exact>twelve</exact>", "<choice>root..a</choice>",
+                "<title>x</title><title>y</title>", "<enabled>true</enabled><title>out of order</title>",
+                "<detail><Detail/><Detail/></detail>", "<className>single</className>",
+                "<oid>invalid/id</oid>", "<unexpected/>")) {
             assertEquals(Xtf24Exception.Reason.INVALID_WIRE,
                     assertThrows(Xtf24Exception.class, () -> read(plan, document(fields)), fields).reason());
         }
@@ -223,11 +170,11 @@ class Xtf24ValueTest {
     }
 
     @Test
-    void retainsOthersInsideMalformedEnumPathsAndRejectsWritingThem() {
+    void rejectsOthersInsideEnumPathsOnReadAndWrite() {
         var events = read(plan, document(""));
         for (var path : List.of(List.of("root", "OTHERS"), List.of("OTHERS", "a"))) {
-            var lexeme = String.join(".", path);
-            assertMalformed(lexeme, field(object(read(plan, document("<choice>" + lexeme + "</choice>"))), "choice"));
+            assertEquals(Xtf24Exception.Reason.INVALID_WIRE, assertThrows(Xtf24Exception.class,
+                    () -> read(plan, document("<choice>" + String.join(".", path) + "</choice>"))).reason());
             assertEquals(Xtf24Exception.Reason.INVALID_WIRE, assertThrows(Xtf24Exception.class,
                     () -> write(plan, withValue(events, "choice", new Enumeration(path)))).reason());
         }
@@ -309,23 +256,13 @@ class Xtf24ValueTest {
         return object.value(slot(name)).orElseThrow();
     }
 
-    private static void assertMalformed(String original, TransferValue received) {
-        var invalid = assertInstanceOf(Invalid.class, received);
-        assertEquals(original, invalid.lexeme());
-        assertTrue(invalid.line() > 0 && invalid.column() > 0);
-    }
-
     private static String document(String attributes) {
-        return transfer("<Data i:bid=\"b\"><Item i:tid=\"1\">%s</Item></Data>".formatted(attributes));
-    }
-
-    private static String transfer(String baskets) {
         return """
                 <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="urn:values">
                   <i:headersection><i:models><i:model>Values</i:model></i:models></i:headersection>
-                  <i:datasection>%s</i:datasection>
+                  <i:datasection><Data i:bid="b"><Item i:tid="1">%s</Item></Data></i:datasection>
                 </i:transfer>
-                """.formatted(baskets);
+                """.formatted(attributes);
     }
 
     private static Element item(String xml) throws Exception {

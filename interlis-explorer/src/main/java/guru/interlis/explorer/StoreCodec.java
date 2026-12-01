@@ -195,7 +195,6 @@ final class StoreCodec {
             case ClassName name -> array("class", name.name().toString());
             case AttributePath name -> array("path", name.name().toString());
             case Undefined ignored -> array("undefined");
-            case Malformed ignored -> throw new IllegalArgumentException("The explorer cannot import malformed transfer values");
             case TransferGeometry geometry -> geometry(geometry);
         };
     }
@@ -232,9 +231,6 @@ final class StoreCodec {
     }
 
     static JsonArray reference(Reference reference) {
-        if (reference.invalidOrderPosition().isPresent()) {
-            throw new IllegalArgumentException("The explorer cannot import a malformed reference order position");
-        }
         String origin = reference.target() instanceof TransferId tid ? tid.origin().name() : null;
         return array("reference", reference.target().value(), origin,
                 reference.targetBasket().map(StoreCodec::basketId).orElse(null), reference.external(),

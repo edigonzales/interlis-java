@@ -12,8 +12,6 @@ import java.util.Optional;
 
 final class RelationPaths {
     private static final byte TAG = 7;
-    private static final byte MALFORMED_ORIGIN = 10;
-    private static final byte[] MALFORMED_LINK = {MALFORMED_ORIGIN};
     private final ValidationTable table;
 
     RelationPaths(ValidationTable table) {
@@ -54,38 +52,6 @@ final class RelationPaths {
 
     boolean hasUnresolved(ObjectHandle from, SymbolId sourceRole, SymbolId targetRole) {
         return table.get(unresolvedKey(from, sourceRole, targetRole)).isPresent();
-    }
-
-    void markMalformedTarget(ObjectHandle from, SymbolId sourceRole, SymbolId targetRole) {
-        table.put(malformedTargetKey(from, sourceRole, targetRole), new byte[0]);
-    }
-
-    boolean hasMalformedTarget(ObjectHandle from, SymbolId sourceRole, SymbolId targetRole) {
-        return table.get(malformedTargetKey(from, sourceRole, targetRole)).isPresent();
-    }
-
-    void markMalformedOrigin(long basket, SymbolId role) {
-        table.put(MALFORMED_LINK, new byte[0]);
-        table.put(originKey(basket, role), new byte[0]);
-    }
-
-    boolean hasMalformedOrigin(long basket, SymbolId role) {
-        return table.get(originKey(basket, role)).isPresent() || table.get(originKey(0, role)).isPresent();
-    }
-
-    boolean hasMalformedLinks() {
-        return table.get(MALFORMED_LINK).isPresent();
-    }
-
-    private static byte[] originKey(long basket, SymbolId role) {
-        var name = role.value().getBytes(StandardCharsets.UTF_8);
-        return ByteBuffer.allocate(1 + Long.BYTES + name.length).put(MALFORMED_ORIGIN).putLong(basket).put(name).array();
-    }
-
-    private static byte[] malformedTargetKey(ObjectHandle from, SymbolId sourceRole, SymbolId targetRole) {
-        var key = prefix(from, sourceRole, targetRole);
-        key[key.length - 1] = 2;
-        return key;
     }
 
     private static byte[] unresolvedKey(ObjectHandle from, SymbolId sourceRole, SymbolId targetRole) {

@@ -43,12 +43,12 @@ class RuntimeStorageParityTest {
                   <Target i:tid='late'><amount>3</amount></Target>
                 </Data>
                 """;
-        try (var memory = new InMemoryValidationStorage();
-             var disk = MvStoreValidationStorage.open(directory, MvStoreOptions.defaults())) {
+        try (var memory = new InMemoryValidationStorage(10_000, 10_000_000);
+             var disk = MvStoreValidationStorage.open(directory, MvStoreOptions.defaults(64 * 1024 * 1024))) {
             var expected = validate(model, memory, data);
             var actual = validate(model, disk, data);
             assertEquals(expected, actual);
-            assertMvStoreAccountsForPayloadKeys(memory, disk);
+            assertEquals(memory.usage(), disk.usage());
             assertEquals(List.of(ValidationCode.MANDATORY_CONSTRAINT_FALSE),
                     actual.examples().stream().map(example -> example.code()).toList());
             assertEquals("c", actual.examples().getFirst().data().tid().orElseThrow().value());

@@ -22,8 +22,8 @@ class StorageOwnershipTest {
     @Test
     void removesOnlyItsOwnDirectoryAndClosesOpenCursors() throws IOException {
         var foreign = Files.writeString(root.resolve("retain.txt"), "untouched");
-        var first = MvStoreValidationStorage.open(root, MvStoreOptions.defaults());
-        try (first; var second = MvStoreValidationStorage.open(root, MvStoreOptions.defaults())) {
+        var first = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(1_000_000));
+        try (first; var second = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(1_000_000))) {
             try (var cursor = first.table(StorageArea.METADATA).scan(new byte[0], Optional.empty())) {
                 try (var children = Files.list(root)) {
                     var directories = children.filter(Files::isDirectory).toList();
@@ -50,7 +50,7 @@ class StorageOwnershipTest {
     @Test
     void refusesAReplacedFileAndNeverDeletesASymlinkTarget() throws IOException {
         assumeTrue(Files.getFileStore(root).supportsFileAttributeView("posix"));
-        var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults());
+        var disk = MvStoreValidationStorage.open(root, MvStoreOptions.defaults(1_000_000));
         Path directory;
         try (var children = Files.list(root)) {
             directory = children.findFirst().orElseThrow();

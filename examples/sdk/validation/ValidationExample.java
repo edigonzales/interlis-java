@@ -97,7 +97,7 @@ public final class ValidationExample {
             throw new AssertionError("Missing Item in the documentation projection");
         }
         var input = new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
-        try (var storage = new InMemoryValidationStorage();
+        try (var storage = new InMemoryValidationStorage(1_000, 100_000);
              var session = DatasetValidator.session(validation.plan(), DatasetOptions.defaults(), storage);
              var reader = version.equals("2.3") ? new Xtf23Reader(transfer.plan(), input)
                      : new Xtf24Reader(transfer.plan(), input)) {

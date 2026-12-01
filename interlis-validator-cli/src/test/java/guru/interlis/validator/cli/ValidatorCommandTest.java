@@ -35,54 +35,6 @@ class ValidatorCommandTest {
     }
 
     @Test
-    void rejectsRemovedBudgetOptionBeforeReadingInput() {
-        var result = run("--json", "--budget", "object-work=1000", "missing.xtf");
-        assertFailed(result, 2, "options");
-        assertTrue(result.output().contains("Unknown option --budget"), result.output());
-    }
-
-    @Test
-    void completesValidationPastTheFormerHeaderByteQuota() throws Exception {
-        model(directory, "2.3", "");
-        var comment = "<!--" + "x".repeat(512 * 1024) + "-->";
-        write("input.xtf", legacy("<name>valid</name>").replace("<MODELS>", comment.repeat(17) + "<MODELS>"));
-        var result = run("--json", "--offline", "input.xtf");
-        assertEquals(0, result.exit(), result.output());
-        assertTrue(result.json().get("completed").getAsBoolean());
-        assertEquals(1, result.json().get("objects").getAsInt());
-    }
-
-    @Test
-    void validatesXtf23FullWithAnyOidOnAConcreteTopic() throws Exception {
-        write("Checks.ili", """
-                INTERLIS 2.3;
-                CONTRACTED MODEL Checks AT "https://example.org/checks" VERSION "1" =
-                  TOPIC Data =
-                    OID AS INTERLIS.ANYOID;
-                    CLASS Item = name : MANDATORY TEXT*8; END Item;
-                  END Data;
-                END Checks.
-                """);
-        var input = legacy("<name>valid</name>").replace("TID=\"one\"", "TID=\"123\"");
-        write("input.xtf", input);
-        var result = run("--json", "--offline", "input.xtf");
-        assertEquals(0, result.exit(), result.output());
-        var report = result.json();
-        assertTrue(report.get("completed").getAsBoolean());
-        assertEquals(1, report.get("objects").getAsInt());
-        assertEquals(0, report.get("violations").getAsInt());
-        assertTrue(report.getAsJsonArray("unchecked").isEmpty());
-
-        write("duplicate.xtf", input.replace("</Checks.Data>", """
-                <Checks.Data.Item TID="123"><name>valid</name></Checks.Data.Item>
-                </Checks.Data>
-                """));
-        var duplicate = run("--json", "--offline", "duplicate.xtf");
-        assertFailed(duplicate, 1, "transfer");
-        assertTrue(duplicate.output().contains("DUPLICATE_ID"), duplicate.output());
-    }
-
-    @Test
     void checksSurfaceAndAreaLineAttributes() throws Exception {
         lineAttributeModel("MANDATORY CONSTRAINT label != \"reserved\";");
         write("valid.xtf", legacy(attributedBoundary("shape", "<label>valid</label>")
@@ -634,52 +586,7 @@ class ValidatorCommandTest {
     }
 
     @Test
-    void completesMalformedValueInputWithBoundedDiagnosticsAndUncheckedRules() throws Exception {
-        model(directory, "2.3", """
-                amount : MANDATORY 0..10;
-                flag : BOOLEAN;
-                MANDATORY CONSTRAINT amount >= 0;
-                UNIQUE amount;
-                """);
-        var transfer = legacy("<name>first</name><amount>abc</amount><flag>maybe</flag>")
-                .replace("</Checks.Data.Item></Checks.Data>", """
-                        </Checks.Data.Item>
-                        <Checks.Data.Item TID="two"><name>second</name><amount>7</amount></Checks.Data.Item>
-                        <Checks.Data.Item TID="three"><name>third</name><amount>7</amount></Checks.Data.Item>
-                        </Checks.Data>
-                        """);
-        write("malformed-values.xtf", transfer);
-        var result = run("--offline", "--json", "--max-diagnostics", "1", "malformed-values.xtf");
-        assertEquals(1, result.exit(), result.output());
-        var json = result.json();
-        assertEquals(1, json.get("exitCode").getAsInt());
-        assertEquals("rejected", json.get("status").getAsString());
-        assertTrue(json.get("completed").getAsBoolean());
-        assertEquals(3, json.get("objects").getAsLong());
-        assertEquals(3, json.get("violations").getAsLong());
-        assertTrue(json.get("diagnosticsTruncated").getAsBoolean());
-        var diagnostics = json.getAsJsonArray("diagnostics");
-        assertEquals(1, diagnostics.size());
-        var diagnostic = diagnostics.get(0).getAsJsonObject();
-        assertEquals("MALFORMED_TRANSFER_VALUE", diagnostic.get("code").getAsString());
-        assertEquals("abc", diagnostic.getAsJsonArray("arguments").get(1).getAsString());
-        var location = diagnostic.getAsJsonObject("location");
-        assertEquals("basket", location.get("bid").getAsString());
-        assertEquals("one", location.get("tid").getAsString());
-        assertEquals("/amount", location.get("path").getAsString());
-        assertTrue(location.get("input").getAsString().endsWith("/malformed-values.xtf"), location.toString());
-        assertEquals(location.get("source").getAsString(), location.get("input").getAsString());
-        int line = location.get("line").getAsInt();
-        var fieldLine = transfer.lines().toList().get(line - 1);
-        assertTrue(fieldLine.contains("<amount>abc</amount>"), fieldLine);
-        assertTrue(location.get("column").getAsInt() > fieldLine.indexOf("<amount>"), location.toString());
-        var unchecked = json.getAsJsonArray("unchecked").asList().stream().map(value -> value.getAsString()).toList();
-        assertTrue(unchecked.stream().anyMatch(value -> value.startsWith("INCOMPLETE_CONTEXT ")), unchecked.toString());
-        assertTrue(unchecked.stream().anyMatch(value -> value.startsWith("UNDETERMINED ")), unchecked.toString());
-    }
-
-    @Test
-    void globalUniqueProducesTheSameBoundedJsonWithAllStores() throws Exception {
+    void globalUniqueProducesTheSameBoundedJsonWithBothStores() throws Exception {
         model(directory, "2.3", "UNIQUE name;");
         write("first file.xtf", legacy("<name>alpha</name>").replace("BID=\"basket\"", "BID=\"first\""));
         write("second.xtf", legacy("<name>alpha</name>").replace("BID=\"basket\"", "BID=\"second\""));
@@ -692,15 +599,12 @@ class ValidatorCommandTest {
         assertEquals(1, passed.json().get("objects").getAsLong());
         var args = List.of("--offline", "--json", "--max-diagnostics", "1", "first file.xtf", "second.xtf", "third.xtf", "fourth.xtf");
         var memory = run(args.toArray(String[]::new));
+        var diskArgs = new java.util.ArrayList<>(args);
+        diskArgs.addAll(List.of("--storage", "mvstore", "--temp-dir", "."));
+        var disk = run(diskArgs.toArray(String[]::new));
         assertEquals(1, memory.exit(), memory.error() + memory.output());
-        for (var storage : List.of("mvstore", "file-pool")) {
-            var diskArgs = new java.util.ArrayList<>(args);
-            diskArgs.addAll(List.of("--storage", storage, "--temp-dir", "."));
-            var disk = run(diskArgs.toArray(String[]::new));
-            assertEquals(memory.exit(), disk.exit(), disk.error() + disk.output());
-            assertEquals(memory.json(), disk.json());
-            assertNoRunDirectories();
-        }
+        assertEquals(memory.exit(), disk.exit(), disk.error() + disk.output());
+        assertEquals(memory.json(), disk.json());
         var json = memory.json();
         assertEquals("rejected", json.get("status").getAsString());
         assertTrue(json.get("completed").getAsBoolean());
@@ -715,6 +619,7 @@ class ValidatorCommandTest {
         assertTrue(diagnostic.getAsJsonObject("location").get("source").getAsString().endsWith(".xtf"));
         assertTrue(diagnostic.getAsJsonObject("ruleLocation").get("source").getAsString().endsWith(".ili"));
         assertEquals(1, diagnostic.getAsJsonArray("relatedLocations").size());
+        assertNoRunDirectories();
     }
 
     @Test

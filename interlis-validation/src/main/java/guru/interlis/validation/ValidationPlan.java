@@ -2,9 +2,7 @@ package guru.interlis.validation;
 
 import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.DomainSymbol;
-import guru.interlis.model.DomainConstraint;
 import guru.interlis.model.EnumerationType;
-import guru.interlis.model.MandatoryConstraint;
 import guru.interlis.model.ModelSymbol;
 import guru.interlis.model.ExpressionId;
 import guru.interlis.model.QualifiedName;
@@ -23,9 +21,6 @@ import guru.interlis.model.SnapshotId;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferPlan;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,8 +29,6 @@ import java.util.Set;
 
 /** Immutable and shareable rules for one checked schema revision. */
 public final class ValidationPlan {
-    private static final SymbolRef[] NO_STORED_SYMBOLS = {};
-
     private final TransferPlan transferPlan;
     private final SubjectSelection subjects;
     private final SemanticGraph graph;
@@ -45,7 +38,6 @@ public final class ValidationPlan {
     private final boolean relationPaths;
     private final Set<ExpressionId> deferredExpressions;
     private final Set<SymbolId> deferredAttributes;
-    private final Set<SymbolRef> objectsWithDeferredChecks;
     private final Map<SymbolId, ViewPlan> views;
     private final List<UncheckedRuleInfo> uncheckedRules;
     private final ValidationProfile profile;
@@ -54,9 +46,6 @@ public final class ValidationPlan {
     private final List<SymbolRef> rootModels;
     private final Map<SymbolId, SymbolId> originals;
     private final Map<TypeId, TypeId> originalEnumerations;
-    private final DatasetRetention retention;
-    private final Map<SymbolId, Integer> storedSymbolIds;
-    private final SymbolRef[] storedSymbols;
 
     ValidationPlan(TransferPlan transferPlan, SemanticGraph graph, Map<SymbolRef, ObjectValidationPlan> objects,
                    List<UncheckedRuleInfo> uncheckedRules, Map<ExpressionId, Optional<ExpressionProgram>> expressions,
@@ -77,33 +66,12 @@ public final class ValidationPlan {
             this.expressions.values().stream().flatMap(Optional::stream)
                     .filter(program -> requiresDataset(program, new java.util.HashSet<>()))
                     .forEach(program -> deferred.add(program.root()));
-            var symbols = new ArrayList<>(graph.symbols());
-            // Retain the old relation-key order of length followed by UTF-16 code units.
-            symbols.sort(Comparator.comparingInt((Symbol symbol) -> symbol.id().value().length())
-                    .thenComparing(symbol -> symbol.id().value()));
-            var ids = new HashMap<SymbolId, Integer>();
-            var snapshot = snapshotId();
-            this.storedSymbols = new SymbolRef[symbols.size()];
-            int ordinal = 0;
-            for (var symbol : symbols) {
-                var id = symbol.id();
-                ids.put(id, ordinal);
-                storedSymbols[ordinal] = new SymbolRef(snapshot, id);
-                ordinal++;
-                if (symbol instanceof AttributeSymbol && attributeDependsOnDataset(id, new java.util.HashSet<>())) {
-                    attributes.add(id);
-                }
-            }
-            this.storedSymbolIds = Map.copyOf(ids);
-        } else {
-            this.storedSymbolIds = Map.of();
-            this.storedSymbols = NO_STORED_SYMBOLS;
+            graph.symbols().stream().filter(AttributeSymbol.class::isInstance).map(Symbol::id)
+                    .filter(id -> attributeDependsOnDataset(id, new java.util.HashSet<>()))
+                    .forEach(attributes::add);
         }
         this.deferredExpressions = Set.copyOf(deferred);
         this.deferredAttributes = Set.copyOf(attributes);
-        this.objectsWithDeferredChecks = deferred.isEmpty() ? Set.of() : this.objects.entrySet().stream()
-                .filter(entry -> hasDeferredChecks(entry.getValue())).map(Map.Entry::getKey)
-                .collect(java.util.stream.Collectors.toUnmodifiableSet());
         this.profile = profile;
         this.bindings = bindings;
         this.datasetRules = List.copyOf(datasetRules);
@@ -126,7 +94,6 @@ public final class ValidationPlan {
             }
         }
         this.originalEnumerations = Map.copyOf(translatedTypes);
-        this.retention = DatasetRetention.compile(this);
     }
 
     /**
@@ -199,37 +166,6 @@ public final class ValidationPlan {
 
     SymbolRef ref(SymbolId id) {
         return new SymbolRef(snapshotId(), id);
-    }
-
-    /**
-     * Returns this dataset plan's store ordinal for the exact declaration.
-     * @throws IllegalArgumentException for a foreign snapshot or absent declaration
-     */
-    int storedSymbolId(SymbolRef ref) {
-        if (!snapshotId().equals(ref.snapshot())) {
-            throw new IllegalArgumentException("Stored symbol belongs to another snapshot");
-        }
-        return storedSymbolId(ref.symbol());
-    }
-
-    /** Returns the store ordinal of an exact declaration already bound to this plan. */
-    int storedSymbolId(SymbolId symbol) {
-        var id = storedSymbolIds.get(symbol);
-        if (id == null) {
-            throw new IllegalArgumentException("Stored symbol is outside the dataset plan");
-        }
-        return id;
-    }
-
-    /**
-     * Returns the immutable handle shared by all decodes of this plan-local ordinal.
-     * @throws IOException if the stored ordinal is outside this dataset plan's index
-     */
-    SymbolRef storedSymbol(int id) throws IOException {
-        if (id < 0 || id >= storedSymbols.length) {
-            throw new IOException("Invalid stored symbol id: " + id);
-        }
-        return storedSymbols[id];
     }
 
     SymbolId canonical(SymbolId id) {
@@ -342,33 +278,6 @@ public final class ValidationPlan {
 
     boolean hasDeferredPaths() {
         return !deferredExpressions.isEmpty();
-    }
-
-    boolean objectMayHaveDeferredChecks(SymbolRef type) {
-        return objectsWithDeferredChecks.contains(type);
-    }
-
-    private boolean hasDeferredChecks(ObjectValidationPlan object) {
-        if (object.constraints().stream().anyMatch(declaration ->
-                declaration.definition() instanceof MandatoryConstraint constraint
-                        && deferredExpressions.contains(constraint.condition()))) {
-            return true;
-        }
-        // A derivation can supply a structure absent from the transfer. Generic domains
-        // can contribute rules selected by the basket. Leave both to the deferred pass.
-        return object.fields().stream().anyMatch(field -> field.derived() || field.values().stream().anyMatch(value ->
-                value.genericDomain().isPresent() || value.constraints().stream().anyMatch(declaration ->
-                        declaration.definition() instanceof DomainConstraint constraint
-                                && deferredExpressions.contains(constraint.condition()))));
-    }
-
-    boolean hasPopulationExpressions() {
-        return expressions.values().stream().flatMap(Optional::stream)
-                .anyMatch(program -> program.requirements().populationRequired());
-    }
-
-    DatasetRetention retention() {
-        return retention;
     }
 
     boolean requiresDataset(ExpressionProgram program) {

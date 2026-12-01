@@ -109,27 +109,6 @@ class LocalUniquenessTest {
     }
 
     @Test
-    void reportsKnownDuplicatesAlongsideAnUnusableLocalKey() {
-        var f = new Fixture(MODEL);
-        var known = f.entry("Entry", "a", "7");
-        var bad = new TransferValue.Structured(f.ref("Entry"), Map.of(
-                f.ref("Entry", "kind"), new TransferValue.Text("a"),
-                f.ref("Entry", "number"), new TransferValue.Invalid("abc", "Invalid number", -1, -1)));
-        var entries = f.ref("Item", "entries");
-        var report = f.validate(Map.of(entries, repeated(CollectionKind.BAG, known, bad, known)));
-        assertEquals(2, report.detectedViolations());
-        var malformed = report.examples().stream().filter(d -> d.code() == ValidationCode.MALFORMED_TRANSFER_VALUE)
-                .findFirst().orElseThrow();
-        assertEquals(List.of(new DataLocation.Slot(entries), new DataLocation.Index(2),
-                new DataLocation.Slot(f.ref("Entry", "number"))), malformed.data().path());
-        var duplicate = report.examples().stream().filter(d -> d.code() == ValidationCode.LOCAL_UNIQUE_DUPLICATE)
-                .findFirst().orElseThrow();
-        assertEquals(List.of("1", "3"), duplicate.arguments());
-        assertEquals(ValidationCoverage.ConstraintStatus.INCOMPLETE_CONTEXT, report.coverage().constraints().stream()
-                .filter(count -> count.constraint().equals(f.constraint("Direct"))).findFirst().orElseThrow().status());
-    }
-
-    @Test
     void traversesNestedPrefixesAndBindsInheritedFieldsToEffectiveRestrictedSlots() {
         var f = new Fixture(MODEL);
         var a = f.entry("Special", "a", "3");
@@ -193,12 +172,19 @@ class LocalUniquenessTest {
     }
 
     @Test
-    void keepsCheckingLocalUniqueAfterFillingTheExampleLimit() {
+    void chargesLocalIndexWorkToTheObjectBudget() {
         var f = new Fixture(MODEL);
         var entries = new TransferValue.Repeated(CollectionKind.BAG,
                 java.util.Collections.nCopies(100, f.entry("Entry", "a", "1")));
         var data = Map.<SymbolRef, TransferValue>of(f.ref("Item", "entries"), entries);
-        try (var session = f.session(new ValidationOptions(1, true))) {
+        // With these inputs, the value and field walks finish below 750 visits.
+        // Evaluating two key paths per entry raises the total above that limit.
+        try (var session = f.session(new ValidationOptions(1, 128, 750))) {
+            var basket = f.startBasket(session, "b1");
+            assertThrows(ValidationLimitException.class, () -> f.accept(session, basket, "o1", data, RUN));
+            assertThrows(ValidationStreamException.class, session::finish);
+        }
+        try (var session = f.session(new ValidationOptions(1, 128, 2_000))) {
             var basket = f.startBasket(session, "b1");
             f.accept(session, basket, "o1", data, RUN);
             session.accept(new TransferEvent.EndBasket(basket), RUN);

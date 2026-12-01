@@ -10,10 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class Xtf24LimitsTest {
     @Test
     void rejectsNonpositiveLimits() {
-        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(0, 1, 1, 1));
-        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, -1, 1, 1));
-        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, 1, 0, 1));
-        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, 1, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(0, 1, 1, 1, 1, 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, -1, 1, 1, 1, 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, 1, 0, 1, 1, 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, 1, 1, 0, 1, 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, 1, 1, 1, 0, 1, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, 1, 1, 1, 1, 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new Xtf24Limits(1, 1, 1, 1, 1, 1, 0));
     }
 
     @Test

@@ -21,6 +21,8 @@ final class Xtf24Output {
     private final Xtf24Limits limits;
     private XMLStreamWriter xml;
     private int depth;
+    private long remainingEvents;
+    private long remainingUnits;
 
     Xtf24Output(OutputStream output, Xtf24Limits limits) {
         this.limits = Objects.requireNonNull(limits, "limits");
@@ -29,6 +31,8 @@ final class Xtf24Output {
 
     void begin(CancellationToken cancellation) {
         output.cancellation = cancellation;
+        remainingEvents = limits.maxObjectEvents();
+        remainingUnits = limits.maxObjectCodeUnits();
     }
 
     void finish() {
@@ -38,6 +42,11 @@ final class Xtf24Output {
     void open() throws XMLStreamException {
         xml = XMLOutputFactory.newDefaultFactory().createXMLStreamWriter(output, "UTF-8");
         xml.writeStartDocument("UTF-8", "1.0");
+    }
+
+    void beginObject() {
+        remainingEvents = limits.maxObjectEvents();
+        remainingUnits = limits.maxObjectCodeUnits();
     }
 
     void start(QName name) throws XMLStreamException {
@@ -82,7 +91,7 @@ final class Xtf24Output {
     }
 
     private void startElement(QName name) throws XMLStreamException {
-        output.cancellation.throwIfCancellationRequested();
+        event();
         if (depth == limits.maxDepth()) {
             throw error(LIMIT_EXCEEDED, "XTF output exceeds the supported XML depth");
         }
@@ -111,13 +120,13 @@ final class Xtf24Output {
     }
 
     void comment(String text) throws XMLStreamException {
-        output.cancellation.throwIfCancellationRequested();
+        event();
         checkCharacters(text);
         xml.writeComment(text);
     }
 
     void processingInstruction(String target, String data) throws XMLStreamException {
-        output.cancellation.throwIfCancellationRequested();
+        event();
         technical(target);
         checkCharacters(data);
         xml.writeProcessingInstruction(target, data);
@@ -132,7 +141,7 @@ final class Xtf24Output {
     }
 
     void end() throws XMLStreamException {
-        output.cancellation.throwIfCancellationRequested();
+        event();
         xml.writeEndElement();
         depth--;
     }
@@ -154,7 +163,7 @@ final class Xtf24Output {
     }
 
     void text(String value) throws XMLStreamException {
-        output.cancellation.throwIfCancellationRequested();
+        event();
         checkCharacters(value);
         int start = 0;
         for (int carriage = value.indexOf('\r'); carriage >= 0; carriage = value.indexOf('\r', start)) {
@@ -187,6 +196,7 @@ final class Xtf24Output {
         if (value.length() > limits.maxScalarCodeUnits()) {
             throw error(LIMIT_EXCEEDED, "XTF output text exceeds the scalar text limit");
         }
+        charge(value.length());
         for (int offset = 0; offset < value.length();) {
             if ((offset & 1023) == 0) {
                 output.cancellation.throwIfCancellationRequested();
@@ -199,10 +209,26 @@ final class Xtf24Output {
         }
     }
 
+    private void event() {
+        output.cancellation.throwIfCancellationRequested();
+        if (remainingEvents == 0) {
+            throw error(LIMIT_EXCEEDED, "XTF output exceeds its event budget");
+        }
+        remainingEvents--;
+    }
+
     private void technical(String value) {
         if (value.length() > limits.maxIdentifierCodeUnits()) {
             throw error(LIMIT_EXCEEDED, "XTF technical name is too long");
         }
+        charge(value.length());
+    }
+
+    private void charge(int units) {
+        if (remainingUnits < units) {
+            throw error(LIMIT_EXCEEDED, "XTF output exceeds its aggregate UTF-16 budget");
+        }
+        remainingUnits -= units;
     }
 
     static String escapeAttribute(String value) {

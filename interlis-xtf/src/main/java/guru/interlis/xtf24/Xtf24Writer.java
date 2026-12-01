@@ -26,7 +26,7 @@ import static guru.interlis.xtf24.Xtf24Wire.ili;
 /**
  * Push writer for XTF 2.4 FULL transfers. Use from one caller. The caller owns
  * the destination. Only a successful EndTransfer completes and flushes the XML
- * document. The writer retains transfer identities and applies limits to XML values.
+ * document. Limits bound the writer's additional work and identity index.
  * Writing does not validate model constraints. Negative radii are rejected
  * because the neutral value does not distinguish invalid 2.4 data from the
  * signed-direction convention of XTF 2.3. Curve and boundary partitions and
@@ -102,6 +102,8 @@ public final class Xtf24Writer extends TransferWriter {
         }
         var modelNames = new ArrayList<String>();
         var unique = new HashSet<String>();
+        long remaining = limits.maxObjectCodeUnits() - start.sender().orElse("").length()
+                - start.comment().orElse("").length();
         var declared = start.models().stream().map(ModelDeclaration::model).collect(Collectors.toSet());
         var canonicalModels = new HashSet<SymbolRef>();
         var sharedCanonicalModels = new HashSet<SymbolRef>();
@@ -128,6 +130,10 @@ public final class Xtf24Writer extends TransferWriter {
                 throw Xtf24Wire.failure(INVALID_WIRE, "Repeated header model");
             }
             modelNames.add(name);
+            remaining -= name.length();
+            if (remaining < 0) {
+                throw Xtf24Wire.failure(LIMIT_EXCEEDED, "XTF header exceeds its aggregate text limit");
+            }
         }
         var decodedModels = names.models(modelNames);
         for (int index = 0; index < decodedModels.size(); index++) {
@@ -209,6 +215,7 @@ public final class Xtf24Writer extends TransferWriter {
             throw Xtf24Wire.failure(UNSUPPORTED, "Independent original basket or stable object identity");
         }
         tid.ifPresent(identities::add);
+        output.beginObject();
         output.start(names.objectName(type));
         if (tid.isPresent()) {
             output.attribute(ili("tid"), tid.orElseThrow());

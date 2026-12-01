@@ -1,25 +1,33 @@
 package guru.interlis.validation;
 
 /**
- * Local validation configuration.
+ * Validation bounds and numeric rounding policy.
  *
  * @param maxDiagnosticExamples number of retained example diagnostics per session
+ * @param maxNestedDepth maximum nested value container depth below an object
+ * @param maxValuesPerObject maximum combined value visits, slot checks and expression steps per object
  * @param numericRounding rounds supplied numbers to model precision before validation
  */
-public record ValidationOptions(int maxDiagnosticExamples, boolean numericRounding) {
+public record ValidationOptions(int maxDiagnosticExamples, int maxNestedDepth, long maxValuesPerObject,
+                                boolean numericRounding) {
     public ValidationOptions {
-        if (maxDiagnosticExamples < 1) {
-            throw new IllegalArgumentException("Diagnostic example limit must be positive");
+        if (maxDiagnosticExamples < 1 || maxNestedDepth < 1 || maxValuesPerObject < 1) {
+            throw new IllegalArgumentException("Validation bounds must be positive");
         }
     }
 
-    /** Copies these options with the requested numeric rounding policy. */
-    public ValidationOptions withNumericRounding(boolean enabled) {
-        return new ValidationOptions(maxDiagnosticExamples, enabled);
+    /** Uses the standard numeric rounding policy with the supplied bounds. */
+    public ValidationOptions(int maxDiagnosticExamples, int maxNestedDepth, long maxValuesPerObject) {
+        this(maxDiagnosticExamples, maxNestedDepth, maxValuesPerObject, true);
     }
 
-    /** Returns the standard diagnostic example limit and numeric rounding policy. */
+    /** Copies these bounds with the requested numeric rounding policy. */
+    public ValidationOptions withNumericRounding(boolean enabled) {
+        return new ValidationOptions(maxDiagnosticExamples, maxNestedDepth, maxValuesPerObject, enabled);
+    }
+
+    /** Returns the standard limits for examples, depth and visited values. */
     public static ValidationOptions defaults() {
-        return new ValidationOptions(200, true);
+        return new ValidationOptions(200, 128, 1_000_000);
     }
 }

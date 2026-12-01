@@ -1,13 +1,9 @@
 package guru.interlis.xtf23;
 
-import guru.interlis.transfer.TransferEvent.EndTransfer;
 import guru.interlis.transfer.TransferEvent.ObjectEvent;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferValue;
-import guru.interlis.transfer.TransferValue.Invalid;
-import guru.interlis.transfer.TransferValue.InvalidGeometry;
-import guru.interlis.transfer.TransferValue.InvalidGeometry.Step;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -17,11 +13,8 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 import static guru.interlis.transfer.TransferGeometry.*;
-import static guru.interlis.transfer.TransferValue.InvalidGeometry.Kind.*;
 import static guru.interlis.xtf23.Xtf23Exception.Reason.*;
 import static guru.interlis.xtf23.Xtf23TestData.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -157,72 +150,26 @@ final class Xtf23GeometryTest {
     }
 
     @Test
-    void readsAnExplicitZeroRadiusAndStillRejectsWritingIt() {
-        String arc = "<ARC><C1>3</C1><C2>4</C2><A1>2</A1><A2>4</A2><R>0.0</R></ARC>";
+    void retainsTheXtf23ZeroRadiusWriterRejectionAfterNeutralRelaxation() {
+        String arc = "<ARC><C1>3</C1><C2>4</C2><A1>2</A1><A2>4</A2><R>1</R></ARC>";
         try (var reader = new Xtf23Reader(curves, input(shape("<straight>" + line(point("1", "2"), arc) + "</straight>")))) {
-            var events = readAll(reader);
-            var object = ((ObjectEvent) events.get(2)).object();
-            var line = assertInstanceOf(Polyline.class, field(curves, object, "straight"));
-            var decoded = assertInstanceOf(Arc.class, line.parts().getFirst().segments().getFirst());
-            assertEquals(new TransferValue.NumberValue("0.0", new BigDecimal("0.0")),
-                    decoded.radius().orElseThrow().sourceValue());
+            var events = new java.util.ArrayList<>(readAll(reader));
+            var occurrence = (ObjectEvent) events.get(2);
+            var object = occurrence.object();
+            var original = (Polyline) field(curves, object, "straight");
+            var part = original.parts().getFirst();
+            var originalArc = (Arc) part.segments().getFirst();
+            var zero = new Arc(originalArc.support(), originalArc.end(),
+                    java.util.Optional.of(new ArcRadius(new TransferValue.NumberValue("0", BigDecimal.ZERO), RadiusConvention.SIGNED_CLOCKWISE)));
+            var changed = new Polyline(List.of(new CurvePart(part.start(), List.of(zero))));
+            var values = new java.util.LinkedHashMap<>(object.data().values());
+            values.replaceAll((slot, value) -> changed);
+            events.set(2, new ObjectEvent(new TransferObject(object.identity(),
+                    new TransferValue.Structured(object.type(), values)), occurrence.operation(), occurrence.consistency()));
             try (var writer = new Xtf23Writer(curves, new ByteArrayOutputStream())) {
                 writer.write(events.getFirst());
                 writer.write(events.get(1));
                 assertEquals(INVALID_WIRE, assertThrows(Xtf23Exception.class, () -> writer.write(events.get(2))).reason());
-            }
-        }
-    }
-
-    @Test
-    void retainsAllMalformedArcComponentsAndLaterBoundaryLines() {
-        String arc = "<ARC><C1>10</C1><C2>bad-end</C2><A1>bad-support</A1><A2>5</A2><R>bad-radius</R></ARC>";
-        String damaged = line(point("bad-start", "0"), arc, point("10", "10"));
-        String second = line(point("10", "10"), point("0", "10"), point("0", "0"));
-        String hole = line(point("2", "2"), point("3", "2"), point("3", "3"), point("2", "2"));
-        String xml = document(MODELS_CURVES, """
-                <Curves.Data BID="basket">
-                  <Curves.Data.Shape TID="broken">
-                    <surface><SURFACE><BOUNDARY>%s%s</BOUNDARY><BOUNDARY>%s</BOUNDARY></SURFACE></surface>
-                    <straight>%s</straight>
-                  </Curves.Data.Shape>
-                  <Curves.Data.Shape TID="following"><point>%s</point></Curves.Data.Shape>
-                </Curves.Data>
-                """.formatted(damaged, second, hole, line(point("0", "0"), point("1", "1")), START_3D));
-        try (var reader = new Xtf23Reader(curves, input(xml))) {
-            var events = readAll(reader);
-            var broken = ((ObjectEvent) events.get(2)).object();
-            var surface = assertInstanceOf(InvalidGeometry.class, field(curves, broken, "surface"));
-            var failures = surface.parts().stream().filter(part -> part.value() instanceof Invalid)
-                    .collect(Collectors.toMap(part -> ((Invalid) part.value()).lexeme(), InvalidGeometry.Part::path));
-            assertEquals(Map.of(
-                    "bad-start", List.of(new Step(RING, 1), new Step(LINE, 1), new Step(PART, 1),
-                            new Step(START, 1), new Step(AXIS, 1)),
-                    "bad-end", List.of(new Step(RING, 1), new Step(LINE, 1), new Step(PART, 1),
-                            new Step(SEGMENT, 1), new Step(END, 1), new Step(AXIS, 2)),
-                    "bad-support", List.of(new Step(RING, 1), new Step(LINE, 1), new Step(PART, 1),
-                            new Step(SEGMENT, 1), new Step(SUPPORT, 1), new Step(AXIS, 1)),
-                    "bad-radius", List.of(new Step(RING, 1), new Step(LINE, 1), new Step(PART, 1),
-                            new Step(SEGMENT, 1), new Step(RADIUS, 1))), failures);
-            assertTrue(surface.parts().stream().filter(part -> part.value() instanceof Invalid)
-                    .allMatch(part -> ((Invalid) part.value()).line() > 0 && ((Invalid) part.value()).column() > 0));
-            for (var retained : List.of(List.of(new Step(RING, 1), new Step(LINE, 2)),
-                    List.of(new Step(RING, 2), new Step(LINE, 1)))) {
-                assertInstanceOf(Polyline.class, surface.parts().stream().filter(part -> part.path().equals(retained))
-                        .findFirst().orElseThrow().value());
-            }
-            var following = ((ObjectEvent) events.get(3)).object();
-            assertInstanceOf(Polyline.class, field(curves, broken, "straight"));
-            assertEquals("following", following.identity().tid().orElseThrow().value());
-            assertEquals(List.of("0.00", "0.0", "+1.2e0"),
-                    lexemes(assertInstanceOf(Coordinate.class, field(curves, following, "point"))));
-            assertInstanceOf(EndTransfer.class, events.getLast());
-            try (var writer = new Xtf23Writer(curves, new ByteArrayOutputStream())) {
-                writer.write(events.get(0), TOKEN);
-                writer.write(events.get(1), TOKEN);
-                var failure = assertThrows(Xtf23Exception.class, () -> writer.write(events.get(2), TOKEN));
-                assertEquals(INVALID_WIRE, failure.reason());
-                assertTrue(failure.getMessage().contains("Cannot write a malformed XTF value"), failure::getMessage);
             }
         }
     }
@@ -233,13 +180,14 @@ final class Xtf23GeometryTest {
         String validArc = "<ARC><C1>3</C1><C2>4</C2><A1>2</A1><A2>3</A2></ARC>";
         for (String value : List.of(
                 "<point>" + two + "</point>",
-                "<point>" + point("bad", "2") + "</point>",
                 "<trace>" + line(START_3D) + "</trace>",
                 "<trace>" + line(START_3D, validArc) + "</trace>",
                 "<trace>" + line(START_3D, two) + "</trace>",
                 "<surface><SURFACE><BOUNDARY/></SURFACE></surface>",
                 "<surface><SURFACE/></surface>",
                 "<surface><AREA/></surface>",
+                "<surface><SURFACE><BOUNDARY>" + line(two, validArc.replace("</ARC>", "<R>0.0</R></ARC>"))
+                        + "</BOUNDARY></SURFACE></surface>",
                 "<surface><SURFACE><BOUNDARY>" + line(two, validArc.replace("</ARC>", "<RADIUS>1</RADIUS></ARC>"))
                         + "</BOUNDARY></SURFACE></surface>")) {
             assertEquals(INVALID_WIRE, failed(value), value);

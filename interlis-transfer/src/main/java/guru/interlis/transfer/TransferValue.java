@@ -21,84 +21,7 @@ public sealed interface TransferValue permits TransferValue.Text, TransferValue.
         TransferValue.Enumeration, TransferValue.NumberValue, TransferValue.Structured,
         TransferValue.Repeated, TransferValue.Reference, TransferValue.Binary, TransferValue.XmlFragment,
         TransferValue.Oid, TransferValue.ClassName, TransferValue.AttributePath,
-        TransferValue.Undefined, TransferValue.Malformed, TransferGeometry {
-
-    /** A supplied value that cannot be interpreted as a whole. */
-    sealed interface Malformed extends TransferValue permits Invalid, InvalidReference, InvalidGeometry { }
-
-    /**
-     * Original lexical content of a supplied value whose interpretation failed.
-     * Line and column are one-based source positions, or {@code -1} when unavailable.
-     * The reason is a short description of the failed interpretation.
-     */
-    record Invalid(String lexeme, String reason, int line, int column) implements Malformed {
-        public Invalid {
-            Objects.requireNonNull(lexeme, "lexeme");
-            Objects.requireNonNull(reason, "reason");
-            if (reason.isBlank() || line < -1 || line == 0 || column < -1 || column == 0) {
-                throw new IllegalArgumentException("Invalid value failure provenance");
-            }
-        }
-    }
-
-    /**
-     * A reference whose target cannot be interpreted. Components are named by
-     * the source adapter and retained in the supplied iteration order.
-     */
-    record InvalidReference(Map<String, Invalid> components) implements Malformed {
-        public InvalidReference {
-            var copy = new LinkedHashMap<String, Invalid>();
-            components.forEach((name, value) -> copy.put(Objects.requireNonNull(name), Objects.requireNonNull(value)));
-            if (copy.isEmpty()) {
-                throw new IllegalArgumentException("Invalid reference needs a failed component");
-            }
-            components = Collections.unmodifiableMap(copy);
-        }
-    }
-
-    /** A structurally readable geometry with one or more malformed components. The immutable parts
-     * retain occurrence order and original component positions, including usable parts of
-     * the geometry. The path names the semantic component of each part. */
-    record InvalidGeometry(List<Part> parts) implements Malformed {
-        public InvalidGeometry {
-            parts = List.copyOf(parts);
-            if (parts.stream().noneMatch(part -> part.value() instanceof Invalid)) {
-                throw new IllegalArgumentException("Invalid geometry needs a malformed component");
-            }
-        }
-
-        /**
-         * A damaged or usable component at its immutable outer-to-inner relative path.
-         * A polyline at a segment path holds that one segment and its supplied start.
-         */
-        public record Part(List<Step> path, TransferValue value) {
-            public Part {
-                path = List.copyOf(path);
-                if (!(value instanceof Invalid || value instanceof NumberValue
-                        || value instanceof TransferGeometry || value instanceof Structured)) {
-                    throw new IllegalArgumentException("Expected a geometry component or line attributes");
-                }
-                if (!path.isEmpty() && path.getLast().kind() == Kind.SEGMENT
-                        && value instanceof TransferGeometry.Polyline line
-                        && (line.parts().size() != 1 || line.parts().getFirst().segments().size() != 1)) {
-                    throw new IllegalArgumentException("Expected one supplied segment");
-                }
-            }
-        }
-
-        /** One component in the supplied geometry, using a one-based position within its parent. */
-        public record Step(Kind kind, int position) {
-            public Step {
-                Objects.requireNonNull(kind, "kind");
-                if (position < 1) {
-                    throw new IllegalArgumentException("Position must be positive");
-                }
-            }
-        }
-
-        /** Component kinds used by the exact and damaged geometry trees. */
-        public enum Kind { COORDINATE, SURFACE, RING, LINE, PART, START, SEGMENT, SUPPORT, END, AXIS, RADIUS }
-    }
+        TransferValue.Undefined, TransferGeometry {
 
     /** Binary payload with content equality. The constructor and accessor copy the bytes. */
     record Binary(byte[] bytes) implements TransferValue {
@@ -232,18 +155,9 @@ public sealed interface TransferValue permits TransferValue.Text, TransferValue.
     /** Reference to an object identity. Basket and position are retained when supplied.
      * The external flag records the EXTERNAL reference semantics that permit a target in
      * another basket. The supplied target basket is independent of that flag. A position
-     * is absolute in the ordered relation within the transfer basket and is one-based.
-     * An invalid supplied order position is carried separately from an absent
-     * position and leaves the target usable. The two position fields are mutually exclusive. */
+     * is absolute in the ordered relation within the transfer basket and is one-based. */
     record Reference(TransferIdentity.ObjectKey target, Optional<TransferIdentity.BasketId> targetBasket,
-                     boolean external, Optional<BigInteger> orderPosition,
-                     Optional<Invalid> invalidOrderPosition) implements TransferValue {
-        /** Creates a usable reference with a valid or absent order position. */
-        public Reference(TransferIdentity.ObjectKey target, Optional<TransferIdentity.BasketId> targetBasket,
-                         boolean external, Optional<BigInteger> orderPosition) {
-            this(target, targetBasket, external, orderPosition, Optional.empty());
-        }
-
+                     boolean external, Optional<BigInteger> orderPosition) implements TransferValue {
         public Reference {
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(targetBasket, "targetBasket");
@@ -252,10 +166,6 @@ public sealed interface TransferValue permits TransferValue.Text, TransferValue.
                     throw new IllegalArgumentException("A reference position must be positive");
                 }
             });
-            if (Objects.requireNonNull(invalidOrderPosition, "invalidOrderPosition").isPresent()
-                    && orderPosition.isPresent()) {
-                throw new IllegalArgumentException("A reference has only one supplied order position");
-            }
         }
     }
 

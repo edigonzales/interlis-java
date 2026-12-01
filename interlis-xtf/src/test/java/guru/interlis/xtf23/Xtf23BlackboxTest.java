@@ -71,20 +71,13 @@ class Xtf23BlackboxTest {
     }
 
     @Test
-    void retainsMalformedBase64TextAndContinuesToEndOfTransfer() {
-        for (String bad : List.of("Zg", "Zh==", "Zg=", "Zg===", "Z-g=", "Zg==&#160;")) {
-            var events = read(transfer("<payload><BINBLBOX>" + bad + "</BINBLBOX></payload>"));
-            var invalid = assertInstanceOf(TransferValue.Invalid.class, field(events, "payload"));
-            assertEquals(bad.replace("&#160;", "\u00a0"), invalid.lexeme());
-            assertInstanceOf(TransferEvent.EndTransfer.class, events.getLast());
+    void rejectsInvalidBinaryAndWrongWrappers() {
+        for (String bad : List.of("Zg", "Zh==", "Zg=", "Zg===", "Z-g=", "Zg==&#160;", "Zg==<extra/>")) {
+            var xml = transfer("<payload><BINBLBOX>" + bad + "</BINBLBOX></payload>");
+            assertEquals(INVALID_WIRE, assertThrows(Xtf23Exception.class, () -> read(xml), bad).reason());
         }
-    }
-
-    @Test
-    void stillRejectsWrongWrappersAndChildElementsInBinary() {
         for (String wrong : List.of("<payload><XMLBLBOX/></payload>", "<document><BINBLBOX/></document>",
-                "<document><XMLBLBOX BAD='x'/></document>", "<document><XMLBLBOX/><XMLBLBOX/></document>",
-                "<payload><BINBLBOX>Zg==<extra/></BINBLBOX></payload>")) {
+                "<document><XMLBLBOX BAD='x'/></document>", "<document><XMLBLBOX/><XMLBLBOX/></document>")) {
             assertEquals(INVALID_WIRE, assertThrows(Xtf23Exception.class, () -> read(transfer(wrong))).reason());
         }
     }

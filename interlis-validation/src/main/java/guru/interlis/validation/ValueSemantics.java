@@ -21,9 +21,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeSet;
@@ -31,17 +29,20 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 final class ValueSemantics {
+    private static final int MAX_DEPTH = 128;
     private final ValidationPlan plan;
+    private final int maxBytes;
     private final boolean partial;
     private final LanguageVersion language;
     private final Runnable visit;
     private final BiFunction<TransferValue.Reference, TypeDescriptor, Optional<StableIdentity>> reference;
     private final Function<String, StableIdentity> oid;
 
-    ValueSemantics(ValidationPlan plan, boolean partial, LanguageVersion language, Runnable visit,
+    ValueSemantics(ValidationPlan plan, int maxBytes, boolean partial, LanguageVersion language, Runnable visit,
                    BiFunction<TransferValue.Reference, TypeDescriptor, Optional<StableIdentity>> reference,
                    Function<String, StableIdentity> oid) {
         this.plan = plan;
+        this.maxBytes = maxBytes;
         this.partial = partial;
         this.language = language;
         this.visit = visit;
@@ -50,7 +51,7 @@ final class ValueSemantics {
     }
 
     static ValueSemantics local(ValidationPlan plan, boolean partial, Runnable visit) {
-        return new ValueSemantics(plan, partial, LanguageVersion.ILI24, visit, (ignored, type) -> Optional.empty(),
+        return new ValueSemantics(plan, 8 * 1024 * 1024, partial, LanguageVersion.ILI24, visit, (ignored, type) -> Optional.empty(),
                 value -> new StableIdentity("", value));
     }
 
@@ -65,9 +66,9 @@ final class ValueSemantics {
             case EvaluationResult.UndefinedByData ignored -> Gap.UNDEFINED;
             case EvaluationResult.BlockedByViolation ignored -> Gap.INVALID_VALUE;
             case EvaluationResult.MissingContext ignored -> Gap.MISSING_CONTEXT;
-            case EvaluationResult.KnownNumber number -> encode(number.value().asValue(), type);
+            case EvaluationResult.KnownNumber number -> encode(number.value().asValue(), type, 0);
             case EvaluationResult.Unsupported _, EvaluationResult.KnownObjects _ -> Gap.UNSUPPORTED;
-            case EvaluationResult.Known known -> encode(known.value(), type);
+            case EvaluationResult.Known known -> encode(known.value(), type, 0);
         };
     }
 
@@ -76,7 +77,7 @@ final class ValueSemantics {
                 && known.value() instanceof TransferValue.Enumeration enumeration) {
             // The bound source and target have already passed compiler compatibility checks.
             visit.run();
-            var out = new Output();
+            var out = new Output(maxBytes);
             var issue = writeEnumeration(out, type, enumeration, false);
             return issue == null ? new Known(out.finish()) : issue;
         }
@@ -84,30 +85,30 @@ final class ValueSemantics {
     }
 
     CanonicalKey tuple(List<CanonicalKey> keys) {
-        var out = new Output();
+        var out = new Output(maxBytes);
         out.number(keys.size());
         keys.forEach(out::key);
         return out.finish();
     }
 
     CanonicalKey coordinate(TransferGeometry.Coordinate coordinate) {
-        var out = new Output();
+        var out = new Output(maxBytes);
         writeCoordinate(out, coordinate);
         return out.finish();
     }
 
-    private Result scalar(TransferValue value, TypeDescriptor type) {
+    private Result encode(TransferValue value, TypeDescriptor type, int depth) {
         visit.run();
+        if (depth > MAX_DEPTH) {
+            throw new ValidationLimitException("Canonical value nesting limit exceeded");
+        }
         if (value == TransferValue.Undefined.INSTANCE) {
             return Gap.UNDEFINED;
-        }
-        if (value instanceof TransferValue.Malformed) {
-            return Gap.INVALID_VALUE;
         }
         if (type == null) {
             return Gap.UNSUPPORTED;
         }
-        var out = new Output();
+        var out = new Output(maxBytes);
         var gap = switch (type.kind()) {
             case BOOLEAN -> value instanceof TransferValue.BooleanValue bool
                     ? out.primitive(1, bool.value() ? 1 : 0) : Gap.INVALID_VALUE;
@@ -118,7 +119,10 @@ final class ValueSemantics {
             case ENUMERATION, ALIGNMENT -> value instanceof TransferValue.Enumeration enumeration
                     ? writeEnumeration(out, type, enumeration, true) : Gap.INVALID_VALUE;
             case COORDINATE -> writeCoordinateValue(out, (CoordinateType) type, value);
-            case STRUCTURE_VALUE, COLLECTION -> Gap.INVALID_VALUE;
+            case STRUCTURE_VALUE -> value instanceof TransferValue.Structured structure
+                    ? writeStructure(out, (StructureValueType) type, structure, depth) : Gap.INVALID_VALUE;
+            case COLLECTION -> value instanceof TransferValue.Repeated collection
+                    ? writeCollection(out, (CollectionType) type, collection, depth) : Gap.INVALID_VALUE;
             case REFERENCE, OBJECT_ARGUMENT -> value instanceof TransferValue.Reference ref
                     ? writeReference(out, ref, type) : Gap.UNSUPPORTED;
             case FORMATTED -> value instanceof TransferValue.Text text
@@ -215,12 +219,19 @@ final class ValueSemantics {
             return Gap.INVALID_VALUE;
         }
         var positions = new TreeSet<CanonicalKey>();
+        long pending = 1 + Integer.BYTES;
         for (var coordinate : multi.coordinates()) {
             visit.run();
             if (type.dimensions() != coordinate.ordinates().size()) {
                 return Gap.INVALID_VALUE;
             }
-            positions.add(coordinate(coordinate));
+            var key = coordinate(coordinate);
+            if (positions.add(key)) {
+                pending += (long) key.size() + Integer.BYTES;
+                if (pending > maxBytes) {
+                    throw new ValidationLimitException("Canonical key byte budget exceeded");
+                }
+            }
         }
         out.tag(14);
         out.number(positions.size());
@@ -238,150 +249,46 @@ final class ValueSemantics {
         return null;
     }
 
-    private Result encode(TransferValue value, TypeDescriptor type) {
-        if (!(value instanceof TransferValue.Structured || value instanceof TransferValue.Repeated)
-                || !(type instanceof StructureValueType || type instanceof CollectionType)) {
-            return scalar(value, type);
+    private Gap writeStructure(Output out, StructureValueType type, TransferValue.Structured structure, int depth) {
+        var descriptor = plan.transferPlan().object(structure.type()).orElse(null);
+        var rules = plan.object(structure.type());
+        if (descriptor == null || rules == null) {
+            return Gap.MISSING_CONTEXT;
         }
-        var pending = new ArrayDeque<KeyFrame>();
-        Result result = begin(value, type, pending);
-        while (!pending.isEmpty()) {
-            var frame = pending.peek();
-            if (result != null) frame.add(result);
-            var next = frame.next();
-            if (next == null) {
-                pending.pop();
-                result = frame.finish();
-            } else {
-                result = begin(next.value(), next.type(), pending);
-            }
+        if (!plan.assignable(type, rules)) {
+            return Gap.INVALID_VALUE;
         }
-        return result;
-    }
-
-    private Result begin(TransferValue value, TypeDescriptor type, ArrayDeque<KeyFrame> pending) {
-        if (type instanceof StructureValueType structureType && value instanceof TransferValue.Structured structure) {
+        out.tag(6);
+        var base = descriptor;
+        while (base.baseType().isPresent()) {
             visit.run();
-            var descriptor = plan.transferPlan().object(structure.type()).orElse(null);
-            var rules = plan.object(structure.type());
-            if (descriptor == null || rules == null) return Gap.MISSING_CONTEXT;
-            if (!plan.assignable(structureType, rules)) return Gap.INVALID_VALUE;
-            var base = descriptor;
-            while (base.baseType().isPresent()) {
-                visit.run();
-                base = plan.transferPlan().object(base.baseType().orElseThrow()).orElseThrow();
+            base = plan.transferPlan().object(base.baseType().orElseThrow()).orElseThrow();
+        }
+        out.text(base.name().canonical().symbol().value());
+        var fields = descriptor.slots().stream().filter(AttributeSlot.class::isInstance)
+                .map(AttributeSlot.class::cast).filter(slot -> !slot.attribute().transientAttribute()).toList();
+        out.number(fields.size());
+        for (var field : fields) {
+            out.text(canonicalSlot(field.attribute()).value());
+            var context = new EvaluationFrame(plan, structure, partial, visit);
+            var result = ExpressionEvaluator.attribute(context, structure, field.symbol().symbol());
+            if (result instanceof EvaluationResult.UndefinedByData) {
+                out.tag(0);
+                continue;
             }
-            var fields = descriptor.slots().stream().filter(AttributeSlot.class::isInstance)
-                    .map(AttributeSlot.class::cast).filter(slot -> !slot.attribute().transientAttribute()).toList();
-            pending.push(new StructureKey(structure, base.name().canonical().symbol().value(), fields));
-            return null;
-        }
-        if (type instanceof CollectionType collectionType && value instanceof TransferValue.Repeated collection) {
-            visit.run();
-            if (collection.kind() != collectionType.collectionKind()) return Gap.INVALID_VALUE;
-            var element = plan.effectiveType(collectionType.elementType()).orElse(null);
-            pending.push(new CollectionKey(collection, element));
-            return null;
-        }
-        return scalar(value, type);
-    }
-
-    private record KeyItem(TransferValue value, TypeDescriptor type) { }
-
-    private abstract static class KeyFrame {
-        final Output out = new Output();
-        Gap gap;
-
-        abstract KeyItem next();
-        abstract void add(Result result);
-
-        Result finish() {
-            return gap == null ? new Known(out.finish()) : gap;
-        }
-    }
-
-    private final class StructureKey extends KeyFrame {
-        private final TransferValue.Structured structure;
-        private final Iterator<AttributeSlot> fields;
-
-        StructureKey(TransferValue.Structured structure, String base, List<AttributeSlot> fields) {
-            this.structure = structure;
-            this.fields = fields.iterator();
-            out.tag(6);
-            out.text(base);
-            out.number(fields.size());
-        }
-
-        @Override KeyItem next() {
-            if (gap != null) return null;
-            while (fields.hasNext()) {
-                visit.run();
-                var field = fields.next();
-                out.text(canonicalSlot(field.attribute()).value());
-                var context = new EvaluationFrame(plan, structure, partial, visit);
-                var result = ExpressionEvaluator.attribute(context, structure, field.symbol().symbol());
-                if (result instanceof EvaluationResult.UndefinedByData) {
-                    out.tag(0);
-                    continue;
-                }
-                if (!(result instanceof EvaluationResult.Known known)) {
-                    gap = switch (result) {
-                        case EvaluationResult.MissingContext ignored -> Gap.MISSING_CONTEXT;
-                        case EvaluationResult.BlockedByViolation ignored -> Gap.INVALID_VALUE;
-                        default -> Gap.UNSUPPORTED;
-                    };
-                    return null;
-                }
-                return new KeyItem(known.value(), plan.effectiveType(field.effectiveType().type()).orElse(null));
+            if (!(result instanceof EvaluationResult.Known known)) {
+                return result instanceof EvaluationResult.MissingContext ? Gap.MISSING_CONTEXT : Gap.UNSUPPORTED;
             }
-            return null;
-        }
-
-        @Override void add(Result result) {
-            switch (result) {
-                case Known known -> {
+            var fieldType = plan.effectiveType(field.effectiveType().type()).orElse(null);
+            switch (encode(known.value(), fieldType, depth + 1)) {
+                case Known component -> {
                     out.tag(1);
-                    out.key(known.key());
+                    out.key(component.key());
                 }
-                case Gap problem -> gap = problem;
+                case Gap gap -> { return gap; }
             }
         }
-    }
-
-    private static final class CollectionKey extends KeyFrame {
-        private final Iterator<TransferValue> values;
-        private final TypeDescriptor element;
-        private final ArrayList<CanonicalKey> sorted;
-
-        CollectionKey(TransferValue.Repeated collection, TypeDescriptor element) {
-            values = collection.values().iterator();
-            this.element = element;
-            sorted = collection.kind() == CollectionKind.BAG ? new ArrayList<>() : null;
-            out.tag(sorted == null ? 8 : 7);
-            out.number(collection.values().size());
-        }
-
-        @Override KeyItem next() {
-            return gap == null && values.hasNext() ? new KeyItem(values.next(), element) : null;
-        }
-
-        @Override void add(Result result) {
-            if (result instanceof Gap problem && problem != Gap.UNDEFINED) {
-                gap = problem;
-                return;
-            }
-            var key = result instanceof Known known ? known.key() : new CanonicalKey(new byte[]{0});
-            if (sorted == null) out.key(key);
-            else sorted.add(key);
-        }
-
-        @Override Result finish() {
-            if (gap == null && sorted != null) {
-                sorted.sort(CanonicalKey::compareTo);
-                sorted.forEach(out::key);
-            }
-            return super.finish();
-        }
+        return null;
     }
 
     private SymbolId canonicalSlot(AttributeSymbol attribute) {
@@ -390,6 +297,39 @@ final class ValueSemantics {
             attribute = (AttributeSymbol) plan.symbol(attribute.overrides().orElseThrow()).orElseThrow();
         }
         return plan.canonical(attribute.id());
+    }
+
+    private Gap writeCollection(Output out, CollectionType type, TransferValue.Repeated values, int depth) {
+        if (values.kind() != type.collectionKind()) {
+            return Gap.INVALID_VALUE;
+        }
+        boolean bag = values.kind() == CollectionKind.BAG;
+        out.tag(bag ? 7 : 8);
+        out.number(values.values().size());
+        var element = plan.effectiveType(type.elementType()).orElse(null);
+        var sorted = new ArrayList<CanonicalKey>();
+        long pending = 0;
+        for (var value : values.values()) {
+            var component = encode(value, element, depth + 1);
+            if (component instanceof Gap gap && gap != Gap.UNDEFINED) {
+                return gap;
+            }
+            var key = component instanceof Known known ? known.key() : new CanonicalKey(new byte[]{0});
+            if (bag) {
+                pending += (long) key.size() + Integer.BYTES;
+                if (pending > maxBytes) {
+                    throw new ValidationLimitException("Canonical key byte budget exceeded");
+                }
+                sorted.add(key);
+            } else {
+                out.key(key);
+            }
+        }
+        if (bag) {
+            sorted.sort(CanonicalKey::compareTo);
+            sorted.forEach(out::key);
+        }
+        return null;
     }
 
     private Gap writeReference(Output out, TransferValue.Reference value, TypeDescriptor type) {
@@ -432,10 +372,22 @@ final class ValueSemantics {
     }
 
     private static final class Output {
+        private final int limit;
         private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         private final DataOutputStream stream = new DataOutputStream(bytes);
 
+        private Output(int limit) {
+            this.limit = limit;
+        }
+
+        private void require(long length) {
+            if (length > limit - bytes.size()) {
+                throw new ValidationLimitException("Canonical key byte budget exceeded");
+            }
+        }
+
         private void tag(int value) {
+            require(1);
             bytes.write(value);
         }
 
@@ -452,6 +404,7 @@ final class ValueSemantics {
         }
 
         private void number(int value) {
+            require(Integer.BYTES);
             try {
                 stream.writeInt(value);
             } catch (IOException impossible) {
@@ -461,6 +414,7 @@ final class ValueSemantics {
 
 
         private void text(String value) {
+            require(Integer.BYTES + (long) Character.BYTES * value.length());
             number(value.length());
             try {
                 stream.writeChars(value);
@@ -470,11 +424,13 @@ final class ValueSemantics {
         }
 
         private void bytes(byte[] value) {
+            require(Integer.BYTES + (long) value.length);
             number(value.length);
             bytes.write(value, 0, value.length);
         }
 
         private void key(CanonicalKey value) {
+            require(Integer.BYTES + (long) value.size());
             bytes(value.bytes());
         }
 

@@ -93,7 +93,7 @@ class ValidationSessionTest {
         events.add(new EndBasket(empty.id()));
         events.add(new EndTransfer());
         try (var reader = new Reader(fixture.transfer, events)) {
-            var report = LocalValidator.validate(fixture.plan, reader, new ValidationOptions(2, true), RUN);
+            var report = LocalValidator.validate(fixture.plan, reader, new ValidationOptions(2, 16, 50), RUN);
             assertEquals(ValidationReport.Result.FAILED_CHECKED_SCOPE, report.result());
             assertEquals(2, report.inspectedBaskets());
             assertEquals(10, report.inspectedObjects());
@@ -135,7 +135,7 @@ class ValidationSessionTest {
     }
 
     @Test
-    void cancelsBeforeReadingOrDuringAnObject() {
+    void cancelsBeforeReadingOrDuringAnObjectAndEnforcesItsBudget() {
         try (var reader = new Reader(fixture.transfer, List.of(fixture.start()))) {
             assertThrows(OperationCancelledException.class,
                     () -> LocalValidator.validate(fixture.plan, reader, ValidationOptions.defaults(), () -> true));
@@ -148,6 +148,32 @@ class ValidationSessionTest {
             var firstPoll = new AtomicBoolean(true);
             assertThrows(OperationCancelledException.class,
                     () -> session.accept(fixture.object(basket, 1, true), () -> !firstPoll.getAndSet(false)));
+            assertThrows(ValidationStreamException.class, session::finish);
+        }
+        try (var session = LocalValidator.session(fixture.plan, new ValidationOptions(2, 2, 1))) {
+            session.accept(fixture.start(), RUN);
+            session.accept(basket, RUN);
+            assertThrows(ValidationLimitException.class, () -> session.accept(fixture.object(basket, 1, true), RUN));
+            assertThrows(ValidationStreamException.class, session::finish);
+        }
+    }
+
+    @Test
+    void rejectsDeepNeutralValuesBeforePublishingAReport() {
+        var basket = fixture.basket("one");
+        var object = fixture.object(basket, 1, true).object();
+        TransferValue value = new TransferValue.Text("ok");
+        for (int i = 0; i < 20; i++) {
+            value = new TransferValue.Repeated(CollectionKind.LIST, List.of(value));
+        }
+        var deep = new TransferObject(object.identity(),
+                new TransferValue.Structured(object.type(), Map.of(fixture.code, value)));
+        try (var session = LocalValidator.session(fixture.plan, new ValidationOptions(2, 3, 100))) {
+            session.accept(fixture.start(), RUN);
+            session.accept(basket, RUN);
+            assertThrows(ValidationLimitException.class,
+                    () -> session.accept(new ObjectEvent(deep, Optional.empty(),
+                            TransferEvent.Consistency.COMPLETE), RUN));
             assertThrows(ValidationStreamException.class, session::finish);
         }
     }
@@ -171,50 +197,6 @@ class ValidationSessionTest {
             assertEquals(ValidationReport.Result.FAILED_CHECKED_SCOPE, first.finish().result());
             assertEquals(ValidationReport.Result.PASSED_CHECKED_SCOPE, second.finish().result());
             assertThrows(ValidationStreamException.class, second::finish);
-        }
-    }
-
-    @Test
-    void preservesCoverageOrderAndCountsInInterleavedSessions() {
-        var basket = fixture.basket("one");
-        var comment = fixture.ref("Checks", "T", "Item", "comment");
-        var withComment = fixture.object(basket, 1, Map.of(comment, new TransferValue.Text("comment")));
-        var withCode = fixture.object(basket, 2, true);
-        var options = new ValidationOptions(1, false);
-        try (var first = LocalValidator.session(fixture.plan, options);
-             var second = LocalValidator.session(fixture.plan, options)) {
-            for (var session : List.of(first, second)) {
-                session.accept(fixture.start(), RUN);
-                session.accept(basket, RUN);
-            }
-            for (int i = 0; i < 150; i++) {
-                first.accept(withComment, RUN);
-                second.accept(withCode, RUN);
-                first.accept(withCode, RUN);
-            }
-            second.accept(withComment, RUN);
-            for (var session : List.of(first, second)) {
-                session.accept(new EndBasket(basket.id()), RUN);
-                session.accept(new EndTransfer(), RUN);
-            }
-            var firstReport = first.finish();
-            var secondReport = second.finish();
-            var family = ValidationCoverage.RuleFamily.VALUE_FAMILY;
-            assertEquals(List.of(new ValidationCoverage.RuleCount(fixture.item, comment, family, 150),
-                            new ValidationCoverage.RuleCount(fixture.item, fixture.code, family, 150)),
-                    firstReport.coverage().checked().stream().filter(count -> count.family() == family).toList());
-            assertEquals(List.of(new ValidationCoverage.RuleCount(fixture.item, fixture.code, family, 150),
-                            new ValidationCoverage.RuleCount(fixture.item, comment, family, 1)),
-                    secondReport.coverage().checked().stream().filter(count -> count.family() == family).toList());
-            assertEquals(150, firstReport.detectedViolations());
-            assertEquals(1, secondReport.detectedViolations());
-            for (var report : List.of(firstReport, secondReport)) {
-                assertEquals(1, report.examples().size());
-                var example = report.examples().getFirst();
-                assertEquals(ValidationCode.REQUIRED_VALUE_MISSING, example.code());
-                assertEquals(List.of(new DataLocation.Slot(fixture.code)), example.data().path());
-                assertEquals("1", example.data().tid().orElseThrow().value());
-            }
         }
     }
 
@@ -254,13 +236,9 @@ class ValidationSessionTest {
         }
 
         private ObjectEvent object(StartBasket basket, int id, boolean withCode) {
-            return object(basket, id, withCode ? Map.of(code, new TransferValue.Text("ok")) : Map.of());
-        }
-
-        private ObjectEvent object(StartBasket basket, int id, Map<SymbolRef, TransferValue> fields) {
             var identity = new TransferIdentity(basket.id(), Optional.empty(),
                     Optional.of(new TransferId(Integer.toString(id), IdOrigin.SOURCE)), Optional.empty(), Optional.empty());
-            var data = new TransferValue.Structured(item, fields);
+            var data = new TransferValue.Structured(item, withCode ? Map.of(code, new TransferValue.Text("ok")) : Map.of());
             return new ObjectEvent(new TransferObject(identity, data), Optional.empty(), TransferEvent.Consistency.COMPLETE);
         }
     }

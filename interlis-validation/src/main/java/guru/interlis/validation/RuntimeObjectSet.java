@@ -7,12 +7,12 @@ import java.util.OptionalLong;
 interface RuntimeObjectSet {
     OptionalLong count();
 
-    default java.util.Optional<GeometryEngine.Source> geometries(GeometrySelection paths, GeometrySelection.Availability availability) {
+    default java.util.Optional<GeometryEngine.Source> geometries(GeometrySelection paths) {
         return java.util.Optional.empty();
     }
 
     default GeometryEngine.Check checkAreaGroups(GeometrySelection paths, GeometryEngine engine,
-                                                 GeometryEngine.Control control, GeometrySelection.Availability availability) {
+                                                 GeometryEngine.Control control) {
         return GeometryEngine.Check.MISSING_PARAMETERS;
     }
 }

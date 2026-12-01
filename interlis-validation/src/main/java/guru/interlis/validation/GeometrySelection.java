@@ -51,28 +51,16 @@ record GeometrySelection(List<SymbolId> holders, List<SymbolId> values) {
         });
     }
 
-    static final class Availability {
-        boolean missing;
-        DataLocation malformed;
-
-        void omit(DataLocation location) {
-            missing = true;
-            if (malformed == null) {
-                malformed = location;
-            }
-        }
-    }
-
-    List<GeometryEngine.Input> from(DatasetRuleContext dataset, DatasetRuleContext.Occurrence origin, Availability availability) {
+    List<GeometryEngine.Input> from(DatasetRuleContext dataset, DatasetRuleContext.Occurrence origin, boolean[] missing) {
         var frame = frame(dataset, origin);
         var output = new ArrayList<GeometryEngine.Input>();
-        walk(0, frame.current(), null, frame, availability, output::add, null);
+        walk(0, frame.current(), null, frame, missing, output::add, null);
         return output;
     }
 
     GeometryEngine.Check check(DatasetRuleContext dataset, DatasetRuleContext.Occurrence origin,
-                               GeometryEngine engine, GeometryEngine.Control control, Availability availability) {
-        return check(frame(dataset, origin), engine, control, GeometryEngine.CoveragePurpose.AREA, true, availability);
+                               GeometryEngine engine, GeometryEngine.Control control) {
+        return check(frame(dataset, origin), engine, control, GeometryEngine.CoveragePurpose.AREA, true);
     }
 
     private static EvaluationFrame frame(DatasetRuleContext dataset, DatasetRuleContext.Occurrence origin) {
@@ -81,23 +69,17 @@ record GeometrySelection(List<SymbolId> holders, List<SymbolId> values) {
     }
 
     GeometryEngine.Check check(EvaluationFrame frame, GeometryEngine engine, GeometryEngine.Control control,
-                               GeometryEngine.CoveragePurpose purpose, boolean groupByHolder,
-                               Availability availability) {
-        availability.missing |= frame.partial();
+                               GeometryEngine.CoveragePurpose purpose, boolean groupByHolder) {
+        var missing = new boolean[] {frame.partial()};
         if (!groupByHolder || holders.isEmpty()) {
             var inputs = new ArrayList<GeometryEngine.Input>();
-            walk(0, frame.current(), null, frame, availability, inputs::add, null);
-            return check(engine, control, inputs, !availability.missing, purpose);
+            walk(0, frame.current(), null, frame, missing, inputs::add, null);
+            return check(engine, control, inputs, !missing[0], purpose);
         }
         var result = new GeometryEngine.Check[] {VALID};
-        walk(0, frame.current(), null, frame, availability, null,
-                (inputs, group) -> {
-                    result[0] = combine(result[0], check(engine, control, inputs, !group.missing, purpose));
-                    if (group.malformed != null) {
-                        availability.omit(group.malformed);
-                    }
-                });
-        return combine(result[0], availability.missing ? MISSING_PARAMETERS : VALID);
+        walk(0, frame.current(), null, frame, missing, null,
+                (inputs, complete) -> result[0] = combine(result[0], check(engine, control, inputs, complete, purpose)));
+        return combine(result[0], missing[0] ? MISSING_PARAMETERS : VALID);
     }
 
     private static GeometryEngine.Check check(GeometryEngine engine, GeometryEngine.Control control,
@@ -135,11 +117,11 @@ record GeometrySelection(List<SymbolId> holders, List<SymbolId> values) {
 
     @FunctionalInterface
     private interface GroupSelection {
-        void accept(List<GeometryEngine.Input> inputs, Availability availability);
+        void accept(List<GeometryEngine.Input> inputs, boolean complete);
     }
 
     private void walk(int index, TransferValue value, ValuePath path, EvaluationFrame frame,
-                      Availability availability, Consumer<GeometryEngine.Input> output, GroupSelection groups) {
+                      boolean[] missing, Consumer<GeometryEngine.Input> output, GroupSelection groups) {
         frame.visit().run();
         int total = holders.size() + values.size();
         if (index >= total) {
@@ -148,30 +130,26 @@ record GeometrySelection(List<SymbolId> holders, List<SymbolId> values) {
         if (value instanceof TransferValue.Repeated repeated) {
             for (int i = 0; i < repeated.values().size(); i++) {
                 walk(index, repeated.values().get(i), new ValuePath(path, new DataLocation.Index(i + 1)),
-                        frame, availability, output, groups);
+                        frame, missing, output, groups);
             }
             return;
         }
         if (!(value instanceof TransferValue.Structured owner)) {
-            availability.missing = true;
-            if (value instanceof TransferValue.Malformed) {
-                availability.omit(frame.geometryLocation(ValuePath.steps(path)));
-            }
+            missing[0] = true;
             return;
         }
         if (groups != null && index == holders.size()) {
             var inputs = new ArrayList<GeometryEngine.Input>();
-            var group = new Availability();
-            group.missing = frame.partial();
-            walk(index, owner, path, frame, group, inputs::add, null);
-            groups.accept(inputs, group);
+            var groupMissing = new boolean[] {frame.partial()};
+            walk(index, owner, path, frame, groupMissing, inputs::add, null);
+            groups.accept(inputs, !groupMissing[0]);
             return;
         }
         var target = index < holders.size() ? holders.get(index) : values.get(index - holders.size());
         var object = frame.plan().object(owner.type());
         var field = object == null ? null : frame.plan().field(object, target);
         if (field == null) {
-            availability.missing = true;
+            missing[0] = true;
             return;
         }
         var at = new ValuePath(path, new DataLocation.Slot(field.slot().symbol()));
@@ -180,41 +158,22 @@ record GeometrySelection(List<SymbolId> holders, List<SymbolId> values) {
             return;
         }
         if (!(evaluated instanceof EvaluationResult.Known known)) {
-            availability.missing = true;
-            if (evaluated instanceof EvaluationResult.BlockedByViolation blocked) {
-                availability.omit(blocked.cause());
-                if (index + 1 == total
-                        && blocked.geometry().isPresent()
-                        && frame.effectiveType(field.values().getFirst()) instanceof GeometryType type
-                        && GeometryRules.standardForms(GeometryRules.forms(frame.plan(), type))) {
-                    for (var part : blocked.geometry().orElseThrow().parts()) {
-                        frame.visit().run();
-                        if (part.value() instanceof TransferGeometry.Surface surface) {
-                            output.accept(input(frame, field, GeometryRules.path(at, part.path()), type, surface));
-                        }
-                    }
-                }
-            }
+            missing[0] = true;
             return;
         }
         if (index + 1 == total) {
             if (!(known.value() instanceof TransferGeometry geometry)
                     || !(frame.effectiveType(field.values().getFirst()) instanceof GeometryType type)
                     || !GeometryRules.standardForms(GeometryRules.forms(frame.plan(), type))) {
-                availability.missing = true;
+                missing[0] = true;
                 return;
             }
-            output.accept(input(frame, field, at, type, geometry));
+            var domains = frame.domains();
+            output.accept(GeometryParameters.input(geometry, type, frame.geometryLocation(ValuePath.steps(at)),
+                    field.slot().attribute().languageVersion(), id -> GeometryParameters.coordinate(frame.plan(), domains, id),
+                    frame.partial()));
             return;
         }
-        walk(index + 1, known.value(), at, frame.descend(owner, known.value()), availability, output, groups);
-    }
-
-    private static GeometryEngine.Input input(EvaluationFrame frame, ObjectValidationPlan.FieldRule field,
-                                               ValuePath path, GeometryType type, TransferGeometry geometry) {
-        var domains = frame.domains();
-        return GeometryParameters.input(geometry, type, frame.geometryLocation(ValuePath.steps(path)),
-                field.slot().attribute().languageVersion(), id -> GeometryParameters.coordinate(frame.plan(), domains, id),
-                frame.partial());
+        walk(index + 1, known.value(), at, frame.descend(owner, known.value()), missing, output, groups);
     }
 }

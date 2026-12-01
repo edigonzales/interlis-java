@@ -21,9 +21,7 @@ import guru.interlis.transfer.TransferGeometry.Polyline;
 import guru.interlis.transfer.TransferIdentity.BasketId;
 import guru.interlis.transfer.TransferIdentity.IdOrigin;
 import guru.interlis.transfer.TransferIdentity.TransferId;
-import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
-import guru.interlis.transfer.TransferReader;
 import guru.interlis.transfer.TransferPlanner;
 import guru.interlis.transfer.TransferPlanningResult;
 import guru.interlis.transfer.TransferValue.*;
@@ -45,7 +43,6 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -420,39 +417,6 @@ class DuckDbStoreTest {
                 assertThrows(IllegalStateException.class, () -> store.importTransfer(reader, RUN));
             }
             assertEquals(unresolved, store.outgoing(item.position()));
-        }
-    }
-
-    @Test
-    void rejectsMalformedValuesAndRollsBackTheImport() throws Exception {
-        var file = temp.resolve("malformed-value.duckdb");
-        var plan = compile();
-        try (var store = DuckDbStore.open(file, plan);
-             var input = Files.newInputStream(fixture("structures-and-link.xtf"));
-             var reader = new Xtf24Reader(plan, input);
-             var malformed = new TransferReader(plan) {
-                 @Override
-                 protected Optional<TransferEvent> readEvent(CancellationToken token) {
-                     return reader.readNext(token).map(event -> {
-                         if (!(event instanceof TransferEvent.ObjectEvent object)
-                                 || !object.object().type().equals(symbol(plan, ITEM))) {
-                             return event;
-                         }
-                         var item = object.object();
-                         var fields = new LinkedHashMap<>(item.data().values());
-                         fields.put(symbol(plan, ITEM.child("count")), new Invalid("abc", "Expected decimal", 10, 4));
-                         return new TransferEvent.ObjectEvent(
-                                 new TransferObject(item.identity(), new Structured(item.type(), fields)),
-                                 object.operation(), object.consistency());
-                     });
-                 }
-
-                 @Override protected void release() { }
-             }) {
-            var failure = assertThrows(IllegalArgumentException.class, () -> store.importTransfer(malformed, RUN));
-            assertTrue(failure.getMessage().contains("malformed transfer values"), failure::getMessage);
-            assertFalse(store.hasTransfer());
-            assertTrue(store.basketTopics().isEmpty());
         }
     }
 

@@ -82,11 +82,6 @@ public record TransferObject(TransferIdentity identity, TransferValue.Structured
                         pending.push(multi.surfaces().iterator());
                     }
                 }
-                case TransferValue.InvalidGeometry geometry -> {
-                    if (seen.add(geometry)) {
-                        pending.push(geometry.parts().stream().map(TransferValue.InvalidGeometry.Part::value).iterator());
-                    }
-                }
                 default -> { }
             }
         }

@@ -2,8 +2,6 @@ package guru.interlis.validation;
 
 /** Stable codes for data violations. */
 public enum ValidationCode {
-    /** A supplied value has no interpretation in its transfer encoding. */
-    MALFORMED_TRANSFER_VALUE,
     REQUIRED_VALUE_MISSING, REQUIRED_VALUE_UNDEFINED, CARDINALITY_VIOLATION,
     TYPE_MISMATCH, STRUCTURE_TYPE_MISMATCH,
     TEXT_TOO_LONG, TEXT_CHARACTER_NOT_ALLOWED, INVALID_NAME, INVALID_URI,

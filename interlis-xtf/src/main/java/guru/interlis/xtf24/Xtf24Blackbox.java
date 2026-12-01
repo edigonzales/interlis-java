@@ -4,7 +4,6 @@ import guru.interlis.model.BlackboxType;
 import guru.interlis.transfer.TransferValue;
 import guru.interlis.transfer.TransferValue.Binary;
 import guru.interlis.transfer.TransferValue.XmlFragment;
-import guru.interlis.xtf.internal.ValueLexemes;
 
 import javax.xml.namespace.QName;
 import javax.xml.stream.XMLStreamException;
@@ -20,9 +19,24 @@ final class Xtf24Blackbox {
             case XML -> Xtf24XmlFragment.read(input);
             case BINARY -> {
                 String text = input.text();
-                byte[] bytes = ValueLexemes.binary(text);
-                yield bytes == null ? ValueLexemes.invalid(input.cursor().getLocation(), text, "Invalid XTF BINARY Base64")
-                        : new Binary(bytes);
+                var compact = new StringBuilder(text.length());
+                for (int i = 0; i < text.length(); i++) {
+                    char code = text.charAt(i);
+                    if (code != ' ' && code != '\r' && code != '\n' && code != '\t') {
+                        compact.append(code);
+                    }
+                }
+                String base64 = compact.toString();
+                byte[] bytes;
+                try {
+                    bytes = Base64.getDecoder().decode(base64);
+                } catch (IllegalArgumentException failure) {
+                    throw input.error(INVALID_WIRE, "Invalid XTF BINARY Base64");
+                }
+                if (!Base64.getEncoder().encodeToString(bytes).equals(base64)) {
+                    throw input.error(INVALID_WIRE, "Invalid XTF BINARY padding or unused bits");
+                }
+                yield new Binary(bytes);
             }
         };
     }

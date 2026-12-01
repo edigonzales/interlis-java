@@ -2,7 +2,6 @@ package guru.interlis.xtf23;
 
 import guru.interlis.model.CollectionKind;
 import guru.interlis.model.SymbolRef;
-import guru.interlis.transfer.TransferEvent.EndTransfer;
 import guru.interlis.transfer.TransferEvent.ObjectEvent;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferValue;
@@ -53,9 +52,6 @@ final class Xtf23ObjectEncodingTest {
                       one: Detail;
                       details: BAG {0..*} OF Detail;
                       sequence: LIST {0..*} OF Detail;
-                      day: INTERLIS.XMLDate;
-                      time: INTERLIS.XMLTime;
-                      stamp: INTERLIS.XMLDateTime;
                     END Item;
                     ASSOCIATION Note =
                       parent (EXTERNAL) -- {0..1} Parent;
@@ -196,89 +192,11 @@ final class Xtf23ObjectEncodingTest {
     }
 
     @Test
-    void continuesAcrossMalformedScalarsAndNestedReferenceValues() {
-        var xml = valuesDocument(VALUES, item("broken", """
-                <quantity>abc</quantity>
-                <flag>True</flag><shade>dark..red</shade><label>a&#10;b</label>
-                <sequence>
-                  <Values.Data.Detail><label>one</label><owner REF="" BID="bad/id"/></Values.Data.Detail>
-                  <Values.Data.Detail><label>t<![CDATA[wo]]><!--ignored--></label></Values.Data.Detail>
-                </sequence>
-                <day>tomorrow</day><time>10:xx:30</time><stamp>2026-02-31T12:30:00</stamp>
-                """) + item("following", "<quantity>+19.20</quantity><day>2026-1-2</day><time>10:2:3</time>"));
-        try (var reader = new Xtf23Reader(values, input(xml))) {
-            var events = readAll(reader);
-            var broken = ((ObjectEvent) events.get(2)).object();
-            var number = assertInstanceOf(Invalid.class, field(values, broken, "quantity"));
-            assertEquals("abc", number.lexeme());
-            assertEquals(xml.lines().takeWhile(line -> !line.contains("<quantity>abc")).count() + 1, number.line());
-            assertTrue(number.column() > 0);
-            assertEquals("True", assertInstanceOf(Invalid.class, field(values, broken, "flag")).lexeme());
-            assertEquals("dark..red", assertInstanceOf(Invalid.class, field(values, broken, "shade")).lexeme());
-            assertEquals("a\nb", assertInstanceOf(Invalid.class, field(values, broken, "label")).lexeme());
-            var details = assertInstanceOf(Repeated.class, field(values, broken, "sequence"));
-            assertEquals(2, details.values().size());
-            var first = (Structured) details.values().getFirst();
-            assertEquals(new Text("one"), field(values, first, "label"));
-            var invalid = assertInstanceOf(InvalidReference.class, field(values, first, "owner"));
-            assertEquals(List.of("REF", "BID"), List.copyOf(invalid.components().keySet()));
-            assertEquals("", invalid.components().get("REF").lexeme());
-            assertEquals("bad/id", invalid.components().get("BID").lexeme());
-            assertEquals(new Text("two"), field(values, (Structured) details.values().getLast(), "label"));
-            assertEquals("tomorrow", assertInstanceOf(Invalid.class, field(values, broken, "day")).lexeme());
-            assertEquals("10:xx:30", assertInstanceOf(Invalid.class, field(values, broken, "time")).lexeme());
-            assertEquals(new Text("2026-02-31T12:30:00"), field(values, broken, "stamp"));
-
-            var next = ((ObjectEvent) events.get(3)).object();
-            assertEquals("following", next.identity().tid().orElseThrow().value());
-            assertEquals(new NumberValue("+19.20", new BigDecimal("19.20")), field(values, next, "quantity"));
-            assertEquals(new Text("2026-1-2"), field(values, next, "day"));
-            assertEquals(new Text("10:2:3"), field(values, next, "time"));
-            assertInstanceOf(EndTransfer.class, events.getLast());
-            assertTrue(reader.readNext(guru.interlis.execution.CancellationToken.none()).isEmpty());
-        }
-    }
-
-    @Test
-    void retainsAUsableTargetWithMalformedOrderAndAllFailedReferenceComponents() {
-        var xml = valuesDocument(VALUES, """
-                <Values.Data.Peer>
-                  <left REF="target" ORDER_POS="abc"/><right REF="ordinary"/><remark>retained</remark>
-                </Values.Data.Peer>
-                <Values.Data.Peer><left REF="" BID="bad/id" ORDER_POS="0"/><right REF="ordinary"/></Values.Data.Peer>
-                """ + item("ordinary", "<quantity>3</quantity>"));
-        try (var reader = new Xtf23Reader(values, input(xml))) {
-            var objects = objects(reader);
-            var resolved = assertInstanceOf(Reference.class, field(values, objects.getFirst(), "left"));
-            assertEquals(new TransferId("target", IdOrigin.SOURCE), resolved.target());
-            assertTrue(resolved.orderPosition().isEmpty());
-            assertEquals("abc", resolved.invalidOrderPosition().orElseThrow().lexeme());
-            assertEquals(new Text("retained"), field(values, objects.getFirst(), "remark"));
-            var broken = assertInstanceOf(InvalidReference.class, field(values, objects.get(1), "left"));
-            assertEquals(List.of("REF", "BID", "ORDER_POS"), List.copyOf(broken.components().keySet()));
-            assertEquals("0", broken.components().get("ORDER_POS").lexeme());
-            assertEquals(new NumberValue("3", BigDecimal.valueOf(3)), field(values, objects.getLast(), "quantity"));
-        }
-    }
-
-    @Test
-    void retainsInvalidNumberAndEnumerationGrammarAsValueErrors() {
-        for (var example : List.of(
-                List.of("quantity", "01.20"), List.of("quantity", "١٢"),
-                List.of("shade", "OTHERS"), List.of("shade", "dark.OTHERS"))) {
-            String tag = example.getFirst();
-            String lexeme = example.getLast();
-            var xml = valuesDocument(VALUES, item("item", "<" + tag + ">" + lexeme + "</" + tag + ">"));
-            try (var reader = new Xtf23Reader(values, input(xml))) {
-                var value = field(values, objects(reader).getFirst(), tag);
-                assertEquals(lexeme, assertInstanceOf(Invalid.class, value).lexeme());
-            }
-        }
-    }
-
-    @Test
-    void stillRejectsStructurallyInvalidFieldsAndUnsupportedNumberForms() {
-        for (String malformed : List.of("<details/>", "<sequence/>",
+    void rejectsMalformedValuesAndFieldsWithoutDroppingThem() {
+        for (String malformed : List.of(
+                "<quantity>01.20</quantity>", "<quantity>١٢</quantity>", "<flag>True</flag>",
+                "<shade>dark..red</shade>", "<shade>OTHERS</shade>", "<shade>dark.OTHERS</shade>",
+                "<label>a&#10;b</label>", "<details/>", "<sequence/>",
                 "<one><Values.Data.Parent/></one>", "<flag>true</flag><flag>false</flag>",
                 "<label>before</label><flag>false</flag>", "<unknown/>",
                 "<one><Values.Data.Detail><owner REF=\"x\" ORDER_POS=\"1\"/></Values.Data.Detail></one>")) {
@@ -288,7 +206,7 @@ final class Xtf23ObjectEncodingTest {
         assertEquals(INVALID_WIRE, failed("<Values.Data.Note/>"));
         assertEquals(INVALID_WIRE, failed("<Values.Data.Peer TID=\"invalid\"/>"));
         assertEquals(INVALID_WIRE, failed("<Values.Data.Stable/>"));
-        assertEquals(INVALID_WIRE, failed("<Values.Data.Peer><left/></Values.Data.Peer>"));
+        assertEquals(INVALID_WIRE, failed("<Values.Data.Peer><left REF=\"x\" ORDER_POS=\"0\"/></Values.Data.Peer>"));
         assertEquals(INVALID_WIRE, failed("<Values.Data.Peer><right REF=\"x\" ORDER_POS=\"1\"/></Values.Data.Peer>"));
     }
 

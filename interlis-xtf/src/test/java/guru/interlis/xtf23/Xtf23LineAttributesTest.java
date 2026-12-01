@@ -7,7 +7,6 @@ import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferValue;
-import guru.interlis.transfer.TransferValue.InvalidGeometry.Step;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -20,7 +19,6 @@ import java.util.Optional;
 
 import static guru.interlis.transfer.TransferEvent.ObjectEvent;
 import static guru.interlis.transfer.TransferGeometry.*;
-import static guru.interlis.transfer.TransferValue.InvalidGeometry.Kind.*;
 import static guru.interlis.xtf23.Xtf23Exception.Reason.*;
 import static guru.interlis.xtf23.Xtf23TestData.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -89,40 +87,6 @@ class Xtf23LineAttributesTest {
         assertTrue(wire.contains("<POLYLINE><LINEATTR><Lines.Data.Marks><label>east</label>"));
         assertTrue(wire.contains("</Lines.Data.Marks></LINEATTR><COORD>"));
         assertEquals(events, read(wire));
-    }
-
-    @Test
-    void retainsLineAttributesOnADamagedBoundaryLine() {
-        String details = """
-                <details><Lines.Data.Details><note>inside</note></Lines.Data.Details></details></Lines.Data.Marks>
-                """;
-        String east = line(marks("east&#10;bad").replace("</Lines.Data.Marks>", details),
-                point(0, 0).replace("0.00</C1>", "bad-axis</C1>"), point(10, 0), point(10, 10));
-        String west = line(marks("west"), point(10, 10), point(0, 10), point(0, 0));
-        String shape = "<shape><SURFACE><BOUNDARY>" + east + west + "</BOUNDARY></SURFACE></shape>";
-        var object = ((ObjectEvent) read(transfer(shape)).get(2)).object();
-        var damaged = assertInstanceOf(TransferValue.InvalidGeometry.class, field(object, "shape"));
-        var attributes = damaged.parts().stream().map(TransferValue.InvalidGeometry.Part::value)
-                .filter(TransferValue.Structured.class::isInstance).map(TransferValue.Structured.class::cast)
-                .findFirst().orElseThrow();
-        assertEquals("east\nbad", assertInstanceOf(TransferValue.Invalid.class,
-                attributes.value(slot(type("Marks"), "label")).orElseThrow()).lexeme());
-        var entries = assertInstanceOf(TransferValue.Repeated.class,
-                attributes.value(slot(type("Marks"), "details")).orElseThrow());
-        var child = assertInstanceOf(TransferValue.Structured.class, entries.values().getFirst());
-        assertEquals(new TransferValue.Text("inside"), child.value(slot(type("Details"), "note")).orElseThrow());
-        var ring = new Step(RING, 1);
-        var known = assertInstanceOf(Polyline.class, damaged.parts().stream()
-                .filter(part -> part.path().equals(List.of(ring, new Step(LINE, 1), new Step(PART, 1), new Step(SEGMENT, 2))))
-                .findFirst().orElseThrow().value()).parts().getFirst();
-        assertEquals(List.of("10.00", "0.00"),
-                known.start().ordinates().stream().map(TransferValue.NumberValue::lexeme).toList());
-        assertEquals(1, known.segments().size());
-        assertEquals(List.of("10.00", "10.00"), known.segments().getFirst().end().ordinates().stream()
-                .map(TransferValue.NumberValue::lexeme).toList());
-        assertEquals("west", label(assertInstanceOf(Polyline.class, damaged.parts().stream()
-                .filter(part -> part.path().equals(List.of(ring, new Step(LINE, 2))))
-                .findFirst().orElseThrow().value())));
     }
 
     @Test

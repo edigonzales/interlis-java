@@ -132,27 +132,6 @@ final class Xtf23WriterRoundTripTest {
     }
 
     @Test
-    void rejectsMalformedValuesAndMalformedReferencePositions() {
-        var item = type("Item");
-        var basket = basket("basket", IdOrigin.SOURCE);
-        var malformed = new Invalid("abc", "Cannot interpret transfer value", 8, 4);
-        var invalidPosition = new Reference(new TransferId("parent", IdOrigin.SOURCE), Optional.empty(), false,
-                Optional.empty(), Optional.of(malformed));
-        var parentRole = slot(type("ParentLink"), "parent");
-        for (var fields : List.<Map<SymbolRef, TransferValue>>of(
-                Map.of(slot(item, "code"), malformed), Map.of(parentRole, invalidPosition))) {
-            try (var writer = new Xtf23Writer(plan, new ByteArrayOutputStream())) {
-                writer.write(start(plan, "test"));
-                writer.write(basket);
-                var event = object(basket.id(), "item", IdOrigin.SOURCE, item, fields);
-                var failure = assertThrows(Xtf23Exception.class, () -> writer.write(event));
-                assertEquals(INVALID_WIRE, failure.reason());
-                assertTrue(failure.getMessage().contains("Cannot write a malformed XTF"), failure::getMessage);
-            }
-        }
-    }
-
-    @Test
     void rejectsNeutralValuesWithoutAnEquivalentWireEncoding() {
         var item = type("Item");
         var basket = basket("basket", IdOrigin.SOURCE);

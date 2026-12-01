@@ -1,14 +1,11 @@
 package guru.interlis.validation;
 
-import guru.interlis.execution.OperationCancelledException;
 import guru.interlis.model.FunctionSymbol;
 import guru.interlis.model.SymbolRef;
-import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TransferValue;
 
-import java.util.ArrayDeque;
-import java.util.Iterator;
 import java.util.List;
+import guru.interlis.execution.OperationCancelledException;
 
 import static guru.interlis.validation.EvaluationResult.*;
 
@@ -28,11 +25,7 @@ final class FunctionInvoker {
         }
         for (int i = 0; i < arguments.size(); i++) {
             var formal = function.parameters().get(i);
-            var argument = arguments.get(i);
-            if (hasMalformedValue(argument, frame.visit())) {
-                return new BlockedByViolation(frame.geometryLocation(List.of()));
-            }
-            if (!RuntimeTypeChecks.accepts(plan, formal.typeId(), formal.mandatory(), argument, frame.visit())) {
+            if (!RuntimeTypeChecks.accepts(plan, formal.typeId(), formal.mandatory(), arguments.get(i), frame.visit())) {
                 throw failure(canonical, "Function argument " + (i + 1) + " violates the bound signature", null);
             }
         }
@@ -53,34 +46,6 @@ final class FunctionInvoker {
             throw failure(canonical, "Function result violates the bound signature", null);
         }
         return ExpressionEvaluator.value(value, false);
-    }
-
-    private static boolean hasMalformedValue(TransferValue value, Runnable visit) {
-        var pending = new ArrayDeque<Iterator<? extends TransferValue>>();
-        for (;;) {
-            visit.run();
-            if (value instanceof TransferValue.Malformed
-                    || value instanceof TransferValue.Reference ref && ref.invalidOrderPosition().isPresent()) {
-                return true;
-            }
-            var children = switch (value) {
-                case TransferValue.Repeated list -> list.values().iterator();
-                case TransferValue.Structured structure -> structure.values().values().iterator();
-                case TransferGeometry geometry -> GeometryRules.lineAttributes(geometry, null, visit)
-                        .map(GeometryRules.LineAttributes::value).iterator();
-                default -> null;
-            };
-            if (children != null) {
-                pending.push(children);
-            }
-            while (!pending.isEmpty() && !pending.peek().hasNext()) {
-                pending.pop();
-            }
-            if (pending.isEmpty()) {
-                return false;
-            }
-            value = pending.peek().next();
-        }
     }
 
     private static FunctionEvaluationException failure(SymbolRef function, String message, Throwable cause) {

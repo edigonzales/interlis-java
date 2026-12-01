@@ -298,8 +298,6 @@ public final class DuckDbStore implements AutoCloseable {
      * Imports one complete FULL transfer from a fresh reader bound to this plan.
      * The caller owns the reader and supplies nonnull arguments. Reader and cancellation
      * failures propagate after rollback. A filled store rejects another import.
-     *
-     * @throws IllegalArgumentException if a supplied value or reference order position is malformed
      */
     public void importTransfer(TransferReader reader, CancellationToken cancellation) throws SQLException {
         if (reader.transferPlan() != plan) {

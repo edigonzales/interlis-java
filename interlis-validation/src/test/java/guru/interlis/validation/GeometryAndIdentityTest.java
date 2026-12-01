@@ -1,13 +1,11 @@
 package guru.interlis.validation;
 
 import guru.interlis.execution.CancellationToken;
-import guru.interlis.model.CollectionKind;
 import guru.interlis.model.CompiledSchema;
 import guru.interlis.model.QualifiedName;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferGeometry;
-import guru.interlis.transfer.TransferGeometry.*;
 import guru.interlis.transfer.TransferIdentity;
 import guru.interlis.transfer.TransferIdentity.BasketId;
 import guru.interlis.transfer.TransferIdentity.ObjectOid;
@@ -45,144 +43,6 @@ class GeometryAndIdentityTest {
             END T;
             END Checks.
             """;
-
-    @Test
-    void preparationReusesUnchangedTreesAndCopiesOnlyTheChangedGeometryPath() {
-        var fixture = new Fixture(HEADER + """
-                DOMAIN Point = COORD -10.00..10.00, -10.00..10.00;
-                TOPIC T =
-                  STRUCTURE Detail = amount : -10.00..10.00; END Detail;
-                  CLASS Item =
-                    point : Point;
-                    position : COORD -10.00..10.00, -10.0..10.0, -10.000..10.000;
-                    points : MULTICOORD -10.00..10.00, -10.00..10.00;
-                    line : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX Point;
-                    lines : MULTIPOLYLINE WITH (STRAIGHTS, ARCS) VERTEX Point;
-                    face : SURFACE WITH (STRAIGHTS, ARCS) VERTEX Point WITHOUT OVERLAPS > 0.01;
-                    faces : MULTISURFACE WITH (STRAIGHTS, ARCS) VERTEX Point WITHOUT OVERLAPS > 0.01;
-                    damaged : POLYLINE WITH (STRAIGHTS, ARCS) VERTEX Point;
-                    details : LIST OF Detail;
-                  END Item;
-                END T;
-                END Checks.
-                """);
-        var basket = fixture.basket("basket", List.of(), Optional.empty(), TransferEvent.Consistency.COMPLETE);
-        var context = ValidationSession.BasketContext.of(basket, fixture.plan);
-        var item = fixture.ref("Checks", "T", "Item");
-        var point = coord("1.2300", "2.4500");
-        var straight = new Straight(coord("1", "2"));
-        var support = coord("4.12345", "5.12345");
-        var radius = new ArcRadius(number("3.00025"), RadiusConvention.SIGNED_CLOCKWISE);
-        var arc = new Arc(support, coord("3.240", "-1.230"), Optional.of(radius));
-        var part = new CurvePart(point, List.of(straight, arc));
-        var line = new Polyline(List.of(part));
-        var ring = new Ring(List.of(line));
-        var face = new Surface(ring, List.of(ring));
-        var invalid = new TransferValue.Invalid("abc", "Invalid ordinate", 7, 3);
-        var invalidPart = new TransferValue.InvalidGeometry.Part(List.of(), invalid);
-        var intactPart = new TransferValue.InvalidGeometry.Part(List.of(), line);
-        var damage = new TransferValue.InvalidGeometry(List.of(intactPart, invalidPart));
-        var detail = new TransferValue.Structured(fixture.ref("Checks", "T", "Detail"),
-                Map.of(fixture.ref("Checks", "T", "Detail", "amount"), number("1.240")));
-        var details = new TransferValue.Repeated(CollectionKind.LIST, List.of(detail));
-        var fields = new java.util.LinkedHashMap<SymbolRef, TransferValue>();
-        fields.put(fixture.field("point"), point);
-        fields.put(fixture.field("position"), coord("1.2300", "2.400", "3.451000"));
-        fields.put(fixture.field("points"), new MultiCoordinate(List.of(point, point)));
-        fields.put(fixture.field("line"), line);
-        fields.put(fixture.field("lines"), new MultiPolyline(List.of(line)));
-        fields.put(fixture.field("face"), face);
-        fields.put(fixture.field("faces"), new MultiSurface(List.of(face, face)));
-        fields.put(fixture.field("damaged"), damage);
-        fields.put(fixture.field("details"), details);
-
-        var options = ValidationOptions.defaults();
-        var unchanged = object(basket, item, fields, Optional.empty(), Optional.empty());
-        assertSame(unchanged, NumericRounding.prepare(unchanged, fixture.plan, context, options, RUN));
-        var prepared = NumericRounding.prepareLocal(unchanged, fixture.plan, context, RUN);
-        assertSame(unchanged, prepared.event());
-        assertTrue(prepared.malformed());
-
-        var changedArc = new Arc(support, coord("1.235", "-1.235"), Optional.of(radius));
-        var changedPart = new CurvePart(point, List.of(straight, changedArc));
-        var changedLine = new Polyline(List.of(changedPart, part));
-        var changedFace = new Surface(new Ring(List.of(changedLine, line)), List.of(ring));
-        var changedFaces = new MultiSurface(List.of(face, changedFace));
-        fields.put(fixture.field("faces"), changedFaces);
-        var original = object(basket, item, fields, Optional.empty(), Optional.empty());
-        var rounded = NumericRounding.prepare(original, fixture.plan, context, options, RUN);
-        assertNotSame(original, rounded);
-        assertNotSame(original.object(), rounded.object());
-        for (var field : fields.entrySet()) {
-            if (!field.getKey().equals(fixture.field("faces"))) {
-                assertSame(field.getValue(), rounded.object().value(field.getKey()).orElseThrow());
-            }
-        }
-        var newFaces = assertInstanceOf(MultiSurface.class, rounded.object().value(fixture.field("faces")).orElseThrow());
-        assertSame(face, newFaces.surfaces().getFirst());
-        var newFace = newFaces.surfaces().getLast();
-        assertSame(ring, newFace.holes().getFirst());
-        assertSame(line, newFace.shell().lines().getLast());
-        var newLine = newFace.shell().lines().getFirst();
-        assertSame(part, newLine.parts().getLast());
-        var newPart = newLine.parts().getFirst();
-        assertSame(point, newPart.start());
-        assertSame(straight, newPart.segments().getFirst());
-        var newArc = assertInstanceOf(Arc.class, newPart.segments().getLast());
-        assertSame(support, newArc.support());
-        assertSame(radius, newArc.radius().orElseThrow());
-        assertEquals(coord("1.24", "-1.23"), newArc.end());
-        assertEquals(coord("1.235", "-1.235"), changedArc.end());
-        assertSame(rounded, NumericRounding.prepare(rounded, fixture.plan, context, options, RUN));
-        assertSame(original, NumericRounding.prepare(original, fixture.plan, context, options.withNumericRounding(false), RUN));
-
-        var changedDamage = new TransferValue.InvalidGeometry(List.of(
-                new TransferValue.InvalidGeometry.Part(List.of(), changedLine), invalidPart, intactPart));
-        fields.put(fixture.field("damaged"), changedDamage);
-        var position = coord("1.235", "2.400", "-3.4515");
-        fields.put(fixture.field("position"), position);
-        var amounts = fixture.ref("Checks", "T", "Detail", "amount");
-        var positive = new TransferValue.Structured(detail.type(), Map.of(amounts, number("1.235")));
-        var negative = new TransferValue.Structured(detail.type(), Map.of(amounts, number("-1.235")));
-        fields.put(fixture.field("details"), new TransferValue.Repeated(CollectionKind.LIST, List.of(detail, positive, negative)));
-        var changed = object(basket, item, fields, Optional.empty(), Optional.empty());
-        var cooked = NumericRounding.prepareLocal(changed, fixture.plan, context, RUN);
-        assertTrue(cooked.malformed());
-        var newPosition = assertInstanceOf(Coordinate.class,
-                cooked.event().object().value(fixture.field("position")).orElseThrow());
-        assertEquals(coord("1.24", "2.400", "-3.451"), newPosition);
-        assertSame(position.ordinates().get(1), newPosition.ordinates().get(1));
-        var newDamage = assertInstanceOf(TransferValue.InvalidGeometry.class,
-                cooked.event().object().value(fixture.field("damaged")).orElseThrow());
-        assertEquals(newLine, newDamage.parts().getFirst().value());
-        assertSame(invalidPart, newDamage.parts().get(1));
-        assertSame(intactPart, newDamage.parts().getLast());
-        var newDetails = assertInstanceOf(TransferValue.Repeated.class,
-                cooked.event().object().value(fixture.field("details")).orElseThrow());
-        assertSame(detail, newDetails.values().getFirst());
-        assertEquals(number("1.24"), ((TransferValue.Structured) newDetails.values().get(1)).value(amounts).orElseThrow());
-        assertEquals(number("-1.23"), ((TransferValue.Structured) newDetails.values().getLast()).value(amounts).orElseThrow());
-        assertEquals(number("1.235"), positive.value(amounts).orElseThrow());
-        assertEquals(number("-1.235"), negative.value(amounts).orElseThrow());
-    }
-
-    @Test
-    void preparesSharedValuesWithEachBasketsGenericPrecision() {
-        var fixture = new Fixture(GENERICS.replace("200.00..300.00", "200.0..300.0"));
-        var a = fixture.basket("basket", List.of(fixture.binding("A")), Optional.empty(), TransferEvent.Consistency.COMPLETE);
-        var b = fixture.basket("basket", List.of(fixture.binding("B")), Optional.empty(), TransferEvent.Consistency.COMPLETE);
-        var point = coord("20.125", "21.150");
-        var field = fixture.ref("Checks", "T", "Base", "secondPoint");
-        var input = object(a, fixture.ref("Checks", "T", "Item"), Map.of(field, point), Optional.empty(), Optional.empty());
-        var options = ValidationOptions.defaults();
-        var roundedA = NumericRounding.prepare(input, fixture.plan,
-                ValidationSession.BasketContext.of(a, fixture.plan), options, RUN);
-        var roundedB = NumericRounding.prepare(input, fixture.plan,
-                ValidationSession.BasketContext.of(b, fixture.plan), options, RUN);
-        assertEquals(coord("20.13", "21.150"), roundedA.object().value(field).orElseThrow());
-        assertEquals(coord("20.1", "21.2"), roundedB.object().value(field).orElseThrow());
-        assertSame(point, input.object().value(field).orElseThrow());
-    }
 
     @Test
     void checksNestedGeometryOnceAfterLocalValuesPass() {

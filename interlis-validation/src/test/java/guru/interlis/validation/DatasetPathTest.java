@@ -198,7 +198,7 @@ class DatasetPathTest {
     }
     @Test
     void readsExactPositionsForTheOrderedRelationshipIndex() {
-        try (var storage = new InMemoryValidationStorage()) {
+        try (var storage = new InMemoryValidationStorage(100, 100_000)) {
             var index = new RelationPaths(storage.table(StorageArea.TEMPORARY));
             var from = new ObjectHandle(1);
             var source = new guru.interlis.model.SymbolId("source");
