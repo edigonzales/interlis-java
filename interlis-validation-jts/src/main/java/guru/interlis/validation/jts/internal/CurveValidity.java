@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
 
 import static guru.interlis.validation.GeometryEngine.Check.*;
 import static guru.interlis.validation.GeometryWitness.Kind.*;
@@ -231,14 +232,15 @@ final class CurveValidity {
                 if (status == INVALID) {
                     continue;
                 }
-                var probe = location(other, hole, contacts, contactsAndLenses.permitted);
+                var probe = location(prepared.get(j)::locateWithExistingIndex, hole, contacts, contactsAndLenses.permitted);
                 if (j == 0 && probe.position() == Position.OUTSIDE) {
                     invalid(rings.get(i).path(), rings.get(j).path(), GEOMETRY_HOLE_OUTSIDE_SHELL,
                             "Hole is outside its shell", OUTSIDE_BOUNDARY, probe.point());
                 }
                 if (j > 0) {
                     boolean currentInside = probe.position() == Position.INSIDE;
-                    var inside = currentInside ? probe : location(hole, other, contacts, contactsAndLenses.permitted);
+                    var inside = currentInside ? probe
+                            : location(prepared.get(i)::locateWithExistingIndex, other, contacts, contactsAndLenses.permitted);
                     if (inside.position() == Position.INSIDE) {
                         int contained = currentInside ? i : j;
                         int container = currentInside ? j : i;
@@ -380,7 +382,8 @@ final class CurveValidity {
             var candidate = cycles.get(i);
             var current = cycles.get(largest);
             int order = compareUnsignedArea(candidate, current);
-            if (order > 0 || order == 0 && location(candidate, current, Set.of(), Map.of()).position() == Position.INSIDE) {
+            if (order > 0 || order == 0 && location((point, visit) -> CurvePointLocation.locate(candidate, point, visit),
+                    current, Set.of(), Map.of()).position() == Position.INSIDE) {
                 largest = i;
             }
         }
@@ -453,23 +456,29 @@ final class CurveValidity {
 
     private void selfIntersections(List<Segment> segments, boolean closed, boolean line, boolean properCrossingsOnly) {
         var index = new STRtree();
+        var bounds = new Envelope[segments.size()];
         var contacts = new LinkedHashMap<Point, Set<List<GeometryComponent>>>();
         for (int i = 0; i < segments.size(); i++) {
             control.visit().run();
-            index.insert(segments.get(i).curve().envelope(), i);
+            bounds[i] = segments.get(i).curve().envelope();
+            index.insert(bounds[i], i);
         }
         for (int i = 0; i < segments.size(); i++) {
             var a = segments.get(i);
-            for (Object candidate : index.query(a.curve().envelope())) {
+            for (Object candidate : index.query(bounds[i])) {
                 control.visit().run();
                 int j = (Integer) candidate;
                 if (j <= i) {
                     continue;
                 }
                 var b = segments.get(j);
-                var result = intersections(a, b);
+                // STRtree tests each leaf with Envelope.intersects on these same boxes.
+                var result = CurveIntersections.betweenOverlappingBounds(a.curve(), b.curve(), control.visit());
                 if (result.undetermined()) {
                     uncertain();
+                }
+                if (result.hits().isEmpty()) {
+                    continue;
                 }
                 var hits = properCrossingsOnly ? result.hits().stream()
                         .filter(hit -> hit.kind() == CurveIntersections.Kind.CROSSING || sharedContact(a, b, hit)).toList()
@@ -919,12 +928,12 @@ final class CurveValidity {
         return ring.segments();
     }
 
-    private Containment location(List<Segment> container, List<Segment> other, Set<Point> contacts,
+    private Containment location(BiFunction<Point, Runnable, Position> locate, List<Segment> other, Set<Point> contacts,
                                  Map<Segment, List<Span>> lenses) {
         for (Segment segment : other) {
             var start = segment.curve().start();
             if (!contacts.contains(start)) {
-                var position = CurvePointLocation.locate(container, start, control.visit());
+                var position = locate.apply(start, control.visit());
                 if (position == Position.INSIDE || position == Position.OUTSIDE) {
                     return new Containment(start, position);
                 }
@@ -947,7 +956,7 @@ final class CurveValidity {
                 var span = fragment.span();
                 var point = CurvePointLocation.midpoint(subcurve(curve, span.start(), span.end()));
                 if (point != null) {
-                    var position = CurvePointLocation.locate(container, point, control.visit());
+                    var position = locate.apply(point, control.visit());
                     if (position == Position.INSIDE || position == Position.OUTSIDE) {
                         return new Containment(point, position);
                     }

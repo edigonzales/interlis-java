@@ -1,5 +1,8 @@
 package guru.interlis.validation.jts.internal;
 
+import guru.interlis.execution.CancellationReason;
+import guru.interlis.execution.CancellationToken;
+import guru.interlis.execution.OperationCancelledException;
 import guru.interlis.model.GeometryKind;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.LanguageVersion;
@@ -22,20 +25,24 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static guru.interlis.validation.DataLocation.GeometryComponent.Kind.*;
 import static guru.interlis.validation.jts.internal.TransferGeometryAdapterTest.point;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CurveCoverageTest {
     @Test
     void reportsTheInnerBoundariesOfEachGapWithoutIncludingOtherGaps() {
         // INTERLIS 2.4 section 3.14. Each bounded free face has a separate outer contour.
         var inputs = List.of(
-                input("shell", rectangle("0", "0", "20", "20"), rectangle("2", "2", "18", "18")),
-                input("outerIsland", rectangle("4", "4", "16", "16"), rectangle("6", "6", "14", "14")),
+                input("shell", rectangle("0", "0", "20", "20"), gapWithSplitTop(2, 18)),
+                input("outerIsland", rectangle("4", "4", "16", "16"), gapWithSplitTop(6, 14)),
                 input("innerIsland", rectangle("8", "8", "12", "12")),
+                input("anotherInnerIsland", rectangle("6.5", "7", "7.5", "8")),
                 input("secondIsland", rectangle("2.5", "3", "3.5", "4")),
                 input("outside", rectangle("21", "21", "22", "22")));
         var findings = new ArrayList<GeometryEngine.Finding>();
@@ -43,7 +50,7 @@ class CurveCoverageTest {
                 findings));
         assertEquals(2, findings.size());
         assertGap(findings.getFirst(), "shell", "18", "2", Set.of("outerIsland", "secondIsland"));
-        assertGap(findings.getLast(), "outerIsland", "14", "6", Set.of("innerIsland"));
+        assertGap(findings.getLast(), "outerIsland", "14", "6", Set.of("innerIsland", "anotherInnerIsland"));
     }
 
     @Test
@@ -59,9 +66,34 @@ class CurveCoverageTest {
         assertCrossing(findings.getLast(), 3, "18");
     }
 
+    @Test
+    void cancelsGapTracingAfterClosingBothSourceCursorsWithoutPublishingAGap() {
+        var inputs = List.of(input("shell", rectangle("0", "0", "20", "20"), gapWithSplitTop(2, 18)));
+        var findings = new ArrayList<GeometryEngine.Finding>();
+        var closes = new AtomicInteger();
+        var walker = StackWalker.getInstance();
+        var cancelled = CancellationToken.requested(CancellationReason.USER_REQUESTED);
+        var control = new GeometryEngine.Control(() -> {
+            if (closes.get() == 2 && walker.walk(frames -> frames.anyMatch(frame ->
+                    frame.getClassName().equals(CurveCoverage.class.getName()) && frame.getMethodName().equals("gaps")))) {
+                cancelled.throwIfCancellationRequested();
+            }
+        }, findings::add);
+
+        assertThrows(OperationCancelledException.class, () -> JtsGeometryEngine.standard().checkCoverage(
+                source(inputs, closes::incrementAndGet), GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS, control));
+        assertEquals(2, closes.get());
+        assertTrue(findings.isEmpty());
+    }
+
     private static GeometryEngine.Check checkCoverage(List<GeometryEngine.Input> inputs, GeometryEngine.CoveragePurpose purpose,
                                                       List<GeometryEngine.Finding> findings) {
-        var source = new GeometryEngine.Source() {
+        return JtsGeometryEngine.standard().checkCoverage(source(inputs, () -> {}), purpose,
+                new GeometryEngine.Control(() -> {}, findings::add));
+    }
+
+    private static GeometryEngine.Source source(List<GeometryEngine.Input> inputs, Runnable close) {
+        return new GeometryEngine.Source() {
             @Override public boolean complete() {
                 return true;
             }
@@ -73,12 +105,12 @@ class CurveCoverageTest {
                         return iterator.hasNext() ? Optional.of(iterator.next()) : Optional.empty();
                     }
 
-                    @Override public void close() {}
+                    @Override public void close() {
+                        close.run();
+                    }
                 };
             }
         };
-        return JtsGeometryEngine.standard().checkCoverage(
-                source, purpose, new GeometryEngine.Control(() -> {}, findings::add));
     }
 
     private static void assertCrossing(GeometryEngine.Finding finding, int easternSegment, String y) {
@@ -129,5 +161,23 @@ class CurveCoverageTest {
         var part = new CurvePart(start, List.of(new Straight(point(highX, lowY)), new Straight(point(highX, highY)),
                 new Straight(point(lowX, highY)), new Straight(start)));
         return new Ring(List.of(new Polyline(List.of(part))));
+    }
+
+    private static Ring gapWithSplitTop(int lower, int upper) {
+        var low = Integer.toString(lower);
+        var high = Integer.toString(upper);
+        var start = point(low, low);
+        var segments = new ArrayList<Segment>();
+        segments.add(new Straight(point(high, low)));
+        segments.add(new Straight(point(high, high)));
+        // Keep the original first edge and witness, but make the repeated island queries index the gap.
+        var x = BigDecimal.valueOf(upper);
+        var step = BigDecimal.valueOf(upper - lower).divide(BigDecimal.valueOf(32));
+        for (int i = 1; i <= 32; i++) {
+            x = x.subtract(step);
+            segments.add(new Straight(point(x.toPlainString(), high)));
+        }
+        segments.add(new Straight(start));
+        return new Ring(List.of(new Polyline(List.of(new CurvePart(start, segments)))));
     }
 }

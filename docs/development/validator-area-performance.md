@@ -561,3 +561,125 @@ erfolgreicher Aufbereitung bestätigen. Die Repräsentantenauswahl hat einen
 eigenen Zähler ausserhalb der zwölf eingefrorenen S4-Kategorien. Die
 unabhängige Nachmessung des aktivierten Pfads verwendet die S3-/S4-Sonde
 und hält damit die fachlichen JUnit-Tests unabhängig von internen Pollingzahlen.
+
+## P4.3 – Lückengrenzen und lokale Ortsabfragen
+
+Die Lückenverfolgung übernimmt das Vorzeichen der Fläche aus der
+lokalen Gültigkeitsprüfung. Die Identitätsmap verwendet denselben
+normalisierten Ring wie die spätere Kantenauflösung. Nach der Aufteilung
+und Aufhebung von Randspannen wird die Orientierung jeder neu verfolgten
+Schleife weiterhin exakt berechnet. Nur vollständige, gültige
+Populationen gelangen zur Lückenverfolgung.
+
+Der vorhandene räumliche Index grenzt die Kandidaten für Inseln und
+verschachtelte Lücken konservativ ein. Die Ortsabfragen behalten die
+Reihenfolge der Stützpunkte und bei Kontakt die nachfolgenden
+Mittelpunkte bei. Eine wiederholte geeignete Anfrage am selben langen
+Rand kann den vorbereiteten Ring verwenden. Die Zuordnung einer Insel
+und der Vergleich konkurrierender Lückengrenzen halten je höchstens einen
+solchen Rand. Kurze Ränder und eingeschlossene Abfragepunkte verwenden
+die direkte Ortsabfrage. Gemischte Randstücke behalten ihre exakte
+Prüfreihenfolge einschliesslich unentscheidbarer Ergebnisse.
+
+Die Profilierung von Geologie SO auf B zeigte 1’367 lokale Ortsabfragen
+mit über 1,2 Millionen Geradenprädikaten und 6’209
+Selbstschnittprüfungen. Bei Gebäude SO liefen 112’285
+Selbstschnittprüfungen und 79 lokale Ortsabfragen. Eine lokale
+Lochlagenabfrage verwendet den Index ihres Containerrings, wenn die
+Randprüfung diesen bereits aufgebaut hat.
+Beim Selbstschnitt teilen Einfügen und Abfragen dieselbe konservative
+Segmentbox. Der `STRtree` prüft deren Schnitt auch am Blatt, bevor er
+den Kandidaten liefert. Darauf folgt direkt das exakte Prädikat.
+Ein bereits behandeltes unentscheidbares Ergebnis ohne Treffer braucht
+keine Kontakt- und Diagnoseobjekte.
+
+Die verschachtelte Lückenprobe behält beide Originalzeugen und die
+genauen Pfade der beteiligten Objekte. Beide Lücken haben einen
+unterteilten Rand. Ein separater Zähllauf bestätigt vorbereitete
+Abfragen für die Inselzuordnung und den Vergleich der Lückengrenzen.
+Die Quellenprobe bricht während der
+Lückenverfolgung nach dem Schliessen beider Cursor ab und erwartet
+keinen veröffentlichten Lückenbefund.
+
+| Direktfall | Median B / C ms pro Operation | Median B / C Allokationsbytes pro Operation | Zeitquotient C/B [95-%-Intervall] | Threadallokationsquotient C/B [95-%-Intervall] |
+| --- | ---: | ---: | ---: | ---: |
+| Lücke mit 256 Inseln | 12,003 / 2,258 | 23’591’023 / 7’457’448 | 0,188 [0,182–0,194] | 0,316 [0,315–0,317] |
+| 256 disjunkte lokale Multi-Komponenten | 35,378 / 0,866 | 120’572’944 / 3’569’223 | 0,025 [0,023–0,026] | 0,030 [0,030–0,030] |
+
+Die Tabelle verwendet acht alternierende Paare und die vorab
+kalibrierten Messfenster. Die Lückenprobe prüft zusätzlich zur exakten
+Lage des Zeugen alle 256 Inseln als Teilnehmer.
+
+### Vollständige CLI-Stichprobe
+
+Sechs zusammenhängende alternierende Paare je Zelle verwenden den
+Produktstand `ad4f8b3120ecf283319faacc78c94aa6e433f402`. Der Teststand
+`1654db82` enthält den abschliessenden
+verschachtelten Fall und die Cancellation-Gegenprobe bei identischem
+Produktcode. Die Stichprobe belegt kürzere WithoutGaps-Zeiten in beiden
+Backends. Die Zusatzschwelle von 15 % für die synthetischen Hauptfälle
+ist in dieser Stichprobe offen. Die verbindlichen Zeit- und Peak-RSS-Gates
+werden in P4.4 mit je 20 Paaren geprüft.
+
+| CLI-Zelle | Zeitquotient C/B [95-%-Intervall] | Peak-RSS-Quotient C/B [95-%-Intervall] |
+| --- | ---: | ---: |
+| WithoutGaps 2.4 / Memory | 0,910 [0,867–0,955] | 1,006 [0,967–1,046] |
+| WithoutGaps 2.4 / MVStore | 0,948 [0,909–0,988] | 1,008 [0,967–1,051] |
+| Native AREA/MULTIAREA 2.4 / Memory | 0,993 [0,964–1,022] | 1,013 [0,972–1,055] |
+| Geologie SO / MVStore | 0,961 [0,902–1,025] | 0,994 [0,959–1,030] |
+| Gebäude SO / MVStore | 0,978 [0,953–1,004] | 0,994 [0,932–1,061] |
+
+Die übrigen Zeitintervalle und alle fünf Peak-RSS-Intervalle schneiden
+1. In drei der fünf Peak-RSS-Stichproben liegt der Punktschätzer über 1.
+
+### Arbeit bei der Lückenverfolgung
+
+| Inseln | Erneute Orientierungen normalisierter Ringe B / C | Orientierungen neuer Loops B / C | Ortsabfragen B / C | Besuchte Segmente in Ortsprädikaten B / C |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 18 / 0 | 17 / 17 | 16 / 16 | 4’096 / 286 |
+| 64 | 66 / 0 | 65 / 65 | 64 / 64 | 16’384 / 382 |
+| 256 | 258 / 0 | 257 / 257 | 256 / 256 | 65’536 / 766 |
+
+Je Lückenprobe verwendet C einen vorbereiteten Ring und baut einen
+Index. Dafür werden separat 256 Segmente bei der Vorbereitung und
+256 beim Indexieren besucht. Die erste Abfrage verwendet das direkte
+Prädikat für 256 Segmente, die weiteren 255 Abfragen im grössten Fall
+insgesamt 510 Kandidaten. Einschliesslich der Indexarbeit sinkt der
+Aufwand am grössten Probeumfang von 65’536 auf 1’278 Segmentbesuche.
+Die lückenfreie Variante orientiert weiterhin den neu entstandenen
+Aussenrand. Die unvollständige Variante beginnt keine Lückenprüfung.
+Beide Lanes öffnen in allen fünf Gap-Proben jeweils zwei Cursor.
+Die separate lokale Probe mit 16 Nachbarn verwendet zwei vorbereitete
+Lochlagenabfragen. Sie besucht zwei Segmente gegenüber 134 auf B.
+
+### Speicher an den Phasengrenzen
+
+Die gepaarten Profilprozesse messen Threadallokation und Storebytes
+am Ende der jeweiligen Phase. Ein separater Prozess mit GC an den
+Phasengrenzen erfasst die dort noch erreichbaren Objekte.
+
+| Profilzelle | Threadallokation der betroffenen Phase B / C (Bytes) | Live-Heap nach Abschluss B / C (Bytes) | Storebytes am Abschluss B / C |
+| --- | ---: | ---: | ---: |
+| Geologie SO / MVStore, Aufnahme | 3’569’540’472 / 3’391’156’880 | 13’909’864 / 13’875’392 | 1’945’383 / 1’945’383 |
+| Gebäude SO / MVStore, Aufnahme | 8’636’273’072 / 8’459’312’056 | 55’905’680 / 55’641’056 | 14’363’333 / 14’363’333 |
+| WithoutGaps 2.4 / Memory, Abschluss | 13’300’152’728 / 11’745’720’896 | 12’392’696 / 12’374’520 | 6’499’703 / 6’499’703 |
+
+Beim WithoutGaps-Abschluss standen im normalen Profil 249’019’872
+beziehungsweise 436’173’208 Bytes Heap-used und 531’628’032
+beziehungsweise 638’582’784 Bytes Heap-committed an. Der separat
+beobachtete Live-Heap blieb nahezu gleich. Die vollständige Matrix
+prüft Peak-RSS unabhängig davon.
+
+Im Geometriemodul liefen 92 JUnit-Tests, dazu 13 CLI-Geometrietests.
+Die vollständigen 32 AREA- und zwölf Fehler-CLI-Läufe lieferten jeweils
+identische fachliche Berichte. Alle elf positiven SDK-Zellen und die
+beiden WithoutGaps-Negativfälle auf allen drei Backends waren bytegleich.
+Die Rohdaten unter `build/validator-benchmark/p4/p43` enthalten die
+CLI- und SDK-Berichte, die Prüfkommandos, die instrumentierten Worktrees
+und die OpenCode-2.3.0-Nachweise für `deepseek/deepseek-flash`.
+Das Review hat die Sign- und Indexinvarianten bestätigt. Der
+anschliessende gezielte Test belegt zusätzlich die Vorbereitung im
+Elternvergleich. Der unveränderte Gültigkeitsvertrag schliesst fehlende
+oder nullwertige Orientierungen für alle Ringe in der Lückenphase aus.
+Der interne Schnittaufruf dokumentiert die bereits bestätigte
+Überlappung seiner Enveloppen als Voraussetzung.

@@ -18,7 +18,7 @@ final class CurvePointLocation {
 
     private static final int ON_BOUNDARY = -1;
     private static final int UNDETERMINED = -2;
-    private static final int MIN_INDEXED_RING_SIZE = 32;
+    static final int MIN_INDEXED_RING_SIZE = 32;
 
     private CurvePointLocation() {}
 
@@ -80,6 +80,10 @@ final class CurvePointLocation {
 
         static Segment segment(Object candidate) {
             return candidate instanceof IndexedSegment indexed ? indexed.segment() : (Segment) candidate;
+        }
+
+        Position locateWithExistingIndex(Point point, Runnable visit) {
+            return index == null ? CurvePointLocation.locate(boundary, point, visit) : locate(point, visit);
         }
 
         Position locate(Point point, Runnable visit) {
