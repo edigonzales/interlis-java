@@ -1071,7 +1071,7 @@ final class StoredValueCodec {
             if (length == 0) {
                 throw new IOException("Empty stored integer");
             }
-            return new BigInteger(data, take(length), length);
+            return new BigInteger(readBytes(length));
         }
     }
 
