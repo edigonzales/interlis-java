@@ -6,6 +6,7 @@ root=${VALIDATOR_BENCHMARK_ROOT:-"$PWD/build/validator-benchmark"}
 inputs="$root/continue-inputs"
 p2_inputs="$root/p2-reference-inputs"
 p2_extra_inputs="$root/p2-extra-inputs"
+p4_inputs="$root/p4/inputs"
 export LC_ALL=C TZ=UTC
 export JAVA_OPTS="-Xms256m -Xmx2g -XX:+UseG1GC"
 unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS INTERLIS_VALIDATOR_OPTS
@@ -178,7 +179,10 @@ measure() {
     sample="$output/$workload-$backend/$pair-$lane"
     mkdir -p "$sample/temp" || exit 1
     directory="$inputs/$workload"
-    if [ "$workload" = p2-reference-24 ]; then directory="$p2_inputs/$workload"; fi
+    case $workload in
+        p2-reference-24) directory="$p2_inputs/$workload" ;;
+        area-23|area-24|without-gaps-24|fff-ag-complete) directory="$p4_inputs/$workload" ;;
+    esac
     set -- --offline --repository "$directory/models" --storage "$backend" --json --max-diagnostics 16
     if [ "$backend" != memory ]; then set -- "$@" --temp-dir "$sample/temp"; fi
     case $workload in
@@ -196,6 +200,7 @@ measure() {
             east=sector-east
             if [ "${values:-}" = p2-reference-damaged ]; then east=sector-east-damaged; fi
             set -- "$@" "$directory/$east.xtf" "$directory/sector-west.xtf" ;;
+        fff-ag-complete) set -- "$@" "$directory/data.xtf" ;;
         *) set -- "$@" "$directory/${values:-data}.xtf" ;;
     esac
     if [ "$mode" = profile ] || [ "$mode" = damaged-profile ]; then
@@ -253,7 +258,7 @@ verify_inputs() {
 }
 
 cell() {
-    workload=$1 backend=$2 expected_objects=$3 expected_exit=0 expected_violations=0 values= area=
+    workload=$1 backend=$2 expected_objects=$3 expected_exit=${4:-0} expected_violations=0 values=${5:-} area=
     printf '%s / %s\n' "$workload" "$backend" >&2
     for pair in $(seq "$pairs"); do
         if [ "$mode" = baseline ] || { [ "$mode" = profile ] && [ "$baseline_tree" = "$candidate_tree" ]; }; then
@@ -286,12 +291,12 @@ run() {
     case $mode in
         probe|profile|baseline) selection=${5:-all} ;;
         geology-rss) selection=geology-rss ;;
-        p2-main|p3-main) selection=p2-all ;;
+        p2-main|p3-main|p4-main) selection=p2-all ;;
         p2-damaged) selection=p2-reference ;;
         p2-frequent-24) selection=p2-frequent-24 ;;
     esac
     git -C "$baseline_tree" diff --quiet HEAD
-    if [ "$mode" = p2-main ] || [ "$mode" = p3-main ]; then
+    if [ "$mode" = p2-main ] || [ "$mode" = p3-main ] || [ "$mode" = p4-main ]; then
         for tree in "$baseline_tree" "$candidate_tree"; do
             if [ -n "$(git -C "$tree" status --porcelain)" ]; then
                 printf 'Paired measurements require a clean worktree: %s\n' "$tree" >&2
@@ -316,11 +321,14 @@ run() {
         "${JAVA_HOME:?Set JAVA_HOME to Java 25}/bin/java" -XshowSettings:properties -version 2>&1 \
             | awk '/java.home =|java.runtime.version =|java.vendor =|vm version/'
     } > "$output/environment.txt"
-    if [ "$selection" != p2-reference ]; then verify_inputs; fi
+    if [ "$selection" != p2-reference ] && [ "$selection" != area ]; then verify_inputs; fi
     case $selection in
         p2-all|p2-reference) verify_manifest "$p2_inputs" > "$output/p2-inputs-check.txt" ;;
         p2-frequent-24) verify_manifest "$p2_extra_inputs" > "$output/p2-extra-inputs-check.txt" ;;
     esac
+    if [ "$mode" = p4-main ] || [ "$selection" = area ]; then
+        verify_manifest "$p4_inputs" > "$output/p4-inputs-check.txt"
+    fi
     if [ "$mode" = probe ]; then
         git -C "$candidate_tree" status --porcelain > "$output/candidate-status.txt"
         git -C "$candidate_tree" diff --binary HEAD > "$output/candidate.diff"
@@ -336,7 +344,7 @@ run() {
     printf 'workload\tbackend\tpair\tlane\tcommit\tseconds\trss_bytes\texit\tcleaned\texpected_exit\texpected_objects\texpected_violations\tinput_variant\n' \
         > "$output/timing.tsv"
     case $mode in
-        main|p2-main|p3-main|geology-rss) pairs=22 ;;
+        main|p2-main|p3-main|p4-main|geology-rss) pairs=22 ;;
         baseline) pairs=4 ;;
         probe) pairs=2 ;;
         profile) pairs=1 ;;
@@ -379,6 +387,7 @@ run() {
             cell scalar-23 memory 60036
             cell scalar-24 memory 60036 ;;
         geometry) cell geometry memory 2005 ;;
+        area) area_cells ;;
         geology-rss) cell so-geology mvstore 15195 ;;
         dataset)
             cell unique-four-23 memory 50000
@@ -415,16 +424,19 @@ run() {
             if [ "$selection" = p2-all ]; then reference_cells; fi ;;
         *) printf 'Unknown probe selection %s\n' "$selection" >&2; exit 2 ;;
     esac
+    if [ "$mode" = p4-main ]; then
+        area_cells
+    fi
     failed=0
     verify_reports || failed=1
     if [ "$mode" = profile ]; then summarize_recordings; fi
     case $mode in
-    main|p2-main|p3-main|geology-rss)
+    main|p2-main|p3-main|p4-main|geology-rss)
         "$JAVA_HOME/bin/java" -cp "${candidate%/bin/interlis-validator}/lib/*" \
             tools/verification/ValidatorBenchmarkProbe.java pairs "$output/runs.tsv" "$mode" \
             > "$output/results.md" || failed=1 ;;
     esac
-    if [ "$mode" = p3-main ]; then
+    if [ "$mode" = p3-main ] || [ "$mode" = p4-main ]; then
         singlepass_output="$output/singlepass"
         singlepass "$baseline_tree" "$candidate_tree" "$4/singlepass" 22 paired
         "$JAVA_HOME/bin/java" -cp "${candidate%/bin/interlis-validator}/lib/*" \
@@ -448,6 +460,17 @@ run() {
 
 reference_cells() {
     for backend in memory mvstore file-pool; do cell p2-reference-24 "$backend" 13200; done
+}
+
+area_cells() {
+    for backend in memory mvstore; do
+        cell area-23 "$backend" 1315
+        cell area-24 "$backend" 1327
+        cell without-gaps-24 "$backend" 1315
+    done
+    for backend in mvstore file-pool; do
+        cell fff-ag-complete "$backend" 19123 5 fff-ag-complete
+    done
 }
 
 verify_reports() {
@@ -577,14 +600,14 @@ case ${1:-} in
     prepare) shift; prepare "$@" ;;
     prepare-p2) prepare_p2 "$p2_inputs" p2-reference ;;
     prepare-p2-extra) prepare_p2 "$p2_extra_inputs" p2-extra "$inputs/scalar-24/valid.xtf" ;;
-    main|p2-main|p3-main|geology-rss|baseline|probe|profile|damaged|damaged-profile|p2-damaged|p2-frequent-24) run "$@" ;;
+    main|p2-main|p3-main|p4-main|geology-rss|baseline|probe|profile|damaged|damaged-profile|p2-damaged|p2-frequent-24) run "$@" ;;
     controls) shift; controls "$@" ;;
     singlepass) shift; singlepass "$@" ;;
     *)
         printf '%s\n' "Usage: $0 prepare [prepared-real-input-directory]" \
             "       $0 prepare-p2|prepare-p2-extra" \
-            "       $0 main|p2-main|p3-main|geology-rss|damaged|damaged-profile|p2-damaged|p2-frequent-24 BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
-            "       $0 baseline|probe|profile BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [scalar|geometry|geology-rss|dataset|cores|reference-scalar|historical|p2-reference|all]" \
+            "       $0 main|p2-main|p3-main|p4-main|geology-rss|damaged|damaged-profile|p2-damaged|p2-frequent-24 BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
+            "       $0 baseline|probe|profile BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [scalar|geometry|area|geology-rss|dataset|cores|reference-scalar|historical|p2-reference|all]" \
             "       $0 controls BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
             "       $0 singlepass BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [PAIRS]" \
             "Set VALIDATOR_BENCHMARK_ROOT to the absolute evidence directory when sharing it across worktrees." >&2

@@ -1,0 +1,306 @@
+# Validator-Performance für AREA
+
+## P4.0 – Ausgangslage
+
+B ist `a613a045ca8bbfecf18b5f8e7b243685e2cbcb1e` auf
+`origin/codex/validator-performance-baseline`. Der P4-Arbeitsbranch
+`codex/validator-performance-area` beginnt an derselben Revision. B wird im
+separaten, unveränderten Worktree `build/validator-benchmark/worktrees/p4-b`
+gebaut. Gegenüber dem vermessenen P3-Stand enthält B auch die
+TeaVM-Korrektur. Die [P3-Abnahmeentscheidung](validator-local-performance.md#p3-abnahmeentscheidung-vom-1-dezember-2026)
+gilt für die dort ausgewiesene Messung. Für B/C gelten die P4-Gates.
+[P3-Integration](https://github.com/edigonzales/interlis-java/pull/47)
+
+Temurin 25.0.5+8 LTS, der Gradle-Wrapper und Node 24.22.0 werden für die
+Baseline-Prüfungen verwendet. `./gradlew check packageTest :interlis-validator-cli:installDist`
+bestand auf B mit 2’041 JVM- und sechs Pakettests ohne Fehler oder Skips.
+Die Benchmarks laufen auf Apple M5, macOS 27.0.1 (26A434), am Netz mit `-Xms256m -Xmx2g
+-XX:+UseG1GC`, frischen Prozessen und Stores. Rohdaten liegen im lokalen
+`build/validator-benchmark/p4`. Vorgehen und öffentliche Geometrieverträge
+stehen in der [Testanleitung](testing.md), der [SDK-Anleitung](../usage/sdk.md#optionale-geometrieoperationen)
+und den [Normentscheidungen](../contracts/norm-decisions.md#gemeinsame-kanten-nativer-area-transfers).
+
+### Quellenstudium
+
+ilivalidator 1.15.1 (`97d726a343d20eeb12c42f944156f68e8c168a04`)
+reicht die Transferereignisse an den iox-ili-Validator weiter. Der
+Build bindet iox-ili 1.24.6 (`31163d966981731ca7e82d9f80a10156bba34d7b`),
+dieselbe JAR-Version liegt im eingefrorenen P3-Referenzrelease.
+[Ereignispfad](https://github.com/claeis/ilivalidator/blob/97d726a343d20eeb12c42f944156f68e8c168a04/src/org/interlis2/validator/Validator.java#L504-L539) ·
+[Abhängigkeit](https://github.com/claeis/ilivalidator/blob/97d726a343d20eeb12c42f944156f68e8c168a04/build.gradle#L27)
+
+- Lokale Topologie und native AREA. `validateSurfaceTopology` ruft
+  `ItfSurfaceLinetable2Polygon.validatePolygon` auf und verwendet bei Bedarf
+  eine weitere Kurvenpolygon-Darstellung. Der lokale Noder filtert Polylinien
+  und Segmente räumlich. Der moderne AREA-Pfad sammelt gültige Polygone je
+  Attribut und prüft sie gemeinsam. Lokale Topologiefehler können die globale
+  Referenzprüfung des Attributs unterdrücken. Auf B müssen unabhängige Befunde
+  auch bei einer beschädigten Teilpopulation erhalten bleiben.
+  [Attributprüfung](https://github.com/claeis/iox-ili/blob/31163d966981731ca7e82d9f80a10156bba34d7b/src/main/java/ch/interlis/iox_j/validator/Validator.java#L4619-L4660) ·
+  [Lokaler Noder](https://github.com/claeis/iox-ili/blob/31163d966981731ca7e82d9f80a10156bba34d7b/jtsext/src/main/java/ch/interlis/iom_j/itf/impl/jtsext/noding/CompoundCurveNoder.java#L80-L172)
+- Gemeinsame Ränder und Toleranz. `AreaValidator` erfasst Kanten und ihre
+  Richtungen in Maps, merkt gültige Randteile und sucht Kandidaten über
+  `STRtree`. Die Behandlung tolerierter Bogenkontakte nutzt die beiden
+  Schnittpunkte und die Lage der gemeinsamen Stützpunkte. Eine Kante kann
+  algorithmisch vorbereitet werden. Ob sie transferidentisch ist und ob
+  eine Linse zulässig ist, entscheiden auf B weiterhin die eigenen exakten
+  INTERLIS-Prädikate und die übertragene Provenienz.
+  [Randklassifikation](https://github.com/claeis/iox-ili/blob/31163d966981731ca7e82d9f80a10156bba34d7b/jtsext/src/main/java/ch/interlis/iom_j/itf/impl/jtsext/noding/AreaValidator.java#L566-L650) ·
+  [Toleranz](https://github.com/claeis/iox-ili/blob/31163d966981731ca7e82d9f80a10156bba34d7b/jtsext/src/main/java/ch/interlis/iom_j/itf/impl/jtsext/noding/AreaValidator.java#L801-L841)
+- Populationsregeln und Lücken. `evaluateAreArea1` selektiert Halter im
+  aktuellen Basket, extrahiert Flächen und bildet einen Polygonpool mit der
+  grössten wirksamen Toleranz. `createGapExceptions` verfolgt freie Kanten
+  über ausgehende Knoten und entscheidet per Kurvenorientierung über begrenzte
+  Lücken. Die Wiederverwendung des Randzustands ist übertragbar. Gruppierung,
+  Vollständigkeit und Inselprovenienz folgen den B-Verträgen.
+  [Populationsprüfung](https://github.com/claeis/iox-ili/blob/31163d966981731ca7e82d9f80a10156bba34d7b/src/main/java/ch/interlis/iox_j/validator/Validator.java#L2694-L2769) ·
+  [Lückenverfolgung](https://github.com/claeis/iox-ili/blob/31163d966981731ca7e82d9f80a10156bba34d7b/jtsext/src/main/java/ch/interlis/iom_j/itf/impl/jtsext/noding/AreaValidator.java#L323-L373)
+
+Die neueste veröffentlichte LocationTech-JTS-Version ist 1.20.0
+(`6e95fe82feb986a7aa657f4ffa406d8c290af509`), zugleich die Projektversion.
+Der zusätzlich geprüfte Upstream-Stand ist
+`90f031cda5a99172b5fc003a8ee3dd1f0b9942c0`.
+[Release](https://github.com/locationtech/jts/releases/tag/1.20.0) ·
+[Upstream](https://github.com/locationtech/jts/commit/90f031cda5a99172b5fc003a8ee3dd1f0b9942c0)
+
+- `CoverageValidator` wählt Nachbarn über einen Flächenindex aus.
+  `CoveragePolygonValidator` markiert identische gerichtete Kanten,
+  durchsucht verbleibende Kandidaten mit Monotone Chains und begrenzt
+  Punktabfragen durch Abschnittsenveloppen. Auf B gibt es bereits einen
+  Flächenindex. Übertragbar sind die Filterung eine Ebene tiefer und die
+  Wiederverwendung eines vorbereiteten Randes. Die lineare XY-Kantenmarkierung
+  kann die INTERLIS-Identität von Bogenparameter, Z und ursprünglicher
+  Teilung nicht belegen.
+  [Flächenindex](https://github.com/locationtech/jts/blob/6e95fe82feb986a7aa657f4ffa406d8c290af509/modules/core/src/main/java/org/locationtech/jts/coverage/CoverageValidator.java#L139-L163) ·
+  [Randabgleich und Kandidaten](https://github.com/locationtech/jts/blob/6e95fe82feb986a7aa657f4ffa406d8c290af509/modules/core/src/main/java/org/locationtech/jts/coverage/CoveragePolygonValidator.java#L156-L214)
+- `MCIndexNoder` und `MCIndexSegmentSetMutualIntersector` gruppieren lineare
+  Segmente zu Ketten, indizieren deren Enveloppen und verfeinern überlappende
+  Ketten zu Segmentpaaren. Der gegenseitige Vergleich behält den Index der
+  Basisseite. Die Wiederverwendung eignet sich für B. Die Kettenendpunkte
+  begrenzen einen Bogen nur, wenn auch seine inneren Achsenextrema erfasst
+  sind. B verwendet konservative Segmentenveloppen und kann diese vereinigen,
+  ohne Kreisbögen zu teilen oder einen zweiten Noder einzuführen.
+  [Noder](https://github.com/locationtech/jts/blob/6e95fe82feb986a7aa657f4ffa406d8c290af509/modules/core/src/main/java/org/locationtech/jts/noding/MCIndexNoder.java#L84-L126) ·
+  [Wiederverwendete Basisseite](https://github.com/locationtech/jts/blob/6e95fe82feb986a7aa657f4ffa406d8c290af509/modules/core/src/main/java/org/locationtech/jts/noding/MCIndexSegmentSetMutualIntersector.java#L86-L156)
+- `PolygonTopologyAnalyzer`, `IndexedNestedPolygonTester` und
+  `IndexedNestedHoleTester` entscheiden nach der Schnittprüfung über
+  Verschachtelung. Enveloppen liefern notwendige Einschlussbedingungen.
+  Ein eindeutiger Schalenpunkt genügt bei kontaktfreier Lage, ein Randpunkt
+  erfordert weitere Evidenz. Diese Invariante gilt auch für zusammenhängende
+  gemischte Ränder, wenn sämtliche Randkontakte zertifiziert ausgeschlossen
+  sind und beide Richtungen sowie alle relevanten Löcher berücksichtigt
+  werden. Bei einer Verletzung bleibt die bisherige Zeugenauswahl erforderlich.
+  [Topologie](https://github.com/locationtech/jts/blob/6e95fe82feb986a7aa657f4ffa406d8c290af509/modules/core/src/main/java/org/locationtech/jts/operation/valid/PolygonTopologyAnalyzer.java#L47-L114) ·
+  [Schalen](https://github.com/locationtech/jts/blob/6e95fe82feb986a7aa657f4ffa406d8c290af509/modules/core/src/main/java/org/locationtech/jts/operation/valid/IndexedNestedPolygonTester.java#L84-L181) ·
+  [Löcher](https://github.com/locationtech/jts/blob/6e95fe82feb986a7aa657f4ffa406d8c290af509/modules/core/src/main/java/org/locationtech/jts/operation/valid/IndexedNestedHoleTester.java#L62-L94)
+- `IndexedPointInAreaLocator` baut den Y-Intervallindex bei der ersten
+  Anfrage und gibt Kandidaten an den Strahlzähler weiter. Der aktuelle
+  Upstream verwendet diesen Locator auch zur Schalenprüfung bei vielen
+  Löchern. B besitzt bereits `PreparedRing` für exakte Punktabfragen.
+  Wiederholte Gap-Abfragen können dieselbe Vorbereitung nutzen, sofern
+  Kandidatenreihenfolge und numerische Unentscheidbarkeit erhalten bleiben.
+  JTS `CoverageGapFinder` sucht schmale Lücken in einer linearen Union.
+  Upstream beschleunigt den Breitenentscheid. INTERLIS braucht sämtliche
+  begrenzten Lücken und ihre Teilnehmer, weshalb die Union und das
+  Breitenkriterium hier ausscheiden.
+  [Punktindex](https://github.com/locationtech/jts/blob/6e95fe82feb986a7aa657f4ffa406d8c290af509/modules/core/src/main/java/org/locationtech/jts/algorithm/locate/IndexedPointInAreaLocator.java#L78-L155) ·
+  [Upstream-Schalenprüfung](https://github.com/locationtech/jts/blob/90f031cda5a99172b5fc003a8ee3dd1f0b9942c0/modules/core/src/main/java/org/locationtech/jts/operation/valid/IsValidOp.java) ·
+  [Upstream-Lückenbreite](https://github.com/locationtech/jts/blob/90f031cda5a99172b5fc003a8ee3dd1f0b9942c0/modules/core/src/main/java/org/locationtech/jts/coverage/CoverageGapFinder.java#L70-L103)
+
+### Sicherheitsbedingungen auf B
+
+`CurveCoverage.coverageOrigin` bestimmt den exakten gemeinsamen Ursprung
+über die gesamte brauchbare Auswahl. Die spätere Aufbereitung verwendet ihn
+vor der Projektion für Enveloppen und danach für Zeugenausgabe. Zwei
+Source-Pässe sind die Ausgangslage. Für eine Zusammenlegung müsste ein
+ursprungsunabhängiges Zwischenresultat denselben Informationsgehalt liefern,
+ohne einen kompletten zweiten Bestand im Speicher zu halten. Lokale Checks
+und Coverage können Ergebnisse nur bei identischem Modell-, Geometrie- und
+Prüfkontext teilen. Die aktive Coverage hält über `provenance` Datenorte und
+Typkontext getrennt von Rohpayloads.
+
+Eine konservative Box enthält das Randbild einschliesslich aller erreichten
+Achsenextrema. Bei Bogenextrema schliessen exakte Intervalle die tatsächliche
+Koordinate ein. Die Rundung nach aussen erhält diesen Einschluss. Disjunkte
+Boxen schliessen folglich Randkontakt aus. Ohne sichere Box bleibt der
+exakte Prüffall. Bei sicheren kontaktfreien Rändern kann ein durchgehender
+Weg das Innen- oder Aussen-Gebiet eines anderen einfachen Rings nur durch
+dessen Rand verlassen. Das setzt gültige, einfache und vollständig
+normalisierte Ränder voraus. Partielle und beschädigte Werte, Kontakte,
+Linsen und unentscheidbare Prädikate brauchen die bisherigen Prüfungen.
+
+Die Arbeitshypothesen für die folgenden Schritte sind durch B getrennt
+prüfbar. Die gemeinsame Projektion braucht vor der Adaptierung einen
+exakten Ursprung aus der ganzen Auswahl. Eine erneute Validierung lokaler
+Werte im Coverage-Kontext bleibt erforderlich, solange der identische
+Prüfzustand dort nur über zusätzliche Bestandsretention verfügbar wäre.
+Wiederholte Randindexaufbauten und Enveloppen desselben vorbereiteten Rings
+können dagegen innerhalb des aktiven Vergleichs entfallen. Sichere
+Kontaktfreiheit erlaubt, redundante Ortsabfragen auf einem zusammenhängenden
+Rand wegzulassen. Ein bereits entschiedener Verstoss verwendet weiterhin
+die bisherige Zeugenauswahl. Die Orientierung eines identischen
+normalisierten Rings ist wiederverwendbar. Neu verfolgte Gap-Loops erhalten
+eine eigene Orientierung.
+
+### Eingefrorene Messfälle
+
+Die 23 P3-Dataset-Zellen wurden mit je vier Prozessen reproduziert.
+Beide Reader-plus-Local-Fälle lieferten in je vier Prozessen 60’036
+Objekte, 1’740’108 lokale Regelanwendungen und null Verletzungen. Die
+Prüfsummen der historischen Manifeste stimmen mit P3 überein.
+Die neuen Daten und Modelle liegen unter `build/validator-benchmark/p4/inputs`.
+Die SHA-256 des Manifests `p4/inputs.sha256` ist
+`225e9213846b4407ba0e0c161510045375e89123c01b1154fa3582684f5d41a8`.
+Alle CLI-Zellen behalten das externe Prozesslimit von 300 s. Die Befehle
+verwenden Offline-Modellauflösung und 16 Diagnosebeispiele.
+
+| Fall | Backends | Objekte | Flächen | Ringe | Segmente | Bögen | Exit auf B |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Native AREA XTF 2.3 | Memory, MVStore | 1’315 | 1’315 | 1’350 | 119’443 | 14’937 | 0 |
+| Native AREA/MULTIAREA XTF 2.4 | Memory, MVStore | 1’327 | 1’339 | 1’374 | 120’403 | 15’055 | 0 |
+| SURFACE mit `areAreasWithoutGaps` XTF 2.4 | Memory, MVStore | 1’315 | 1’315 | 1’350 | 119’443 | 14’937 | 0 |
+| FFF Aargau vollständig | MVStore, File-Pool | 19’123 | 9’561 | 10’748 | 499’655 | 1’303 | 5, vollständig verarbeitet |
+
+Der Generator bildet vier getrennte Gruppen mit örtlich dichten,
+unterschiedlich unterteilten gemeinsamen Rändern und 35 gefüllten Enklaven.
+Die AREA-2.4-Lieferung enthält zusätzlich zwölf Objekte mit je zwei Flächen.
+Bei den beiden Gap-Gegenproben fehlt dieselbe Innenfläche im Transfer bzw.
+in der `WHERE`-Auswahl. Beide liefern eine Verletzung `SET_CONSTRAINT_FALSE`
+mit einem strukturierten `GEOMETRY_GAP`-Beleg und erreichen das Dateiende.
+
+Die vollständige FFF-Aargau-Lieferung stammt aus dem im vorhandenen
+Vorbereitungsskript benannten Geodienste-Archiv. Der Originaltransfer und
+die aufgelöste Modellclosure bleiben unverändert. Das Attribut
+`Fruchtfolgeflaechen_LV95_V1.Geobasisdaten.Fruchtfolgeflaeche.Geometrie`
+verwendet die Domäne `Gebietseinteilung` vom Typ `AREA`. Beide
+Backends lesen 19’123 Objekte bis EOF und räumen ihren Store auf. Das
+instrumentierte Profil belegt 9’561 lokale Topologieprüfungen sowie
+16’257 AREA-Flächenpaare nach der Kandidatenauswahl. Der CLI-Report enthält
+null Verletzungen. Offen ist ausschliesslich die Eindeutigkeit von
+`ILI23:METAOBJECT.NameUnique` im verfügbaren Scope. Der vollständige
+Baseline-Lauf benötigte 5,15 s auf MVStore und 5,71 s auf File-Pool.
+Der frühe SDK-Probelauf lehnte diese offene Prüfung ab. Der endgültige
+SDK-Replay prüft exakt diesen erwarteten Eintrag für beide Backends.
+[Originallieferung](https://geodienste.ch/downloads/interlis/fruchtfolgeflaechen/AG/fruchtfolgeflaechen_AG_lv95.zip)
+
+```sh
+b="$PWD/build/validator-benchmark/worktrees/p4-b"
+tools/benchmark-validator.sh baseline "$b" "$b" p4/reproduced-dataset p2-all
+tools/benchmark-validator.sh singlepass "$b" "$b" p4/reproduced-singlepass 4
+tools/benchmark-validator.sh baseline "$b" "$b" p4/reproduced-area area
+sh tools/verification/validator-coverage.sh --p4 "$b" "$b" \
+  "$PWD/build/validator-benchmark/p4/reproduced-sdk" \
+  build/validator-benchmark/p4/reproduced-dataset/timing.tsv \
+  build/validator-benchmark/p4/reproduced-area/timing.tsv
+```
+
+`p4-main` verwendet zwei ungewertete und 20 gewertete alternierende Paare
+je Zelle. Die acht neuen CLI-Zellen ergänzen die historischen Zellen.
+Die SDK-Auswertung prüft die 31 vollständigen Berichte je Lane ausserhalb
+der Zeitmessung. Auf B lief der Replay über alle 31 Zellen vollständig.
+Die zwei Singlepass-Zellen bleiben separat. Der automatische Matrixnachweis
+für Peak-RSS braucht `R ≤ 1` und `U ≤ 1`. Bei `R ≤ 1 < U` meldet die
+Matrix den offenen Nachweis und verlangt die gesonderte Prüfung von
+Retention und Allokation gemäss P4.
+
+### Arbeitsmengen und Profile auf B
+
+JFR-Stichproben mit GC-Logs und instrumentiertes `jdk.MethodTiming` wurden
+in getrennten JVMs aufgenommen. Die Zeit je Methode schliesst Unteraufrufe
+ein. Als disjunkte Summanden wären diese Zeiten doppelt gezählt.
+Die folgenden Zähler erfassen Aufrufe der bezeichneten Methoden und
+unterscheiden lokale Topologie, Dataset-Cursor sowie Payload-GETs.
+Die beiden `checkTopology`-Überladungen gehören zum selben lokalen Check.
+
+| Fall auf MVStore | Lokale Checks | Geometrie-Cursor | Root-Payload-GETs | Adaptierungen | Coverage-Flächenpaare | Fragmentproben | Gap-Randaufbereitungen |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Geologie SO | 9’642 | 0 | 0 | 9’642 | 0 | 0 | 0 |
+| Gebäude SO | 112’210 | 0 | 0 | 112’210 | 0 | 0 | 0 |
+| Historischer Geometriefall | 1’004 | 6 | 4’015 | 2’008 | 1’054 | 246’761 | 0 |
+| FFF Aargau vollständig | 9’561 | 2 | 38’244 | 19’122 | 16’257 | 3’387’206 | 0 |
+| Native AREA 2.3 | 1’315 | 2 | 2’630 | 2’630 | 4’731 | 762’521 | 0 |
+| Native AREA/MULTIAREA 2.4 | 1’327 | 4 | 2’654 | 2’654 | 4’755 | 764’441 | 0 |
+| SURFACE mit WithoutGaps 2.4 | 1’315 | 2 | 3’945 | 2’630 | 4’731 | 762’521 | 1’350 |
+
+Ein separater Worktree baut B mit einer temporären Zähldifferenz. Die
+Hauptmessungen verwenden den unveränderten B-Build. Die direkten Proben
+zählen je Operation Cursor-Öffnungen, gelieferte Eingaben und `Control.visit`.
+Die getrennte Arbeitsmenge zählt konkrete Schleifen in Adaptierung, Aufbau
+und Eignung der Indizes, Quellsegment und Treffer der Randkandidatensuche
+sowie Fragment- und Punktabfrage. Die Summe unten enthält die
+Segmentbesuche dieser disjunkten Schleifen. Exakte Schnittprädikate,
+Fragmentproben und `Control.visit` stehen separat.
+
+Die S4-Summe verwendet die folgenden Zähler aus der Zähldifferenz.
+
+```text
+adapt-segment
++ self-index-segment + boundary-index-segment
++ point-index-eligibility-segment + point-index-segment
++ self-query-segment + boundary-query-segment + self-candidate + boundary-candidate
++ containment-segment + separation-segment + point-location-segment
+```
+
+Bei den kontaktfreien Kämmen bleiben `boundary-candidate` und
+`separation-segment` null. Jeder Zähler gehört zur angegebenen Schleife.
+
+| Zähne je Kamm | Segmentbesuche gesamt | Segmentbesuche in Ortsabfragen | Entscheidende Ortsabfragen | Exakte Schnittprädikate | `Control.visit` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 976 | 256 | 72 | 72 | 1’428 |
+| 16 | 2’384 | 1’024 | 136 | 136 | 3’220 |
+| 32 | 6’736 | 4’096 | 264 | 264 | 8’340 |
+| 64 | 21’584 | 16’384 | 520 | 520 | 24’724 |
+| 128 | 75’856 | 65’536 | 1’032 | 1’032 | 82’068 |
+
+Bei 1, 4 und 16 echten Nachbarn baut B insgesamt 5, 17 und 65
+Randkontaktindizes, einschliesslich der lokalen Lochprüfungen und Kontakte
+zwischen Nachbarn. Der grosse Rand selbst wird in den einzelnen Vergleichen
+erneut indiziert. Bei 16, 64 und 256 disjunkten Multi-Komponenten durchläuft
+B 120, 2’016 und 32’640 Flächenpaare. Ihre gegenseitigen Randindizes liefern
+null Segmentkandidaten. In der Lückenprobe besucht B für 16, 64 und 256
+Inseln 4’096, 16’384 und 65’536 Segmente in der Zuordnung zur Lücke. Die
+erneute Orientierung der ursprünglichen Ringe erfolgt 18-, 66- und 258-mal.
+
+Die repräsentativen Direktfälle verwenden mindestens acht alternierende
+B/C-Paare. Die Java-Probe läuft in frischen JVMs, konsumiert das Prüfergebnis
+und kontrolliert Status, Eingabemenge, Findings und die erwarteten Gap-Teilnehmer.
+`ThreadMXBean` liefert Allokationsbytes des ausführenden Threads. JFR liefert
+Stichprobengewichte und getrennte Informationen für Heap, GC und Hotspots.
+Weder Profilzeiten noch Profil-RSS ersetzen die ungefilterten Zeitmessungen.
+
+| Direktfall | Grösse | Warmup-Operationen | Messoperationen | Pilotzeit auf B in s |
+| --- | ---: | ---: | ---: | ---: |
+| Streifen | 1’024 Segmente je Fläche | 360 | 720 | 1,28 |
+| Kämme | 128 Zähne je Fläche | 240 | 360 | 1,02 |
+| Gemischter Rand mit Nachbarn | 16 Nachbarn | 600 | 2’200 | 1,69 |
+| Lokale Multi-Komponenten | 256 Flächen | 90 | 90 | 3,15 |
+| Lücke und Inseln | 256 Inseln | 160 | 240 | 2,97 |
+
+Für die direkten Zeitgates werden dieselben Parameter pro Lane verwendet.
+Die numerischen Kontrollen verwenden die regulären JVM-Tests
+`CurvePointLocationTest`, `CurveValidityTest`, `TransferGeometryAdapterTest`
+und `GeometryExpressionIntegrationTest`. Die direkten Kamm- und Gap-Proben
+prüfen zusätzlich exakte Zeugenkoordinaten und die erwarteten Gap-Teilnehmer.
+
+Die Speicherprobe misst Aufnahme und Abschluss in einer eigenen JVM.
+Eine zweite JVM misst den Live-Heap nach erzwungener GC an denselben
+Phasengrenzen. Store-Bytes sind logisch belegte Bytes. Die lauflokalen
+`PreparedRing`- und Indexzustände gehören der jeweiligen Paar- oder
+Gap-Arbeit. Die Direktproben weisen Aufbauten und indizierte Segmente aus.
+
+| Fall auf MVStore | Profil-Peak-RSS MiB | Threadallokation Aufnahme / Abschluss MiB | Heap-used nach Abschluss MiB | Heap-committed MiB | Live-Heap nach GC MiB | Storebytes nach Abschluss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Geologie SO | 441,2 | 3’416,2 / 1,7 | 42,5 | 310 | 13,3 | 1’945’383 |
+| Gebäude SO | 661,7 | 8’190,5 / 1,7 | 406,1 | 505 | 48,9 | 14’363’333 |
+| Historischer Geometriefall | 537,1 | 561,7 / 655,3 | 156,1 | 258 | 17,9 | 6’094’122 |
+| Native AREA 2.3 | 744,2 | 4’314,7 / 11’233,0 | 410,4 | 575 | 13,7 | 6’510’184 |
+| Native AREA/MULTIAREA 2.4 | 723,9 | 4’296,3 / 11’121,6 | 413,3 | 592 | 13,8 | 6’563’850 |
+| SURFACE mit WithoutGaps 2.4 | 695,8 | 4’271,6 / 12’699,6 | 194,2 | 567 | 14,0 | 6’510’223 |
+| FFF Aargau vollständig | 930,9 | 3’322,8 / 4’589,0 | 478,2 | 621 | 62,4 | 43’983’495 |
+
+Die Protokolle, Befehle und Zähldifferenz liegen unter
+`build/validator-benchmark/p4`. Die unabhängige Prüfung verwendet die
+installierte OpenCode-Desktop-CLI 2.3.0 mit `deepseek/deepseek-flash`.
+Das Read-only-Review akzeptierte P4.0 nach eigenen Gegenproben. Die
+Präzisierungen aus dem Review stehen in den jeweiligen Abschnitten.
+Review-Ereignisse und Modellbestätigung liegen im Unterverzeichnis `review`.
