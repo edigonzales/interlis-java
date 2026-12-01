@@ -514,27 +514,17 @@ final class StoredValueCodec {
     private TransferValue read(RecordInput in) throws IOException {
         int tag = in.readUnsignedByte();
         if (!nested(tag)) return readScalar(in, tag);
-        var pending = new ArrayDeque<ReadTask>();
-        var result = new ArrayList<TransferValue>(1);
-        readTree(in, tag, pending, result::add);
-        while (!pending.isEmpty()) {
-            cancellation.throwIfCancellationRequested();
-            pending.pop().run();
-        }
-        return result.getFirst();
+        var pending = new ReadTasks();
+        readTree(in, tag, pending, pending);
+        return pending.finish(cancellation);
     }
 
-    private void readTree(RecordInput in, int tag, ArrayDeque<ReadTask> pending, Consumer<TransferValue> accept)
+    private void readTree(RecordInput in, int tag, ReadTasks pending, Consumer<TransferValue> accept)
             throws IOException {
         switch (tag) {
             case STRUCTURED_TAG -> {
                 var type = symbol(in);
-                var fields = new LinkedHashMap<SymbolRef, TransferValue>();
-                readItems(length(in), pending, () -> {
-                    var slot = symbol(in);
-                    if (fields.containsKey(slot)) throw new IOException("Duplicate key in stored value");
-                    readTree(in, in.readUnsignedByte(), pending, value -> fields.put(slot, value));
-                }, () -> accept.accept(new Structured(type, fields)));
+                readFields(in, pending, type, new LinkedHashMap<>(), length(in), accept);
             }
             case 11 -> {
                 var kind = enumValue(in, COLLECTION_KINDS);
@@ -584,14 +574,41 @@ final class StoredValueCodec {
         }
     }
 
-    private <T extends TransferValue> void readValues(RecordInput in, ArrayDeque<ReadTask> pending, Class<T> type,
-                                                       Consumer<List<T>> accept) throws IOException {
-        var values = new ArrayList<T>();
-        readItems(length(in), pending, () -> readTree(in, in.readUnsignedByte(), pending,
-                value -> values.add(type.cast(value))), () -> accept.accept(values));
+    private void readFields(RecordInput in, ReadTasks pending, SymbolRef type,
+                            Map<SymbolRef, TransferValue> fields, int count, Consumer<TransferValue> accept)
+            throws IOException {
+        for (int remaining = count; remaining > 0; remaining--) {
+            cancellation.throwIfCancellationRequested();
+            var slot = symbol(in);
+            if (fields.containsKey(slot)) throw new IOException("Duplicate key in stored value");
+            int tag = in.readUnsignedByte();
+            if (nested(tag)) {
+                // Resume this structure after the child, regardless of the nesting depth.
+                int next = remaining - 1;
+                pending.push(() -> readFields(in, pending, type, fields, next, accept));
+                pending.push(() -> readTree(in, tag, pending, value -> fields.put(slot, value)));
+                return;
+            }
+            fields.put(slot, readScalar(in, tag));
+        }
+        cancellation.throwIfCancellationRequested();
+        accept.accept(new Structured(type, fields));
     }
 
-    private static void readItems(int count, ArrayDeque<ReadTask> pending, ReadTask item, ReadTask finish) {
+    private <T extends TransferValue> void readValues(RecordInput in, ReadTasks pending, Class<T> type,
+                                                       Consumer<List<T>> accept) throws IOException {
+        var values = new ArrayList<T>();
+        readItems(length(in), pending, () -> {
+            int tag = in.readUnsignedByte();
+            if (nested(tag)) {
+                readTree(in, tag, pending, value -> values.add(type.cast(value)));
+            } else {
+                values.add(type.cast(readScalar(in, tag)));
+            }
+        }, () -> accept.accept(values));
+    }
+
+    private static void readItems(int count, ReadTasks pending, ReadTask item, ReadTask finish) {
         pending.push(new ReadTask() {
             private int remaining = count;
 
@@ -605,6 +622,28 @@ final class StoredValueCodec {
                 }
             }
         });
+    }
+
+    private static final class ReadTasks implements Consumer<TransferValue> {
+        private ArrayDeque<ReadTask> tasks;
+        private TransferValue result;
+
+        void push(ReadTask task) {
+            if (tasks == null) tasks = new ArrayDeque<>(4);
+            tasks.push(task);
+        }
+
+        @Override public void accept(TransferValue value) {
+            result = value;
+        }
+
+        TransferValue finish(CancellationToken cancellation) throws IOException {
+            while (tasks != null && !tasks.isEmpty()) {
+                cancellation.throwIfCancellationRequested();
+                tasks.pop().run();
+            }
+            return result;
+        }
     }
 
     @FunctionalInterface

@@ -1,5 +1,6 @@
 package guru.interlis.validation;
 
+import guru.interlis.execution.OperationCancelledException;
 import guru.interlis.model.CollectionKind;
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.QualifiedName;
@@ -44,6 +45,42 @@ class StoredValueCodecTest {
         byte[] bytes = codec.encode(values);
         assertTrue(bytes.length > 16 * 1_048_576);
         assertEquals(values, codec.decode(bytes));
+    }
+
+    @Test
+    void resumesScalarFieldsInStoredOrderAfterANestedCollection() {
+        var plan = plan("""
+                STRUCTURE Child = note : TEXT; END Child;
+                STRUCTURE Parent =
+                  firstText : TEXT;
+                  children : LIST {0..*} OF Child;
+                  lastText : TEXT;
+                END Parent;
+                CLASS Item = data : Parent; END Item;
+                """);
+        var parent = type(plan, "Parent");
+        var child = type(plan, "Child");
+        var note = slot(plan, child, "note");
+        var fields = new LinkedHashMap<SymbolRef, TransferValue>();
+        fields.put(slot(plan, parent, "firstText"), new Text("before"));
+        fields.put(slot(plan, parent, "children"), new Repeated(CollectionKind.LIST, List.of(
+                new Structured(child, Map.of(note, new Text("first child"))),
+                new Structured(child, Map.of(note, new Text("second child"))))));
+        fields.put(slot(plan, parent, "lastText"), new Text("after"));
+        var value = new Structured(parent, fields);
+        var codec = new StoredValueCodec(plan);
+
+        var decoded = assertInstanceOf(Structured.class, codec.decode(codec.encode(value)));
+        assertEquals(value, decoded);
+        assertEquals(List.copyOf(fields.keySet()), List.copyOf(decoded.values().keySet()));
+    }
+
+    @Test
+    void cancelsBeforeCompletingAnEmptyStoredStructure() {
+        var codec = new StoredValueCodec(PLAN);
+        byte[] bytes = codec.encode(new Structured(type(PLAN, "Detail"), Map.of()));
+        codec.cancellation(() -> true);
+        assertThrows(OperationCancelledException.class, () -> codec.decode(bytes));
     }
 
     private static final ValidationPlan PLAN = plan("""
