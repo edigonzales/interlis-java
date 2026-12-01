@@ -830,3 +830,350 @@ vollständige Diff von B zur gemessenen C-Revision ist in
 `p34/review/product.diff` mit SHA-256 festgehalten. Die beiden
 Reviewhinweise betrafen die Zuordnung der zusätzlichen Store-Proben
 und die Ablage dieses Produktdiffs.
+
+## P3-Nachuntersuchung – Peak-RSS und offene Zeitgates
+
+Die Nachuntersuchung verwendet dieselben Modelle, Eingaben, Backends
+und Releases B und C wie die Hauptmessung. Die Builds der vier
+Zwischenstände stammen aus sauberen, separaten Worktrees. Die
+Binärhashes und vollständigen SHAs liegen unter
+`build/validator-benchmark/p35-rss`.
+
+### Vergleich der Implementierungsstände
+
+Vier Läufe pro Implementierungsstand und Fall, mit umgekehrter
+Reihenfolge je Paar und verschobenem Start je Paarblock. Die Zellen
+zeigen den Median der Gesamtlaufzeit in s und des Peak-RSS in MiB.
+Die kurze Reihe verfolgt Änderungen zwischen den Ständen.
+
+B ist `d2c625c9`. Die Zwischenstände sind XTF `e389b5e6`, Storage
+`be11d7fb`, Core `c2619512` und Rundung `96bde1cc`. C ist
+`46a5665d`. Jeder Lauf liefert den kanonischen Bericht der
+Hauptmessung und räumt seinen temporären Store auf.
+
+| Fall | B | xtf | storage | core | rounding | C |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| scalar-24-file-pool | 3.08 / 454.2 | 3.16 / 445.1 | 2.98 / 467.3 | 2.98 / 452.2 | 2.96 / 443.9 | 2.90 / 448.3 |
+| so-buildings-mvstore | 5.36 / 621.3 | 5.49 / 625.8 | 5.33 / 646.3 | 5.31 / 641.5 | 5.06 / 632.7 | 4.71 / 676.4 |
+| so-geology-file-pool | 2.48 / 392.3 | 2.53 / 393.4 | 2.57 / 398.4 | 2.54 / 401.1 | 2.49 / 387.3 | 2.46 / 402.0 |
+| unique-four-23-memory | 1.05 / 387.9 | 1.08 / 402.6 | 1.04 / 391.8 | 1.04 / 403.8 | 1.03 / 398.4 | 1.04 / 410.4 |
+| unique-four-23-mvstore | 1.19 / 378.6 | 1.19 / 387.9 | 1.21 / 383.4 | 1.15 / 386.5 | 1.15 / 380.1 | 1.17 / 397.7 |
+| unique-text-23-memory | 0.93 / 305.8 | 0.95 / 310.5 | 0.94 / 307.6 | 0.94 / 308.4 | 0.92 / 308.7 | 0.91 / 314.2 |
+| p2-reference-24-memory | 0.99 / 294.1 | 0.97 / 300.7 | 0.98 / 296.9 | 0.97 / 301.2 | 0.99 / 300.8 | 0.97 / 297.9 |
+
+### Separater B/C-Vergleich
+
+Die ursprüngliche B/C-Abnahmematrix bleibt im Bericht. Aus dieser
+Matrix gehen die sieben RSS-Regressionen und sechs offenen Zeitgates
+in die Nachmessung ein. Hinzu kommen fünf weitere Zellen, deren
+RSS-Punktschätzer in der ursprünglichen B/C-Matrix über 1 lagen.
+Sie verwendet erneut zwei ungewertete und 20 gewertete alternierende
+Paare, 300 s Timeout und die unveränderten JVM-Optionen
+`-Xms256m -Xmx2g -XX:+UseG1GC`. Jeder Prozess liefert denselben
+kanonischen Fachbericht. Die Werte sind Median [Minimum, Maximum];
+die gepaarten Intervalle beruhen auf ungerundeten Ergebnissen.
+
+| Fall | Messgrösse | B | C | R [L, U] | Befund |
+| --- | --- | ---: | ---: | ---: | --- |
+| scalar-24-file-pool | Zeit s | 3.18 [3.02, 3.57] | 3.03 [2.90, 3.29] | 0.936811060 [0.915968156, 0.958128245] | Bestanden |
+| scalar-24-file-pool | RSS MiB | 404.02 [389.28, 475.81] | 415.53 [386.58, 486.44] | 1.019770871 [0.980097819, 1.061049835] | Offen |
+| so-buildings-mvstore | Zeit s | 5.67 [5.27, 6.85] | 4.90 [4.64, 6.88] | 0.885306685 [0.853862183, 0.917909169] | Bestanden |
+| so-buildings-mvstore | RSS MiB | 649.27 [563.88, 669.17] | 668.15 [627.45, 723.03] | 1.045148335 [1.021456826, 1.069389342] | Regression |
+| so-geology-file-pool | Zeit s | 2.59 [2.52, 2.71] | 2.51 [2.44, 2.89] | 0.973260514 [0.956492232, 0.990322761] | Bestanden |
+| so-geology-file-pool | RSS MiB | 391.97 [368.08, 418.62] | 403.31 [378.00, 463.91] | 1.031532743 [0.999065728, 1.065054851] | Offen |
+| unique-four-23-memory | Zeit s | 1.07 [1.05, 1.15] | 1.02 [1.00, 1.05] | 0.945070055 [0.932207955, 0.958109618] | Bestanden |
+| unique-four-23-memory | RSS MiB | 388.49 [374.39, 404.25] | 409.41 [403.97, 433.38] | 1.060418062 [1.049226371, 1.071729131] | Regression |
+| unique-four-23-mvstore | Zeit s | 1.21 [1.17, 1.36] | 1.19 [1.15, 1.23] | 0.969310246 [0.951634003, 0.987314818] | Bestanden |
+| unique-four-23-mvstore | RSS MiB | 379.51 [372.55, 398.41] | 388.05 [381.50, 408.42] | 1.023562699 [1.013793371, 1.033426169] | Regression |
+| unique-text-23-memory | Zeit s | 0.96 [0.94, 1.00] | 0.91 [0.89, 1.07] | 0.967803584 [0.945208538, 0.990938760] | Bestanden |
+| unique-text-23-memory | RSS MiB | 305.98 [300.47, 309.20] | 313.12 [307.03, 317.95] | 1.023768187 [1.018776650, 1.028784180] | Regression |
+| p2-reference-24-memory | Zeit s | 1.01 [1.00, 1.05] | 1.01 [0.98, 1.06] | 0.996975880 [0.986972908, 1.007080232] | Offen |
+| p2-reference-24-memory | RSS MiB | 297.46 [292.06, 306.91] | 301.72 [294.38, 306.06] | 1.012683639 [1.004560530, 1.020872433] | Regression |
+| geometry-memory | Zeit s | 1.67 [1.63, 1.82] | 1.66 [1.59, 1.78] | 0.990775157 [0.968686530, 1.013367462] | Offen |
+| geometry-memory | RSS MiB | 465.00 [398.42, 510.94] | 467.30 [401.64, 505.11] | 0.983245034 [0.945091790, 1.022938519] | Offen (R ≤ 1) |
+| geometry-mvstore | Zeit s | 1.77 [1.69, 1.92] | 1.77 [1.67, 1.87] | 0.999949749 [0.982230286, 1.017988872] | Offen |
+| geometry-mvstore | RSS MiB | 465.59 [398.11, 519.28] | 412.66 [396.48, 480.14] | 0.944032322 [0.901587443, 0.988475418] | Bestanden |
+| geometry-file-pool | Zeit s | 1.74 [1.69, 1.85] | 1.75 [1.70, 2.03] | 1.010554232 [0.984087446, 1.037732836] | Offen |
+| geometry-file-pool | RSS MiB | 479.66 [403.62, 533.97] | 462.84 [401.36, 597.36] | 0.970678755 [0.912499865, 1.032566997] | Offen (R ≤ 1) |
+| unique-four-23-file-pool | Zeit s | 1.63 [1.56, 1.79] | 1.52 [1.47, 1.68] | 0.935812893 [0.913314669, 0.958865330] | Bestanden |
+| unique-four-23-file-pool | RSS MiB | 324.69 [303.73, 361.67] | 320.15 [312.94, 323.69] | 0.960207934 [0.935861040, 0.985188224] | Bestanden |
+| p2-reference-24-file-pool | Zeit s | 1.17 [1.12, 1.34] | 1.15 [1.12, 1.23] | 0.979466854 [0.961151837, 0.998130868] | Bestanden |
+| p2-reference-24-file-pool | RSS MiB | 290.37 [283.11, 293.83] | 291.10 [284.73, 298.89] | 1.004504984 [0.997248710, 1.011814058] | Offen |
+| scalar-23-mvstore | Zeit s | 2.69 [2.63, 2.93] | 2.58 [2.52, 2.74] | 0.954271729 [0.939409078, 0.969369525] | Bestanden |
+| scalar-23-mvstore | RSS MiB | 475.73 [420.19, 485.47] | 471.41 [417.69, 483.41] | 0.983532513 [0.953332340, 1.014689384] | Offen (R ≤ 1) |
+| scalar-23-file-pool | Zeit s | 3.20 [3.11, 3.48] | 3.08 [2.97, 3.32] | 0.951120560 [0.938855409, 0.963545943] | Bestanden |
+| scalar-23-file-pool | RSS MiB | 405.77 [395.70, 427.53] | 409.30 [398.97, 481.36] | 1.015114232 [0.990286573, 1.040564350] | Offen |
+| so-geology-mvstore | Zeit s | 2.80 [2.71, 3.01] | 2.70 [2.61, 2.79] | 0.962552011 [0.950077795, 0.975190011] | Bestanden |
+| so-geology-mvstore | RSS MiB | 394.34 [376.41, 468.30] | 405.05 [377.47, 444.39] | 1.001103977 [0.966102357, 1.037373695] | Offen |
+| so-buildings-file-pool | Zeit s | 5.49 [5.18, 5.65] | 4.81 [4.61, 4.93] | 0.876384864 [0.863885093, 0.889065498] | Bestanden |
+| so-buildings-file-pool | RSS MiB | 469.19 [436.80, 480.28] | 468.73 [435.75, 490.31] | 1.004985229 [0.982908067, 1.027558268] | Offen |
+| unique-composite-24-memory | Zeit s | 1.63 [1.60, 1.81] | 1.48 [1.44, 1.66] | 0.902262934 [0.888101305, 0.916650384] | Bestanden |
+| unique-composite-24-memory | RSS MiB | 378.88 [362.89, 384.03] | 378.99 [364.17, 384.42] | 1.001715340 [0.997690652, 1.005756263] | Offen |
+
+Bei SO-Gebäuden/MVStore, Vierfach-UNIQUE/Memory und MVStore,
+Text-UNIQUE/Memory und Referenz/Memory liegen die neuen unteren
+RSS-Intervallgrenzen erneut über 1. Bei XTF 2.4/File-Pool und
+SO-Geologie/File-Pool umfassen die Intervalle 1 und R bleibt über 1.
+Die neue Reihe weist die Zeiten von Vierfach-UNIQUE/File-Pool und
+Referenz/File-Pool unter der Baseline aus. Alle drei Geometriezeiten
+und die Referenzzeit mit Memory bleiben in dieser Reihe offen.
+
+### Heap-Belegung, GC und Produktallokation
+
+Die separate Phasensonde liest die Allokationsbytes des
+Validator-Threads über `ThreadMXBean`. In einem eigenen Lauf misst
+sie den belegten Java-Heap nach erzwungener vollständiger GC.
+Die Werte pro Phase sind unabhängig von Store-Bytes und Prozess-RSS.
+
+Bei SO-Gebäuden/MVStore nimmt die Allokation während der Aufnahme
+von 9’358 auf 8’170 MiB ab. Nach vollständiger GC belegt diese
+Phase 53,36 MiB in B und 53,19 MiB in C. Die live beobachtete Menge
+bei Vierfach-UNIQUE, Text-UNIQUE und Referenz bleibt ebenfalls in
+derselben Grössenordnung. Ein mit der Eingabemenge wachsender
+Retentionsunterschied zeigt sich in diesen Messpunkten nicht.
+
+Im Diagnoseprofil mit adaptivem G1 liegen Rundung und C beim
+Gebäude-Bestand bei 647,3 und 669,5 MiB Peak-RSS, bei
+Vierfach-UNIQUE/Memory bei 402,4 und 412,9 MiB. Mit auf 768 MiB
+festgelegtem und vorberührtem Heap liegen die Paarmediane bei
+961,6 und 957,1 MiB sowie 912,8 und 912,0 MiB. Dieser Eingriff
+ändert die physische Heap-Belegung der Sonde. Bei gleicher
+768-MiB-Heapgrösse ohne Vorberühren liegen die Mediane bei
+706,2 / 696,3 MiB und 633,1 / 636,5 MiB. Damit verschwindet
+der Gebäudeabstand bereits mit fester Heapgrösse.
+Bei Vierfach-UNIQUE bleibt ohne Vorberühren eine kleinere
+Differenz. Zusammen mit den gleichen Live- und Store-Werten
+grenzt das die Befunde auf die JVM-Heap-Belegung und deren
+GC-Verlauf ein. Die Messung weist keinen einzelnen Auslöser
+innerhalb von G1 nach. Diese Läufe bleiben ausserhalb der
+P3-Akzeptanzstatistik.
+
+### Korrektur im Store-Decoder
+
+In der Referenzprobe steigt der Median der Threadallokation im
+Abschluss von 387,5 MiB in B auf 406,6 MiB in C. Die separaten
+JFR-Stacks zeigen zusätzliche Stack-Arrays, Iteratorfortsetzungen
+und Consumer des in P3.1 entstandenen iterativen Recorddecoders.
+Der neue Decoder legt den Stack erst beim ersten ausstehenden
+Unterwert an. Skalare Felder werden direkt in gespeicherter
+Reihenfolge dekodiert. Für echte Verschachtelung wächst der
+Stack weiter und Cancellation wird innerhalb langer Werte geprüft.
+
+Vier neue Phasenreplays je Stand liefern identische vollständige
+SDK-Berichte und gleiche Einträge und Bytes. Die Werte zeigen
+Threadallokation beim Abschluss in MiB.
+
+| Fall | B | C | Korrektur D |
+| --- | ---: | ---: | ---: |
+| XTF 2.4/File-Pool | 2’033,31 [1’986,68; 2’042,80] | 2’085,87 [2’074,68; 2’099,19] | 2’042,33 [2’012,91; 2’052,62] |
+| Referenz/Memory | 387,49 [386,79; 388,70] | 406,57 [404,26; 406,93] | 386,36 [385,41; 387,14] |
+
+Der Referenzfall erreicht wieder Baseline-Niveau. Bei XTF 2.4
+bleibt in dieser Abschlussphase zusätzliche Allokation gegenüber B.
+Die gezielten Validierungs- und CLI-Tests prüfen die Store-Roundtrips,
+tiefe Werte und Cancellation. Eine neue Gegenprobe prüft die
+empfindliche Fortsetzung nach einer verschachtelten Collection
+und die gespeicherte Reihenfolge sowohl der Felder als auch der
+Kinder.
+
+Sechs kurze CLI-Replays je Stand. Angegeben ist der Median der
+Gesamtlaufzeit in s und des Peak-RSS in MiB.
+
+| Fall | B | C | D |
+| --- | ---: | ---: | ---: |
+| scalar-24-file-pool | 3.06 / 405.7 | 2.90 / 408.0 | 2.83 / 399.2 |
+| p2-reference-24-memory | 0.97 / 298.8 | 0.94 / 301.1 | 0.94 / 296.2 |
+
+D ist Commit `7793e335c4479ecf9a3250a82584cdbd19308a5d`.
+Das Produktreview mit OpenCode 2.3.0 und `deepseek/deepseek-flash`
+prüfte den Pfad einschliesslich Tiefe und gespeicherter Reihenfolge.
+Der aufgezeigte Abbruchpunkt bei leeren Strukturen ist wieder
+vorhanden und durch einen gezielten Regressionstest abgesichert.
+Das unabhängige Nachreview hat den finalen Codec-Diff und die
+erneuten B/C/D-Proben geprüft. Beide Reviews liegen in
+`p35-rss/codec-review` und `p35-rss/codec-review-followup`.
+
+`./gradlew check packageTest :interlis-validator-cli:installDist`
+bestand im separaten D-Worktree mit 2’041 JVM-Tests und sechs
+Pakettests ohne Fehler oder übersprungene Tests. Die frisch
+gebaute CLI-Installation ist bytegleich mit der gezielt
+vermessenen D-Installation. Der öffentliche SDK-Vertrag bleibt
+bei 0.15.
+
+### Erneute vollständige P3-Matrix gegen D
+
+Die Hauptmessung verwendet wieder dieselben 23 Dataset-Zellen und
+zwei Reader-plus-Local-Fälle. Sie enthält 1’012 Dataset- und 88
+Reader-plus-Local-Prozesse, je 20 gewertete Paare. Es gelten
+unverändert beide Zeitbedingungen R ≤ 1 und U ≤ 1 sowie die
+unveränderten Peak-RSS-Regeln. Die alte Hauptmatrix B/C bleibt
+als eigener Messstand erhalten.
+
+Von 25 Zeitgates bestehen 18. Sieben sind unentschieden. Die
+Matrix weist keine Zeitregression aus. Beim Peak-RSS bestehen zwei
+Zellen direkt. Neun haben R ≤ 1 und U > 1. Sechs haben R > 1 mit
+1 im Intervall. In sechs Zellen liegt L über 1.
+
+| Workload / storage | Baseline time s | Candidate time s | Time R [L, U] | Time decision | Baseline peak RSS MiB | Candidate peak RSS MiB | RSS R [L, U] | RSS decision |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| scalar-23 / memory | 2.33 [2.29, 2.58] | 2.19 [2.14, 2.26] | 0.929832565 [0.918413879, 0.941393221] | Passed | 488.46 [469.56, 535.38] | 486.58 [478.25, 496.61] | 0.992902119 [0.980798184, 1.005155427] | Inconclusive (check retention) |
+| scalar-24 / memory | 2.41 [2.36, 2.56] | 2.26 [2.19, 2.43] | 0.939299091 [0.928173797, 0.950557735] | Passed | 489.71 [478.98, 558.30] | 487.34 [471.02, 516.16] | 0.984815208 [0.959994618, 1.010277533] | Inconclusive (check retention) |
+| geometry / memory | 1.71 [1.61, 1.98] | 1.69 [1.62, 1.99] | 0.994241493 [0.953026688, 1.037238682] | Inconclusive | 493.30 [412.03, 588.06] | 465.62 [401.50, 563.67] | 0.943265577 [0.890642831, 0.998997487] | Passed |
+| scalar-23 / mvstore | 2.56 [2.53, 2.64] | 2.43 [2.39, 2.48] | 0.946855867 [0.940066990, 0.953693772] | Passed | 476.39 [409.09, 486.14] | 474.08 [416.27, 483.94] | 0.995066956 [0.966493991, 1.024484639] | Inconclusive (check retention) |
+| scalar-24 / mvstore | 2.72 [2.64, 2.91] | 2.59 [2.49, 2.74] | 0.944926251 [0.928027247, 0.962132980] | Passed | 478.18 [455.34, 536.11] | 475.53 [462.61, 551.91] | 1.002843202 [0.974193789, 1.032335147] | Open |
+| geometry / mvstore | 1.85 [1.79, 1.94] | 1.84 [1.77, 2.14] | 1.012283245 [0.990203734, 1.034855083] | Inconclusive | 473.66 [409.94, 519.02] | 448.55 [401.22, 577.73] | 0.974796448 [0.918528819, 1.034510943] | Inconclusive (check retention) |
+| scalar-23 / file-pool | 3.24 [3.14, 3.62] | 3.08 [2.99, 3.24] | 0.948346487 [0.931838036, 0.965147403] | Passed | 413.00 [383.13, 427.06] | 403.43 [394.31, 456.36] | 0.997134555 [0.975654035, 1.019088001] | Inconclusive (check retention) |
+| scalar-24 / file-pool | 3.30 [3.19, 3.47] | 3.14 [3.05, 3.26] | 0.954376400 [0.939738558, 0.969242249] | Passed | 406.11 [388.52, 475.63] | 404.18 [385.86, 469.27] | 1.006636141 [0.977058722, 1.037108925] | Open |
+| geometry / file-pool | 1.92 [1.86, 2.03] | 1.93 [1.87, 2.06] | 0.997911240 [0.979010294, 1.017177090] | Inconclusive | 462.27 [401.22, 494.56] | 460.16 [403.78, 468.97] | 0.978332545 [0.942854049, 1.015146056] | Inconclusive (check retention) |
+| so-buildings / mvstore | 5.83 [5.51, 6.41] | 5.08 [4.95, 5.53] | 0.879843446 [0.860008956, 0.900135380] | Passed | 638.30 [571.56, 685.20] | 665.51 [607.27, 717.48] | 1.042912549 [1.022408572, 1.063827724] | Regression |
+| so-geology / mvstore | 2.82 [2.74, 3.11] | 2.74 [2.68, 2.91] | 0.966692440 [0.947955699, 0.985799520] | Passed | 392.16 [373.61, 405.34] | 393.31 [366.70, 427.95] | 1.006338372 [0.983616969, 1.029584637] | Open |
+| so-buildings / file-pool | 5.52 [5.34, 5.67] | 4.90 [4.65, 5.05] | 0.883692437 [0.873436312, 0.894068992] | Passed | 463.60 [425.52, 488.94] | 470.73 [457.00, 490.78] | 1.019716130 [1.000629331, 1.039167005] | Regression |
+| so-geology / file-pool | 2.83 [2.75, 3.15] | 2.82 [2.73, 2.98] | 0.983335749 [0.965995598, 1.000987166] | Inconclusive | 388.41 [367.97, 406.67] | 407.67 [368.95, 484.38] | 1.067969436 [1.020906065, 1.117202410] | Regression |
+| unique-four-23 / memory | 1.19 [1.15, 1.30] | 1.14 [1.12, 1.20] | 0.948816100 [0.934942046, 0.962896038] | Passed | 384.55 [369.08, 393.61] | 401.50 [389.83, 413.48] | 1.047107038 [1.037838046, 1.056458812] | Regression |
+| unique-four-23 / mvstore | 1.36 [1.32, 1.40] | 1.31 [1.28, 1.37] | 0.965072055 [0.951913312, 0.978412697] | Passed | 381.98 [377.11, 389.81] | 384.71 [371.44, 394.94] | 1.003765206 [0.996047931, 1.011542273] | Open |
+| unique-four-23 / file-pool | 1.66 [1.63, 1.82] | 1.63 [1.58, 1.78] | 0.971941042 [0.945298277, 0.999334721] | Passed | 324.86 [314.97, 350.17] | 319.83 [317.05, 325.34] | 0.987766907 [0.978550213, 0.997070410] | Passed |
+| unique-text-23 / memory | 1.08 [1.05, 1.25] | 1.03 [0.99, 1.22] | 0.946440789 [0.915711713, 0.978201058] | Passed | 306.13 [295.56, 309.86] | 313.39 [309.89, 321.09] | 1.025649837 [1.019433678, 1.031903899] | Regression |
+| unique-composite-24 / memory | 1.69 [1.65, 1.92] | 1.51 [1.49, 1.67] | 0.884906857 [0.864755645, 0.905527648] | Passed | 379.70 [367.70, 381.91] | 378.05 [375.55, 381.41] | 0.998770501 [0.994206316, 1.003355639] | Inconclusive (check retention) |
+| unique-text-23 / mvstore | 1.22 [1.16, 1.26] | 1.13 [1.10, 1.28] | 0.933921508 [0.916150797, 0.952036920] | Passed | 308.62 [305.03, 351.00] | 307.99 [299.20, 311.38] | 0.982083421 [0.962329532, 1.002242800] | Inconclusive (check retention) |
+| unique-composite-24 / mvstore | 1.87 [1.81, 2.39] | 1.74 [1.66, 1.81] | 0.910328978 [0.878309274, 0.943515994] | Passed | 378.52 [352.70, 426.45] | 378.09 [364.28, 401.59] | 1.001702815 [0.982856652, 1.020910351] | Open |
+| p2-reference-24 / memory | 1.15 [1.11, 1.29] | 1.14 [1.10, 1.29] | 0.986009359 [0.968116512, 1.004232903] | Inconclusive | 298.31 [292.98, 303.13] | 304.44 [296.09, 307.92] | 1.018709984 [1.011870637, 1.025595559] | Regression |
+| p2-reference-24 / mvstore | 1.26 [1.21, 1.44] | 1.25 [1.20, 1.33] | 0.983610520 [0.957184535, 1.010766074] | Inconclusive | 298.53 [292.88, 308.53] | 297.54 [293.58, 311.31] | 1.000925080 [0.990562742, 1.011395820] | Open |
+| p2-reference-24 / file-pool | 1.32 [1.27, 1.45] | 1.31 [1.26, 1.57] | 1.000469138 [0.970893136, 1.030946104] | Inconclusive | 290.47 [285.27, 299.59] | 288.74 [282.39, 299.73] | 0.999273196 [0.991438777, 1.007169524] | Inconclusive (check retention) |
+
+| XTF | Baseline time s | Candidate time s | Time R [L, U] | Time decision |
+| --- | ---: | ---: | ---: | --- |
+| 23 | 0.89 [0.87, 0.94] | 0.76 [0.73, 0.84] | 0.856178644 [0.841666566, 0.870940941] | Passed |
+| 24 | 0.97 [0.95, 1.01] | 0.80 [0.78, 0.91] | 0.837205096 [0.821931744, 0.852762261] | Passed |
+
+Die sechs belegten RSS-Regressionen liegen bei SO-Gebäuden auf
+MVStore und File-Pool, SO-Geologie/File-Pool, Vierfach-UNIQUE/Memory,
+Text-UNIQUE/Memory und Referenz/Memory. In der ursprünglichen
+B/C-Matrix waren XTF 2.4/File-Pool und Vierfach-UNIQUE/MVStore
+Regressionen. In der B/D-Matrix sind diese Zellen offen mit R > 1.
+SO-Gebäude/File-Pool wechselt von offen zu einer belegten Zunahme
+mit L = 1,000629331. Die Matrix weist keine Zeitregression aus.
+Alle drei Geometriezeiten, SO-Geologie/File-Pool und die drei
+Referenzzeiten bleiben unentschieden.
+
+Die sechs B/D-RSS-Regressionszellen wurden zusätzlich am fixierten
+D-Stand nachgemessen. In beiden Lanes sind die vollständigen
+SDK-Berichte, Eintragszahlen und logischen Store-Bytes gleich.
+Der belegte Java-Heap wurde nach vollständiger GC an zwei
+Phasengrenzen gemessen. Die Mediane stammen aus zwei Läufen pro
+Lane und Phase und sind in MiB angegeben.
+
+| Fall | Nach Aufnahme B / D | Nach Abschluss B / D |
+| --- | ---: | ---: |
+| SO-Gebäude/MVStore | 53,444 / 52,433 | 53,459 / 52,449 |
+| SO-Gebäude/File-Pool | 29,916 / 29,923 | 29,959 / 29,970 |
+| SO-Geologie/File-Pool | 10,197 / 10,149 | 10,230 / 10,188 |
+| Vierfach-UNIQUE/Memory | 22,197 / 22,182 | 51,241 / 51,208 |
+| Text-UNIQUE/Memory | 18,836 / 18,813 | 26,623 / 26,586 |
+| Referenz/Memory | 13,410 / 13,427 | 13,518 / 13,532 |
+
+Die Live-Werte erklären die Prozess-RSS-Differenzen nicht.
+Die gezielten Proben zeigen einen Einfluss der JVM-Heap-Belegung
+und eine separat behobene Mehrallokation im Decoder. Für die
+verbleibenden RSS-Gates ist kein weiterer Korrekturbefund im
+Produktpfad nachgewiesen. Die Akzeptanzoptionen bleiben unverändert.
+**P3 ist weiterhin nicht gesamtabgenommen.**
+
+### Fachliche Gleichheit und Fehlerpfade
+
+Alle 23 vollständigen SDK-Berichte stimmen byteweise mit B überein.
+Auch die beiden vollständigen lokalen Berichte sind bytegleich.
+Die Reader-plus-Local-Proben prüfen je 60’036 Objekte und
+1’740’108 lokale Regelanwendungen. Die gespeicherten Kontroll-
+und Fehlerfall-Berichte sind über beide Lanes gleich; pro
+XTF-Version zählen sie auch 30’000 Verstösse bei 16 Beispielen.
+Die kurzen Fehlertransfers melden pro Version 30 Verstösse bei
+wahlweise drei oder 30 Beispielen in derselben Reihenfolge.
+
+Die einmaligen Kontrollwerte gaben Anlass zu einer separaten
+Paarmessung für Referenz/File-Pool und beschädigte Geometrie/Memory.
+Sie umfasst je zwei ungewertete und acht gewertete Paare. Die
+Zeitintervalle umfassen 1: Referenz R 0,992 [0,949; 1,038],
+Geometrie R 1,001 [0,946; 1,058]. Referenz-Peak-RSS umfasst
+1, Geometrie-Peak-RSS liegt darunter. Alle Läufe prüfen dieselben
+Objekte und erzielen dieselben vollständigen Fehlerberichte.
+Die separate Messung ändert die Hauptgates nicht.
+
+### Reproduzierbarkeit
+
+Die Hauptmatrix und die unabhängigen SDK-Vergleiche liegen in
+`p35-main` und `p35-sdk-coverage` unter `build/validator-benchmark`.
+B und D wurden mit den eingefrorenen Eingaben und denselben
+akzeptierten JVM-Flags verglichen.
+
+```sh
+sh tools/benchmark-validator.sh p3-main "$B" "$D" p35-main
+sh tools/verification/validator-coverage.sh "$B" "$D" "$R/p35-sdk-coverage" "$R/p35-main/timing.tsv"
+```
+
+Die Build-, Kontroll- und Profilbefehle mit Exitstatus liegen in
+`p35-rss`. Die SDK- und lokalen Laufzeitproben wurden jeweils gegen
+die installierte Lane kompiliert. Rohdaten der alten B/C- und der
+neuen B/D-Zellen, CLI-Berichte, Phasenproben, GC-Logs und
+Allokationsstacks bleiben in ihren eigenen Unterverzeichnissen.
+Der Produktdiff ist mit SHA-256 an den Reviewstand unter
+`p35-rss/codec-review-followup` gebunden. In den Standardlogs
+der B/D-Matrix steht das Lane-Kürzel C für die Kandidatenrolle D.
+Das unabhängige Abschlussreview hat Gates nachgerechnet und die
+vollständigen Berichte byteweise verglichen. Review und Nachreview
+liegen unter `p35-rss/report-review` und `p35-rss/report-review-followup`.
+
+### Vergleich mit ilivalidator
+
+Verglichen wurde mit ilivalidator 1.15.1. Das Release-ZIP und die
+Hashdatei `iliv-release.sha256` für ZIP und JARs liegen in
+`p35-rss`. Alle Lanes
+verwenden denselben Java-25-Build, G1, denselben Heap, dieselben
+lokalen Quelldateien und frische Prozesse und temporäre Stores.
+ilivalidator nutzt `--modeldir` und `--allObjectsAccessible`
+und seinen Standard-Store. B, C und D nutzen `--offline`, das
+angegebene Backend und 16 Diagnosebeispiele.
+[Upstream-Release](https://github.com/claeis/ilivalidator/releases/tag/ilivalidator-1.15.1)
+
+Für die fünf Skalar-/UNIQUE-Fälle stimmen Abschluss und Objektzahl
+überein. ilivalidator protokolliert die erwarteten UNIQUE-Regeln.
+Vorgeschaltete Negativkontrollen prüfen Referenz- und UNIQUE-
+Verletzungen bei Skalaren und UNIQUE-Verletzungen bei den drei
+dedizierten UNIQUE-Fällen. Diese Kontrollen belegen den beobachteten
+Prüfumfang. Aus ihnen folgt keine vollständige Gleichheit der
+Validatorsemantik. Die beiden SO-Bestände dienen als Orientierung.
+Dort stimmen erfolgreicher Lauf und Objektzahl, einzelne
+Geometrieprüfungen wurden in diesem Vergleich nicht abgeglichen.
+
+Sechs alternierende Durchläufe je Fall. In den Zellen stehen
+Medianzeit in s / Median-Peak-RSS in MiB. B und C nutzen Memory
+für Skalar und UNIQUE, MVStore für SO-Gebäude und File-Pool für
+SO-Geologie.
+
+| Fall | B | C | ili |
+| --- | ---: | ---: | ---: |
+| scalar-23 | 2.58 / 489.4 | 2.45 / 484.5 | 3.66 / 358.7 |
+| scalar-24 | 2.67 / 492.9 | 2.46 / 490.8 | 3.76 / 325.1 |
+| unique-text-23 | 1.04 / 305.2 | 0.99 / 314.2 | 1.19 / 326.2 |
+| unique-four-23 | 1.23 / 387.2 | 1.17 / 403.1 | 1.27 / 340.8 |
+| unique-composite-24 | 1.67 / 378.9 | 1.50 / 378.1 | 1.78 / 411.8 |
+| so-buildings | 5.80 / 638.2 | 5.06 / 644.9 | 8.85 / 388.9 |
+| so-geology | 2.87 / 394.1 | 2.74 / 398.4 | 3.86 / 355.5 |
+
+Der zusätzliche Vergleich ersetzt B durch den korrigierten D-Stand.
+XTF 2.4 nutzt hier File-Pool, Vierfach-UNIQUE weiterhin Memory.
+Die Prüffälle, Negativkontrollen, Prozesse und sechs alternierenden
+Durchläufe wurden in derselben Reihe für C, D und ilivalidator
+ausgeführt. Die Mediane zeigen Zeit in s / Peak-RSS in MiB.
+
+| Fall | C | D | ili |
+| --- | ---: | ---: | ---: |
+| scalar-24 | 2.98 / 446.6 | 2.89 / 405.8 | 3.41 / 362.5 |
+| unique-four-23 | 1.00 / 412.3 | 0.99 / 407.8 | 1.16 / 341.7 |
+
+Der Vergleich enthält die Modellvorbereitung, Transferprüfung,
+Abschlussarbeit und Prozess- beziehungsweise Store-Cleanup.
+Die bei Skalaren unterschiedlichen Peak-RSS-Werte
+beschreiben den ganzen Prozess und enthalten die verschiedenen
+Prüf- und Speicherstrategien. Die ilivalidator-Reihe ist kein
+P3-Akzeptanzgate. Rohdaten, Befehle und fachliche Gegenproben
+stehen in `p35-rss/iliv-repeat` und `p35-rss/iliv-corrected`.
