@@ -683,3 +683,425 @@ Elternvergleich. Der unveränderte Gültigkeitsvertrag schliesst fehlende
 oder nullwertige Orientierungen für alle Ringe in der Lückenphase aus.
 Der interne Schnittaufruf dokumentiert die bereits bestätigte
 Überlappung seiner Enveloppen als Voraussetzung.
+
+## P4.4 – Gesamtabnahme auf dem fixierten Produktstand
+
+**Die Gesamtabnahme ist offen.** Die Hauptkampagne enthält alle 31 Dataset-
+und zwei Singlepass-Zellen. Acht Zellen erfüllen alle für sie geltenden
+Zeitkriterien. Fünf weitere erfüllen das allgemeine Zeitkriterium und
+verfehlen das synthetische 15-%-Ziel. Die übrigen 20 Zeitbefunde bleiben
+unentschieden, einschliesslich der sechsten synthetischen Zelle.
+Von den 31 Peak-RSS-Gates bestehen fünf. In 16 Zellen liegt der
+Punktschätzer über 1 und in zehn weiteren schneidet das Intervall bei einem
+Punktschätzer von höchstens 1 die Schwelle. Keine Zeit- oder RSS-Zelle hat
+eine untere Intervallgrenze über 1.
+
+Die Zeit der vollständigen FFF-Lieferung sinkt auf MVStore um 16,4 % und
+auf File-Pool um 18,1 %. Beide Zellen bestehen das allgemeine Zeitgate.
+Das zusätzliche Entwicklungsziel von 20 % bleibt in beiden Zellen
+verfehlt. Beide Lanes verarbeiten je Lauf 19’123 Objekte vollständig,
+liefern null Verletzungen, bereinigen den Store und enden
+mit Exitcode 5. Offen bleibt ausschliesslich die bekannte Prüfung von
+`ILI23:METAOBJECT.NameUnique`. In den sechs synthetischen Zellen sind
+die vollständigen Berichte gültig und deckungsgleich. Die drei
+historischen Geometriezellen kommen auf Zeitquotienten von 0,915 bis
+0,926. Geologie SO erreicht 0,922 auf MVStore und 0,923 auf File-Pool.
+Gebäude SO erreicht 0,983 auf MVStore. Auf File-Pool bleibt der Befund
+mit einer oberen Intervallgrenze von 1,000473 unentschieden.
+
+### Revisionen und Wiederholung
+
+| Rolle | Revision |
+| --- | --- |
+| Basis B und Stand von `origin/codex/validator-performance-baseline` | `a613a045ca8bbfecf18b5f8e7b243685e2cbcb1e` |
+| P4.0, Messbasis | `c6c8b7ea` |
+| P4.1, Ringindizes | `2cc2540d` |
+| P4.2, zertifiziert kontaktfreier Einschluss | `8145826f` |
+| P4.3 und gemessener Produktstand C | `f4fd6cc62351fd6778e89f7759f0e9ed88ad88d1` |
+
+Arbeitsbranch ist `codex/validator-performance-area`. Die Produktquellen
+von C stimmen mit dem in P4.3 geprüften Stand `ad4f8b31` überein, die
+Tests mit dem im Nachreview geprüften Stand `1654db82`. Der Produktdiff
+gegen B betrifft vier interne Geometriedateien mit 294 hinzugefügten
+und 126 entfernten Zeilen. In der CLI-Distribution weicht ausschliesslich
+der Hash des JTS-Validierungs-JARs ab. Der öffentliche Validierungsvertrag
+der Version 0.15 bleibt gültig. Diagnosen, Witnesses, Eingabe-, Ausgabe-
+und Modulverträge ändern sich fachlich nicht.
+[Validierungsvertrag](../usage/sdk.md) · [Normentscheide](../contracts/norm-decisions.md)
+
+Der Rechner verwendet macOS 27.0.1 auf einem Apple M5 mit Netzstrom,
+Temurin 25.0.5+8, Gradle 9.8.1 und Node.js 24.22.0 für die Pakettests.
+Der Build `check packageTest :interlis-validator-cli:installDist`
+lief auf C vollständig durch. Die XML-Berichte der Gradle-Modultests
+enthalten 2’047 JUnit-Tests ohne Fehler oder Auslassungen. Die Hauptmessung
+startet pro Lauf eine frische JVM mit `-Xms256m -Xmx2g -XX:+UseG1GC` und einen
+frischen Store. Die externe Prozessgrenze beträgt 300 s. Je Zelle
+bleiben die ersten zwei alternierenden Paare ausser Wertung. Die
+20 gewerteten Paare behalten die vollständigen Laufzeiten und Peak-RSS
+einschliesslich normaler GC-, JIT- und I/O-Schwankungen.
+
+```sh
+b="$PWD/build/validator-benchmark/worktrees/p4-b"
+c="$PWD/build/validator-benchmark/worktrees/p4-final-c"
+out="$PWD/build/validator-benchmark/p4/p44"
+(cd "$c" && fnm exec --using=24.22.0 -- ./gradlew --offline check packageTest :interlis-validator-cli:installDist)
+sh tools/benchmark-validator.sh p4-main "$b" "$c" p4/p44/main
+sh tools/verification/validator-coverage.sh --p4 "$b" "$c" "$out/sdk-all" "$out/main/timing.tsv"
+```
+
+Die SHA-256 des eingefrorenen P4-Inputmanifests ist
+`225e9213846b4407ba0e0c161510045375e89123c01b1154fa3582684f5d41a8`.
+Die Regel-, Artefakt- und geprüften Eingabehashes stehen in
+`p44/main/environment.txt`, `artifacts-{B,C}.sha256` und
+`{inputs,p2-inputs,p4-inputs}-check.txt`. Die drei vorhandenen
+Inputprüfprotokolle haben die SHA-256
+`54e463202b9fbcc4285f484a140518f105a688c784f96212282a3860f3c08da7`,
+`d68207b50cb63f01cb38ff38fe99f69185260090fd52cf31c6e748895598468f` und
+`47422118f0a249f0dda2dde1e122f943c5ae698f188f0ff842a3cd9223ac89ce`.
+
+### Zeit und Peak-RSS
+
+Die absoluten Werte zeigen Median und Spannweite. Die Intervalle
+beruhen auf dem zweiseitigen gepaarten 95-%-t-Intervall der logarithmierten
+Quotienten. Die Gates verwenden die aus den Rohwerten berechneten
+Quotienten und Grenzen vor der Tabellenrundung. Die Dataset-Zeitwerte
+aus `/usr/bin/time` haben eine Auflösung von 0,01 s. Bei Gebäude SO
+auf File-Pool liegt die obere Grenze knapp über 1. Der Singlepass
+erfasst die Zeiten in Nanosekunden. Die 15-%-Zusatzschwelle gilt
+für die sechs synthetischen AREA- und
+WithoutGaps-Zellen. Beim RSS steht «Offen» für einen Punktschätzer über 1,
+«Unentschieden» für einen Punkt höchstens 1 mit oberer Grenze über 1.
+Für die gesamte Matrix wurden 1’364 Dataset- und 88 Singlepass-Prozesse
+ausgeführt, einschliesslich Warmups und ohne die getrennten Replays.
+
+| Dataset / Backend | Zeit B, s | Zeit C, s | Zeit C/B [95-%-KI] | RSS B, MiB | RSS C, MiB | RSS C/B [95-%-KI] |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| scalar-23 / memory | 2,29 [2,17–2,53] | 2,29 [2,19–2,64] | 1,011629 [0,991652–1,032009]<br>Unentschieden | 485,85 [476,20–551,55] | 489,07 [475,16–621,58] | 1,009620 [0,980769–1,039319]<br>Offen |
+| scalar-24 / memory | 2,34 [2,30–2,48] | 2,35 [2,31–2,53] | 1,002699 [0,990920–1,014619]<br>Unentschieden | 486,06 [479,00–505,81] | 486,41 [479,86–548,70] | 1,005446 [0,988958–1,022209]<br>Offen |
+| geometry / memory | 1,92 [1,79–2,10] | 1,78 [1,68–1,91] | 0,922163 [0,900309–0,944549]<br>Bestanden | 438,72 [400,02–552,25] | 395,27 [378,44–434,16] | 0,904126 [0,864923–0,945106]<br>Bestanden |
+| scalar-23 / mvstore | 2,75 [2,66–3,01] | 2,76 [2,64–3,06] | 1,007008 [0,984751–1,029769]<br>Unentschieden | 472,58 [411,19–484,47] | 472,53 [419,92–482,59] | 1,015196 [0,981495–1,050055]<br>Offen |
+| scalar-24 / mvstore | 2,73 [2,69–2,98] | 2,75 [2,69–2,93] | 1,002020 [0,987219–1,017044]<br>Unentschieden | 476,11 [464,38–556,66] | 476,52 [451,66–561,53] | 0,992067 [0,954674–1,030926]<br>Unentschieden |
+| geometry / mvstore | 2,08 [1,97–2,69] | 1,92 [1,84–2,24] | 0,915347 [0,874154–0,958481]<br>Bestanden | 461,57 [400,61–583,36] | 409,66 [385,58–529,12] | 0,911315 [0,853681–0,972840]<br>Bestanden |
+| scalar-23 / file-pool | 3,34 [3,25–3,50] | 3,31 [3,20–4,04] | 1,005443 [0,980782–1,030723]<br>Unentschieden | 404,86 [392,98–421,69] | 400,41 [389,75–464,95] | 0,994293 [0,978994–1,009831]<br>Unentschieden |
+| scalar-24 / file-pool | 3,43 [3,29–3,68] | 3,41 [3,23–3,80] | 0,998091 [0,982167–1,014274]<br>Unentschieden | 401,41 [381,14–469,62] | 405,49 [384,61–465,56] | 1,008310 [0,967122–1,051253]<br>Offen |
+| geometry / file-pool | 2,17 [2,03–2,47] | 2,00 [1,89–2,45] | 0,925540 [0,892996–0,959271]<br>Bestanden | 464,88 [405,42–604,97] | 373,55 [322,20–524,97] | 0,827294 [0,761388–0,898905]<br>Bestanden |
+| so-buildings / mvstore | 5,47 [5,31–5,77] | 5,44 [5,19–5,70] | 0,983296 [0,968871–0,997936]<br>Bestanden | 666,97 [622,50–704,36] | 658,88 [610,36–716,64] | 1,006201 [0,982209–1,030779]<br>Offen |
+| so-geology / mvstore | 3,06 [2,90–3,24] | 2,80 [2,69–2,99] | 0,922490 [0,906400–0,938867]<br>Bestanden | 390,93 [378,38–432,00] | 381,78 [372,36–395,95] | 0,967456 [0,951104–0,984089]<br>Bestanden |
+| so-buildings / file-pool | 5,34 [5,10–5,57] | 5,26 [5,13–5,44] | 0,990248 [0,980128–1,000473]<br>Unentschieden | 467,95 [432,38–498,27] | 453,16 [428,25–467,72] | 0,963153 [0,942261–0,984507]<br>Bestanden |
+| so-geology / file-pool | 3,06 [2,91–3,28] | 2,77 [2,69–3,21] | 0,922924 [0,901250–0,945119]<br>Bestanden | 395,20 [368,72–464,23] | 386,95 [373,69–445,86] | 0,997996 [0,942297–1,056986]<br>Unentschieden |
+| unique-four-23 / memory | 1,26 [1,23–1,44] | 1,25 [1,21–1,36] | 0,983856 [0,961703–1,006520]<br>Unentschieden | 399,07 [389,45–404,75] | 397,12 [386,09–409,58] | 0,999060 [0,989853–1,008353]<br>Unentschieden |
+| unique-four-23 / mvstore | 1,47 [1,43–1,55] | 1,47 [1,42–1,53] | 0,996074 [0,982736–1,009592]<br>Unentschieden | 380,62 [376,78–388,62] | 381,07 [367,25–385,55] | 0,995510 [0,989194–1,001866]<br>Unentschieden |
+| unique-four-23 / file-pool | 1,77 [1,69–1,91] | 1,75 [1,70–1,84] | 0,988577 [0,971482–1,005973]<br>Unentschieden | 320,59 [317,95–324,64] | 320,45 [312,17–324,92] | 0,998348 [0,993746–1,002972]<br>Unentschieden |
+| unique-text-23 / memory | 1,10 [1,06–1,16] | 1,11 [1,06–1,26] | 1,016580 [0,992144–1,041619]<br>Unentschieden | 314,26 [311,62–317,25] | 314,47 [311,56–316,83] | 0,999009 [0,995479–1,002551]<br>Unentschieden |
+| unique-composite-24 / memory | 1,67 [1,60–2,12] | 1,65 [1,60–1,84] | 0,980875 [0,952645–1,009942]<br>Unentschieden | 381,24 [362,09–393,27] | 379,03 [356,88–383,19] | 0,991089 [0,977989–1,004364]<br>Unentschieden |
+| unique-text-23 / mvstore | 1,24 [1,19–1,57] | 1,25 [1,19–1,33] | 0,984062 [0,954333–1,014716]<br>Unentschieden | 307,49 [302,41–312,09] | 308,15 [303,06–311,50] | 1,002438 [0,997185–1,007719]<br>Offen |
+| unique-composite-24 / mvstore | 1,84 [1,77–2,02] | 1,85 [1,78–1,96] | 0,999369 [0,983253–1,015749]<br>Unentschieden | 377,48 [367,77–393,64] | 378,23 [374,45–381,12] | 1,000574 [0,993978–1,007214]<br>Offen |
+| p2-reference-24 / memory | 1,22 [1,17–1,47] | 1,23 [1,18–1,32] | 1,007227 [0,984328–1,030659]<br>Unentschieden | 301,19 [293,00–309,66] | 303,81 [290,77–306,25] | 1,001298 [0,990938–1,011766]<br>Offen |
+| p2-reference-24 / mvstore | 1,35 [1,29–1,48] | 1,40 [1,32–1,49] | 1,020075 [0,999095–1,041496]<br>Unentschieden | 296,83 [292,55–307,97] | 299,16 [288,80–309,89] | 1,001177 [0,993088–1,009333]<br>Offen |
+| p2-reference-24 / file-pool | 1,42 [1,36–1,56] | 1,41 [1,35–1,47] | 0,990872 [0,972701–1,009383]<br>Unentschieden | 291,26 [284,77–299,03] | 291,95 [284,80–299,84] | 0,997894 [0,987439–1,008461]<br>Unentschieden |
+| area-23 / memory | 5,45 [5,31–5,88] | 5,37 [5,19–5,54] | 0,975796 [0,961221–0,990591]<br>Ziel verfehlt | 700,16 [679,73–721,78] | 706,54 [654,67–733,17] | 1,003035 [0,989851–1,016394]<br>Offen |
+| area-24 / memory | 5,43 [5,22–5,57] | 5,28 [5,15–5,51] | 0,978046 [0,965016–0,991251]<br>Ziel verfehlt | 701,77 [626,84–725,95] | 707,46 [673,33–722,45] | 1,010618 [0,992237–1,029339]<br>Offen |
+| without-gaps-24 / memory | 5,78 [5,61–6,02] | 5,39 [5,24–5,62] | 0,930872 [0,918092–0,943831]<br>Ziel verfehlt | 663,87 [599,36–706,97] | 664,88 [619,44–703,22] | 1,003030 [0,978348–1,028334]<br>Offen |
+| area-23 / mvstore | 5,46 [5,31–5,62] | 5,43 [5,18–5,95] | 0,994240 [0,980683–1,007983]<br>Unentschieden | 703,32 [680,31–738,30] | 710,24 [659,33–724,88] | 1,002381 [0,985893–1,019144]<br>Offen |
+| area-24 / mvstore | 5,42 [5,24–5,61] | 5,30 [5,17–5,59] | 0,983497 [0,970246–0,996928]<br>Ziel verfehlt | 703,95 [667,75–732,23] | 709,95 [662,03–731,72] | 1,003559 [0,988511–1,018836]<br>Offen |
+| without-gaps-24 / mvstore | 5,77 [5,59–6,34] | 5,46 [5,33–5,65] | 0,943021 [0,928592–0,957673]<br>Ziel verfehlt | 680,56 [620,48–745,45] | 683,56 [620,70–716,42] | 1,002740 [0,973086–1,033299]<br>Offen |
+| fff-ag-complete / mvstore | 6,53 [6,08–6,93] | 5,50 [5,21–5,81] | 0,835723 [0,820148–0,851594]<br>Bestanden | 830,94 [722,91–1003,61] | 858,76 [722,52–1015,58] | 1,049963 [0,997052–1,105682]<br>Offen |
+| fff-ag-complete / file-pool | 6,74 [6,30–7,45] | 5,45 [5,26–5,92] | 0,818867 [0,800002–0,838176]<br>Bestanden | 823,17 [764,14–931,53] | 813,98 [765,80–968,94] | 0,994181 [0,959051–1,030599]<br>Unentschieden |
+
+| Singlepass | Zeit B, s | Zeit C, s | Zeit C/B [95-%-KI] |
+| --- | ---: | ---: | --- |
+| XTF 23 | 0,82 [0,78–1,02] | 0,81 [0,78–0,89] | 0,976292 [0,949202–1,004156]<br>Unentschieden |
+| XTF 24 | 0,87 [0,83–1,00] | 0,87 [0,84–0,98] | 0,985697 [0,953068–1,019442]<br>Unentschieden |
+
+### Fachliche Gates F1–F13
+
+| Gate | Evidenz auf C |
+| --- | --- |
+| F1 | Native AREA in XTF 2.3, AREA/MULTIAREA in XTF 2.4 und SURFACE mit WithoutGaps in der Hauptmatrix. `GeometryExpressionIntegrationTest` prüft alle MULTISURFACE-Komponenten und berechnete Geometrie. |
+| F2 | Direkte Streifen und verzahnte Kämme, eingeschlossener Gegenfall, gekrümmte Enklave im Loch sowie der erste Überlappungszeuge in beiden Richtungen in `CurveValidityTest`. |
+| F3 | Gemeinsame und umgekehrte Bögen, übereinstimmender Kreis mit abweichender XTF-Randidentität, unterschiedliche native Randteilung, fehlender gemeinsamer Stützpunkt und Z-Ordinaten in beiden Formaten. `CurveCoverageTest` prüft den nächsten Nachbarn nach einer gemeinsamen Kante. |
+| F4 | Exakte, nahe und tangentiale Bogenkontakte, explizite und implizite Radien, XTF-2.3-/2.4-Vorzeichen, implizites Track-Quantum sowie der exakte Grenzwert und die benachbarten Werte in `CurveValidityTest`, CLI `GeometryTest` und Issue-476-Regression. |
+| F5 | Grosse Absolutkoordinaten, kollabierende Double-Projektionen und Arc-Extrema. Vorbereitete und direkte Ortsabfrage stimmen auch bei numerisch unentscheidbarem Strahl und auf eingeschlossenen Punkten überein. |
+| F6 | Rotation, Umkehr, Reihenfolge, mehrere Eingaben und Nachbarn ab 67 Segmenten. Die Zusatzsonde prüft zwei geordnete exakte Schnittzeugen mit unterschiedlichen Quell-URIs trotz identischer BID und TID. |
+| F7 | Entkommene und verschachtelte Löcher, Enklaven, trennende Kontaktzyklen, Degeneration und Selbstschnitt in `CurveValidityTest` und CLI `GeometryTest`. Die direkte Multi-Probe prüft alle 256 disjunkten Komponenten, die Swisstopo-Fälle RSU.T05a/b die 2.3-Enklaven. |
+| F8 | Bounded Gap gegenüber Aussenseite, schmale gekrümmte Lücke, mehrere verschachtelte Loops mit genauen Teilnehmerpfaden, zulässige Linsen, gefüllte und unvollständige Gap-Probe. Die gerade dünne Lücke hat ein unabhängiges Polygonizer-Soll. |
+| F9 | CLI `keepsMixedMalformedValuesAndAreaCoverageAcrossAllStorageBackends` für beide XTF-Versionen. `GeometryExpressionIntegrationTest` belegt nachweisbaren Overlap neben einer unlesbaren Fläche, intakte MULTIAREA-Komponenten und offene Gap-Aussage bei unvollständiger Lieferung. |
+| F10 | Generische Domainauflösung und Rundung pro Basket, 2D/3D, LINEATTR, berechnete Geometrie und Funktionsselektionen in den Integrations- und Funktionstests. Die Zusatzsonde prüft die Sichtbarkeit von lokalen Meldungen, gemischte Quantums/Toleranzen in beiden Reihenfolgen und den nicht unterstützten Domainmix. Der Hostfunktions- und Auswahlpfad ist gegenüber B unverändert. |
+| F11 | Leere und unvollständige Source, Scopewechsel und Wiederöffnung. Die Zusatzsonde löst Cursorfehler in beiden Passes sowie Abbruch während Origin und exaktem Bogenvergleich aus. `CurvePointLocationTest` und `CurveCoverageTest` decken Abbruch beim Indexaufbau und in der Lückenverfolgung ab. |
+| F12 | Vollständige CLI-/SDK-Matrix und beschädigte Läufe auf allen drei Backends. Store-, Rundungs-, Header-/Payload- und Mehrfach-UNIQUE-Tests im regulären Check. Source-/Store-, UNIQUE- und lokale Skalarpfade ausserhalb von JTS sind gegenüber B unverändert. |
+| F13 | Vollständige kanonisierte CLI-Berichte und bytegleiche SDK-Berichte, einschliesslich Reihenfolge, verwandter Orte, Argumente, Truncation, Witnesses und Coverage. Stützende Normentscheidungen und beide Konformitätssuites siehe unten. |
+
+Die Zusatzsonde unter `p44/controls-extra` lief gegen die gebauten B- und
+C-Distributionen. Beide vollständigen Ausgaben sind identisch. Der
+reproduzierbare Java-Aufruf und der Sondenhash liegen bei den Ausgaben. Die
+P4.3-Negativreplays der WithoutGaps-Fälle auf Memory, MVStore und File-Pool
+verwenden dieselben Launcher- und JAR-Hashes wie die Hauptmatrix.
+Die erwarteten Populationen erreichen das Ende und liefern je einen
+`SET_CONSTRAINT_FALSE` mit `GEOMETRY_GAP` als geometrischem Beleg.
+
+Die SDK-Replays vergleichen alle 31 Zellen vollständig. `controls`,
+`damaged`, `p2-damaged` und `p2-frequent-24` erreichen die festgelegten
+Exitcodes und Berichtssollwerte. Die Swisstopo-Suite
+`f30711184d2374feacb81c5742382d35597164ca` meldet 222 von 223
+erfolgreichen Fällen und ausschliesslich die dokumentierte Abweichung
+`RSU.T16a`. Die gepinnte Codeberg-Suite
+`88576ffc4cd491dd72d2375eb897ea9f3f55d2c3` meldet 574 PASS und
+19 erwartete XFAIL, ohne neue Abweichung. Beide Gradle-Aufgaben und
+der Swisstopo-Adaptertest waren erfolgreich.
+
+### Strukturelle Gates auf C
+
+- **S1.** Die 16-Nachbarprobe öffnet je einen Cursor für den gemeinsamen
+  exakten Ursprung und die Coverage. Beide Lanes besuchen 208 Positionen
+  zur Ursprungsbestimmung und adaptieren 17 vollständige Werte. Beide
+  normalisieren und orientieren im Coverage-Kontext 19 Ringe mit 187
+  Segmenten. In der 256-Inselprobe bleiben zwei Öffnungen, 1’546
+  Ursprungspositionen, 257 Adaptierungen und 258 normalisierte Ringe.
+  Die unabhängige lokale Prüfung behält ihre eigenen Eingabe- und
+  Diagnosebedingungen. Bei der bestehenden gemeinsamen Projektion
+  müsste ein einzelner Source-Pass die vollständigen Eingabewerte bis
+  zum endgültigen Ursprung vorhalten.
+- **S2.** Der 67-Segment-Rand wird bei 1, 4 und 16 echten Nachbarn von
+  4, 7 und 19 auf jeweils zwei Indexaufbauten reduziert. Je einer
+  bedient den lokalen Ring und den Coverage-Ring. Beide werden für
+  Randkandidatenabfragen und Ortsabfragen verwendet. Bei 1, 4 und 16
+  Nachbarn erreichen 5 / 3, 17 / 9 und 65 / 33 Ringpaare die
+  Segmentprüfung. Sicher disjunkte Randboxen lösen in beiden Lanes
+  null Schnittprädikate aus. Die exakten Coverage-Randschnitte
+  bleiben bei 12, 66 und 282. Die lokale Multi-Probe
+  reduziert bei 16, 64 und 256 disjunkten Komponenten die Zahl der
+  Paarvergleiche von 120, 2’016 und 32’640 jeweils auf null.
+- **S3/S4.** Der grösste kontaktfreie Kamm braucht weiterhin genau eine
+  zertifizierte Ortsabfrage je Richtung. Die zwölf eingefrorenen
+  Arbeitszähler ergeben 75’856 / 8’772 Segmentbesuche, in den
+  Ortsprädikaten allein 65’536 / 0. Die letzten zwei C-Verdoppelungen
+  ergeben 1,970 und 1,985. Die exakten Schnittprädikate bleiben bei
+  1’032 / 1’032. Die Kontaktkontrolle behält 72 Fragmentproben. Im Einschlussfall
+  bleibt der exakte Zeuge erhalten.
+- **S5.** Bei 256 Inseln entfallen 258 wiederholte Orientierungen und alle
+  257 frischen Schleifen werden weiterhin orientiert. Die
+  Ortsprädikate besuchen 65’536 / 766 Segmente. Je 256 weitere
+  C-Besuche bauen die Boxen und den Index auf. Zusammen sinkt die
+  gezählte Arbeit in diesem Pfad von 65’536 auf 1’278 Segmentbesuche.
+  Der verschachtelte Test prüft die exakten Zeugen und Teilnehmer
+  beider Lücken. Ein
+  separater Zähllauf belegt die Vorbereitung beider Loop-Arten.
+- **S6.** In der Nachbarprobe sind bis zu vier vorbereitete Ringobjekte
+  und ein Segmentindex im aktiven Coverage-Paar gehalten. In der
+  grössten Gap-Probe sind es während der Paarprüfung bis zu drei
+  vorbereitete Ringe und zwei Indizes. Die Lückenzuordnung hält einen
+  Index für die 256 Inseln und ist im verschachtelten Fall durch zwei
+  aktive Locator-Instanzen begrenzt. Die lokale Multi-Kandidatenauswahl
+  hält für 256 Komponenten ebenso viele Ringvorbereitungen mit
+  Boxen und in dieser Probe null Segmentindizes. Die Eigentümergrenzen
+  zählen vorbereitete Randindizes getrennt vom Flächenindex und
+  vorübergehenden Selbstschnittindizes. Keine Vorbereitung ist über
+  die jeweilige Geometrieoperation hinaus verankert.
+
+Die strukturellen Zähler sind separate instrumentierte Läufe auf B
+und C. Die Hauptruntime läuft ohne Zähler. Dichte Schnittkandidaten,
+gemischte Randstrahlen, Linsen und nicht entscheidbare Fälle behalten
+die noch benötigte exakte Arbeit. Aus der Kammskalierung folgt keine
+Komplexitätsgrenze für solche Fälle.
+
+### Direkte Zeit und Allokation
+
+Jede Direktprobe verwendet acht alternierende Paare frischer JVMs und
+die eingefrorenen Warmup- und Operationszahlen. Die Werte zeigen
+Mediane je vollständige Operation, der Quotient das 95-%-Intervall
+der gepaarten Werte. Die Allokation stammt vom ausführenden Thread.
+
+| Probe | Zeit B / C (ms) | Zeit C/B [95-%-KI] | Allokationsbytes B / C | Allokation C/B [95-%-KI] |
+| --- | ---: | ---: | ---: | ---: |
+| Streifen mit je 1’024 Segmenten | 1,676 / 1,218 | 0,726 [0,682–0,772] | 6’004’464 / 5’425’195 | 0,903 [0,900–0,905] |
+| Kämme mit je 128 Zähnen | 3,006 / 0,995 | 0,324 [0,313–0,336] | 4’138’358 / 2’883’006 | 0,697 [0,696–0,697] |
+| Gemischter Rand mit 16 Nachbarn | 0,776 / 0,562 | 0,696 [0,652–0,742] | 2’195’220 / 1’599’742 | 0,728 [0,726–0,730] |
+| 256 disjunkte Multi-Komponenten | 35,902 / 1,054 | 0,028 [0,026–0,031] | 120’562’704 / 3’568’421 | 0,030 [0,029–0,030] |
+| Lücke mit 256 Inseln | 12,563 / 2,933 | 0,235 [0,228–0,244] | 23’569’912 / 7’455’661 | 0,316 [0,316–0,317] |
+
+Alle direkten Zeit- und Allokationsziele sind erreicht. Der grosse
+gemischte Rand reduziert die Allokation um 27,2 %. Die vollständigen
+Einzelproben stehen unter `p44/direct`, die separaten Zähler unter
+`p44/counts`.
+
+
+### Speicherdiagnose und verbleibende geometrische Arbeit
+
+Die Profile verwenden separate frische JVMs. Die natürliche
+Messung zählt exakte Threadallokation in Aufnahme und Abschluss.
+Ein eigener Kontrollprozess misst an denselben Grenzen den Live-Heap
+nach GC. Beide Messungen tragen zur Untersuchung der unentschiedenen
+RSS-Zellen bei. Die folgende Auswahl enthält alle zehn Fälle mit
+Punktschätzer höchstens 1 und oberer RSS-Grenze über 1. In allen
+22 profilierten Zellen stimmen die logischen Storebytes und Einträge
+an beiden Phasengrenzen überein.
+
+| Profilzelle | Threadallokation gesamt B / C (MiB) | Live-Heap am Abschluss B / C (MiB) | Logische Storebytes am Abschluss je Lane |
+| --- | ---: | ---: | ---: |
+| scalar-24-mvstore | 3’771,06 / 3’776,74 | 66,02 / 66,11 | 35’080’851 |
+| geometry-mvstore | 1’238,34 / 1’120,13 | 17,93 / 17,99 | 6’094’122 |
+| scalar-23-file-pool | 3’010,42 / 3’006,47 | 53,54 / 53,47 | 34’600’899 |
+| so-buildings-mvstore | 8’221,30 / 8’137,42 | 52,16 / 53,25 | 14’363’333 |
+| so-geology-mvstore | 3’412,44 / 3’270,03 | 13,28 / 13,24 | 1’945’383 |
+| so-buildings-file-pool | 7’827,76 / 7’724,52 | 29,93 / 29,95 | 14’363’333 |
+| so-geology-file-pool | 3’379,38 / 3’195,52 | 10,17 / 10,21 | 1’945’383 |
+| unique-four-23-memory | 856,10 / 862,55 | 51,17 / 51,15 | 22’759’672 |
+| unique-four-23-mvstore | 1’228,83 / 1’226,44 | 46,15 / 46,39 | 23’159’672 |
+| unique-four-23-file-pool | 833,10 / 848,64 | 38,03 / 38,06 | 22’759’672 |
+| unique-text-23-memory | 538,50 / 539,55 | 26,66 / 26,55 | 9’044’877 |
+| unique-composite-24-memory | 1’352,43 / 1’359,30 | 46,76 / 46,71 | 23’181’042 |
+| p2-reference-24-file-pool | 533,98 / 531,00 | 7,59 / 7,54 | 6’196’714 |
+| area-23-memory | 15’411,04 / 15’297,60 | 11,50 / 11,55 | 6’499’664 |
+| area-24-memory | 15’471,09 / 15’242,29 | 11,60 / 11,62 | 6’553’234 |
+| without-gaps-24-mvstore | 16’940,37 / 15’518,81 | 13,97 / 13,95 | 6’510’223 |
+| fff-ag-complete-mvstore | 7’933,76 / 7’068,18 | 62,53 / 62,40 | 43’983’495 |
+| fff-ag-complete-file-pool | 7’830,59 / 6’955,26 | 23,81 / 23,88 | 43’830’519 |
+
+Bei Vierfach-UNIQUE auf Memory und File-Pool sowie Composite/WHERE
+auf Memory zeigte die erste natürliche Abschlussmessung 10,55, 16,10
+und 8,35 MiB mehr Threadallokation. Die zusätzlichen natürlichen Paare
+mit demselben gegen beide Lanes kompilierten Sondenquelltext und
+entgegengesetzter Reihenfolge zeigen für alle drei Zellen wechselnde
+Richtungen der Gesamtallokation. Ihre Modelle erreichen keinen
+geänderten Geometriepfad. Das Methodenprofil für Vierfach-UNIQUE auf
+File-Pool weist null lokale Topologieaufrufe aus. Die Live-Werte und
+die Storegrössen geben keinen Hinweis auf zusätzliche persistente
+Geometrieobjekte. Die Stichproben lassen die formalen RSS-Gates offen.
+
+Die JFR-Stichprobengewichte schätzen Allokationen. Sie sind getrennt
+von den exakten Threadzählern ausgewiesen. Heapwerte stammen aus
+beobachteten GC-Phasengrenzen.
+
+| JFR-Zelle | GCs B / C | GC-Pausen B / C (ms) | Allokationsschätzung B / C (MiB) | Max. Heap-used B / C (MiB) | Max. Heap-committed B / C (MiB) | Höchster Heap-used nach GC B / C (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| area-23-memory | 59 / 59 | 135,59 / 134,85 | 15’186,16 / 15’119,90 | 432,01 / 433,93 | 567,00 / 567,00 | 93,48 / 95,40 |
+| area-24-memory | 59 / 59 | 138,82 / 141,29 | 15’495,11 / 15’203,13 | 434,82 / 433,88 | 567,00 / 567,00 | 95,82 / 94,88 |
+| fff-ag-complete-mvstore | 49 / 47 | 151,75 / 134,85 | 8’073,70 / 7’284,42 | 762,19 / 614,50 | 845,00 / 672,00 | 449,50 / 508,50 |
+| so-geology-mvstore | 23 / 22 | 52,67 / 51,59 | 3’346,67 / 3’042,54 | 201,40 / 201,21 | 310,00 / 310,00 | 22,27 / 19,02 |
+| unique-four-23-file-pool | 7 / 7 | 26,69 / 28,66 | 838,53 / 805,25 | 176,04 / 175,02 | 258,00 / 258,00 | 46,88 / 45,56 |
+| without-gaps-24-mvstore | 64 / 59 | 148,06 / 133,15 | 16’931,57 / 15’445,71 | 422,44 / 422,60 | 567,00 / 567,00 | 83,88 / 84,12 |
+
+Das FFF-Profil auf MVStore zeigt weniger Threadallokation und eine
+niedrigere beobachtete Heap-Commit-Spitze auf C. Der höchste unmittelbar
+nach einer gewöhnlichen GC gemessene Heap-used liegt dagegen höher.
+Der unabhängig an der Abschlussgrenze gemessene Live-Heap sinkt von
+62,53 auf 62,40 MiB. Die Profile liefern keinen Anhaltspunkt für eine zusätzliche
+Dauerretention. Der Peak-RSS-Befund von 1,049963 bleibt offen.
+
+Die getrennten Methodenprofile zeigen den Unterschied zwischen direkter
+Geometrieprobe und Gesamtprozess. Bei Native AREA 2.3 finden 9’462
+`within`-Aufrufe auf beiden Revisionen statt. Native AREA/MULTIAREA 2.4
+geht von 9’510 auf 9’462. In beiden Profilen qualifiziert sich keine
+Richtung für die kontaktfreie Verkürzung. Die vorbereiteten synthetischen
+Ränder teilen viele echte Kontakte, deren Fragmente und Zeugen relevant
+bleiben. Bei WithoutGaps fallen im instrumentierten MVStore-Profil
+weiterhin 9’462 `within`-Aufrufe an. Die Gap-Phase allein sinkt von
+0,325 auf 0,029 s. In der produktiven FFF-Lieferung fällt die Zahl
+der `within`-Aufrufe von 32’514 auf 13’299. Inklusive Methodenlaufzeiten
+sind technische Profile und die Phasenanteile überlappen.
+
+Rohdaten stehen unter `p44/memory-phases`, `p44/memory-fff`,
+`p44/geometry-profiles` und `p44/phase-allocation-{BC,CB}`.
+
+
+### Historische Speicherbefunde
+
+Die P3-Entscheidung gilt für den vermessenen Stand `7793e335` mit
+sieben unentschiedenen Zeitgates und sechs belegten Peak-RSS-Zunahmen.
+Gegen die P4-Basis B ergibt sich für dieselben sechs RSS-Zellen folgendes
+Bild.
+
+| Zelle | Peak-RSS C/B [95-%-KI] | P4-Befund |
+| --- | ---: | --- |
+| Gebäude SO / MVStore | 1,006201 [0,982209–1,030779] | Offen |
+| Gebäude SO / File-Pool | 0,963153 [0,942261–0,984507] | Bestanden |
+| Geologie SO / File-Pool | 0,997996 [0,942297–1,056986] | Unentschieden |
+| Vierfach-UNIQUE / Memory | 0,999060 [0,989853–1,008353] | Unentschieden |
+| TEXT-UNIQUE / Memory | 0,999009 [0,995479–1,002551] | Unentschieden |
+| P2-Referenz / Memory | 1,001298 [0,990938–1,011766] | Offen |
+
+Geologie SO auf MVStore ist gegenüber B schneller und benötigt weniger
+Peak-RSS. Der separat wiederholte historische Vergleich mit dem
+Vor-PR-44-Stand `101bfca9a569cd339848e13749f8acb09f25ef04` ergibt
+3,39 / 2,81 s Median und den Zeitquotienten
+0,834044 [0,804705–0,864453]. Peak-RSS liegt bei 361,69 / 384,85 MiB
+Median und beim Quotienten 1,063347 [1,038002–1,089311]. Der historisch
+höhere Speicherbedarf bleibt damit nachweisbar. Beide Lanes prüfen
+15’195 Objekte vollständig mit gleichen Berichten. Der originale
+Artefaktsatz wurde hashgeprüft. Rohdaten stehen unter
+`p44/historical-geology`.
+
+### Vergleich mit ilivalidator 1.15.1
+
+Der Referenzlauf verwendet das eingefrorene Release aus P3 mit gleicher
+Java-, Heap- und GC-Konfiguration. Die Release-ZIP hat SHA-256
+`7e5d1f8461b1a53966e245690c75fdefffc0cd7d07645e6eae10a81174155a`,
+das Haupt-JAR
+`194f58e572f7ca532c7c547f5a8b351a7b28c3f5e41b4c837004aa852bfe3e1f`.
+Die Vorprüfung umfasst 35 Fälle je Lane. Gemeinsame native Grenzen,
+bewusste Überlappungen, Bogenstützpunkt und Z, Lochlage, Selbstschnitt
+und die WHERE-Lücke unterscheiden ausgeführte Prüfumfänge.
+Die Befehle, Hashprüfungen und vollständigen Ausgaben stehen unter
+`p44/reference`.
+
+| Geometriefall | Objekte / Exit C / Referenz | Zeit C / Ref. (s) | Peak-RSS C / Ref. (MiB) | Bedeutung der Vorprüfung |
+| --- | --- | ---: | ---: | --- |
+| Native AREA 2.3 | 1’315 / 0 / 1 | 8,18 / 1,55 | 699,1 / 416,0 | Die Referenz meldet 27 lokale Schnitte und überspringt die AREA-Topologie. |
+| Native AREA/MULTIAREA 2.4 | 1’327 / 0 / 1 | 8,17 / 1,96 | 700,0 / 420,3 | 28 lokale Schnittmeldungen in der Referenz und übersprungene AREA-Topologie. Die Gegenproben belegen die unterschiedliche Behandlung von Bogenstützpunkt und Z. |
+| SURFACE mit WithoutGaps | 1’315 / 0 / 1 | 7,96 / 2,26 | 641,1 / 503,7 | Die Referenz führt den Set-Constraint aus und findet die erwartete Loch- bzw. WHERE-Lücke. Im gültigen Hauptfall meldet sie 27 zusätzliche lokale Schnitte. |
+| Vollständige FFF-Lieferung | 19’123 / 5 / 0 | 7,39 / 8,04 | 826,3 / 906,6 | AREA wird in beiden Lanes ausgeführt. Die Referenz meldet eine andere Coverage für `METAOBJECT.NameUnique`. Die Prüfungen der nativen Transferidentität unterscheiden sich. |
+
+Die vier Zeilen stammen aus einmaligen ungewerteten Vorprüfungen. Für
+diese unterschiedlichen Prüfumfänge ist kein Zeitgewinn belegt. Beide
+vollständigen SO-Lieferungen enthalten ausschliesslich gerade Grenzen.
+Geometrische Positiv- und Fehlerkontrollen mit ihren Originalmodellen
+belegen eine vergleichbare lokale Prüfung. Beide Lanes verarbeiten
+112’210 beziehungsweise 15’195 Objekte bis zum Ende mit Exitcode 0.
+
+| SO-Lieferung | Zeit C / Referenz (s) | Zeitquotient [95-%-KI] | Peak-RSS C / Referenz (MiB) | RSS-Quotient [95-%-KI] |
+| --- | ---: | ---: | ---: | ---: |
+| Gebäude | 5,290 [4,990–5,600] / 9,105 [8,920–9,470] | 0,576105 [0,557040–0,595823] | 670,67 [627,58–707,72] / 368,88 [360,77–400,30] | 1,780830 [1,615939–1,962547] |
+| Geologie | 2,795 [2,670–3,340] / 4,115 [3,960–4,230] | 0,693237 [0,625072–0,768836] | 382,22 [376,52–448,11] / 356,26 [350,58–375,45] | 1,116064 [1,045918–1,190915] |
+
+Die sechs alternierenden Paare je SO-Lieferung erfüllen das
+20-%-Zeitziel der Referenzmessung und weisen für C einen höheren
+Peak-RSS nach. C läuft auf MVStore, die Referenz mit dem unveränderten
+P3-Backend und `--allObjectsAccessible`. Der Zeitbefund gilt für
+diese beiden Lieferungen mit abgeglichenem Prüfumfang.
+
+
+### Kontrollmessung auf Fehlerpfaden
+
+Die drei längeren orientierenden Fehlerläufe wurden je mit zwei
+ungewerteten und acht gewerteten alternierenden Paaren überprüft.
+Alle Berichte blieben vollständig, einschliesslich der Obergrenze
+von 16 Diagnosen und der korrekten Gesamtzahl der Verletzungen.
+
+| Fehlerfall | Geprüfte Objekte / Verletzungen | Zeit C/B [95-%-KI] | Peak-RSS C/B [95-%-KI] |
+| --- | ---: | ---: | ---: |
+| Skalare 2.3 mit gemischten Fehlern | 60’036 / 3 | 0,986308 [0,935923–1,039405] | 1,018683 [0,999505–1,038229] |
+| Beschädigter P2-Referenzbestand auf File-Pool | 13’200 / 3 | 0,995543 [0,958850–1,033640] | 1,011934 [0,991270–1,033030] |
+| Skalare 2.4 mit häufigen Fehlern | 60’036 / 30’000 | 0,981804 [0,942909–1,022303] | 1,009202 [0,996464–1,022102] |
+
+Die Fehlerpfad-Intervalle umfassen 1. Die Rohdaten stehen unter
+`p44/damage-pairs`.
+
+### Unabhängige Reviews und Abschluss
+
+Alle Schritte verwenden OpenCode 2.3.0 mit der bestätigten
+Anbieter-/Modell-ID `deepseek/deepseek-flash`. Die Protokolle zu P4.0
+bis P4.3 mit Revisionen, Diffs und Behandlung der Befunde stehen in
+`review`, `review-followup`, `p41/review*`, `p42/review`,
+`p42/followup/review` und `p43/review*` unter
+`build/validator-benchmark/p4`. Die unabhängige Abschlussprüfung in
+`p44/review*` enthält den geprüften Diff, Rohdatenhashes und das
+Verdikt zur offenen Gesamtabnahme. Die Arbeitszähler und die
+Nachrechnung aus 1’452 Prozesszeilen bleiben unter
+`p44/counts` und `p44/main-independent.tsv` erhalten.
+
+Der vermessene Produktstand C bleibt fixiert. Der reine
+Dokumentationsabschluss enthält die offenen Zeit- und RSS-Nachweise bei
+unveränderten Abnahmeschwellen. Die bekannte externe Normabweichung
+`RSU.T16a` und ein allfälliger neuer Nachweis für verkürzte
+Einschlussprüfungen bei echten Kontakten oder unentscheidbaren
+Bogenstrahlen bleiben separate spätere fachliche Entscheidungen.
