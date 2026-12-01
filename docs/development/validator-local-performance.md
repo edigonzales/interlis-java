@@ -1177,3 +1177,53 @@ beschreiben den ganzen Prozess und enthalten die verschiedenen
 Prüf- und Speicherstrategien. Die ilivalidator-Reihe ist kein
 P3-Akzeptanzgate. Rohdaten, Befehle und fachliche Gegenproben
 stehen in `p35-rss/iliv-repeat` und `p35-rss/iliv-corrected`.
+
+### Peak-RSS nach Speicherbereichen bei SO-Gebäuden/MVStore
+
+Die gezielte B/D-Sonde verwendet dieselben installierten Artefakte,
+eingefrorenen Eingaben und G1-Heap-Optionen wie die Hauptmatrix.
+Auf macOS 27.0.1 mit Temurin 25.0.5+8 wurden vier alternierende
+Pilotpaare mit RSS-Abtastung und acht weitere Paare mit zusätzlicher
+Speicherbereichsabfrage ausgeführt. Die JSON-Berichte aller 32 Läufe
+einschliesslich der Gegenproben waren bytegleich und enthielten
+112’210 Objekte. Alle temporären Stores wurden entfernt.
+
+Der Prozess-Peak stammt aus `wait4`, die laufende Prozess-RSS aus
+`PROC_PIDTASKINFO`. `PROC_PIDREGIONPATHINFO` liefert residente Seiten
+mit Adressen und Dateipfaden. Der JVM-Startlog grenzt den G1-Heap
+nach Adressen ab. Pro Prozess zählt der Sweep mit der höchsten
+niedrigeren RSS vor und nach dem Sweep, bei höchstens 2 MiB
+RSS-Änderung und ohne Heap-Grenzüberlappung. Bei 14 von 16 Läufen
+liegt die mittlere RSS dieses Sweeps höchstens 4 MiB unter dem
+Lebenszeit-Peak. Die übrigen Abstände betragen 9,25 und 27,94 MiB.
+
+| Messgrösse in MiB | B Median | D Median | Median der Paardifferenzen D − B |
+| --- | ---: | ---: | ---: |
+| Prozess-Peak | 659,86 | 702,66 | +42,58 |
+| Prozess-RSS am gewählten Sweep | 659,40 | 697,59 | +35,86 |
+| Residenter Java-Heap am Sweep | 495,59 | 554,34 | +56,84 |
+| Prozess-RSS abzüglich residentem Java-Heap | 160,91 | 147,65 | −8,51 |
+| Residente Dateimappings ausserhalb des Heaps | 40,03 | 40,62 | +0,05 |
+| Residente MVStore-Dateimappings | 0 | 0 | 0 |
+| Zugesicherter Heap am nächstgelegenen GC-Messpunkt | 505 | 567 | +62 |
+
+D hat in allen acht Speicherbereichspaaren einen höheren Prozess-Peak.
+Die vier Pilotpaare streuen stärker (D höher in zwei Paaren).
+In allen 4’031 Speicherbereichsabfragen fehlt ein Mapping der
+Store-Datei. Auch das separate `vmmap -w -pages`-Gegenpaar zeigt
+keins. Die Heap-Residentwerte beider Werkzeuge liegen dort maximal
+3,90 MiB auseinander. H2 2.4.240 nutzt für den Store positionsbezogene
+`FileChannel`-Zugriffe.
+
+Drei separate Paare mit `gc+ergo+heap=trace` zeigen, dass G1 den Heap
+abhängig von den beobachteten GC-Pausenzeitanteilen erweitert. In zwei
+Paaren endet D bei 567 bzw. 570 MiB zugesichertem Heap gegenüber
+505 MiB in B. Im dritten Paar enden beide bei 567 MiB. Zusammen mit
+den früheren Live-Heap-Sonden erklärt das einen grösseren residenten
+Heap bei gleicher fachlicher Arbeit. Die Sonde ermittelt keinen
+konkret zu korrigierenden Produktpfad. Sie gilt für diese eine
+Messzelle und ändert weder die Hauptmatrix noch den offenen P3-Status.
+
+Sonde, Auswertung, geprüfte Artefakt- und Eingabemanifeste, RSS-
+und GC-Zeitreihen, Speicherabbilder sowie das OpenCode-Nachreview
+liegen unter `build/validator-benchmark/p35-peak-attribution`.
