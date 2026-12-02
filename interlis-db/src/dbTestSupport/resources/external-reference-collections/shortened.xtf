@@ -12,8 +12,12 @@
         <Links ili:ref="a"/>
         <Links ili:ref="b"/>
         <Related ili:ref="c"/>
+        <SingleLink ili:ref="a"/>
+        <SingleRelated ili:ref="b"/>
       </Asset>
-      <Asset ili:tid="empty"/>
+      <Asset ili:tid="empty">
+        <SingleRelated ili:ref="a"/>
+      </Asset>
     </Data>
   </ili:datasection>
 </ili:transfer>

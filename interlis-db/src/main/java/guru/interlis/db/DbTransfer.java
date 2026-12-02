@@ -1933,11 +1933,12 @@ final class DbTransfer {
         }
 
         private Set<SymbolRef> referenceTargets(boolean external) {
-            // External collection elements use the final database, not the in-memory target cache.
+            // External collections resolve against the final database, so they need no cached targets.
             var declaredTargets = mapping.tables().stream().flatMap(table -> external ? table.columns().stream()
                     : Stream.concat(table.columns().stream(),
                             table.directCollections().stream().map(DirectCollection::element)))
                     .filter(column -> column.kind() != DbMapping.Kind.REFERENCE_TEXT && column.external() == external)
+                    .filter(column -> !external || mapping.singleCollection(column) == null)
                     .flatMap(column -> column.target().or(() -> column.array().flatMap(DbArray::target)).stream())
                     .collect(Collectors.toSet());
             return mapping.objectStorage().stream().filter(storage -> storage.object().transferable())
@@ -2718,8 +2719,9 @@ final class DbTransfer {
                 }
                 return null;
             }
+            boolean resolveFromFinalDatabase = column.external() && mapping.singleCollection(column) != null;
             return referenceId(new ReferenceColumn(table.name(), column), id, tid, basket, reference,
-                    mapping.requiresEarlyReference(table, column), false);
+                    mapping.requiresEarlyReference(table, column), resolveFromFinalDatabase);
         }
 
         private Long referenceId(ReferenceColumn source, long id, String tid, BasketId basket, Reference reference,

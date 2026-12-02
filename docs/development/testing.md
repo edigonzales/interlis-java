@@ -530,7 +530,9 @@ prüft die Genauigkeit je Backend und Rollback bei einem späten Überlauf.
 
 `--tests '*ExternalReferenceCollectionInteropTest'` prüft den Katalog,
 den Werkzeugwechsel über zwei Baskets und den Export des Quellbaskets
-für direkte `EXTERNAL`-Referenzsammlungen.
+für direkte `EXTERNAL`-Referenzsammlungen in Hilfstabellen und
+Einzelwertspalten. Der Mischlauf prüft auch das Referenzupdate der
+Einzelwerte.
 `ExternalReferenceCollectionStorageTest` prüft bereits gespeicherte
 Ziele, mehrdeutige oder fehlende Treffer, Rollback und Löschschutz.
 

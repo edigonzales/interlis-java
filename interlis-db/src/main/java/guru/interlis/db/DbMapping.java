@@ -1609,7 +1609,6 @@ final class DbMapping {
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.BIGINT
                 && kind != Kind.DECIMAL && kind != Kind.REFERENCE && !(type instanceof EnumerationType))
                 || CardinalityUpper.finite(0).equals(upper)
-                || (external && inline)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || !sqlEnableNull
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))

@@ -19,6 +19,7 @@ import static guru.interlis.db.DbTestSupport.children;
 import static guru.interlis.db.DbTestSupport.foreignKeyColumns;
 import static guru.interlis.db.DbTestSupport.id;
 import static guru.interlis.db.DbTestSupport.readDataSection;
+import static guru.interlis.db.DbTestSupport.scalar;
 import static guru.interlis.db.InteropCommands.exportDataset;
 import static guru.interlis.db.InteropCommands.importDataset;
 import static guru.interlis.db.InteropCommands.schema;
@@ -28,14 +29,19 @@ import static guru.interlis.db.ModelFixtures.fixture;
 import static guru.interlis.db.ModelFixtures.headerModels;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ExternalReferenceCollectionInteropTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
     private static final String MODEL = "ExternalCollections24";
     private static final String DIRECTORY = "external-reference-collections/";
-    private static final CollectionValues ORIGINAL = new CollectionValues("before", List.of("b", "a", "b"), List.of("c", "b", "c"));
-    private static final CollectionValues SHORTENED = new CollectionValues("after", List.of("a", "b"), List.of("c"));
+    private static final CollectionValues ORIGINAL = new CollectionValues(
+            "before", List.of("b", "a", "b"), List.of("c", "b", "c"), "b", "c");
+    private static final CollectionValues SHORTENED = new CollectionValues(
+            "after", List.of("a", "b"), List.of("c"), "a", "b");
+    private static final CollectionValues SINGLETON_UPDATE = new CollectionValues(
+            "before", ORIGINAL.links(), ORIGINAL.related(), null, "a");
 
     @TempDir Path work;
 
@@ -51,6 +57,7 @@ final class ExternalReferenceCollectionInteropTest {
         var source = fixture(work, DIRECTORY + MODEL + ".ili");
         var delivery = fixture(work, DIRECTORY + "initial.xtf");
         var update = fixture(work, DIRECTORY + "shortened.xtf");
+        var singletonUpdate = fixture(work, DIRECTORY + "singleton-update.xtf");
         var baseline = new TestDatabase(work, postgres, "external_collection_reference");
         var own = baseline.peer("external_collection_native");
         var reference = new ReferenceTool(work, baseline.postgis());
@@ -63,7 +70,8 @@ final class ExternalReferenceCollectionInteropTest {
             assertEquals(keys, foreignKeyColumns(own, actual));
             assertTrue(keys.containsAll(Set.of("asset_links:links:target", "asset_links:asset_links:asset",
                     "asset_links:t_basket:t_ili2db_basket", "asset_related:related:target",
-                    "asset_related:asset_related:asset", "asset_related:t_basket:t_ili2db_basket")), keys::toString);
+                    "asset_related:asset_related:asset", "asset_related:t_basket:t_ili2db_basket",
+                    "asset:singlelink:target", "asset:singlerelated:target")), keys::toString);
         }
 
         importDataset(reference, baseline, "original", delivery);
@@ -90,13 +98,35 @@ final class ExternalReferenceCollectionInteropTest {
         var updatedExport = work.resolve("updated-export.xtf");
         exportDataset(reference, own, "original", updatedExport);
         assertDelivery(updatedExport, SHORTENED, true);
+
+        reference.run(baseline, "%ILI_FROM_DB", "--update", "--dataset", "original", "--importBid", "--importTid",
+                singletonUpdate.toString());
+        assertStoredCollections(baseline, SINGLETON_UPDATE);
+        var afterReferenceUpdate = work.resolve("after-reference-update.xtf");
+        assertCliSuccess(baseline, "export", MODEL, "original", afterReferenceUpdate);
+        assertDelivery(afterReferenceUpdate, SINGLETON_UPDATE, true);
     }
 
     private static void assertStoredCollections(TestDatabase db, CollectionValues expected) throws SQLException {
         try (var sql = db.connect()) {
             assertStoredCollection(db, sql, "links", expected.links());
             assertStoredCollection(db, sql, "related", expected.related());
+            assertStoredSingleton(db, sql, "owner", "singlelink", expected.singleLink());
+            assertStoredSingleton(db, sql, "owner", "singlerelated", expected.singleRelated());
+            assertStoredSingleton(db, sql, "empty", "singlelink", null);
+            assertStoredSingleton(db, sql, "empty", "singlerelated", "a");
         }
+    }
+
+    private static void assertStoredSingleton(TestDatabase db, Connection sql, String owner, String column, String tid)
+            throws SQLException {
+        String expectedId = null;
+        if (tid != null) {
+            expectedId = scalar(sql, "SELECT t_id FROM " + db.table("target") + " WHERE t_ili_tid='" + tid + "'");
+            assertNotNull(expectedId, "target " + tid);
+        }
+        assertEquals(expectedId, scalar(sql, "SELECT " + column + " FROM " + db.table("asset")
+                + " WHERE t_ili_tid='" + owner + "'"), owner + "." + column);
     }
 
     private static void assertStoredCollection(TestDatabase db, Connection sql, String column, List<String> targetTids)
@@ -139,8 +169,12 @@ final class ExternalReferenceCollectionInteropTest {
                 assertEquals(expected.label(), child(asset, "Label").getTextContent());
                 assertEquals(expected.links(), references(asset, "Links"));
                 assertEquals(expected.related().stream().sorted().toList(), references(asset, "Related").stream().sorted().toList());
+                assertEquals(expected.singleLink() == null ? List.of() : List.of(expected.singleLink()),
+                        references(asset, "SingleLink"));
+                assertEquals(List.of(expected.singleRelated()), references(asset, "SingleRelated"));
             } else {
-                assertTrue(children(asset).isEmpty());
+                assertEquals(1, children(asset).size());
+                assertEquals(List.of("a"), references(asset, "SingleRelated"));
             }
         }
         if (includesTargets) {
@@ -157,5 +191,6 @@ final class ExternalReferenceCollectionInteropTest {
         }).toList();
     }
 
-    private record CollectionValues(String label, List<String> links, List<String> related) { }
+    private record CollectionValues(String label, List<String> links, List<String> related,
+                                    String singleLink, String singleRelated) { }
 }

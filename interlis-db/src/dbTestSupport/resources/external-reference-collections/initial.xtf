@@ -15,8 +15,12 @@
         <Related ili:ref="c"/>
         <Related ili:ref="b"/>
         <Related ili:ref="c"/>
+        <SingleLink ili:ref="b"/>
+        <SingleRelated ili:ref="c"/>
       </Asset>
-      <Asset ili:tid="empty"/>
+      <Asset ili:tid="empty">
+        <SingleRelated ili:ref="a"/>
+      </Asset>
     </Data>
     <Data ili:bid="targets">
       <Target ili:tid="a"><Label>A</Label></Target>

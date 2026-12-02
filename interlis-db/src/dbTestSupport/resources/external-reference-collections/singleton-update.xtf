@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ili:transfer xmlns:ili="http://www.interlis.ch/xtf/2.4/INTERLIS"
+              xmlns="http://www.interlis.ch/xtf/2.4/ExternalCollections24">
+  <ili:headersection>
+    <ili:models><ili:model>ExternalCollections24</ili:model></ili:models>
+    <ili:sender>interlis-db tests</ili:sender>
+  </ili:headersection>
+  <ili:datasection>
+    <Data ili:bid="source">
+      <Asset ili:tid="owner">
+        <Label>before</Label>
+        <SingleRelated ili:ref="a"/>
+      </Asset>
+      <Asset ili:tid="empty">
+        <SingleRelated ili:ref="a"/>
+      </Asset>
+    </Data>
+  </ili:datasection>
+</ili:transfer>

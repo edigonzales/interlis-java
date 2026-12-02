@@ -10,6 +10,8 @@ MODEL ExternalCollections24 (en) AT "https://example.org/interlis/db" VERSION "1
       Label : TEXT*40;
       Links : LIST OF REFERENCE TO (EXTERNAL) Target;
       Related : BAG OF REFERENCE TO (EXTERNAL) Target;
+      SingleLink : LIST {0..1} OF REFERENCE TO (EXTERNAL) Target;
+      SingleRelated : BAG {1} OF REFERENCE TO (EXTERNAL) Target;
     END Asset;
   END Data;
 END ExternalCollections24.

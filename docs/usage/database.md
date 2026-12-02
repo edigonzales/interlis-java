@@ -1099,8 +1099,9 @@ Zielzeile bricht den Export ab. Verweise aus verbleibenden Hilfszeilen
 schützen ihre Ziele bei `update`, `replace` und `delete`.
 
 Bei `LIST OF REFERENCE TO (EXTERNAL)` und `BAG OF REFERENCE TO (EXTERNAL)`
-mit Obergrenze über eins enthält die Hilfszeile den Quellbasket und
-die SQL-ID des Ziels. Die numerische Abbildung sucht nach Transferende
+enthält die Hilfszeile den Quellbasket und die SQL-ID des Ziels.
+Bei Obergrenze eins liegt die Ziel-ID in einer nullable Spalte
+der Fachtabelle. Die numerische Abbildung sucht nach Transferende
 über alle Datensätze im selben Schema und verlangt genau einen passenden
 Zieltyp mit der angegebenen TID. Der Export des Quellbaskets allein
 setzt ein eindeutig auflösbares Ziel voraus. `--sql-ext-ref-cols`
@@ -1116,9 +1117,10 @@ bei `--update` auf GeoPackage und PostGIS Erfolg und behält die bisherigen
 Sammlungszeilen. Der Austausch mit einem `interlis-db update`
 und anschliessendem ili2db-Export liefert die aktualisierten Werte.
 
-Bei einer Obergrenze von eins liegt dieselbe Auswahl skalarer und lokaler
-Referenzwerte in einer gewöhnlichen Spalte der Fachtabelle. Das gilt für
-`LIST` und `BAG` mit `{0..1}` oder `{1}` im nullable `newClass`-Profil.
+Sammlungen mit Obergrenze eins speichern die unterstützten Skalare
+sowie lokale und externe Referenzen in einer gewöhnlichen Spalte
+der Fachtabelle. Das gilt für `LIST` und `BAG` mit `{0..1}` oder
+`{1}` im nullable `newClass`-Profil.
 SQL `NULL` ergibt ein ausgelassenes XTF-Attribut. Der Import weist mehrere
 Elemente wegen der einzelnen SQL-Spalte zurück. Beide Werkzeuge aktualisieren
 die Spalte. `interlis-db` erhält leeren Text. ili2db 5.5.2 lässt ihn
