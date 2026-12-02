@@ -10,8 +10,10 @@ import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.transfer.AttributeSlot;
+import guru.interlis.transfer.ObjectDescriptor;
 import guru.interlis.transfer.TransferIdentity;
 import guru.interlis.transfer.TransferObject;
+import guru.interlis.transfer.TransferSlot;
 import guru.interlis.transfer.TransferValue;
 import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.validation.ValidationSession.ValuePath;
@@ -57,6 +59,7 @@ final class DatasetReferences {
         if (!hasReferencesOrLinks) {
             return;
         }
+        var path = new ArrayList<DataLocation.Step>();
         try (var cursor = objects.scan()) {
             for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
                 cancellation.throwIfCancellationRequested();
@@ -71,7 +74,7 @@ final class DatasetReferences {
                 var context = new Context(basket, object, cancellation);
                 projectLinks(header.handle(), context);
                 if (basket.selected()) {
-                    fields(context, object.data(), new ArrayList<>());
+                    fields(context, object.data(), path);
                 }
             }
         }
@@ -105,18 +108,18 @@ final class DatasetReferences {
         }
         for (var field : object.data().values().entrySet()) {
             context.cancellation().throwIfCancellationRequested();
-            if (type.slots().stream().anyMatch(slot -> slot.symbol().equals(field.getKey()))) {
+            var value = field.getValue();
+            if (!(value instanceof TransferValue.Reference || value instanceof TransferValue.Structured
+                    || value instanceof TransferValue.Malformed) || suppliedSlot(type, field.getKey()) != null) {
                 continue;
             }
-            var link = relations.embedded(handle, type, field.getKey(), field.getValue(), basket.event());
+            var link = relations.embedded(handle, type, field.getKey(), value, basket.event());
             link.ifPresent(this::storeLink);
-            if (link.isEmpty() && (field.getValue() instanceof TransferValue.Reference
-                    || field.getValue() instanceof TransferValue.Structured
-                    || field.getValue() instanceof TransferValue.Malformed)) {
+            if (link.isEmpty()) {
                 // An unprojected link leaves relationship counts incomplete, independent of object identities.
                 temporary.put(DatasetValidationSession.metadataKey((byte) 4, basket.handle().ordinal()), new byte[0]);
             }
-            if (basket.selected() && field.getValue() instanceof TransferValue.Reference reference) {
+            if (basket.selected() && value instanceof TransferValue.Reference reference) {
                 var path = List.<DataLocation.Step>of(new DataLocation.Slot(field.getKey()));
                 if (link.isEmpty()) {
                     var role = plan.symbol(field.getKey().symbol()).orElseThrow();
@@ -129,12 +132,19 @@ final class DatasetReferences {
                         }
                     }
                 }
-            } else if (basket.selected() && field.getValue() instanceof TransferValue.Malformed) {
+            } else if (basket.selected() && value instanceof TransferValue.Malformed) {
                 var role = plan.symbol(field.getKey().symbol()).orElseThrow();
                 report.referenceResult(object, role, () -> location(context, List.of(new DataLocation.Slot(field.getKey()))),
                         ReferenceResolver.Missing.OPEN);
             }
         }
+    }
+
+    private static TransferSlot suppliedSlot(ObjectDescriptor descriptor, SymbolRef field) {
+        for (var slot : descriptor.slots()) {
+            if (slot.symbol().equals(field)) return slot;
+        }
+        return null;
     }
 
     private void storeLink(RelationProjector.Link link) {
@@ -146,17 +156,24 @@ final class DatasetReferences {
         var descriptor = plan.transferPlan().object(structured.type()).orElseThrow();
         for (var entry : structured.values().entrySet()) {
             context.cancellation().throwIfCancellationRequested();
+            var value = entry.getValue();
+            switch (value) {
+                case TransferValue.Reference _, TransferValue.Malformed _, TransferValue.Structured _,
+                        TransferValue.Repeated _, TransferGeometry _ -> { }
+                default -> {
+                    continue;
+                }
+            }
             var field = entry.getKey();
-            if ((entry.getValue() instanceof TransferValue.Reference || entry.getValue() instanceof TransferValue.Malformed)
-                    && descriptor.slots().stream().noneMatch(slot -> slot.symbol().equals(field))) {
+            var slot = suppliedSlot(descriptor, field);
+            if (slot == null && (value instanceof TransferValue.Reference || value instanceof TransferValue.Malformed)) {
                 continue;
             }
             var symbol = plan.symbol(field.symbol()).orElseThrow();
-            var attribute = descriptor.slots().stream().filter(slot -> slot.symbol().equals(field))
-                    .filter(AttributeSlot.class::isInstance).map(AttributeSlot.class::cast).findFirst();
-            var type = attribute.flatMap(slot -> plan.effectiveType(slot.declaredType().type()));
+            var type = slot instanceof AttributeSlot attribute ? plan.effectiveType(attribute.declaredType().type())
+                    : Optional.<TypeDescriptor>empty();
             path.add(new DataLocation.Slot(field));
-            value(context, entry.getValue(), symbol, type, path);
+            value(context, value, symbol, type, path);
             path.removeLast();
         }
     }

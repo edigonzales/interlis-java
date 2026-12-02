@@ -114,15 +114,20 @@ final class ScalarRules {
     static void checkNumber(NumericRange range, BigDecimal actual,
                             BiConsumer<ValidationCode, List<String>> report) {
         requireNumericBudget(actual);
-        var minimum = range.minimum().map(DecimalLiteral::exactValue);
-        var maximum = range.maximum().map(DecimalLiteral::exactValue);
-        minimum.ifPresent(ScalarRules::requireNumericBudget);
-        maximum.ifPresent(ScalarRules::requireNumericBudget);
-        if (minimum.filter(bound -> actual.compareTo(bound) < 0).isPresent()
-                || maximum.filter(bound -> actual.compareTo(bound) > 0).isPresent()) {
-            report.accept(VALUE_OUT_OF_RANGE, List.of(example(actual), minimum.map(ScalarRules::example).orElse("*"),
-                    maximum.map(ScalarRules::example).orElse("*")));
+        var minimum = checkedBound(range.minimum().orElse(null));
+        var maximum = checkedBound(range.maximum().orElse(null));
+        if ((minimum != null && actual.compareTo(minimum) < 0)
+                || (maximum != null && actual.compareTo(maximum) > 0)) {
+            report.accept(VALUE_OUT_OF_RANGE, List.of(example(actual), minimum == null ? "*" : example(minimum),
+                    maximum == null ? "*" : example(maximum)));
         }
+    }
+
+    private static BigDecimal checkedBound(DecimalLiteral bound) {
+        if (bound == null) return null;
+        var value = bound.exactValue();
+        requireNumericBudget(value);
+        return value;
     }
 
     static void requireNumericBudget(BigDecimal value) {

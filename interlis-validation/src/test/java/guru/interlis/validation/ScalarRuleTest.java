@@ -2,6 +2,8 @@ package guru.interlis.validation;
 
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.CompiledSchema;
+import guru.interlis.model.DecimalLiteral;
+import guru.interlis.model.NumericRange;
 import guru.interlis.model.QualifiedName;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.transfer.TransferEvent;
@@ -11,6 +13,7 @@ import guru.interlis.transfer.TransferValue;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -108,6 +111,22 @@ class ScalarRuleTest {
         assertThrows(ValidationLimitException.class, () -> fixture.validate(Map.of("value", number("1E10001"))));
         assertEquals(List.of(), codes(fixture.validate(Map.of("scaled", number("0.11E-1")))));
         assertEquals(List.of(), codes(fixture.validate(Map.of("scaled", number("0.111E-1")))));
+    }
+
+    @Test
+    void checksTheBudgetOfBothBoundsBeforeReportingAnOutOfRangeValue() {
+        var lower = DecimalLiteral.parse("0.0");
+        var upper = DecimalLiteral.parse("2.00");
+        var actual = new BigDecimal("-1.000");
+        var reported = new ArrayList<String>();
+        ScalarRules.checkNumber(NumericRange.of(lower, upper), actual, (code, arguments) -> {
+            assertEquals(VALUE_OUT_OF_RANGE, code);
+            reported.addAll(arguments);
+        });
+        assertEquals(List.of("-1.000", "0.0", "2.00"), reported);
+        var unsupportedUpper = NumericRange.of(lower, DecimalLiteral.parse("1E10001"));
+        assertThrows(ValidationLimitException.class, () -> ScalarRules.checkNumber(unsupportedUpper, actual,
+                (code, arguments) -> fail("A range diagnostic must follow the technical budget checks")));
     }
 
     @Test

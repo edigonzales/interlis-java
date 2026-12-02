@@ -501,3 +501,205 @@ Befehle, vollständige CLI-Berichte und Rohwerte liegen unter
 lokalen P5-Benchmarkverzeichnis. Der verkleinerte Vorlauf mit
 10’000 Objekten prüfte denselben Modell- und Fehlerpfad vor
 der eingefrorenen Messung.
+
+## P5.1 – Temporäre Allokationen
+
+### Numerische Bereichsprüfung
+
+Zwei exakte Alternativen für die Betragsprüfung wurden in
+`p51-numeric/NumericBudgetPilot.java` separat untersucht. Beide stimmen
+mit der bestehenden Prüfung an den vorzeichenbehafteten
+Koeffizientengrenzen, den Skalenrändern und sehr grossen SDK-Werten
+überein. Die Variante mit einem gleich skalierten kompakten
+Vergleichswert braucht im Median 18,69 ms und 61,04 MiB für acht
+Millionen Prüfungen. Die Variante mit skalenlosem Koeffizienten
+braucht 31,95 ms und 244,14 MiB. Die bestehende Prüfung braucht
+10,69 ms und 9,44 MiB. Diese Laufzeit hängt auch davon ab, wie gut
+die JVM temporäre Werte im isolierten Aufruf eliminieren kann. Beide
+Varianten wurden nach dieser direkten Gegenprobe verworfen.
+
+Der kleinere Eingriff in `ScalarRules.checkNumber` liest jede
+optionale Grenze einmal und prüft ihre technische Darstellbarkeit
+vor der Bereichsdiagnose. Die bisherige Betragsprüfung bleibt für
+den tatsächlichen Wert und beide Grenzen erhalten. Ein JUnit-Fall
+prüft die unveränderten Diagnoseargumente und die Priorität einer
+Obergrenze ausserhalb der technischen Vergleichsgrenze vor einer
+Bereichsverletzung. `ScalarRuleTest` lief mit acht Tests auf dem
+Eingriff erfolgreich durch.
+
+Bei 4’194’304 vollständigen Bereichsprüfungen mit 256
+geprüften Ablehnungen sinkt in der direkten Sonde der
+Threadallokationswert von 134’240’256 auf 14’336 Bytes pro Lauf.
+Der Median der vier alternierenden Paare beträgt 34,24 ms
+auf B und 22,61 ms auf dem Pilotstand. Die repräsentativen
+CLI- und SDK-Replays liefern dieselben vollständigen Berichte
+wie B und bereinigen ihre Stores.
+
+| Pilotzelle | CLI-Zeitquotient R [95-%-KI] | CLI-Peak-RSS R [95-%-KI] | Aufnahmeallokation R [95-%-KI] |
+| --- | --- | --- | --- |
+| Gebäude SO / MVStore | 0,9891 [0,9725–1,0060] | 1,0081 [0,9395–1,0818] | 0,9874 [0,9839–0,9910] |
+| Geologie SO / MVStore | 1,0098 [0,9705–1,0506] | 1,0185 [0,9916–1,0462] | 0,9851 [0,9790–0,9912] |
+| Skalar 2.3 / Memory | 1,0157 [0,9766–1,0563] | 1,0173 [0,9880–1,0475] | 0,9961 [0,9936–0,9986] |
+
+Die vier gewerteten CLI-Paare je Zelle folgen auf zwei
+unbewertete Paare. Die vier Phasenpaare laufen separat. Die
+Allokationsbefunde für SO entsprechen rund 103 MiB weniger auf
+Gebäude und 47 MiB weniger auf Geologie an der Aufnahmegrenze.
+Damit bleibt die Einsparung unter der P5.0-Erwartung von mehreren
+hundert MiB für Gebäude. Beide verworfenen Varianten sollten
+die temporäre BigInteger-Arbeit der Betragsprüfung selbst
+vermeiden. Sie verursachten in der direkten Probe zusätzliche
+Allokation und längere Laufzeit.
+Die CLI-Stichprobe weist weder einen Laufzeitnachteil noch eine
+Peak-RSS-Verbesserung nach. Die vollständigen Zeit- und RSS-Gates
+bleiben der Gesamtkampagne vorbehalten. Die direkten Rohwerte,
+aufgeschlüsselten Phasen, vollständigen Berichte, Mess-Diff und
+exakten Artefaktzuordnungen liegen unter
+`build/validator-benchmark/p5/p51-numeric/`.
+
+### Referenz- und Assoziationsabschluss
+
+`DatasetReferences` besucht für Referenzen relevante Werte und
+Container. Primitive Blätter passieren die fachliche Prüfung bei
+der Aufnahme. Im Abschluss benötigen sie weder Typlookups noch
+Diagnosepfade. Ein gemeinsamer Pfadpuffer dient dem laufenden Scan.
+Ein direkter Vergleich der übertragenen Slotreferenz vermeidet
+mehrere Streams über die gleiche Deskriptorliste. Eingebettete
+und beschädigte Referenzwerte, LIST/BAG und LINEATTR durchlaufen
+weiterhin ihre fachlichen Zweige in Eingabereihenfolge.
+Der Codec dekodiert jeden Slot über den Ordinalindex aus den
+Symbolen desselben unveränderlichen Plangraphen. Ein ungültiger
+Ordinal löst dort einen Dekodierfehler aus. Ein fehlendes Plansymbol
+ist damit bereits an der Dekodiergrenze ausgeschlossen.
+
+Der erste Pilot senkt auf beiden Skalarbeständen die Allokation im
+Abschluss um rund 17 %. Die zweite Variante vereinfacht zusätzlich
+`RelationProjector.embedded`. Für einen einzelnen Topic werden
+die Kandidaten direkt aus dem vorhandenen Transferplan gelesen.
+Zusätzliche Topics bilden wie bisher eine geordnete Menge. Die
+Suche entscheidet über Eindeutigkeit, bevor sie einen zweiten
+Link konstruieren müsste. Wire-Rollen verwenden die exakte
+Symbolreferenz. Geerbte Enden verwenden die effektive Rollenposition,
+und beide Endpunkte folgen der Deskriptorreihenfolge. Die
+bestehenden Tests prüfen dabei unter anderem externe und fehlende
+Referenzen, verschachtelte Pfade, beschädigte Werte, geordnete
+Rollen, übertragene Endpunkte sowie Dataset-Scope und UNIQUE.
+
+Zwei separate Methodenprofile zählen je Skalarversion 660’000
+Aufrufe von `DatasetReferences.value` auf B und 180’000 auf dem
+zweiten Pilotstand. Die Differenz von 480’000 bestätigt die
+vorgeplante Arbeitsmenge. `RelationProjector.embedded` wird in
+jeder Version und Spur 60’000-mal ausgeführt. Beide CLI-Berichte
+bleiben bytegleich zum eingefrorenen Bericht der jeweiligen Zelle.
+Die Methodenaufzeichnungen gehören zur Arbeitszählung.
+
+| Zelle, zweiter Pilot | Allokation Abschluss R [95-%-KI] | Allokation Aufnahme und Abschluss R [95-%-KI] | CLI-Zeit R [95-%-KI] | CLI-Peak-RSS R [95-%-KI] |
+| --- | --- | --- | --- | --- |
+| Skalar 2.3 / Memory | 0,7644 [0,7610–0,7678] | 0,8410 [0,8387–0,8434] | 0,9390 [0,8755–1,0070] | 0,9735 [0,9402–1,0080] |
+| Skalar 2.4 / Memory | 0,7657 [0,7580–0,7734] | 0,8471 [0,8437–0,8506] | 0,9030 [0,8399–0,9709] | 0,9723 [0,8433–1,1211] |
+| P2-Referenzen / MVStore | 0,9445 [0,9349–0,9543] | 0,9625 [0,9558–0,9692] | 0,9860 [0,9559–1,0171] | 0,9976 [0,9637–1,0326] |
+
+Die vier Phasen- und vier gewerteten CLI-Paare je Zelle haben jeweils
+vollständige B/C-Reportparität und erfolgreiches Cleanup. Der
+zweite Stand reduziert die Abschlussallokation auf beiden
+Skalarbeständen auf rund 1,61 GB gegenüber rund 2,10 GB auf B.
+Bei Aufnahme und Abschluss zusammen ergibt das rund 15–16 %
+weniger temporäre Arbeit. Das endgültige S2-Intervall erfordert
+die separate Abnahme des finalen Produktstands. Beide Pilotserien,
+die vollständigen Berichte und die Rohzähler liegen unter
+`build/validator-benchmark/p5/p51-references/`, die zweite Serie
+unter `projector/`.
+
+### Snapshot-Prüfung des Transferwertbaums
+
+`TransferObject` prüft die Snapshotzugehörigkeit weiterhin iterativ
+und behandelt geteilte Teilbäume mit einem Identitätsindex. Die
+Startkapazitäten von Index und Arbeitsstapel berücksichtigen die
+kleinen typischen Wertbäume. Eine leere Struktur braucht keinen
+Arbeitsstapel. Linien ohne LINEATTR und leere Lochlisten brauchen
+keinen Iterator für Kindwerte. Der Traversalpfad für vorhandene
+LINEATTR, Löcher und beschädigte Teile bleibt erhalten.
+
+Die direkte Sonde veröffentlicht jeden neu konstruierten
+`TransferObject` und prüft den gelieferten Wertbaum mit
+Reihenfolge, Kurve, LINEATTR und geteilten Referenzen. Die Werte
+sind vor der Probe aufgebaut. B- und Kandidatenprobe werden
+separat gegen ihre Distribution kompiliert. Vier alternierende
+Paare je Form liefern folgende Werte.
+
+| Wertbaum | Bytes je Konstruktion B | Bytes je Konstruktion Pilot | Zeitquotient R [95-%-KI] |
+| --- | ---: | ---: | --- |
+| Flache Skalare | 496 | 256 | 0,8540 [0,7159–1,0187] |
+| Skalare, zwei Strukturen und Link | 640 | 400 | 1,0399 [0,9717–1,1128] |
+| Ring, ohne LINEATTR und Löcher | 1’016 | 288 | 0,3740 [0,3430–0,4077] |
+| 420 Ebenen | 46’392 | 46’464 | 0,9576 [0,8530–1,0751] |
+| 256 Einträge mit geteilten Teilbäumen | 22’856 | 23’120 | 0,8885 [0,7682–1,0275] |
+
+Bei tiefen und breit geteilten Graphen verursacht das Wachstum
+der kleineren Arbeitsstrukturen zusätzlich 72 beziehungsweise
+264 temporäre Bytes je Konstruktion. Die direkte Zeitmessung
+weist für diese Formen keinen Laufzeitnachteil nach.
+Der gekapselte Arbeitszustand hat die Lebensdauer eines
+Konstruktoraufrufs. Die bestehende JVM-Prüfung deckt unter anderem
+8’192 Wertebenen, verschiedene Snapshots, LINEATTR in
+unterschiedlichen Geometriecontainern und die 420 SDK-Ebenen bis
+zur verzögerten Hostfunktion ab. Alle drei gezielt ausgeführten
+Testklassen beziehungsweise -methoden waren erfolgreich. Die
+Rohdaten der direkten Sonde liegen unter
+`build/validator-benchmark/p5/p51-snapshot/`.
+
+### Gemeinsamer Produktstand vor dem Review
+
+Der isolierte Messstand ist
+`a70b9cbbb9c847a827f6ee8f8b62113d56a5d9ca` mit dem Tree
+`bbaa1356f507461b7c554b11ca4be0967a9e9724`. Er enthält sämtliche
+beschriebenen Produkteingriffe. Die Mess- und Phasenreihen verwenden
+dieselbe Distribution. Die SHA-256 ihres Artefaktmanifests lautet
+`84b7f93fd472aa62896bb8450c86fc112b097b899cee3bf37bffc2c3b8cadc77`.
+Die Messstände liegen in getrennten Worktrees ohne Änderungen am
+eingefrorenen B. Der SDK-Vertrag 0.15 beschreibt weiterhin dieselbe API
+und dasselbe fachliche Verhalten.
+
+| Zelle | Allokation Aufnahme und Abschluss R [95-%-KI] | CLI-Zeit R [95-%-KI] | CLI-Peak-RSS R [95-%-KI] |
+| --- | --- | --- | --- |
+| Gebäude SO / MVStore | 0,9776 [0,9683–0,9869] | 0,9867 [0,9683–1,0054] | 1,0456 [0,9734–1,1232] |
+| Skalar 2.3 / Memory | 0,8266 [0,8206–0,8325] | 0,9046 [0,8514–0,9612] | 0,9750 [0,9658–0,9842] |
+| Skalar 2.4 / Memory | 0,8311 [0,8287–0,8335] | 0,9394 [0,9005–0,9801] | 1,0069 [0,9802–1,0342] |
+| FFF AG vollständig / MVStore | 0,9765 [0,9700–0,9830] | 1,0025 [0,9005–1,1162] | 0,9022 [0,7507–1,0844] |
+
+Die vollständigen CLI- und SDK-Berichte bleiben in den
+berücksichtigten Zellen gleich. In der Stichprobe sinken beide
+Skalar-Laufzeiten messbar, während der Gebäude- und FFF-Zeitbefund
+unentschieden bleibt. Die gezielten RSS-Schwellen sind in
+dieser Pilotreihenfolge offen. Bei Gebäude/MVStore und Skalar
+2.4/Memory liegt der RSS-Punktschätzer über 1. Die unteren
+Intervallgrenzen liegen in beiden Zellen unter 1, daher ist
+ein Anstieg der Peak-RSS hier messtechnisch nicht nachgewiesen.
+Gebäude/MVStore hat rund 2,2 %
+weniger Allokation in Aufnahme und Abschluss und liegt damit
+weiter vom S2-Ziel entfernt. Die Statistik der verbindlichen
+Abnahme folgt auf dem finalen Produktstand.
+
+Die drei JVM-Module `interlis-transfer`, `interlis-validation`
+und `interlis-validator-cli` liefern zusammen 338 bestandene Tests.
+`validationBrowserSmoke` prüft den generierten WasmGC-Validator
+mit Node 24.22.0 und Chromium. Der erste Start der Node-Prüfung
+scheiterte an der im neuen Worktree fehlenden Playwright-Installation.
+Nach `npm ci --offline` in diesem Worktree bestand der erneut
+gestartete Smoke einen Test. Die Gradle- und npm-Protokolle sind
+unter `p51-snapshot/` erhalten.
+
+Die drei Fehlerreihen `damaged`, `p2-damaged` und
+`p2-frequent-24` umfassen 20 B/C-Prozesse mit den erwarteten
+Verletzungszahlen, vollen Berichten und bereinigten Stores. Dazu
+gehören je 30’000 abgrenzbare Skalarwertfehler in beiden XTF-Fassungen.
+Eine getrennte Split-Store-Gegenprobe bestätigt für die beiden
+Skalar-Memory-Zellen, P2-Referenzen/MVStore und Gebäude/MVStore
+die identischen Objektkopf-/Payload-Zugriffszähler, gelieferten
+Bytes, logischen Bytes je Bereich, Cursor-Besuche und Checkpoints.
+Die vollständigen SDK-Berichte stimmen auch in diesen Replays.
+Die B-Spur der Store-Gegenprobe stammt aus
+`profiles/<Zelle>/store/out.tsv`, die C-Spur aus
+`p51-snapshot/store-parity/<Zelle>/out.tsv`. Die Rohwerte der
+CLI- und Phasenläufe stehen unter `p51-snapshot/{cli,phase}`
+und in den drei gleichnamigen Fehlerreihen.

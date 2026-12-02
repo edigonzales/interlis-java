@@ -37,9 +37,10 @@ public record TransferObject(TransferIdentity identity, TransferValue.Structured
     }
 
     private static void requireSnapshot(TransferValue.Structured data) {
+        if (data.values().isEmpty()) return;
         var snapshot = data.type().snapshot();
-        var seen = Collections.newSetFromMap(new IdentityHashMap<TransferValue, Boolean>());
-        var pending = new ArrayDeque<Iterator<? extends TransferValue>>();
+        var seen = Collections.newSetFromMap(new IdentityHashMap<TransferValue, Boolean>(4));
+        var pending = new ArrayDeque<Iterator<? extends TransferValue>>(4);
         pending.push(data.values().values().iterator());
         while (!pending.isEmpty()) {
             var fields = pending.peek();
@@ -62,8 +63,9 @@ public record TransferObject(TransferIdentity identity, TransferValue.Structured
                     }
                 }
                 case TransferGeometry.Polyline line -> {
-                    if (seen.add(line)) {
-                        pending.push(line.lineAttributes().stream().iterator());
+                    var attributes = line.lineAttributes().orElse(null);
+                    if (attributes != null && seen.add(line)) {
+                        pending.push(Collections.singleton(attributes).iterator());
                     }
                 }
                 case TransferGeometry.MultiPolyline multi -> {
@@ -74,7 +76,9 @@ public record TransferObject(TransferIdentity identity, TransferValue.Structured
                 case TransferGeometry.Surface surface -> {
                     if (seen.add(surface)) {
                         pending.push(surface.shell().lines().iterator());
-                        pending.push(surface.holes().stream().flatMap(ring -> ring.lines().stream()).iterator());
+                        if (!surface.holes().isEmpty()) {
+                            pending.push(surface.holes().stream().flatMap(ring -> ring.lines().stream()).iterator());
+                        }
                     }
                 }
                 case TransferGeometry.MultiSurface multi -> {
