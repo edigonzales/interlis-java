@@ -32,6 +32,7 @@ import static guru.interlis.validation.GeometryEngine.Check.*;
 import static guru.interlis.validation.GeometryWitness.Kind.*;
 import static guru.interlis.validation.ValidationCode.*;
 import static guru.interlis.validation.jts.internal.CurveSegment.Point;
+import static guru.interlis.validation.jts.internal.CurveSegment.Straight;
 import static guru.interlis.validation.jts.internal.TransferGeometryAdapter.*;
 
 final class CurveValidity {
@@ -472,6 +473,12 @@ final class CurveValidity {
                     continue;
                 }
                 var b = segments.get(j);
+                if (a.curve() instanceof Straight left && b.curve() instanceof Straight right
+                        && (j == i + 1 && onlySharedEndpoint(left, left.end(), right.start(), right.end())
+                            || closed && i == 0 && j == segments.size() - 1
+                                && onlySharedEndpoint(left, left.start(), right.end(), right.start()))) {
+                    continue;
+                }
                 // STRtree tests each leaf with Envelope.intersects on these same boxes.
                 var result = CurveIntersections.betweenOverlappingBounds(a.curve(), b.curve(), control.visit());
                 if (result.undetermined()) {
@@ -518,6 +525,13 @@ final class CurveValidity {
             invalid(first, GEOMETRY_SELF_INTERSECTION, "Segments meet away from a common support position",
                     related, INTERSECTION, point);
         });
+    }
+
+    private static boolean onlySharedEndpoint(Straight first, Point joint, Point otherJoint, Point opposite) {
+        // Two certified noncollinear straights through the same exact endpoint meet only there.
+        return joint.equals(otherJoint) && first.start().isExact() && first.end().isExact()
+                && otherJoint.isExact() && opposite.isExact()
+                && Point.filteredOrientation(first.start(), first.end(), opposite) != Interval.OVERLAPS_ZERO;
     }
 
     private CurveIntersections.Result intersections(Segment a, Segment b) {

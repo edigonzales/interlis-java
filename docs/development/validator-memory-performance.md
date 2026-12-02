@@ -900,3 +900,262 @@ Gradle-Protokoll unter `p52/storage-tests.log` und
 Skalierungsdateien bezeichnen die Backend-Reihenfolge; die explizite
 Zuordnung steht in `backend-lanes.json`. Die endgültigen Produktgates
 werden auf C beurteilt.
+
+## P5.3 – Lokale Geometrie und XTF-Reader
+
+### Exakte lokale Segmentkontakte
+
+Die getrennte Diagnose auf dem P5.1-Produktstand misst drei
+vollständige SDK-Replays je Workload. Die Berichte stimmen mit B
+überein. Die Zählung umfasst alle Paarbesuche nach dem
+räumlichen Index sowie die ursprünglichen Kosten des bestätigten
+Sonderfalls. Die Threadallokation enthält keine Sampleschätzung.
+Die Zeit der instrumentierten Aufrufe enthält Messaufwand.
+
+| Workload, MVStore | Lokale Geometrieprüfungen | Lokale Segmentpaare | Zertifizierte Nachbarpaare | Lokale Geometrie MiB | Kosten der Nachbarpaare MiB / Anteil |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gebäude SO | 112’210 | 1’242’878 | 1’203’743 | 3’326,56 | 1’568,06 / 47,1 % |
+| Geologie SO | 9’642 | 737’250 | 723’479 | 1’924,61 | 954,72 / 49,6 % |
+| FFF AG vollständig | 9’561 | 514’362 | 494’139 | 1’727,29 | 708,96 / 41,0 % |
+
+Bei jedem zertifizierten Paar liefert der bisherige Schnittkern
+genau einen erlaubten Kontakt. Die Messung grenzt auch die kleinere
+Variante nach der Schnittklassifikation ein. Bei Gebäude entfallen
+973,95 MiB auf diese anschliessende Verarbeitung. Die frühere
+Entscheidung über den exakten Kontakt bietet dort rund 594 MiB
+zusätzliches Einsparpotenzial. Die separat aufgenommenen JFR-Stapel
+enthalten bei Gebäude 23 von 62 Geometrie-CPU-Stichproben im
+lokalen Selbstschnitt. Bei Geologie sind es 13 von 38. Die
+Stichproben zählen Selbstschnitt, seinen Geradenschnitt und die
+Konfliktverarbeitung disjunkt.
+
+Bei FFF fallen im späteren Coverage-Durchlauf separat
+514’362 Paarprüfungen an. Darunter sind 494’139 zertifizierte
+Nachbarpaare mit 692,58 MiB ursprünglicher Allokation. Der
+lokale Anteil von 41,0 % bezieht sich auf die Aufnahme.
+
+Zwei nicht kollineare Geraden durch denselben exakten Punkt können
+sich nur in diesem Punkt treffen. Der Kurzpfad prüft die vorgesehenen
+Enden benachbarter Segmente und den Ringschluss. Er verwendet den
+vorhandenen Orientierungsfilter mit nach aussen gerundeten
+Intervallen. Bei einem unentschiedenen Vorzeichen, kollinearen
+Segmenten, Bögen und anderen Paaren entscheidet weiterhin der genaue
+Schnittkern. Der Abbruchpunkt vor dem Paar bleibt erhalten.
+Der vollständige Ringschluss prüft die gelieferten Z-Ordinaten
+weiterhin vor dem Selbstschnitt.
+Der Eingriff liegt in der Selbstschnittprüfung. Gemeinsame
+Ränder verschiedener Flächen werden im eigenen Coverage-Pfad mit
+ihrem gemeinsamen Ursprung, nativer Randidentität, Löchern,
+Toleranzen und Zeugen weiter verarbeitet.
+
+### Getrennte Vorbereitung für Dataset-Coverage
+
+Die Store-Zählung über alle neun Rollen trennt den Durchlauf für
+den exakten Ursprung vom späteren Coverage-Durchlauf. Die Werte
+je Durchlauf sind über alle Sources desselben Typs summiert.
+
+| Workload | Source-Öffnungen Ursprung / Coverage | Gelesene Köpfe je Durchlauf | Payloads / gelieferte Bytes je Durchlauf | Neue Randindizes Aufnahme / Abschluss |
+| --- | ---: | ---: | ---: | ---: |
+| FFF AG vollständig, je Disk-Backend | 2 / 2 | 19’123 | 9’561 / 31’701’101 | 747 / 16’690 |
+| AREA XTF 2.3 | 1 / 1 | 1’315 | 1’315 / 6’414’746 | 35 / 6’042 |
+| AREA/MULTIAREA XTF 2.4 | 2 / 2 | 2’654 | 1’327 / 6’467’572 | 35 / 6’042 |
+| WithoutGaps XTF 2.4 | 1 / 1 | 1’315 | 1’315 / 6’414’746 | 35 / 6’042 |
+| Gebäude SO, je Disk-Backend | 0 / 0 | 0 | 0 / 0 | 65 / 0 |
+| Geologie SO, je Disk-Backend | 0 / 0 | 0 | 0 / 0 | 522 / 0 |
+
+| Workload | Adapter-Aufrufe Aufnahme / Abschluss | Selbstschnitte Aufnahme / Abschluss | `within` im Abschluss | Fragmente im Abschluss | Ortsprüfungen am Ring im Abschluss |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FFF AG vollständig | 9’561 / 9’561 | 10’748 / 10’748 | 13’299 | 1’260’978 | 1’292’169 |
+| AREA XTF 2.3 | 1’315 / 1’315 | 1’350 / 1’350 | 9’462 | 762’521 | 762’556 |
+| AREA/MULTIAREA XTF 2.4 | 1’327 / 1’327 | 1’374 / 1’374 | 9’462 | 762’521 | 762’556 |
+| WithoutGaps XTF 2.4 | 1’315 / 1’315 | 1’350 / 1’350 | 9’462 | 762’521 | 762’556 |
+| Gebäude SO | 112’210 / 0 | 112’285 / 0 | 0 | 0 | 0 |
+| Geologie SO | 9’642 / 0 | 6’209 / 0 | 0 | 0 | 0 |
+
+Im instrumentierten FFF-MVStore-Abschluss beanspruchen die
+`within`-Aufrufe insgesamt rund 622 ms inklusive der aufgerufenen
+Prädikate. Bei Native AREA 2.3, 2.4 und WithoutGaps sind es
+rund 1,40 s, 1,37 s und 1,42 s. Die Zeiten verschachtelter Methoden
+überlappen sich. `p53/geometry-{reads,methods,samples}/` enthält
+die vollständigen Aufrufzahlen, Phasen, Bytewerte und JFR-Rohdaten.
+
+Der Ursprung wird über die gesamte fachliche Population gebildet.
+Erst der nächste Durchlauf kann jede Quelle auf diesen Ursprung
+projizieren und die Flächen zusammen prüfen. Bei FFF hat je ein
+Cursor keine Geometrien. Die lokalen Prüfer arbeiten am einzelnen
+gelieferten Wert mit dessen Modell- und Basketkontext. Eine
+Wiederverwendung vorbereiteter lokaler Geometrien über die
+Aufnahme hinaus würde einen Nachweis für Projektion, Toleranz,
+Vollständigkeit, XTF-Randidentität und Diagnoseherkunft erfordern.
+Beide Durchläufe bleiben erhalten.
+
+Die Eingriffsgrenzen wurden vor dem Pilot unter `p53/criteria.txt`
+fixiert. `p53/pair-attribution/` enthält Befehle, Rohdaten und die
+Mediane. Der mathematische Nachweis und die Gegenfälle stehen in
+`p53/straight-neighbour-proof.md`.
+
+93 JVM-Geometrietests liefen auf dem Pilotstand mit null Fehlern
+und null übersprungenen Tests. Eine gezielte Gegenprobe prüft bei
+kollinear zurücklaufenden Segmenten den exakten ersten Zeugen
+und beide Segmentpositionen. Die eingefrorene Direktsonde misst
+die komplette lokale Prüfung eines Rings je Sprachvariante
+in zwei ungewerteten und acht gewerteten Paaren. Status, Befunde,
+Anzahl Besuche und die Abbruchprobe stimmen überein.
+
+| Direktprobe | Median ns pro Prüfung, P5.1 / Pilot | Zeit R [95-%-KI] | Median Bytes pro Prüfung, P5.1 / Pilot | Allokation R [95-%-KI] |
+| --- | ---: | --- | ---: | --- |
+| INTERLIS 2.3, 10 Kanten | 4’304 / 2’528 | 0,6080 [0,5643–0,6552] | 20’824 / 11’076 | 0,5375 [0,5288–0,5463] |
+| INTERLIS 2.4, 256 Kanten | 125’830 / 78’135 | 0,6230 [0,5966–0,6506] | 605’822 / 290’539 | 0,4795 [0,4793–0,4796] |
+
+Die vollständigen Läufe und Artefakthashes stehen in
+`p53/geometry-direct/`. Die Testbefehle und ihre Ergebnisse stehen
+in `p53/pilot-build.command.txt`, `p53/pilot-build.log` und
+`p53/pilot-jts-test-results/`.
+
+Die vollständigen CLI-Prozesse vergleichen die eingefrorene
+P5.1-Installation mit dem Geometriepilot `5deda517`. Sie verwenden
+je zwei ungewertete und acht gewertete Paare in alternierender
+Reihenfolge. Alle 60 Berichte sind bytegleich mit dem Soll. Die
+Stores wurden je Prozess bereinigt. Das schliesst für FFF den
+erwarteten Exit 5 und die offene Regel im Bericht ein.
+
+| Workload, MVStore | Median Zeit s, P5.1 / Pilot | Zeit R [95-%-KI] | Median Peak-RSS MiB, P5.1 / Pilot | Peak-RSS R [95-%-KI] |
+| --- | ---: | --- | ---: | --- |
+| Gebäude SO | 4,58 / 4,30 | 0,9431 [0,8918–0,9974] | 698,7 / 642,7 | 0,9298 [0,9047–0,9556] |
+| Geologie SO | 2,40 / 2,16 | 0,9081 [0,8762–0,9412] | 389,3 / 363,0 | 0,9107 [0,8653–0,9585] |
+| FFF AG vollständig | 4,67 / 4,31 | 0,9095 [0,8677–0,9533] | 874,7 / 824,5 | 0,8920 [0,7796–1,0207] |
+
+Die drei vollständigen Workloads erreichen das P5.3-Ziel für
+Laufzeit. Gebäude und Geologie erreichen es auch für Peak-RSS.
+Die Zeitwerte haben die native Auflösung von 0,01 s, die daraus
+berechneten Paarquotienten gehen ungerundet in das Intervall ein.
+Für Gebäude liegt das obere Zeitintervall nahe bei 1. Der
+RSS-Nachweis erfüllt das Pilotziel für Gebäude eigenständig.
+FFF hat beim RSS ein offenes Intervall. Die Nachbaroptimierung
+bleibt im Produkt. Die hier gewertete Änderung ist der lokale
+Geometrieschritt gegen P5.1. Die formalen Speicherziele, die
+übrigen Zellen und die Gesamtfreigabe bleiben für B gegen C offen.
+Die vollständigen Rohwerte und CLI-Berichte stehen in
+`p53/geometry-cli/`.
+Die fünf kalibrierten P4-Direktproben für Streifen, Kamm,
+gemischten Rand, Multi-Komponenten und Gap/Inseln gehören zum
+offenen S5-Nachweis in P5.4.
+Die zusätzliche fachliche CLI-Probe bestätigt vollständige
+Berichte und Cleanup für native AREA 2.3, AREA/MULTIAREA 2.4,
+WithoutGaps, die vollständige FFF-Lieferung auf File-Pool und
+den Geometriebestand mit FFF-Teillieferung auf Memory.
+Die Einzelreplays liegen in `p53/geometry-coverage/`.
+
+Die getrennte Live-Heap-Probe lief in je zwei alternierenden
+Paaren mit expliziter GC an den Phasengrenzen. Nach Abschluss
+liegen die beiden Stichproben bei Gebäude auf P5.1 bei
+52,26–53,23 MiB und auf dem Pilot bei 51,59–51,85 MiB, bei
+Geologie bei 13,75–13,79 bzw. 13,73–13,74 MiB und bei FFF bei
+62,35–62,56 bzw. 62,38–62,44 MiB. Nach Close liegen die Werte
+je Workload im gleichen engen Bereich. Alle logischen Store-Bytes
+und Einträge stimmen auf beiden Ständen überein. Die Probe erfasst
+einen vollständigen Lauf und isoliert den Live-Heap vom Prozesspeak.
+`p53/geometry-live/` enthält die vollständigen Phasen und für
+Gebäude auch die Klassenhistogramme.
+
+### XML-Tokenisierung und typisierter Reader
+
+Die Direktsonde verwendet dieselben eingefrorenen Bytes je Fall und
+die produktive Header-, Modell- und Planauflösung aus lokalen
+Repositories. Modellvorbereitung und Headerprobe werden separat
+gezählt. Vier Messfenster beginnen beim Öffnen des Inputs. Sie messen
+Dateizugriff, Ereignisse über den gesicherten XML-Eingang des Produkts,
+typisierte Ereignisse bis EOF sowie Reader und lokale Prüfung mit der
+JTS-Engine. Je Fall liefen drei natürliche Wiederholungen pro
+Messfenster. Die JFR-Replays liefen separat.
+
+| Fall | I/O / XML / typisiert / Reader + lokal, Median CPU-ms | XML / typisiert / Reader + lokal, allokierte MiB | Provider-Tokenisierung, CPU-Stichprobe in Reader + lokal |
+| --- | --- | --- | ---: |
+| Skalar XTF 2.3 | 6 / 111 / 342 / 534 | 1,08 / 403,84 / 808,99 | 3 / 29 |
+| Skalar XTF 2.4 | 5 / 125 / 365 / 595 | 7,50 / 496,02 / 912,82 | 6 / 38 |
+| Geologie SO XTF 2.3 | 10 / 228 / 452 / 1’528 | 0,17 / 513,52 / 3’119,55 | 14 / 103 |
+| Native AREA XTF 2.4 | 3 / 91 / 139 / 1’396 | 0,24 / 52,91 / 4’229,17 | 4 / 91 |
+| Reale DMAV-Kleinlieferung XTF 2.4 | 0,45 / 19,43 / 27,71 / 73,40 | 0,18 / 5,01 / 34,25 | 1 / 4 |
+| 30’000 Wertfehler XTF 2.3 | 7 / 130 / 387 / 621 | 1,08 / 402,42 / 911,56 | 12 / 42 |
+| 30’000 Wertfehler XTF 2.4 | 5 / 145 / 398 / 645 | 7,50 / 493,75 / 1’010,52 | 7 / 42 |
+
+Das getrennte XML-Fenster umfasst mehr als die Tokenisierung des
+Providers. Dazu gehören die XML-Eingangssicherung, Namespace- und
+Textzugriffe sowie die Verarbeitung der Ereignisse in der Sonde.
+Die JFR-Auswertung ordnet jeden Stapel genau einer Stelle zu. Sie
+unterscheidet Dateizugriff, Tokenisierung, QName und Namespaces,
+Modellslots, Lexeme und Dezimalzahlen, Geometrieaufbau,
+Transferprotokoll und lokale Validierung. Die gewichteten
+Allokationssamples streuen. Die exakten Threadbytes stammen aus den
+natürlichen Messfenstern.
+
+In den ersten Stichproben lag der Tokenisierungsanteil bei
+den gültigen Skalaren 2.3 und 2.4 bei 10,3 % und 15,8 %, beim
+beschädigten 2.3-Bestand bei 28,6 %. Je drei neue JFR-Replays
+mit nachgewiesenem 2-ms-Intervall ergaben für die reine
+Provider-Tokenisierung 106/442 (24,0 %) für die gültigen Skalare 2.3,
+101/493 (20,5 %) für die gültigen Skalare 2.4 und 123/511 (24,1 %)
+für die häufig beschädigten Skalare 2.3. Die vollständigen Reports
+sind unverändert. Mit der höheren Auflösung liegt der Anteil
+in diesen Skalarfällen bei oder über dem 20-%-Richtwert.
+Bei XTF 2.4 liegt er knapp darüber. Bei unverändertem übrigen Aufwand
+müsste allein die Tokenisierungszeit um etwa 42 bis 49 % sinken,
+damit Reader plus lokale Prüfung 10 % Zeit einspart.
+`p53/parser-jfr-2ms/` enthält die Rohaufnahmen und die effektiven
+JFR-Einstellungen.
+
+Alle fünf gültigen Proben schliessen fachlich ohne Verletzung ab.
+Beide häufig beschädigten Bestände erreichen EOF nach je 60’036
+Objekten und drei Baskets. Sie liefern je 30’000 Wertbefunde und
+16 positionsgenaue Beispiele mit identischem Bericht über die
+Wiederholungen. Die drei Lesevarianten lassen den geliehenen
+Eingabestream dem Host. Der separate Negativtest bestätigt in
+beiden XTF-Eingängen die Ablehnung einer DOCTYPE-Deklaration mit
+externem `SYSTEM`-Ziel. Die Secure-Factory-Konfiguration schaltet
+zusätzlich externe Entities ab und setzt einen ablehnenden Resolver.
+Der Aufruf und sein Resultat stehen in `p53/parser-security.command.txt`
+und `p53/parser-security.log`.
+
+Die reale DMAV-Lieferung enthält acht Objekte in 430’937 Bytes.
+Der erste Offline-Preflight stoppte wegen der fehlenden lokalen
+Modellclosure. Mit den bereits vorhandenen Standardimporten lief
+derselbe unveränderte Transfer vollständig und planidentisch durch
+alle Messfenster. Alle Eingabe- und Modellhashes, Befehle und
+JFR-Daten liegen unter `p53/parser-runs-v2/` und
+`p53/parser-real-24/`.
+Die erste Parser-Serie hält die damals ausgeführten Quellstände
+in `sources-that-ran/` fest. Das geprüfte Manifest
+`parser-runs-v2/replay-artifacts-and-inputs.sha256` verweist auf
+diese Archivpfade. Das ursprüngliche Laufmanifest bleibt erhalten.
+
+Untersucht wurde genau eine Alternative, Woodstox 7.3.0 mit
+StAX2 4.3.1. Das Apache-2.0-Modul `com.ctc.wstx` liefert eine
+`XMLInputFactory` und benötigt `org.codehaus.stax2`. Beide
+Maven-Central-Artefakte enthalten JPMS-Deskriptoren. Woodstox
+unterstützt `ACCESS_EXTERNAL_DTD` sowie eigene Tiefen-, Attribut-
+und Textgrenzen. Die Property-Registrierung unterstützt die von
+beiden XTF-Eingängen zwingend gesetzten `jdk.xml.*`-Grenzen nicht.
+Für die im XTF-2.3-Parser wirksame Grenze von 1’024 Einheiten je
+XML-Name bietet Woodstox an der Tokenisierungsgrenze keinen
+gleichen Mechanismus. Der Namensscanner kann seine Puffer bereits
+vor der nachgelagerten QName-Prüfung vergrössern.
+[Woodstox-Property-Registrierung](https://github.com/FasterXML/woodstox/blob/b6ba67dee8ab4be808eaf0081264d91d752b8399/src/main/java/com/ctc/wstx/api/ReaderConfig.java#L275-L379),
+[Property-Verarbeitung](https://github.com/FasterXML/woodstox/blob/b6ba67dee8ab4be808eaf0081264d91d752b8399/src/main/java/com/ctc/wstx/api/CommonConfig.java#L150-L167),
+[Namensscanner](https://github.com/FasterXML/woodstox/blob/b6ba67dee8ab4be808eaf0081264d91d752b8399/src/main/java/com/ctc/wstx/sr/StreamScanner.java#L1843-L1872).
+
+Woodstox liefert über StAX `getLocation()` den Anfang des
+aktuellen Events. Der eingefrorene XTF-Befund verwendet die
+Cursorposition nach dem Endtag. Die Gegenprobe ergibt in Zeile
+19 für die beiden Syntaxvarianten Spalte 54 beziehungsweise 42
+nach `</sample>`. Die Endtags beginnen in Spalte 45 und 33.
+Die Reader übernehmen die Position an dieser Stelle direkt.
+Ein Providerwechsel würde eine zweite Behandlung der Fehlerorte
+und einen zusätzlichen Parsermechanismus für die Namensgrenze
+erfordern. Daher bleibt der JDK-StAX-Provider im Produkt.
+Die Quellenprüfung ergab bereits einen Vertragskonflikt. Ein
+Woodstox-Lauf unter Java 25 oder ein Laufzeitvorteil wird nicht
+beansprucht.
+[Woodstox-Positionsvertrag](https://github.com/FasterXML/woodstox/blob/b6ba67dee8ab4be808eaf0081264d91d752b8399/src/main/java/com/ctc/wstx/sr/BasicStreamReader.java#L1658-L1687),
+[Woodstox-Moduldeskriptor](https://github.com/FasterXML/woodstox/blob/b6ba67dee8ab4be808eaf0081264d91d752b8399/src/moditect/module-info.java#L8-L30).
+`p53/woodstox-source-check.md` enthält die vollständigen
+Artefakthashes und die zugehörigen Quellenbelege.

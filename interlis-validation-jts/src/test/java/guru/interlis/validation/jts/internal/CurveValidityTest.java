@@ -136,6 +136,21 @@ class CurveValidityTest {
     }
 
     @Test
+    void reportsTheExactOverlapOfCollinearNeighboursWithOneSharedEndpoint() {
+        var outcome = check(line("0,0", "4,0", "2,0"), GeometryKind.POLYLINE, true, false);
+        assertEquals(INVALID, outcome.status());
+        assertEquals(List.of(GEOMETRY_SELF_INTERSECTION), outcome.codes());
+        var finding = outcome.findings().getFirst();
+        assertEquals(2, finding.path().getLast().position());
+        assertEquals(1, ((DataLocation.GeometryComponent) finding.relatedData().orElseThrow()
+                .path().getLast()).position());
+        var witness = finding.witness().orElseThrow();
+        assertEquals(GeometryWitness.Kind.SHARED_BOUNDARY, witness.kind());
+        assertEquals(0, witness.x().compareTo(BigDecimal.valueOf(2)));
+        assertEquals(0, witness.y().signum());
+    }
+
+    @Test
     void distinguishesInteriorContactFromDisconnectedInteriorAndOutsideHole() {
         var shell = ring("0,0", "8,0", "8,4", "8,8", "0,8", "0,4", "0,0");
         var tangent = ring("0,4", "2,3", "2,5", "0,4");
