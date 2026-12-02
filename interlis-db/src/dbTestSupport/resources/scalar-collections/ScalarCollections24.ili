@@ -21,6 +21,8 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       FixedNumbers : BAG {0..*} OF FixedNumber;
       CalendarDates : LIST {0..*} OF DATE;
       TicketCodes : BAG {0..*} OF Ticket;
+      ClockValues : LIST {0..*} OF TIMEOFDAY;
+      StampValues : BAG {0..*} OF DATETIME;
       Links : LIST {0..*} OF REFERENCE TO Target;
       Related : BAG {0..*} OF REFERENCE TO Target;
       SingleLabel : LIST {0..1} OF TEXT*24;
@@ -31,6 +33,8 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       SingleFixed : LIST {0..1} OF FixedNumber;
       SingleDate : LIST {0..1} OF DATE;
       SingleTicket : BAG {0..1} OF Ticket;
+      SingleClock : LIST {0..1} OF TIMEOFDAY;
+      SingleStamp : BAG {0..1} OF DATETIME;
       SingleLink : LIST {0..1} OF REFERENCE TO Target;
       SingleRelated : BAG {0..1} OF REFERENCE TO Target;
     END Asset;

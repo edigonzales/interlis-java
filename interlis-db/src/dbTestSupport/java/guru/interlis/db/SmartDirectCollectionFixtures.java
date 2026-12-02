@@ -65,15 +65,22 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
         assertDateAndFormatCollections(building, updated ? List.of("2000-01-01", "2024-02-29")
                         : List.of("2024-02-29", "2000-01-01", "2024-02-29"),
                 updated ? List.of("0007") : List.of("0012", "0012", "0042"));
+        assertTimeCollections(building, updated ? List.of("00:00:00.001", "23:59:59.999")
+                        : List.of("23:59:59.999", "00:00:00.001", "12:34:56.120"),
+                updated ? List.of("2023-12-31T23:59:59.125")
+                        : List.of("2000-01-01T00:00:00.001", "2024-02-29T23:59:59.123", "2024-02-29T23:59:59.123"));
         var bridge = assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
                 updated ? List.of() : List.of("crossing", "crossing"), List.of());
         assertNumericCollections(bridge, updated ? List.of() : List.of("9007199254740997"),
                 updated ? List.of() : List.of("-2.375"));
         assertDateAndFormatCollections(bridge, updated ? List.of() : List.of("2020-02-29"),
                 updated ? List.of() : List.of("0080"));
+        assertTimeCollections(bridge, updated ? List.of() : List.of("15:37:11.001"),
+                updated ? List.of() : List.of("2020-02-29T15:37:11.001"));
         var empty = assertObject(basket, "empty", "Bridge", null, List.of(), List.of(), List.of());
         assertNumericCollections(empty, List.of(), List.of());
         assertDateAndFormatCollections(empty, List.of(), List.of());
+        assertTimeCollections(empty, List.of(), List.of());
     }
 
     private Element assertObject(Element basket, String tid, String type, String name, List<String> labels,
@@ -99,6 +106,12 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
         String tid = id(object, 24, "tid");
         assertEquals(dates, values(object, "CalendarDays"), tid + ".CalendarDays");
         assertEquals(codes, values(object, "TicketCodes").stream().sorted().toList(), tid + ".TicketCodes");
+    }
+
+    private static void assertTimeCollections(Element object, List<String> times, List<String> stamps) {
+        String tid = id(object, 24, "tid");
+        assertEquals(times, values(object, "ClockValues"), tid + ".ClockValues");
+        assertEquals(stamps, values(object, "StampValues").stream().sorted().toList(), tid + ".StampValues");
     }
 
     private static List<String> values(Element object, String name) {

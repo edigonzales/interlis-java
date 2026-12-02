@@ -17,6 +17,7 @@
       <SingleGrade>Family.Higher</SingleGrade>
       <SingleWide>-9007199254740997</SingleWide>
       <SingleTicket>0009</SingleTicket>
+      <SingleStamp>2023-12-31T23:59:59.999</SingleStamp>
       <SingleRelated i:ref="fixture-b"/>
     </Asset>
     <Asset i:tid="fixture-empty"/>

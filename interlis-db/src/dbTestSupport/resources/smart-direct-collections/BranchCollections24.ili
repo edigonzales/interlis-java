@@ -19,6 +19,8 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       FixedValues : BAG OF Fixed;
       CalendarDays : LIST OF DATE;
       TicketCodes : BAG OF Ticket;
+      ClockValues : LIST OF TIMEOFDAY;
+      StampValues : BAG OF DATETIME;
     END Asset;
 
     CLASS Building EXTENDS Asset =

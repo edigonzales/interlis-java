@@ -40,7 +40,7 @@ final class Smart1DirectCollectionInteropTest {
         var update = mergeDeliveries(work.resolve("smart1-collections-update.xtf"), 24, shared.update(), branches.update());
         var baseline = new TestDatabase(work, postgres, "smart1_collections_ref");
         var own = baseline.peer("smart1_collections_native");
-        var reference = new ReferenceTool(work, baseline.postgis());
+        var reference = new ReferenceTool(work, baseline.postgis(), "UTC");
         schema(reference, baseline, work, shared.model() + ";" + branches.model(), "smart1", "--createFk");
         assertSchemaWithIdentityColumns(own, shared.model(), shared.source(), "--model", branches.model(),
                 "--model-file", branches.source().toString(), "--inheritance", "smart1", "--create-fk");

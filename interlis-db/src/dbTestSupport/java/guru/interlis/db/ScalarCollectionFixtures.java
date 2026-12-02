@@ -7,6 +7,8 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +22,7 @@ import static guru.interlis.db.DbTestSupport.readDataSection;
 import static guru.interlis.db.ModelFixtures.assertName;
 import static guru.interlis.db.ModelFixtures.basket;
 import static guru.interlis.db.ModelFixtures.headerModels;
+import static java.util.Map.entry;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,28 +30,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class ScalarCollectionFixtures {
     static final String MODEL = "ScalarCollections24";
     static final List<String> FIELDS = List.of("Labels", "Remarks", "Flags", "Scores", "Grades",
-            "WideNumbers", "FixedNumbers", "CalendarDates", "TicketCodes");
+            "WideNumbers", "FixedNumbers", "CalendarDates", "TicketCodes", "ClockValues", "StampValues");
     private static final String DIRECTORY = "scalar-collections/";
-    private static final Map<String, List<String>> ORIGINAL = Map.of(
-            "Labels", List.of("first", "é & \"text\"", "last", "last"),
-            "Remarks", List.of("first\nsecond", "single line"),
-            "Flags", List.of("true", "false", "true"),
-            "Scores", List.of("-5", "4", "0"),
-            "Grades", List.of("Family.High", "Low", "Family.High"),
-            "WideNumbers", List.of("9007199254740993", "-9007199254740995", "9007199254740993"),
-            "FixedNumbers", List.of("-12.125", "2.250", "-12.125"),
-            "CalendarDates", List.of("2024-02-29", "2000-01-01", "2023-12-31"),
-            "TicketCodes", List.of("0042", "0012", "0012"));
-    private static final Map<String, List<String>> UPDATED = Map.of(
-            "Labels", List.of("last", "first"),
-            "Remarks", List.of(),
-            "Flags", List.of(),
-            "Scores", List.of("4", "-5"),
-            "Grades", List.of("Family.Higher"),
-            "WideNumbers", List.of("-9007199254740995", "9007199254740997"),
-            "FixedNumbers", List.of("0.125"),
-            "CalendarDates", List.of("2023-12-31", "2024-02-29"),
-            "TicketCodes", List.of("0008"));
+    private static final Map<String, List<String>> ORIGINAL = Map.ofEntries(
+            entry("Labels", List.of("first", "é & \"text\"", "last", "last")),
+            entry("Remarks", List.of("first\nsecond", "single line")),
+            entry("Flags", List.of("true", "false", "true")),
+            entry("Scores", List.of("-5", "4", "0")),
+            entry("Grades", List.of("Family.High", "Low", "Family.High")),
+            entry("WideNumbers", List.of("9007199254740993", "-9007199254740995", "9007199254740993")),
+            entry("FixedNumbers", List.of("-12.125", "2.250", "-12.125")),
+            entry("CalendarDates", List.of("2024-02-29", "2000-01-01", "2023-12-31")),
+            entry("TicketCodes", List.of("0042", "0012", "0012")),
+            entry("ClockValues", List.of("23:59:59.999", "00:00:00.001", "12:34:56.120")),
+            entry("StampValues", List.of("2024-02-29T23:59:59.123", "2000-01-01T00:00:00.001", "2024-02-29T23:59:59.123")));
+    private static final Map<String, List<String>> UPDATED = Map.ofEntries(
+            entry("Labels", List.of("last", "first")),
+            entry("Remarks", List.of()),
+            entry("Flags", List.of()),
+            entry("Scores", List.of("4", "-5")),
+            entry("Grades", List.of("Family.Higher")),
+            entry("WideNumbers", List.of("-9007199254740995", "9007199254740997")),
+            entry("FixedNumbers", List.of("0.125")),
+            entry("CalendarDates", List.of("2023-12-31", "2024-02-29")),
+            entry("TicketCodes", List.of("0008")),
+            entry("ClockValues", List.of("12:34:56.120", "23:59:59.999")),
+            entry("StampValues", List.of("2000-02-29T12:30:15.125")));
 
     final Path source;
     final Path input;
@@ -79,12 +86,12 @@ final class ScalarCollectionFixtures {
         for (String field : FIELDS) {
             var expected = (updated ? UPDATED : ORIGINAL).get(field);
             var actual = items(asset, field);
-            if (field.equals("FixedNumbers")) {
-                assertEquals(decimals(expected).stream().sorted().toList(), decimals(actual).stream().sorted().toList(), field);
-            } else if (field.equals("Flags") || field.equals("Grades") || field.equals("TicketCodes")) {
-                assertEquals(expected.stream().sorted().toList(), actual.stream().sorted().toList(), field);
-            } else {
-                assertEquals(expected, actual, field);
+            switch (field) {
+                case "FixedNumbers" -> assertEquals(decimals(expected).stream().sorted().toList(),
+                        decimals(actual).stream().sorted().toList(), field);
+                case "Flags", "Grades", "TicketCodes", "StampValues" ->
+                        assertEquals(expected.stream().sorted().toList(), actual.stream().sorted().toList(), field);
+                default -> assertEquals(expected, actual, field);
             }
         }
         assertEquals(referenceTids(prefix, "Links", updated), references(asset, "Links"));
@@ -178,10 +185,21 @@ final class ScalarCollectionFixtures {
                 assertFalse(rows.wasNull(), field + " position is SQL NULL");
                 String value = field.equals("Flags") ? Boolean.toString(rows.getBoolean(2)) : rows.getString(2);
                 assertFalse(rows.wasNull(), field + " value is SQL NULL");
-                if (field.equals("FixedNumbers")) {
-                    assertEquals(decimal(expected.get(i)), decimal(value), field);
-                } else {
-                    assertEquals(expected.get(i), value, field);
+                String expectedValue = expected.get(i);
+                switch (field) {
+                    case "FixedNumbers" -> assertEquals(decimal(expectedValue), decimal(value), field);
+                    case "ClockValues" -> assertEquals(LocalTime.parse(expectedValue), LocalTime.parse(value), field);
+                    case "StampValues" -> {
+                        String localValue;
+                        if (db.postgis()) {
+                            localValue = value.replace(' ', 'T');
+                        } else {
+                            assertTrue(value.endsWith("Z"), field + " GeoPackage datetime suffix");
+                            localValue = value.substring(0, value.length() - 1);
+                        }
+                        assertEquals(LocalDateTime.parse(expectedValue), LocalDateTime.parse(localValue), field);
+                    }
+                    default -> assertEquals(expectedValue, value, field);
                 }
                 assertTrue(rows.getBoolean(3), field + " basket");
             }

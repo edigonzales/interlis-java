@@ -14,12 +14,16 @@
       <CalendarDates>2023-12-31</CalendarDates>
       <CalendarDates>2024-02-29</CalendarDates>
       <TicketCodes>0008</TicketCodes>
+      <ClockValues>12:34:56.120</ClockValues>
+      <ClockValues>23:59:59.999</ClockValues>
+      <StampValues>2000-02-29T12:30:15.125</StampValues>
       <Links i:ref="fixture-b"/>
       <SingleLabel>native</SingleLabel>
       <SingleFlag>true</SingleFlag>
       <SingleScore>20</SingleScore>
       <SingleFixed>-0.125</SingleFixed>
       <SingleDate>2000-02-29</SingleDate>
+      <SingleClock>12:30:15.125</SingleClock>
       <SingleLink i:ref="fixture-b"/>
     </Asset>
     <Asset i:tid="fixture-empty"/>

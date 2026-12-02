@@ -13,6 +13,8 @@
         <FixedValues>3.625</FixedValues>
         <CalendarDays>2000-01-01</CalendarDays><CalendarDays>2024-02-29</CalendarDays>
         <TicketCodes>0007</TicketCodes>
+        <ClockValues>00:00:00.001</ClockValues><ClockValues>23:59:59.999</ClockValues>
+        <StampValues>2023-12-31T23:59:59.125</StampValues>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

@@ -25,7 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 final class ScalarCollectionInteropTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
     private static final SingleValues IMPORTED = new SingleValues("original", "false", "0", "Family.High",
-            "9007199254740997", "1.250", "2024-02-29", "0007", "fixture-a", "fixture-c");
+            "9007199254740997", "1.250", "2024-02-29", "0007", "00:00:00.000", "2024-02-29T10:11:12.120",
+            "fixture-a", "fixture-c");
 
     @TempDir Path work;
 
@@ -41,7 +42,7 @@ final class ScalarCollectionInteropTest {
         var fixture = new ScalarCollectionFixtures(work);
         var baseline = new TestDatabase(work, postgres, "scalar_collection_reference");
         var own = baseline.peer("scalar_collection_native");
-        var reference = new ReferenceTool(work, baseline.postgis());
+        var reference = new ReferenceTool(work, baseline.postgis(), "UTC");
         schema(reference, baseline, work, MODEL, "newClass", "--createFk");
         fixture.schema(own);
         try (var expected = baseline.connect(); var actual = own.connect()) {
@@ -70,7 +71,8 @@ final class ScalarCollectionInteropTest {
         var updatedExport = work.resolve("updated-export.xtf");
         exportDataset(reference, baseline, "original", updatedExport);
         assertSingleValues(fixture.assertDelivery(updatedExport, "fixture", true),
-                new SingleValues("native", "true", "20", null, null, "-0.125", "2000-02-29", null, "fixture-b", null));
+                new SingleValues("native", "true", "20", null, null, "-0.125", "2000-02-29", null,
+                        "12:30:15.125", null, "fixture-b", null));
 
         var referenceUpdate = fixture(work, "scalar-collections/scalar-collections-reference-update.xtf");
         reference.run(baseline, "%ILI_FROM_DB", "--update", "--dataset", "original", "--importBid", "--importTid",
@@ -78,7 +80,8 @@ final class ScalarCollectionInteropTest {
         var afterReferenceUpdate = work.resolve("after-reference-update.xtf");
         assertCliSuccess(baseline, "export", MODEL, "original", afterReferenceUpdate);
         assertSingleValues(fixture.assertDelivery(afterReferenceUpdate, "fixture", true),
-                new SingleValues(null, "false", "0", "Family.Higher", "-9007199254740997", null, null, "0009", null, "fixture-b"));
+                new SingleValues(null, "false", "0", "Family.Higher", "-9007199254740997", null, null, "0009",
+                        null, "2023-12-31T23:59:59.999", null, "fixture-b"));
 
         var additional = fixture.copyDelivery(work.resolve("additional.xtf"), "additional");
         importDataset(reference, own, "additional", additional);
@@ -86,13 +89,14 @@ final class ScalarCollectionInteropTest {
             fixture.assertStoredCollections(own, sql, "additional", false);
             fixture.assertStoredCollections(own, sql, "fixture", false);
         }
-        assertSharedIds(own, 84, "asset", "target", "asset_labels", "asset_remarks", "asset_flags", "asset_scores",
+        assertSharedIds(own, 96, "asset", "target", "asset_labels", "asset_remarks", "asset_flags", "asset_scores",
                 "asset_grades", "asset_widenumbers", "asset_fixednumbers", "asset_calendardates", "asset_ticketcodes",
-                "asset_links", "asset_related");
+                "asset_clockvalues", "asset_stampvalues", "asset_links", "asset_related");
     }
 
     private record SingleValues(String label, String flag, String score, String grade,
-                                String wide, String fixed, String date, String ticket, String link, String related) { }
+                                String wide, String fixed, String date, String ticket, String clock, String stamp,
+                                String link, String related) { }
 
     private static void assertSingleValues(Element asset, SingleValues expected) {
         assertEquals(single(expected.label()), items(asset, "SingleLabel"), "SingleLabel");
@@ -103,6 +107,8 @@ final class ScalarCollectionInteropTest {
         assertEquals(decimals(single(expected.fixed())), decimals(items(asset, "SingleFixed")), "SingleFixed");
         assertEquals(single(expected.date()), items(asset, "SingleDate"), "SingleDate");
         assertEquals(single(expected.ticket()), items(asset, "SingleTicket"), "SingleTicket");
+        assertEquals(single(expected.clock()), items(asset, "SingleClock"), "SingleClock");
+        assertEquals(single(expected.stamp()), items(asset, "SingleStamp"), "SingleStamp");
         assertEquals(single(expected.link()), references(asset, "SingleLink"), "SingleLink");
         assertEquals(single(expected.related()), references(asset, "SingleRelated"), "SingleRelated");
     }

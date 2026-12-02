@@ -31,6 +31,12 @@ second</Remarks>
       <TicketCodes>0042</TicketCodes>
       <TicketCodes>0012</TicketCodes>
       <TicketCodes>0012</TicketCodes>
+      <ClockValues>23:59:59.999</ClockValues>
+      <ClockValues>00:00:00.001</ClockValues>
+      <ClockValues>12:34:56.120</ClockValues>
+      <StampValues>2024-02-29T23:59:59.123</StampValues>
+      <StampValues>2000-01-01T00:00:00.001</StampValues>
+      <StampValues>2024-02-29T23:59:59.123</StampValues>
       <Links i:ref="fixture-b"/>
       <Links i:ref="fixture-a"/>
       <Links i:ref="fixture-b"/>
@@ -45,6 +51,8 @@ second</Remarks>
       <SingleFixed>1.250</SingleFixed>
       <SingleDate>2024-02-29</SingleDate>
       <SingleTicket>0007</SingleTicket>
+      <SingleClock>00:00:00.000</SingleClock>
+      <SingleStamp>2024-02-29T10:11:12.120</SingleStamp>
       <SingleLink i:ref="fixture-a"/>
       <SingleRelated i:ref="fixture-c"/>
     </Asset>

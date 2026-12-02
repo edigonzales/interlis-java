@@ -36,7 +36,7 @@ final class Smart2DirectCollectionInteropTest {
         var branches = SmartDirectCollectionFixtures.branches(work);
         var baseline = new TestDatabase(work, postgres, "smart2_collections_ref");
         var own = baseline.peer("smart2_collections_native");
-        var reference = new ReferenceTool(work, baseline.postgis());
+        var reference = new ReferenceTool(work, baseline.postgis(), "UTC");
         schema(reference, baseline, work, branches.model(), "smart2", "--createFk");
         assertSchemaWithIdentityColumns(own, branches.model(), branches.source(), "--inheritance", "smart2", "--create-fk");
         try (var expected = baseline.connect(); var actual = own.connect()) {

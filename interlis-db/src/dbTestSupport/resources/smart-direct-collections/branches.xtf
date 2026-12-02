@@ -14,6 +14,10 @@
         <FixedValues>1.125</FixedValues><FixedValues>-12.125</FixedValues><FixedValues>1.125</FixedValues>
         <CalendarDays>2024-02-29</CalendarDays><CalendarDays>2000-01-01</CalendarDays><CalendarDays>2024-02-29</CalendarDays>
         <TicketCodes>0042</TicketCodes><TicketCodes>0012</TicketCodes><TicketCodes>0012</TicketCodes>
+        <ClockValues>23:59:59.999</ClockValues><ClockValues>00:00:00.001</ClockValues><ClockValues>12:34:56.120</ClockValues>
+        <StampValues>2024-02-29T23:59:59.123</StampValues>
+        <StampValues>2000-01-01T00:00:00.001</StampValues>
+        <StampValues>2024-02-29T23:59:59.123</StampValues>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">
@@ -24,6 +28,8 @@
         <FixedValues>-2.375</FixedValues>
         <CalendarDays>2020-02-29</CalendarDays>
         <TicketCodes>0080</TicketCodes>
+        <ClockValues>15:37:11.001</ClockValues>
+        <StampValues>2020-02-29T15:37:11.001</StampValues>
       </Bridge>
       <Bridge ili:tid="fixture-empty"/>
     </Data>
