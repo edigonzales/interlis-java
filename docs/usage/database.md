@@ -1107,6 +1107,13 @@ Elemente wegen der einzelnen SQL-Spalte zurück. Beide Werkzeuge aktualisieren
 die Spalte. `interlis-db` erhält leeren Text. ili2db 5.5.2 lässt ihn
 auch bei diesem Layout beim Import und Export aus.
 
+Skalare direkte Sammlungen mit Obergrenze über eins liegen auch im
+nullable Smart1-Profil in Hilfstabellen. In einer gemeinsamen Tabelle
+speichern Basis- und Unterklassen ihre Werte in derselben Hilfstabelle
+je Attribut. Kopiert Smart1 ein geerbtes Attribut in getrennte konkrete
+Tabellen, besitzt jede dieser Tabellen ihre eigene Hilfstabelle.
+Ein Feld eines Untertyps darf nur dessen Objekten zugeordnet sein.
+
 In bestehenden Schemata mit `--createEnumColAsItfCode` liegen skalare
 Aufzählungen als numerische Codes vor. Die Blattwerte werden in der
 effektiven Baumreihenfolge ab null nummeriert. Der XTF-Transfer verwendet

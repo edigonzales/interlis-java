@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ili:transfer xmlns:ili="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/BranchCollections24">
+  <ili:headersection>
+    <ili:models><ili:model>BranchCollections24</ili:model></ili:models>
+    <ili:sender>test</ili:sender>
+  </ili:headersection>
+  <ili:datasection>
+    <Data ili:bid="fixture-branches">
+      <Building ili:tid="fixture-building">
+        <Name>Town Hall</Name>
+        <Labels>b</Labels><Labels>a</Labels><Labels>b</Labels>
+        <Aliases>west</Aliases><Aliases>hall</Aliases><Aliases>west</Aliases>
+        <Notes>construction</Notes>
+      </Building>
+      <Bridge ili:tid="fixture-bridge">
+        <Name>Old Bridge</Name>
+        <Labels>north</Labels><Labels>south</Labels>
+        <Aliases>crossing</Aliases><Aliases>crossing</Aliases>
+      </Bridge>
+      <Bridge ili:tid="fixture-empty"/>
+    </Data>
+  </ili:datasection>
+</ili:transfer>

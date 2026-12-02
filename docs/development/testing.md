@@ -525,6 +525,12 @@ und liest nach Updates beider Werkzeuge den gespeicherten Zustand.
 `SingleCollectionStorageTest` prüft insbesondere SQL `NULL` und Leertext,
 Vorwärtsreferenzen, stabile IDs und den Rollback bei einem zweiten Element.
 
+`--tests '*Smart1DirectCollectionInteropTest'` prüft skalare Hilfstabellen
+mit gemeinsamem und mit getrennten physischen Eigentümern. Der
+Referenzexport liest den Zustand nach einem nativen Update.
+`Smart1DirectCollectionStorageTest` prüft stabile IDs und eine beschädigte
+Hilfszeile, die einem Geschwistertyp zugeordnet ist.
+
 `--tests '*ArraySmart2InteropTest'` vergleicht die geerbten Array-Spalten
 in den konkreten Tabellen und prüft beide Werkzeugrichtungen in beiden
 Schematypen. Der ili2db-Export nach einem nativen Update prüft eine gekürzte

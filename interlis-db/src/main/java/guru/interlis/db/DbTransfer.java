@@ -396,7 +396,7 @@ final class DbTransfer {
                     var values = readFields(db, mapping, ids, rows, start, table, ownerTid, selection);
                     readEmbeddedLinks(db, mapping, ids, rows, start + projectionSize(mapping, table), links, ownerTid, values);
                     structures.readFor(rows.getLong(1), ownerTid, values, table.object().symbol());
-                    collections.readFor(rows.getLong(1), ownerTid, values);
+                    collections.readFor(rows.getLong(1), ownerTid, table.object().symbol(), values);
                     var identity = objectIdentity(mapping, ids, table, bid, ownerTid);
                     var data = alternate.isPresent()
                             ? new Structured(alternate.orElseThrow().symbol(),
@@ -487,7 +487,7 @@ final class DbTransfer {
                     readEmbeddedLinks(db, mapping, ids, rows, field + projectionSize(mapping, root), links, tid, values);
                     fragments.readFor(actual, id, tid, values);
                     structures.readFor(id, tid, values, actual.object().symbol());
-                    collections.readFor(id, tid, values);
+                    collections.readFor(id, tid, actual.object().symbol(), values);
                     mapping.extendedFields(actual.object().symbol()).forEach((base, effective) -> {
                         var value = values.remove(base);
                         if (value != null) values.put(effective, value);
@@ -1102,9 +1102,9 @@ final class DbTransfer {
             }
         }
 
-        void readFor(long owner, String tid, Map<SymbolRef, TransferValue> values) throws SQLException {
+        void readFor(long owner, String tid, SymbolRef actual, Map<SymbolRef, TransferValue> values) throws SQLException {
             for (var cursor : cursors) {
-                cursor.readFor(owner, tid, values);
+                cursor.readFor(owner, tid, actual, values);
             }
         }
 
@@ -1131,9 +1131,14 @@ final class DbTransfer {
                 advance();
             }
 
-            void readFor(long id, String tid, Map<SymbolRef, TransferValue> values) throws SQLException {
+            void readFor(long id, String tid, SymbolRef actual, Map<SymbolRef, TransferValue> values) throws SQLException {
                 if (!available || owner > id) return;
                 if (owner < id) throw DbDatasetWrite.inconsistentDirectCollectionOwner(collection);
+                var element = collection.element();
+                if (!mapping.applies(element, actual)) {
+                    throw new DbException("Unexpected direct collection row for " + element.slot().name().declared()
+                            + " of object " + tid);
+                }
                 var items = new ArrayList<TransferValue>();
                 Long previous = null;
                 do {
@@ -1146,12 +1151,12 @@ final class DbTransfer {
                     };
                     if (previous != null && position == previous) throw positionProblem("Duplicate");
                     previous = position;
-                    var value = readValue(db, mapping, ids, rows, 4, collection.element(), tid);
+                    var value = readValue(db, mapping, ids, rows, 4, element, tid);
                     if (value != null) items.add(value);
                     advance();
                 } while (available && owner == id);
                 if (!items.isEmpty()) {
-                    values.put(collection.element().slot().symbol(), new Repeated(collection.kind(), items));
+                    values.put(element.slot().symbol(), new Repeated(collection.kind(), items));
                 }
             }
 
@@ -2192,6 +2197,7 @@ final class DbTransfer {
                 throws SQLException {
             for (var collection : table.directCollections()) {
                 var element = collection.element();
+                if (!mapping.applies(element, object.type())) continue;
                 var slot = element.slot().symbol();
                 var value = object.data().value(slot).orElse(null);
                 if (value == null) continue;

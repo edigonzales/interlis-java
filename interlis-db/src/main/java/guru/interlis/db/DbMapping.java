@@ -937,7 +937,7 @@ final class DbMapping {
                         columns.add(arrayColumn(plan, attribute, field, array));
                         continue;
                     }
-                    var directCollection = describeDirectCollection(plan, object, attribute, profile, !sqlNotNull,
+                    var directCollection = describeDirectCollection(plan, relation, attribute, profile, !sqlNotNull,
                             schemaOptions, enumOptions);
                     if (directCollection.isPresent() && !directCollection.orElseThrow().inline()) {
                         var collection = directCollection.orElseThrow();
@@ -1583,10 +1583,12 @@ final class DbMapping {
         };
     }
 
-    static Optional<DirectCollectionValue> describeDirectCollection(TransferPlan plan, ObjectDescriptor object, AttributeSlot field,
-                                                                 DbInheritance.Profile profile, boolean sqlEnableNull,
-                                                                 Set<Ili2dbLayout.SchemaOption> schemaOptions, DbEnumOptions enumOptions) {
+    static Optional<DirectCollectionValue> describeDirectCollection(TransferPlan plan, DbInheritance.Relation relation,
+                                                                    AttributeSlot field, DbInheritance.Profile profile,
+                                                                    boolean sqlEnableNull, Set<Ili2dbLayout.SchemaOption> schemaOptions,
+                                                                    DbEnumOptions enumOptions) {
         if (!(DbStructureShape.type(plan, field) instanceof CollectionType collection)) return Optional.empty();
+        var object = relation.object();
         var type = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
         while (type instanceof DomainReferenceType alias) {
             type = plan.type(new TypeRef(plan.snapshotId(), DbDomains.domain(plan, alias.targetDomain()).typeId()))
@@ -1596,11 +1598,17 @@ final class DbMapping {
         var target = directCollectionTarget(plan, object, type);
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         var upper = collection.cardinality().upper();
+        boolean inline = CardinalityUpper.finite(1).equals(upper);
+        boolean supportedOwner = switch (profile) {
+            case NEW_CLASS -> flatClass(plan, object);
+            case SMART1 -> !inline && kind != Kind.REFERENCE && object.kind() == SymbolKind.CLASS && relation.base().isEmpty();
+            case SMART2 -> false;
+        };
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.REFERENCE
                 && !(type instanceof EnumerationType))
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
-                || profile != DbInheritance.Profile.NEW_CLASS || !flatClass(plan, object) || !sqlEnableNull
+                || !supportedOwner || !sqlEnableNull
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
                 || schemaOptions.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT)
                 || (kind == Kind.ENUMERATION && (enumOptions.itfCodes() || enumOptions.lookup() != DbEnumOptions.Lookup.NONE))
@@ -1609,7 +1617,13 @@ final class DbMapping {
         }
         var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),
                 target, Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
-        return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), CardinalityUpper.finite(1).equals(upper)));
+        return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), inline));
+    }
+
+    static String directCollectionTransformation(AttributeSlot field, ObjectDescriptor owner) {
+        String path = field.name().declared().toString();
+        return field.attribute().owner().orElseThrow().equals(owner.symbol().symbol())
+                ? path : Ili2dbLayout.secondaryClass(path, owner.name().declared().toString());
     }
 
     private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type) {

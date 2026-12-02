@@ -349,12 +349,12 @@ final class DbSchemaReader {
                         usedAttributeTransformations.add(path);
                         continue;
                     }
-                    var directCollection = DbMapping.describeDirectCollection(plan, object, attr, settings.inheritance(),
+                    var directCollection = DbMapping.describeDirectCollection(plan, relation, attr, settings.inheritance(),
                             settings.sqlEnableNull(), settings.schemaOptions(), settings.enumOptions());
                     if (directCollection.isPresent() && !directCollection.orElseThrow().inline()) {
                         String secondaryKey = Ili2dbLayout.secondaryClass(path, object.name().declared().toString());
                         String table = classNames.remove(secondaryKey);
-                        String transformed = transformations.secondary().remove(path);
+                        String transformed = transformations.secondary().remove(DbMapping.directCollectionTransformation(attr, object));
                         if (table == null || transformed == null || !key(db, table).equals(key(db, transformed))
                                 || !usedNames.add(key(db, table)) || Ili2dbLayout.reservedTable(foldedName(table), db.gpkg())) {
                             throw new DbException("Inconsistent direct collection CLASSNAME/TRAFO mapping for " + path);
@@ -952,6 +952,13 @@ final class DbSchemaReader {
             for (var column : table.columns()) checkExistingField(table.name(), column, newSlots);
             for (var geometry : table.secondaryGeometries()) {
                 checkExistingField(table.name(), geometry.column(), newSlots);
+            }
+            for (var collection : table.directCollections()) {
+                var field = collection.element().slot();
+                if (newSlots.contains(field.symbol())) {
+                    throw extensionChange(table.name(), field.name().declared().toString(),
+                            "a new collection table " + collection.table());
+                }
             }
         }
     }

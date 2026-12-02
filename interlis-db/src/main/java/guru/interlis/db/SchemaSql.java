@@ -419,10 +419,12 @@ final class SchemaSql {
                 }
                 for (var collection : table.directCollections()) {
                     var element = collection.element();
-                    String path = element.slot().name().declared().toString();
+                    var field = (AttributeSlot) element.slot();
+                    String path = field.name().declared().toString();
                     String target = element.target().map(symbol -> plan.mapping().table(symbol).name()).orElse(null);
                     row(classes, Ili2dbLayout.secondaryClass(path, name), collection.table());
-                    row(transformations, path, Ili2dbLayout.SECONDARY_TABLE_TAG, collection.table());
+                    row(transformations, DbMapping.directCollectionTransformation(field, table.object()),
+                            Ili2dbLayout.SECONDARY_TABLE_TAG, collection.table());
                     row(attributes, path, collection.ownerColumn(), collection.table(), table.name());
                     row(attributes, path, element.name(), collection.table(), target);
                 }

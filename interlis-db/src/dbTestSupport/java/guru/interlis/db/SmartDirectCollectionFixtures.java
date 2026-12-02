@@ -1,0 +1,108 @@
+package guru.interlis.db;
+
+import guru.interlis.db.DbTestSupport.Target;
+import org.w3c.dom.Element;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+import static guru.interlis.db.DbTestSupport.children;
+import static guru.interlis.db.DbTestSupport.id;
+import static guru.interlis.db.DbTestSupport.scalar;
+import static guru.interlis.db.DbTestSupport.text;
+import static guru.interlis.db.ModelFixtures.assertName;
+import static guru.interlis.db.ModelFixtures.basket;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+record SmartDirectCollectionFixtures(String model, String basketName, Path source, Path delivery, Path update) {
+    private static final String DIRECTORY = "smart-direct-collections/";
+
+    static SmartDirectCollectionFixtures shared(Path work) throws Exception {
+        return load(work, "SharedCollections24", "shared");
+    }
+
+    static SmartDirectCollectionFixtures branches(Path work) throws Exception {
+        return load(work, "BranchCollections24", "branches");
+    }
+
+    private static SmartDirectCollectionFixtures load(Path work, String model, String name) throws Exception {
+        return new SmartDirectCollectionFixtures(model, name, ModelFixtures.fixture(work, DIRECTORY + model + ".ili"),
+                ModelFixtures.fixture(work, DIRECTORY + name + ".xtf"),
+                ModelFixtures.fixture(work, DIRECTORY + name + "-update.xtf"));
+    }
+
+    Path copyDelivery(Path output, String prefix) throws Exception {
+        return Files.writeString(output, Files.readString(delivery).replace("fixture-", prefix + "-"));
+    }
+
+    void assertSharedDelivery(Element data, boolean updated) {
+        var basket = basket(data, 24, model + ".Data", "fixture-" + basketName);
+        assertEquals(3, children(basket).size());
+        assertObject(basket, "site", "Site", "Depot", List.of("base"), List.of(), List.of());
+        assertObject(basket, "station", "Station", updated ? "Central updated" : "Central",
+                updated ? List.of("a", "b") : List.of("b", "a", "b"),
+                updated ? List.of() : List.of("central", "west", "west"),
+                updated ? List.of("old") : List.of("new", "old"));
+        assertObject(basket, "shelter", "Shelter", "Park", updated ? List.of() : List.of("shelter"), List.of(), List.of());
+    }
+
+    void assertBranchDelivery(Element data, boolean updated) {
+        var basket = basket(data, 24, model + ".Data", "fixture-" + basketName);
+        assertEquals(3, children(basket).size());
+        assertObject(basket, "building", "Building", updated ? "Town Hall updated" : "Town Hall",
+                updated ? List.of("a", "b") : List.of("b", "a", "b"),
+                updated ? List.of() : List.of("hall", "west", "west"), List.of("construction"));
+        assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
+                updated ? List.of() : List.of("crossing", "crossing"), List.of());
+        assertObject(basket, "empty", "Bridge", null, List.of(), List.of(), List.of());
+    }
+
+    private void assertObject(Element basket, String tid, String type, String name, List<String> labels,
+                              List<String> aliases, List<String> notes) {
+        var object = children(basket).stream().filter(element -> id(element, 24, "tid").equals("fixture-" + tid))
+                .findFirst().orElseThrow();
+        assertName(object, 24, model + ".Data." + type);
+        assertEquals(name, text(object, "Name"), tid);
+        assertEquals(labels, values(object, "Labels"), tid + ".Labels");
+        assertEquals(aliases, values(object, "Aliases").stream().sorted().toList(), tid + ".Aliases");
+        assertEquals(notes, values(object, "Notes"), tid + ".Notes");
+    }
+
+    private static List<String> values(Element object, String name) {
+        return children(object).stream().filter(element -> element.getLocalName().equals(name))
+                .map(Element::getTextContent).toList();
+    }
+
+    static String objectId(Target db, Connection sql, String owner, String tid) throws Exception {
+        return scalar(sql, "SELECT t_id FROM " + db.table(owner) + " WHERE t_ili_tid = '" + tid + "'");
+    }
+
+    static void assertRows(Target db, Connection sql, String owner, String tid, String field, List<String> expected)
+            throws Exception {
+        String column = field.toLowerCase(Locale.ROOT);
+        String helper = owner + "_" + column;
+        var values = new ArrayList<String>();
+        try (var statement = sql.prepareStatement("""
+                SELECT h.t_seq, h.%s, h.t_basket = p.t_basket
+                FROM %s h JOIN %s p ON h.%s = p.t_id
+                WHERE p.t_ili_tid = ? ORDER BY h.t_seq
+                """.formatted(column, db.table(helper), db.table(owner), helper))) {
+            statement.setString(1, tid);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    assertEquals(values.size(), rows.getInt(1), tid + "." + field + " position");
+                    assertFalse(rows.wasNull(), tid + "." + field + " NULL position");
+                    assertTrue(rows.getBoolean(3), tid + "." + field + " basket");
+                    values.add(rows.getString(2));
+                }
+            }
+        }
+        assertEquals(expected, field.equals("Aliases") ? values.stream().sorted().toList() : values, tid + "." + field);
+    }
+}

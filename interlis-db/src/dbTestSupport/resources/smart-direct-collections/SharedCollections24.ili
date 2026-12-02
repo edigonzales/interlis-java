@@ -1,0 +1,18 @@
+INTERLIS 2.4;
+
+MODEL SharedCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Data =
+    CLASS Site =
+      Name : TEXT*40;
+      Labels : LIST OF TEXT*40;
+      Aliases : BAG OF TEXT*40;
+    END Site;
+
+    CLASS Station EXTENDS Site =
+      Notes : LIST OF TEXT*40;
+    END Station;
+
+    CLASS Shelter EXTENDS Site =
+    END Shelter;
+  END Data;
+END SharedCollections24.

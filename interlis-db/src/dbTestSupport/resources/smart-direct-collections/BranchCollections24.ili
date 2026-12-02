@@ -1,0 +1,18 @@
+INTERLIS 2.4;
+
+MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Data =
+    CLASS Asset (ABSTRACT) =
+      Name : TEXT*40;
+      Labels : LIST OF TEXT*40;
+      Aliases : BAG OF TEXT*40;
+    END Asset;
+
+    CLASS Building EXTENDS Asset =
+      Notes : LIST OF TEXT*40;
+    END Building;
+
+    CLASS Bridge EXTENDS Asset =
+    END Bridge;
+  END Data;
+END BranchCollections24.

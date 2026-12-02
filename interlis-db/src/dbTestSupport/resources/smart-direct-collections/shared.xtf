@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ili:transfer xmlns:ili="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/SharedCollections24">
+  <ili:headersection>
+    <ili:models><ili:model>SharedCollections24</ili:model></ili:models>
+    <ili:sender>test</ili:sender>
+  </ili:headersection>
+  <ili:datasection>
+    <Data ili:bid="fixture-shared">
+      <Site ili:tid="fixture-site">
+        <Name>Depot</Name>
+        <Labels>base</Labels>
+      </Site>
+      <Station ili:tid="fixture-station">
+        <Name>Central</Name>
+        <Labels>b</Labels><Labels>a</Labels><Labels>b</Labels>
+        <Aliases>west</Aliases><Aliases>central</Aliases><Aliases>west</Aliases>
+        <Notes>new</Notes><Notes>old</Notes>
+      </Station>
+      <Shelter ili:tid="fixture-shelter">
+        <Name>Park</Name>
+        <Labels>shelter</Labels>
+      </Shelter>
+    </Data>
+  </ili:datasection>
+</ili:transfer>
