@@ -413,7 +413,8 @@ final class DbMapping {
             paths.put(alias.object().symbol(), new ObjectStorage(alias.object(), alias.discriminator(), owner.rows()));
         }
         storage = Map.copyOf(paths);
-        referenceTables = this.tables.stream().flatMap(table -> table.columns().stream())
+        referenceTables = this.tables.stream().flatMap(table -> Stream.concat(table.columns().stream(),
+                        table.directCollections().stream().map(DirectCollection::element)))
                 .filter(column -> column.kind() == Kind.REFERENCE)
                 .collect(Collectors.groupingBy(column -> column.target().orElseThrow(),
                         Collectors.mapping(column -> table(column.targetRelation()), Collectors.collectingAndThen(
@@ -1599,6 +1600,7 @@ final class DbMapping {
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         var upper = collection.cardinality().upper();
         boolean inline = CardinalityUpper.finite(1).equals(upper);
+        boolean external = type instanceof ReferenceType reference && reference.external();
         boolean supportedOwner = switch (profile) {
             case NEW_CLASS -> flatClass(plan, object);
             case SMART1, SMART2 -> !inline && kind != Kind.REFERENCE
@@ -1607,6 +1609,7 @@ final class DbMapping {
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.BIGINT
                 && kind != Kind.DECIMAL && kind != Kind.REFERENCE && !(type instanceof EnumerationType))
                 || CardinalityUpper.finite(0).equals(upper)
+                || (external && inline)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || !sqlEnableNull
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
@@ -1614,6 +1617,9 @@ final class DbMapping {
                 || (kind == Kind.ENUMERATION && (enumOptions.itfCodes() || enumOptions.lookup() != DbEnumOptions.Lookup.NONE))
                 || ((kind == Kind.ENUMERATION || kind == Kind.BOOLEAN) && enumOptions.textColumns())) {
             throw unsupported("direct collection at " + field.name().declared());
+        }
+        if (external && schemaOptions.contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT)) {
+            throw unsupported("--sql-ext-ref-cols for external direct collection at " + field.name().declared());
         }
         var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),
                 target, Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
@@ -1627,9 +1633,10 @@ final class DbMapping {
     }
 
     private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type) {
-        if (!(type instanceof ReferenceType reference) || !simpleLocalReference(plan, reference)) return Optional.empty();
-        var target = new SymbolRef(plan.snapshotId(), reference.target().orElseThrow());
-        return plan.object(target).filter(object -> !target.equals(owner.symbol()) && object.topic().equals(owner.topic()))
+        if (!(type instanceof ReferenceType reference) || !reference.restrictions().isEmpty()) return Optional.empty();
+        return reference.target().map(id -> new SymbolRef(plan.snapshotId(), id)).flatMap(plan::object)
+                .filter(target -> !target.symbol().equals(owner.symbol()) && target.topic().equals(owner.topic())
+                        && flatClass(plan, target))
                 .map(ObjectDescriptor::symbol);
     }
 

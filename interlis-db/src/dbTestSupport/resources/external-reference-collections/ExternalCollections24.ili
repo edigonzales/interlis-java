@@ -1,0 +1,15 @@
+INTERLIS 2.4;
+
+MODEL ExternalCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Data =
+    CLASS Target =
+      Label : TEXT*40;
+    END Target;
+
+    CLASS Asset =
+      Label : TEXT*40;
+      Links : LIST OF REFERENCE TO (EXTERNAL) Target;
+      Related : BAG OF REFERENCE TO (EXTERNAL) Target;
+    END Asset;
+  END Data;
+END ExternalCollections24.

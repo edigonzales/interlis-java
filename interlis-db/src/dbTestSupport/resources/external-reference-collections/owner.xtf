@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+            xmlns="http://www.interlis.ch/xtf/2.4/ExternalCollections24">
+  <i:headersection>
+    <i:models><i:model>ExternalCollections24</i:model></i:models>
+    <i:sender>interlis-db tests</i:sender>
+  </i:headersection>
+  <i:datasection>
+    <Data i:bid="owners-basket">
+      <Asset i:tid="owner-asset">
+        <Links i:ref="b"/>
+        <Links i:ref="a"/>
+        <Links i:ref="b"/>
+        <Related i:ref="a"/>
+        <Related i:ref="a"/>
+      </Asset>
+    </Data>
+  </i:datasection>
+</i:transfer>

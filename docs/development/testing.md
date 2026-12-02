@@ -528,6 +528,12 @@ Die numerischen Fälle vergleichen 64-Bit-Ganzzahlen und Festkommawerte
 in Hilfstabellen und Fachtabellenspalten. `NumericCollectionStorageTest`
 prüft die Genauigkeit je Backend und Rollback bei einem späten Überlauf.
 
+`--tests '*ExternalReferenceCollectionInteropTest'` prüft den Katalog,
+den Werkzeugwechsel über zwei Baskets und den Export des Quellbaskets
+für direkte `EXTERNAL`-Referenzsammlungen.
+`ExternalReferenceCollectionStorageTest` prüft bereits gespeicherte
+Ziele, mehrdeutige oder fehlende Treffer, Rollback und Löschschutz.
+
 `--tests '*Smart1DirectCollectionInteropTest'` prüft skalare Hilfstabellen
 mit gemeinsamem und mit getrennten physischen Eigentümern. Der
 Referenzexport liest den Zustand nach einem nativen Update.

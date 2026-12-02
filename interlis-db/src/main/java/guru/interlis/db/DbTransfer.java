@@ -740,35 +740,44 @@ final class DbTransfer {
 
     private static void checkExternalExportReferences(Database db, DbMapping mapping, ExportBaskets selection, CancellationToken token)
             throws SQLException {
-        String baskets = db.technicalTable(BASKET);
         for (var table : mapping.tables()) {
             for (var column : table.columns()) {
-                if (column.kind() != DbMapping.Kind.REFERENCE || !column.external()) continue;
-                token.throwIfCancellationRequested();
-                var root = mapping.referenceRoot(column);
-                String targetTid = root.hasTidColumn() ? tidExpression(root, "ref") : "NULL";
-                String sql = "SELECT DISTINCT ref." + db.rowId() + ", " + targetTid + ", dst." + T_ILI_TID
-                        + " FROM " + db.table(table.name()) + " obj JOIN export_baskets src"
-                        + " ON src." + db.rowId() + " = obj." + T_BASKET + " JOIN " + db.table(root.name())
-                        + " ref ON ref." + db.rowId() + " = obj." + quote(column.name()) + " JOIN " + baskets
-                        + " dst ON dst." + db.rowId() + " = ref." + T_BASKET
-                        + " WHERE dst." + db.rowId() + " NOT IN (SELECT " + db.rowId() + " FROM export_baskets)";
-                try (var statement = selection.prepare(db, sql)) {
-                    fetchInPages(db, statement);
-                    try (var rows = statement.executeQuery()) {
-                        while (rows.next()) {
-                            token.throwIfCancellationRequested();
-                            String context = column.slot().name().declared().toString();
-                            String tid = storedTid(root, identifier(rows.getString(2), "reference target TID", context));
-                            var bid = mapping.version() == LanguageVersion.ILI23
-                                    ? storedBid(rows.getString(3)) : Optional.<String>empty();
-                            var resolved = findReference(db, mapping, column, tid, bid);
-                            if (resolved == null || resolved.id() != rows.getLong(1)
-                                    || hasExportedTid(db, mapping, selection, tid, token)) {
-                                throw new DbException("Cannot export external reference to " + tid
-                                        + " outside the selected baskets at " + context);
-                            }
-                        }
+                checkExternalExportReference(db, mapping, selection, table.name(), column, token);
+            }
+            for (var collection : table.directCollections()) {
+                checkExternalExportReference(db, mapping, selection, collection.table(), collection.element(), token);
+            }
+        }
+    }
+
+    private static void checkExternalExportReference(Database db, DbMapping mapping, ExportBaskets selection,
+                                                     String sourceTable, Column column, CancellationToken token)
+            throws SQLException {
+        if (column.kind() != DbMapping.Kind.REFERENCE || !column.external()) return;
+        token.throwIfCancellationRequested();
+        String baskets = db.technicalTable(BASKET);
+        var root = mapping.referenceRoot(column);
+        String targetTid = root.hasTidColumn() ? tidExpression(root, "ref") : "NULL";
+        String sql = "SELECT DISTINCT ref." + db.rowId() + ", " + targetTid + ", dst." + T_ILI_TID
+                + " FROM " + db.table(sourceTable) + " obj JOIN export_baskets src"
+                + " ON src." + db.rowId() + " = obj." + T_BASKET + " JOIN " + db.table(root.name())
+                + " ref ON ref." + db.rowId() + " = obj." + quote(column.name()) + " JOIN " + baskets
+                + " dst ON dst." + db.rowId() + " = ref." + T_BASKET
+                + " WHERE dst." + db.rowId() + " NOT IN (SELECT " + db.rowId() + " FROM export_baskets)";
+        String context = column.slot().name().declared().toString();
+        try (var statement = selection.prepare(db, sql)) {
+            fetchInPages(db, statement);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    token.throwIfCancellationRequested();
+                    String tid = storedTid(root, identifier(rows.getString(2), "reference target TID", context));
+                    var bid = mapping.version() == LanguageVersion.ILI23
+                            ? storedBid(rows.getString(3)) : Optional.<String>empty();
+                    var resolved = findReference(db, mapping, column, tid, bid);
+                    if (resolved == null || resolved.id() != rows.getLong(1)
+                            || hasExportedTid(db, mapping, selection, tid, token)) {
+                        throw new DbException("Cannot export external reference to " + tid
+                                + " outside the selected baskets at " + context);
                     }
                 }
             }
@@ -1924,7 +1933,9 @@ final class DbTransfer {
         }
 
         private Set<SymbolRef> referenceTargets(boolean external) {
-            var declaredTargets = mapping.tables().stream().flatMap(table -> Stream.concat(table.columns().stream(),
+            // External collection elements use the final database, not the in-memory target cache.
+            var declaredTargets = mapping.tables().stream().flatMap(table -> external ? table.columns().stream()
+                    : Stream.concat(table.columns().stream(),
                             table.directCollections().stream().map(DirectCollection::element)))
                     .filter(column -> column.kind() != DbMapping.Kind.REFERENCE_TEXT && column.external() == external)
                     .flatMap(column -> column.target().or(() -> column.array().flatMap(DbArray::target)).stream())
@@ -2226,7 +2237,8 @@ final class DbTransfer {
                     statement.setLong(index++, id);
                     if (element.kind() == DbMapping.Kind.REFERENCE) {
                         var source = new ReferenceColumn(collection.table(), element);
-                        Long targetId = referenceId(source, rowId, context, object.identity().currentBasket(), (Reference) item, false);
+                        Long targetId = referenceId(source, rowId, context, object.identity().currentBasket(),
+                                (Reference) item, false, element.external());
                         bindReferenceId(statement, index, targetId);
                     } else {
                         bindScalar(statement, index, element, item);
@@ -2707,11 +2719,11 @@ final class DbTransfer {
                 return null;
             }
             return referenceId(new ReferenceColumn(table.name(), column), id, tid, basket, reference,
-                    mapping.requiresEarlyReference(table, column));
+                    mapping.requiresEarlyReference(table, column), false);
         }
 
         private Long referenceId(ReferenceColumn source, long id, String tid, BasketId basket, Reference reference,
-                                 boolean requiresEarlyReference) throws SQLException {
+                                 boolean requiresEarlyReference, boolean resolveFromFinalDatabase) throws SQLException {
             var column = source.column();
             boolean external = column.external();
             var root = mapping.referenceRoot(column);
@@ -2721,8 +2733,8 @@ final class DbTransfer {
                 throw new DbException("Unsupported reference in " + tid + " at " + column.slot().name().declared());
             }
             String targetTid = storedTid(root, reference.target().value());
-            var patch = new Pending(source, id, tid, targetTid, reference.targetBasket());
-            var target = (external ? externalObjects : objects).get(patch.targetTid());
+            var patch = new Pending(source, id, tid, targetTid, reference.targetBasket(), resolveFromFinalDatabase);
+            var target = resolveFromFinalDatabase ? null : (external ? externalObjects : objects).get(patch.targetTid());
             if (target == null && requiresEarlyReference) {
                 return reserveReferenceTarget(patch);
             }
@@ -2803,7 +2815,8 @@ final class DbTransfer {
         private void patchReferences(List<Pending> references, Map<String, StoredObject> targets) throws SQLException {
             for (var patch : references) {
                 token.throwIfCancellationRequested();
-                var target = targets.get(patch.targetTid());
+                // A cached object cannot establish uniqueness in the final set of persisted targets.
+                var target = patch.resolveFromFinalDatabase() ? null : targets.get(patch.targetTid());
                 if (target == null && patch.column().external()) {
                     target = findReference(db, mapping, patch.column(), patch.targetTid(),
                             patch.targetBasket().map(BasketId::value));
@@ -2882,9 +2895,10 @@ final class DbTransfer {
 
         private void checkReference(Pending patch, StoredObject target) {
             if (target == null || !mapping.isAssignableTo(target.type(), patch.column().target().orElseThrow())) {
+                String scope = patch.resolveFromFinalDatabase() ? "schema" : patch.column().external() ? "dataset" : "basket";
                 throw new DbException("Cannot encode reference from " + patch.objectTid() + " at "
                         + patch.column().slot().name().declared() + " to " + patch.targetTid()
-                        + " as an ID in the mapped target table in this " + (patch.column().external() ? "dataset" : "basket"));
+                        + " as an ID in the mapped target table in this " + scope);
             }
             var expectedBid = target.basket().map(BasketId::value);
             var requestedBid = patch.targetBasket().map(BasketId::value);
@@ -2916,7 +2930,7 @@ final class DbTransfer {
     private record PendingArray(ReferenceColumn column, long objectId, String path, List<String> targetTids) { }
 
     private record Pending(ReferenceColumn source, long objectId, String objectTid, String targetTid,
-                           Optional<BasketId> targetBasket) {
+                           Optional<BasketId> targetBasket, boolean resolveFromFinalDatabase) {
         Column column() { return source.column(); }
     }
 }
