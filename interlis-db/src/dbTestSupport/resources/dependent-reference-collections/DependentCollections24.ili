@@ -1,0 +1,16 @@
+INTERLIS 2.4;
+
+MODEL DependentCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  IMPORTS DependentCatalogue24;
+
+  TOPIC Data =
+    DEPENDS ON DependentCatalogue24.Catalog;
+
+    CLASS Asset =
+      Links : LIST OF REFERENCE TO (EXTERNAL) DependentCatalogue24.Catalog.Entry;
+      Related : BAG OF REFERENCE TO (EXTERNAL) DependentCatalogue24.Catalog.Entry;
+      SingleLink : LIST {0..1} OF REFERENCE TO (EXTERNAL) DependentCatalogue24.Catalog.Entry;
+      SingleRelated : BAG {0..1} OF REFERENCE TO (EXTERNAL) DependentCatalogue24.Catalog.Entry;
+    END Asset;
+  END Data;
+END DependentCollections24.

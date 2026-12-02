@@ -535,6 +535,10 @@ Einzelwertspalten. Der Mischlauf prüft auch das Referenzupdate der
 Einzelwerte.
 `ExternalReferenceCollectionStorageTest` prüft bereits gespeicherte
 Ziele, mehrdeutige oder fehlende Treffer, Rollback und Löschschutz.
+`--tests '*DependentReferenceCollectionInteropTest'` prüft dieselben
+Speicherformen über ein importiertes `DEPENDS ON`-Topic.
+`DependentReferenceCollectionStorageTest` prüft den Löschschutz bei
+alleiniger Auswahl des Zielmodells.
 
 `--tests '*Smart1DirectCollectionInteropTest'` prüft skalare Hilfstabellen
 mit gemeinsamem und mit getrennten physischen Eigentümern. Der

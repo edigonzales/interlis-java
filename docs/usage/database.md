@@ -1091,14 +1091,17 @@ verwenden `numeric(p,s)` in PostGIS und `DOUBLE` mit Binary64-Genauigkeit in
 GeoPackage. ili2db 5.5.2 kann grosse Dezimalwerte auch beim PostGIS-Import runden.
 
 Direkte Referenzsammlungen im selben Layout zeigen auf eine andere
-konkrete, vererbungsfreie Klasse desselben Topics. Bei lokalen
-Referenzen liegt das Ziel im selben Basket. Die Wertspalte speichert
+konkrete, vererbungsfreie Klasse. Bei lokalen Referenzen liegt das Ziel
+im selben Topic und Basket. Die Wertspalte speichert
 die `T_Id` des Zielobjekts. Der Import löst
 Vorwärtsreferenzen am Basketende auf. Eine fehlende oder basketfremde
 Zielzeile bricht den Export ab. Verweise aus verbleibenden Hilfszeilen
 schützen ihre Ziele bei `update`, `replace` und `delete`.
 
 Bei `LIST OF REFERENCE TO (EXTERNAL)` und `BAG OF REFERENCE TO (EXTERNAL)`
+liegt das Ziel im selben oder einem per `DEPENDS ON` zugelassenen Topic.
+Die Abbildung des Zieltopics wird auch aus einem importierten Modell übernommen.
+Bei einer mehrwertigen Sammlung
 enthält die Hilfszeile den Quellbasket und die SQL-ID des Ziels.
 Bei Obergrenze eins liegt die Ziel-ID in einer nullable Spalte
 der Fachtabelle. Die numerische Abbildung sucht nach Transferende

@@ -1634,8 +1634,9 @@ final class DbMapping {
     private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type) {
         if (!(type instanceof ReferenceType reference) || !reference.restrictions().isEmpty()) return Optional.empty();
         return reference.target().map(id -> new SymbolRef(plan.snapshotId(), id)).flatMap(plan::object)
-                .filter(target -> !target.symbol().equals(owner.symbol()) && target.topic().equals(owner.topic())
-                        && flatClass(plan, target))
+                .filter(target -> !target.symbol().equals(owner.symbol()) && flatClass(plan, target)
+                        && (target.topic().equals(owner.topic())
+                        || (reference.external() && inDependentTopic(plan, owner, target))))
                 .map(ObjectDescriptor::symbol);
     }
 

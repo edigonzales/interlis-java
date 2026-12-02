@@ -1,0 +1,8 @@
+INTERLIS 2.4;
+
+MODEL DependentCatalogue24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Catalog =
+    CLASS Entry =
+    END Entry;
+  END Catalog;
+END DependentCatalogue24.

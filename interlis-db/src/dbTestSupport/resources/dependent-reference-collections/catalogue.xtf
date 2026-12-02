@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ili:transfer xmlns:ili="http://www.interlis.ch/xtf/2.4/INTERLIS"
+              xmlns="http://www.interlis.ch/xtf/2.4/DependentCatalogue24">
+  <ili:headersection>
+    <ili:models><ili:model>DependentCatalogue24</ili:model></ili:models>
+    <ili:sender>interlis-db tests</ili:sender>
+  </ili:headersection>
+  <ili:datasection>
+    <Catalog ili:bid="catalogue">
+      <Entry ili:tid="a"/>
+      <Entry ili:tid="b"/>
+    </Catalog>
+  </ili:datasection>
+</ili:transfer>
