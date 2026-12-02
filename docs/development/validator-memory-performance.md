@@ -703,3 +703,200 @@ Die B-Spur der Store-Gegenprobe stammt aus
 `p51-snapshot/store-parity/<Zelle>/out.tsv`. Die Rohwerte der
 CLI- und Phasenläufe stehen unter `p51-snapshot/{cli,phase}`
 und in den drei gleichnamigen Fehlerreihen.
+
+## P5.2 – Dateibasierte Speicher
+
+### Beide Disk-Backends auf demselben Produktstand
+
+Der direkte Backendvergleich verwendet die geprüfte P5.1-Distribution
+aus `a70b9cbb` mit den Produktquellen des Commitstands `1cfd7874`.
+Für alle 13 Dataset-Workloads wurde auf derselben Installation je
+Disk-Backend der vollständige CLI-Bericht geprüft. Das umfasst
+die 21 bisherigen Disk-Rollen der Hauptmatrix und fünf zusätzliche
+File-Pool-Vergleiche für die nur mit Memory und MVStore geführten
+Workloads. Die zusätzlichen Messungen dienen der Backendentscheidung.
+Die 31 historischen Rollen der Hauptmatrix behalten ihre Bedeutung.
+
+Fünf Workloads wurden mit zwei ungewerteten und vier gewerteten
+Paaren in alternierender Backendreihenfolge gemessen. Bei den
+anderen acht Workloads belegt je ein Prozess pro Backend den
+vollständigen Bericht und Cleanup. Alle 76 Prozesse entsprechen
+bytegenau dem eingefrorenen Workload-Bericht, räumen den Store auf
+und verwenden dieselben Parameter und Eingabepfade wie P5.0.
+
+| Workload | Zeitmediane MVStore / File-Pool, s | Zeitquotient File-Pool/MVStore [95-%-KI] | RSS-Mediane MVStore / File-Pool, MiB | RSS-Quotient File-Pool/MVStore [95-%-KI] |
+| --- | ---: | --- | ---: | --- |
+| Skalar 2.4 | 2,09 / 2,74 | 1,2784 [1,1997–1,3621] | 476,9 / 397,4 | 0,8039 [0,6983–0,9254] |
+| Gebäude SO | 4,76 / 4,52 | 0,9662 [0,8849–1,0549] | 676,3 / 448,4 | 0,6684 [0,6525–0,6847] |
+| Geologie SO | 2,28 / 2,34 | 1,0238 [0,9735–1,0767] | 450,3 / 418,7 | 0,9899 [0,8314–1,1787] |
+| P2-Referenzen | 1,07 / 1,14 | 1,0675 [1,0081–1,1305] | 298,2 / 290,4 | 0,9728 [0,9324–1,0149] |
+| FFF AG vollständig | 4,43 / 4,51 | 1,0116 [0,9373–1,0918] | 859,9 / 867,3 | 1,0039 [0,9477–1,0635] |
+
+Der Vergleich trennt die Ressourcenvorteile. File-Pool liefert
+bei Gebäude deutlich weniger Peak-RSS. MVStore hat bei den
+Skalaren 2.4 und der P2-Referenzprobe die niedrigere Laufzeit.
+Die Quotienten 0,6684 für Gebäude sowie 0,7766 und 0,7825
+für die Skalierung vergleichen File-Pool mit MVStore auf
+demselben Produktstand. Das gezielte Gebäude-RSS-Gate bleibt
+offen. Der bisherige Produktvergleich P5.1/B für die Rolle
+Gebäude/MVStore ergab R = 1,0456 [0,9734–1,1232] bei einem
+Ziel von R ≤ 0,80 und U ≤ 0,90. Der Lauf mit 64 MiB Cache und
+8 MiB Dirty-Schwelle bleibt eine Diagnosevariante.
+Das H2-MVStore-JAR in der Distribution belegt 354 KiB gerundet.
+Die beiden eigenen Implementierungsdateien umfassen 490 und 391
+Zeilen, hinzu kommen die jeweiligen Tests und Aufrufer. Der
+Build-, Modul- und Wartungsaufwand eines Backends wäre mit
+einem geeigneten Ersatzpfad reduzierbar. Die Rohwerte, Messbefehle,
+Umgebung, Artefaktmanifest und vollständigen CLI-Berichte stehen
+unter `build/validator-benchmark/p5/p52/same-product/`.
+`report-cleanup.tsv` ordnet die Berichthashes und den überprüften
+Tempdir-Zustand den 76 Prozessen zu. Die acht einfach gefahrenen
+Workloads sind in `summary.tsv` mit null gewerteten Paaren und
+als reine Coverage ausgewiesen.
+
+### MVStore-Cache und Schreibschwelle
+
+H2 2.4.240 trennt bei der verwendeten Single-File-Konfiguration
+den zeitgesteuerten Commit von der Schwelle geschätzter ungespeicherter
+Seiten. `autoCommitDisabled()` setzt das Zeitintervall auf null.
+H2 kann weiterhin vor einem Schreibzugriff speichern, wenn die
+ungespeicherte Seitenarbeit die mit `autoCommitBufferSize` gesetzte
+Schwelle übersteigt. Die Schwelle begrenzt weder den Prozessheap
+noch die Grösse des intern für die Serialisierung benutzten
+Bytebuffers. Die expliziten Checkpoints für Laufaufbau, Aufnahme
+und Abschluss gelten bei allen Varianten.
+
+Auf der P5.1-Installation wurden der Ausgangswert 64 MiB Cache /
+1’024 KiB Schreibschwelle, 32 / 1’024 und 64 / 8’192 verglichen.
+Die getrennte I/O-Sonde hat je Variante und Fall einen vollständigen
+Replay. Die phasenweisen H2-Zähler stehen in
+`build/validator-benchmark/p5/p52/mv-options-io/observations.tsv`.
+Die Werte der Tabelle reichen bis zur Finish-Grenze. Sie zählen
+prozessinterne FileChannel-Zugriffe einschliesslich der vom
+Dateisystemcache bedienten Leseoperationen.
+
+| Workload | Cache / Schwelle | Lesen, Zugriffe / Bytes | Schreiben, Zugriffe / Bytes | Dateispitze, Bytes |
+| --- | --- | ---: | ---: | ---: |
+| so-buildings-mvstore | 64 / 1024 | 20’970 / 51’743’232 | 312 / 243’044’352 | 243’044’352 |
+| so-buildings-mvstore | 32 / 1024 | 25’511 / 62’927’360 | 312 / 243’326’976 | 243’326’976 |
+| so-buildings-mvstore | 64 / 8192 | 0 / 0 | 9 / 40’706’048 | 40’706’048 |
+| fff-ag-complete-mvstore | 64 / 1024 | 0 / 0 | 64 / 64’704’512 | 64’704’512 |
+| fff-ag-complete-mvstore | 32 / 1024 | 2’440 / 16’303’104 | 64 / 64’704’512 | 64’704’512 |
+| fff-ag-complete-mvstore | 64 / 8192 | 0 / 0 | 8 / 47’579’136 | 47’579’136 |
+| scale-250000 | 64 / 1024 | 12’622 / 84’889’344 | 120 / 154’353’664 | 154’353’664 |
+| scale-250000 | 32 / 1024 | 21’582 / 146’628’608 | 120 / 154’345’472 | 154’345’472 |
+| scale-250000 | 64 / 8192 | 5’939 / 50’613’248 | 18 / 149’114’880 | 149’114’880 |
+
+Bei Gebäude sinken die internen Schreibvorgänge mit der höheren
+Schwelle von 312 auf 9. Die Dateispitze fällt von 243’044’352
+auf 40’706’048 Bytes bei unverändert 14’363’333 logischen Bytes.
+Der kleinere Seitencache allein senkt die Dateispitze kaum
+und erhöht die gelesenen Bytes in allen drei I/O-Proben.
+Der Cachezähler erfasst von H2 geschätzte Seitengewichte.
+Die Diagnose am Phasenende misst separat Dateilänge,
+belegte und maximale Cachegewichte, Versionsstand und von
+der Storage-Klasse gehaltene Cursor-Pins.
+
+Die natürlichen Replays ergeben je vier gewertete Blöcke pro
+Konfiguration und Workload, nach einem Aufwärmblock. Die SDK-
+Prozesse verwenden P5.1 unverändert. Ausschliesslich die angegebene
+Store-Konfiguration variiert. Alle vollständigen Berichte stimmen
+mit der jeweiligen eingefrorenen Sollspur überein. Nach der ersten
+Reihe wurde der Zwischenwert 64 / 4’096 als begrenzte Gegenprobe für
+die bei 8’192 beobachtete RSS-Erhöhung bei payloadreichen Fällen
+auf demselben Raster geprüft. Die Intervalle beschreiben die vier
+gepaarten SDK-Diagnoseblöcke.
+
+| Zelle | Cache / Schwelle | Zeit R [95-%-KI] | Peak-RSS R [95-%-KI] | Aufnahme + Abschluss Allokation R [95-%-KI] |
+| --- | --- | --- | --- | --- |
+| fff-ag-complete-mvstore | 32-1024 | 1,0145 [0,9680–1,0631] | 0,9767 [0,8490–1,1235] | 1,0037 [0,9994–1,0080] |
+| fff-ag-complete-mvstore | 64-4096 | 1,0273 [0,9625–1,0965] | 1,0370 [0,8635–1,2453] | 1,0221 [1,0161–1,0282] |
+| fff-ag-complete-mvstore | 64-8192 | 0,9738 [0,9138–1,0377] | 0,9530 [0,7680–1,1825] | 1,0204 [1,0098–1,0311] |
+| scalar-24-mvstore | 32-1024 | 0,9938 [0,9288–1,0633] | 1,0121 [1,0017–1,0226] | 1,0066 [1,0052–1,0080] |
+| scalar-24-mvstore | 64-4096 | 0,9990 [0,9748–1,0237] | 1,0212 [1,0105–1,0321] | 1,0241 [1,0176–1,0306] |
+| scalar-24-mvstore | 64-8192 | 1,0094 [0,9410–1,0827] | 1,0749 [1,0553–1,0948] | 1,0413 [1,0382–1,0445] |
+| scale-250000 | 32-1024 | 1,0050 [0,9466–1,0671] | 1,0195 [0,9328–1,1144] | 1,0166 [1,0059–1,0274] |
+| scale-250000 | 64-4096 | 0,9810 [0,9262–1,0391] | 1,1443 [1,0995–1,1909] | 1,0373 [1,0334–1,0411] |
+| scale-250000 | 64-8192 | 0,9766 [0,9350–1,0201] | 1,1597 [1,1280–1,1922] | 1,0487 [1,0448–1,0526] |
+| so-buildings-mvstore | 32-1024 | 1,0050 [0,9620–1,0499] | 0,9210 [0,8886–0,9546] | 1,0035 [1,0008–1,0062] |
+| so-buildings-mvstore | 64-4096 | 0,9838 [0,9323–1,0381] | 0,9015 [0,8652–0,9393] | 1,0262 [1,0210–1,0315] |
+| so-buildings-mvstore | 64-8192 | 0,9211 [0,8967–0,9462] | 0,7882 [0,7743–0,8022] | 0,9904 [0,9827–0,9981] |
+| so-geology-mvstore | 32-1024 | 0,9865 [0,9614–1,0122] | 0,9194 [0,7930–1,0660] | 0,9983 [0,9900–1,0067] |
+| so-geology-mvstore | 64-4096 | 0,9887 [0,9566–1,0218] | 1,0431 [0,9157–1,1883] | 1,0005 [0,9977–1,0033] |
+| so-geology-mvstore | 64-8192 | 0,9895 [0,9558–1,0243] | 0,9259 [0,7752–1,1060] | 1,0043 [0,9913–1,0175] |
+
+Der höhere Schwellenwert senkt den Gebäude-Peak deutlich. Bei
+Skalar 2.4 und 250’000 Objekten steigt der Peak gleichzeitig
+reproduzierbar. 4’096 liefert einen kleineren Gebäudegewinn und
+erneut einen nachgewiesenen Anstieg in diesen beiden payloadreichen
+Fällen. 32 MiB Cache erhöht in den I/O-Replays die Zahl gelesener
+Seiten. Skalar 2.4 steigt auch mit kleinerem Cache beim RSS. Damit
+gewinnt keine Variante den geforderten Vergleich über die
+unterschiedlichen Belastungen. Die CLI und der SDK-Standard
+verwenden weiterhin 64 MiB und 1’024 KiB. Die getrennten Rohdaten
+zur Zwischenprobe stehen unter `p52/mv-options-interim-{natural,io}/`.
+
+In dieser separaten I/O-Reihe senkt 4’096 die Gebäude-Schreibzahl
+von 312 auf 35 und die Dateispitze von 243’298’304 auf
+106’999’808 Bytes. FFF geht von 64 auf 14 Schreibvorgänge und
+64’704’512 auf 51’507’200 Bytes. Die Skalierungsprobe mit
+250’000 Objekten geht von 120 auf 31 Schreibvorgänge und von
+154’353’664 auf 149’803’008 Bytes. Die kleinere Datei geht in
+dieser Zelle mit einem höheren gemessenen Prozess-RSS einher.
+
+### Skalierung und Backendentscheidung
+
+Die vollständige zusätzliche Serie verwendet die bisherige
+Konfiguration auf demselben P5.1-Produktstand. Pro Grösse laufen
+zwei ungewertete Paare und acht gewertete Paare in strikt
+alternierender Reihenfolge. Für diese zusätzliche Serie gilt
+das eingefrorene Limit von 1’200 Sekunden je Prozess.
+Die 40 Prozesse liefern die vollständigen gültigen Reports
+bytegleich zu P5.0 und bereinigen ihre Stores. Die gestreamten
+SHA-256-Prüfungen an Anfang und Ende bestätigen die Eingaben.
+
+| Objekte | Zeit MVStore / File-Pool, s | Zeitquotient File-Pool/MVStore [95-%-KI] | Peak-RSS MVStore / File-Pool, MiB | RSS-Quotient File-Pool/MVStore [95-%-KI] |
+| ---: | --- | --- | --- | --- |
+| 250’000 | 4,09 / 5,43 | 1,3440 [1,3123–1,3765] | 632,4 / 500,1 | 0,7766 [0,7575–0,7962] |
+| 1’000’000 | 13,14 / 18,96 | 1,4591 [1,4196–1,4997] | 1’005,1 / 776,9 | 0,7825 [0,7451–0,8219] |
+
+Beide Disk-Pfade verarbeiten die Million-Objekt-Variante unter
+demselben 2-GiB-Heap vollständig. Die anschliessenden
+Negativläufe liefern auf beiden Backends Exit 1, dieselben vier
+späten Befunde wie auf B und einen vollständigen Bericht bis zum
+letzten Objekt. Die Storezähler der Ausgangsprobe ordnen die
+Befunde den echten Header-only-Objekten, Nutzlastzugriffen,
+Key-only-Einträgen und Basketscope-Überschreibungen zu. Trotz
+kleinerer Datei und geringerem Peak hält File-Pool seine
+Schlüssel und Positionsrecords proportional zur Population im
+Heap. MVStore zeigt bei beiden Grössen eine kürzere Laufzeit
+und einen höheren Prozess-Peak-RSS.
+
+| Variante | Entscheidungsgrund |
+| --- | --- |
+| A: Memory und MVStore | Der aktuelle MVStore-Pfad hat bei Gebäude einen deutlich höheren Peak als File-Pool. Keine getestete gemeinsame Konfiguration ergibt einen belastbaren RSS-Ersatz über die ergänzenden Lasten. |
+| B: Memory und File-Pool | File-Pool braucht bei Skalar 2.4 und beiden Skalierungsgrössen nachweisbar mehr Zeit. Für einen Ersatz der MVStore-Rollen fehlt ein tragfähiger Nachweis. |
+| C: Memory und beide Disk-Backends | Beide Disk-Pfade erfüllen die geprüften fachlichen und betrieblichen Anforderungen. Die gemessenen Zeit- und RSS-Vorteile betreffen unterschiedliche Anforderungen. Diese Backendmenge ist die kleinste durch die Gesamtprofile belegte Auswahl. |
+
+C ist die P5.2-Entscheidung. `--storage memory` bleibt der
+CLI-Standard und braucht kein privates Disk-Store-Verzeichnis.
+Die bestehende Storage-SPI sowie CLI-Namen, Modulabhängigkeiten
+und der SDK-Vertrag 0.15 gelten fort. Die 31 historischen
+Rollen verwenden in der Gesamtkampagne jeweils ihren
+gleichnamigen C-Backendpfad. Die Kapazitätsläufe belegen auf
+beiden Disk-Pfaden die geforderte Verarbeitung. Damit liegt
+der vorausgesetzte fundamentale Engpass für einen externen
+Storage-Piloten in dieser Probe nicht vor.
+
+Die gezielte Gradle-Auswahl im Modul `interlis-validation-mvstore`
+lieferte 13 bestandene Tests, die separate Auswahl von
+`FilePoolValidationStorageTest` weitere sieben. Sie decken geordnete
+Scans, Checkpoint mit offenem Cursor, Besitz der Felder, Fehler bei
+echtem Datei-I/O, Cleanup und fachliche Speicherparität ab.
+Die Skalierungsdaten und Fehlerreports liegen unter
+`p52/scale-same-product/` und `p52/scale-damaged-c/`, das
+Gradle-Protokoll unter `p52/storage-tests.log` und
+`p52/file-pool-tests.log`. Die Schlüssel `B` und `C` der lokalen
+Skalierungsdateien bezeichnen die Backend-Reihenfolge; die explizite
+Zuordnung steht in `backend-lanes.json`. Die endgültigen Produktgates
+werden auf C beurteilt.
