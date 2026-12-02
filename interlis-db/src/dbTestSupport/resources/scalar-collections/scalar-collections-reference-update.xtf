@@ -16,6 +16,7 @@
       <SingleScore>0</SingleScore>
       <SingleGrade>Family.Higher</SingleGrade>
       <SingleWide>-9007199254740997</SingleWide>
+      <SingleTicket>0009</SingleTicket>
       <SingleRelated i:ref="fixture-b"/>
     </Asset>
     <Asset i:tid="fixture-empty"/>

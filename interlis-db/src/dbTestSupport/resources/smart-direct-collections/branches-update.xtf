@@ -11,6 +11,8 @@
         <Labels>a</Labels><Labels>b</Labels>
         <WideValues>-9007199254740995</WideValues><WideValues>9007199254740993</WideValues>
         <FixedValues>3.625</FixedValues>
+        <CalendarDays>2000-01-01</CalendarDays><CalendarDays>2024-02-29</CalendarDays>
+        <TicketCodes>0007</TicketCodes>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

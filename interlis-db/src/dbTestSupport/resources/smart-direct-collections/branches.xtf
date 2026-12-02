@@ -12,6 +12,8 @@
         <Aliases>west</Aliases><Aliases>hall</Aliases><Aliases>west</Aliases>
         <WideValues>9007199254740993</WideValues><WideValues>-9007199254740995</WideValues><WideValues>9007199254740993</WideValues>
         <FixedValues>1.125</FixedValues><FixedValues>-12.125</FixedValues><FixedValues>1.125</FixedValues>
+        <CalendarDays>2024-02-29</CalendarDays><CalendarDays>2000-01-01</CalendarDays><CalendarDays>2024-02-29</CalendarDays>
+        <TicketCodes>0042</TicketCodes><TicketCodes>0012</TicketCodes><TicketCodes>0012</TicketCodes>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">
@@ -20,6 +22,8 @@
         <Aliases>crossing</Aliases><Aliases>crossing</Aliases>
         <WideValues>9007199254740997</WideValues>
         <FixedValues>-2.375</FixedValues>
+        <CalendarDays>2020-02-29</CalendarDays>
+        <TicketCodes>0080</TicketCodes>
       </Bridge>
       <Bridge ili:tid="fixture-empty"/>
     </Data>

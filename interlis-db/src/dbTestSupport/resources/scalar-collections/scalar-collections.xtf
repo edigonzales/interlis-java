@@ -25,6 +25,12 @@ second</Remarks>
       <FixedNumbers>-12.125</FixedNumbers>
       <FixedNumbers>2.250</FixedNumbers>
       <FixedNumbers>-12.125</FixedNumbers>
+      <CalendarDates>2024-02-29</CalendarDates>
+      <CalendarDates>2000-01-01</CalendarDates>
+      <CalendarDates>2023-12-31</CalendarDates>
+      <TicketCodes>0042</TicketCodes>
+      <TicketCodes>0012</TicketCodes>
+      <TicketCodes>0012</TicketCodes>
       <Links i:ref="fixture-b"/>
       <Links i:ref="fixture-a"/>
       <Links i:ref="fixture-b"/>
@@ -37,6 +43,8 @@ second</Remarks>
       <SingleGrade>Family.High</SingleGrade>
       <SingleWide>9007199254740997</SingleWide>
       <SingleFixed>1.250</SingleFixed>
+      <SingleDate>2024-02-29</SingleDate>
+      <SingleTicket>0007</SingleTicket>
       <SingleLink i:ref="fixture-a"/>
       <SingleRelated i:ref="fixture-c"/>
     </Asset>

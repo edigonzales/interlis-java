@@ -1607,7 +1607,8 @@ final class DbMapping {
                     && object.kind() == SymbolKind.CLASS && relation.base().isEmpty();
         };
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.BIGINT
-                && kind != Kind.DECIMAL && kind != Kind.REFERENCE && !(type instanceof EnumerationType))
+                && kind != Kind.DECIMAL && kind != Kind.DATE && kind != Kind.FORMATTED
+                && kind != Kind.REFERENCE && !(type instanceof EnumerationType))
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || !sqlEnableNull

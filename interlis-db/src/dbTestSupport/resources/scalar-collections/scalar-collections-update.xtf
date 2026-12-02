@@ -11,11 +11,15 @@
       <WideNumbers>-9007199254740995</WideNumbers>
       <WideNumbers>9007199254740997</WideNumbers>
       <FixedNumbers>0.125</FixedNumbers>
+      <CalendarDates>2023-12-31</CalendarDates>
+      <CalendarDates>2024-02-29</CalendarDates>
+      <TicketCodes>0008</TicketCodes>
       <Links i:ref="fixture-b"/>
       <SingleLabel>native</SingleLabel>
       <SingleFlag>true</SingleFlag>
       <SingleScore>20</SingleScore>
       <SingleFixed>-0.125</SingleFixed>
+      <SingleDate>2000-02-29</SingleDate>
       <SingleLink i:ref="fixture-b"/>
     </Asset>
     <Asset i:tid="fixture-empty"/>

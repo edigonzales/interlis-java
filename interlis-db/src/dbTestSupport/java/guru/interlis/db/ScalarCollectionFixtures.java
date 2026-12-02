@@ -26,7 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ScalarCollectionFixtures {
     static final String MODEL = "ScalarCollections24";
-    static final List<String> FIELDS = List.of("Labels", "Remarks", "Flags", "Scores", "Grades", "WideNumbers", "FixedNumbers");
+    static final List<String> FIELDS = List.of("Labels", "Remarks", "Flags", "Scores", "Grades",
+            "WideNumbers", "FixedNumbers", "CalendarDates", "TicketCodes");
     private static final String DIRECTORY = "scalar-collections/";
     private static final Map<String, List<String>> ORIGINAL = Map.of(
             "Labels", List.of("first", "é & \"text\"", "last", "last"),
@@ -35,7 +36,9 @@ final class ScalarCollectionFixtures {
             "Scores", List.of("-5", "4", "0"),
             "Grades", List.of("Family.High", "Low", "Family.High"),
             "WideNumbers", List.of("9007199254740993", "-9007199254740995", "9007199254740993"),
-            "FixedNumbers", List.of("-12.125", "2.250", "-12.125"));
+            "FixedNumbers", List.of("-12.125", "2.250", "-12.125"),
+            "CalendarDates", List.of("2024-02-29", "2000-01-01", "2023-12-31"),
+            "TicketCodes", List.of("0042", "0012", "0012"));
     private static final Map<String, List<String>> UPDATED = Map.of(
             "Labels", List.of("last", "first"),
             "Remarks", List.of(),
@@ -43,7 +46,9 @@ final class ScalarCollectionFixtures {
             "Scores", List.of("4", "-5"),
             "Grades", List.of("Family.Higher"),
             "WideNumbers", List.of("-9007199254740995", "9007199254740997"),
-            "FixedNumbers", List.of("0.125"));
+            "FixedNumbers", List.of("0.125"),
+            "CalendarDates", List.of("2023-12-31", "2024-02-29"),
+            "TicketCodes", List.of("0008"));
 
     final Path source;
     final Path input;
@@ -76,7 +81,7 @@ final class ScalarCollectionFixtures {
             var actual = items(asset, field);
             if (field.equals("FixedNumbers")) {
                 assertEquals(decimals(expected).stream().sorted().toList(), decimals(actual).stream().sorted().toList(), field);
-            } else if (field.equals("Flags") || field.equals("Grades")) {
+            } else if (field.equals("Flags") || field.equals("Grades") || field.equals("TicketCodes")) {
                 assertEquals(expected.stream().sorted().toList(), actual.stream().sorted().toList(), field);
             } else {
                 assertEquals(expected, actual, field);

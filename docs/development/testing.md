@@ -527,6 +527,9 @@ Vorwärtsreferenzen, stabile IDs und den Rollback bei einem zweiten Element.
 Die numerischen Fälle vergleichen 64-Bit-Ganzzahlen und Festkommawerte
 in Hilfstabellen und Fachtabellenspalten. `NumericCollectionStorageTest`
 prüft die Genauigkeit je Backend und Rollback bei einem späten Überlauf.
+Die Datums- und Formatfälle prüfen Schaltjahrdaten, führende Nullen
+und fehlende Werte in beiden Speicherformen. `DateFormatCollectionStorageTest`
+prüft die JDBC-Werte und den Rollback bei einem späten ungültigen SQL-Datum.
 
 `--tests '*ExternalReferenceCollectionInteropTest'` prüft den Katalog,
 den Werkzeugwechsel über zwei Baskets und den Export des Quellbaskets
@@ -551,7 +554,8 @@ Referenzexport liest den Zustand nach einem nativen Update.
 Hilfszeile, die einem Geschwistertyp zugeordnet ist.
 `--tests '*Smart2DirectCollectionInteropTest'` prüft den Katalog und
 Werkzeugwechsel für kopierte Sammlungen in zwei konkreten Tabellen.
-Beide Smart-Mischläufe prüfen auch geerbte numerische Sammlungen.
+Beide Smart-Mischläufe prüfen auch geerbte numerische, `DATE`- und
+`FORMAT`-Sammlungen.
 `Smart2DirectCollectionStorageTest` prüft stabile IDs beim Update
 und die Bereinigung der Hilfszeilen bei Replace und Delete.
 

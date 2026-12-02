@@ -1,9 +1,11 @@
 INTERLIS 2.4;
 MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
   TOPIC Data =
+    STRUCTURE Digits = Numeral : 0..9999; END Digits;
     DOMAIN Grade = (Low, Family (High, Higher));
     WideNumber = -10000000000000000 .. 10000000000000000;
     FixedNumber = -10000000000000000.000 .. 10000000000000000.000;
+    Ticket = FORMAT BASED ON Digits (Numeral/4) "0000" .. "9999";
     CLASS Target =
       Name : TEXT*20;
     END Target;
@@ -17,6 +19,8 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Grades : BAG {0..*} OF Grade;
       WideNumbers : LIST {0..*} OF WideNumber;
       FixedNumbers : BAG {0..*} OF FixedNumber;
+      CalendarDates : LIST {0..*} OF DATE;
+      TicketCodes : BAG {0..*} OF Ticket;
       Links : LIST {0..*} OF REFERENCE TO Target;
       Related : BAG {0..*} OF REFERENCE TO Target;
       SingleLabel : LIST {0..1} OF TEXT*24;
@@ -25,6 +29,8 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       SingleGrade : BAG {0..1} OF Grade;
       SingleWide : BAG {0..1} OF WideNumber;
       SingleFixed : LIST {0..1} OF FixedNumber;
+      SingleDate : LIST {0..1} OF DATE;
+      SingleTicket : BAG {0..1} OF Ticket;
       SingleLink : LIST {0..1} OF REFERENCE TO Target;
       SingleRelated : BAG {0..1} OF REFERENCE TO Target;
     END Asset;

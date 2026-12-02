@@ -2,9 +2,14 @@ INTERLIS 2.4;
 
 MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
   TOPIC Data =
+    STRUCTURE Digits =
+      Numeral : 0..9999;
+    END Digits;
+
     DOMAIN
       Wide = -10000000000000000 .. 10000000000000000;
       Fixed = -999.999 .. 999.999;
+      Ticket = FORMAT BASED ON Digits (Numeral/4) "0000" .. "9999";
 
     CLASS Asset (ABSTRACT) =
       Name : TEXT*40;
@@ -12,6 +17,8 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Aliases : BAG OF TEXT*40;
       WideValues : LIST OF Wide;
       FixedValues : BAG OF Fixed;
+      CalendarDays : LIST OF DATE;
+      TicketCodes : BAG OF Ticket;
     END Asset;
 
     CLASS Building EXTENDS Asset =
