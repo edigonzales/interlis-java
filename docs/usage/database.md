@@ -1085,6 +1085,13 @@ entfällt im XTF. `interlis-db` erhält Leertext als eigenen Wert.
 ili2db 5.5.2 lässt leere Textelemente in diesem Layout beim Import
 und Export aus.
 
+Direkte Referenzsammlungen im selben Layout zeigen auf eine andere
+konkrete, vererbungsfreie Klasse desselben Topics und Baskets. Die
+Wertspalte speichert die `T_Id` des Zielobjekts. Der Import löst
+Vorwärtsreferenzen am Basketende auf. Eine fehlende oder basketfremde
+Zielzeile bricht den Export ab. Verweise aus verbleibenden Hilfszeilen
+schützen ihre Ziele bei `update`, `replace` und `delete`.
+
 Bei `update` baut `interlis-db` die Sammlung im betroffenen Basket
 neu auf und behält die `T_Id` überlebender Elternobjekte. `replace`
 und `delete` löschen die zugehörigen Hilfszeilen. ili2db 5.5.2 meldet

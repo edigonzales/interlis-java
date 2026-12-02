@@ -514,10 +514,12 @@ ili2db-Exportfehler bei umhüllten `NULL`-Elementen und prüft den erfolgreichen
 Export mit `interlis-db`.
 
 `--tests '*ScalarCollectionInteropTest'` vergleicht die Kataloge und den
-Werkzeugwechsel für die normalen XTF-2.4-Hilfstabellen skalarer Listen
-und Bags. Der ili2db-Export nach einem nativen Update prüft gekürzte,
-umsortierte und geleerte Sammlungen. Ein Referenzimport im eigenen
-Schema prüft die gemeinsame ID-Vergabe.
+Werkzeugwechsel für die normalen XTF-2.4-Hilfstabellen skalarer Listen,
+Bags und lokaler Referenzsammlungen. Der ili2db-Export nach einem nativen
+Update prüft gekürzte, umsortierte und geleerte Sammlungen. Ein
+Referenzimport im eigenen Schema prüft die gemeinsame ID-Vergabe.
+`ReferenceCollectionStorageTest` prüft stabile IDs, Rollback bei
+fehlenden Zielen und Schutz bei einem gespeicherten basketfremden Verweis.
 
 `--tests '*ArraySmart2InteropTest'` vergleicht die geerbten Array-Spalten
 in den konkreten Tabellen und prüft beide Werkzeugrichtungen in beiden

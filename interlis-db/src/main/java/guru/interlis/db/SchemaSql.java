@@ -217,7 +217,7 @@ final class SchemaSql {
                         + (auditColumns.isEmpty() ? "" : ", " + String.join(", ", auditColumns)),
                         inlineKeys.getOrDefault(geometry.table(), List.of())));
             }
-            for (var collection : table.scalarCollections()) {
+            for (var collection : table.directCollections()) {
                 var collectionColumns = new ArrayList<String>();
                 collectionColumns.add(dialect.primaryId() + dialect.sequenceDefault());
                 if (createBasketColumn) collectionColumns.add(basketColumn);
@@ -417,12 +417,14 @@ final class SchemaSql {
                     row(attributes, attribute, column.name(), secondary.table(), null);
                     writeAttributeTransformation(transformations, transformedAttributes, column);
                 }
-                for (var collection : table.scalarCollections()) {
-                    String path = collection.element().slot().name().declared().toString();
+                for (var collection : table.directCollections()) {
+                    var element = collection.element();
+                    String path = element.slot().name().declared().toString();
+                    String target = element.target().map(symbol -> plan.mapping().table(symbol).name()).orElse(null);
                     row(classes, Ili2dbLayout.secondaryClass(path, name), collection.table());
                     row(transformations, path, Ili2dbLayout.SECONDARY_TABLE_TAG, collection.table());
                     row(attributes, path, collection.ownerColumn(), collection.table(), table.name());
-                    row(attributes, path, collection.element().name(), collection.table(), null);
+                    row(attributes, path, element.name(), collection.table(), target);
                 }
             }
             for (var composition : plan.addedCompositionColumns()) {

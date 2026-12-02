@@ -2,6 +2,10 @@ INTERLIS 2.4;
 MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
   TOPIC Data =
     DOMAIN Grade = (Low, Family (High, Higher));
+    CLASS Target =
+      Name : TEXT*20;
+    END Target;
+
     CLASS Asset =
       Title : TEXT*40;
       Labels : LIST {0..*} OF TEXT*40;
@@ -9,6 +13,8 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Flags : BAG {0..*} OF BOOLEAN;
       Scores : LIST {0..4} OF -20 .. 20;
       Grades : BAG {0..*} OF Grade;
+      Links : LIST {0..*} OF REFERENCE TO Target;
+      Related : BAG {0..*} OF REFERENCE TO Target;
     END Asset;
   END Data;
 END ScalarCollections24.

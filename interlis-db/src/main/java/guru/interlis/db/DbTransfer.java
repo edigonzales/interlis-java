@@ -4,7 +4,7 @@ import guru.interlis.db.DbMapping.Column;
 import guru.interlis.db.DbMapping.Composition;
 import guru.interlis.db.DbMapping.CompositionColumn;
 import guru.interlis.db.DbMapping.EmbeddedAssociation;
-import guru.interlis.db.DbMapping.ScalarCollection;
+import guru.interlis.db.DbMapping.DirectCollection;
 import guru.interlis.db.DbMapping.SecondaryGeometry;
 import guru.interlis.db.DbMapping.Table;
 import guru.interlis.execution.CancellationToken;
@@ -72,6 +72,7 @@ import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static guru.interlis.db.Database.quote;
 import static guru.interlis.db.Ili2dbLayout.BASKET;
@@ -379,7 +380,7 @@ final class DbTransfer {
         String sql = "SELECT " + projections + " FROM " + from
                 + " WHERE " + basketField + " = ? ORDER BY obj." + db.rowId();
         try (var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
-             var collections = new ScalarCollectionRows(db, token);
+             var collections = new DirectCollectionRows(db, mapping, ids, token);
              var statement = db.connection().prepareStatement(sql)) {
             collections.open(table, basketId);
             for (var composition : mapping.compositionsForParent(table.object().symbol())) {
@@ -395,7 +396,7 @@ final class DbTransfer {
                     var values = readFields(db, mapping, ids, rows, start, table, ownerTid, selection);
                     readEmbeddedLinks(db, mapping, ids, rows, start + projectionSize(mapping, table), links, ownerTid, values);
                     structures.readFor(rows.getLong(1), ownerTid, values, table.object().symbol());
-                    collections.readFor(rows.getLong(1), values);
+                    collections.readFor(rows.getLong(1), ownerTid, values);
                     var identity = objectIdentity(mapping, ids, table, bid, ownerTid);
                     var data = alternate.isPresent()
                             ? new Structured(alternate.orElseThrow().symbol(),
@@ -464,7 +465,7 @@ final class DbTransfer {
                 + " = ? ORDER BY obj." + db.rowId();
         try (var fragments = new HierarchyRows(db, mapping, ids, basketId, token);
              var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
-             var collections = new ScalarCollectionRows(db, token);
+             var collections = new DirectCollectionRows(db, mapping, ids, token);
              var statement = db.connection().prepareStatement(sql)) {
             collections.open(root, basketId);
             fragments.open(root, true);
@@ -486,7 +487,7 @@ final class DbTransfer {
                     readEmbeddedLinks(db, mapping, ids, rows, field + projectionSize(mapping, root), links, tid, values);
                     fragments.readFor(actual, id, tid, values);
                     structures.readFor(id, tid, values, actual.object().symbol());
-                    collections.readFor(id, values);
+                    collections.readFor(id, tid, values);
                     mapping.extendedFields(actual.object().symbol()).forEach((base, effective) -> {
                         var value = values.remove(base);
                         if (value != null) values.put(effective, value);
@@ -674,46 +675,8 @@ final class DbTransfer {
                 case BINARY -> projections.add(column.scalarText(mapping.schemaOptions())
                         ? db.xmlProjection(field) : db.binaryProjection(field));
                 case XML -> projections.add(db.xmlProjection(field));
-                case REFERENCE -> {
-                    String ref = alias + "ref" + refIndex++;
-                    SymbolRef declared = column.target().orElseThrow();
-                    var target = mapping.table(column.targetRelation());
-                    var root = mapping.referenceRoot(column);
-                    from.append(" LEFT JOIN ").append(db.table(root.name())).append(' ').append(ref)
-                            .append(" ON ").append(ref).append('.').append(db.rowId()).append(" = ").append(field);
-                    String targetBasket = basketField(mapping, ref);
-                    String sourceBasket = basketField(mapping, alias);
-                    String baskets = db.technicalTable(BASKET);
-                    if (column.external() && mapping.hasBasketColumn()) {
-                        from.append(" AND EXISTS (SELECT 1 FROM ").append(baskets).append(" dst WHERE dst.")
-                                .append(db.rowId()).append(" = ").append(targetBasket);
-                        from.append(" AND dst.topic IN ").append(topicNames(mapping, declared)).append(')');
-                    } else {
-                        from.append(" AND ").append(targetBasket).append(" = ").append(sourceBasket);
-                    }
-                    if (!target.equals(root)) {
-                        // Keep one outer join per reference within SQLite's join limit.
-                        String fragment = ref + "part";
-                        from.append(" AND EXISTS (SELECT 1 FROM ").append(db.table(target.name())).append(' ').append(fragment)
-                                .append(" WHERE ").append(fragment).append('.').append(db.rowId()).append(" = ")
-                                .append(ref).append('.').append(db.rowId())
-                                .append(" AND ").append(basketField(mapping, fragment)).append(" = ")
-                                .append(targetBasket).append(')');
-                    }
-                    projections.add(field).add(ids.tid(root, ref));
-                    if (root.hasDiscriminator()) projections.add(ref + "." + T_TYPE);
-                    if (projectsTargetBid(mapping, column)) {
-                        if (mapping.hasBasketColumn()) {
-                            projections.add("CASE WHEN " + targetBasket + " <> " + sourceBasket + " THEN (SELECT basket."
-                                    + T_ILI_TID + " FROM " + baskets + " basket WHERE basket." + db.rowId() + " = "
-                                    + targetBasket + ") END");
-                        } else {
-                            var topic = root.object().topic().flatMap(mapping.plan()::topic).orElseThrow();
-                            projections.add("'" + ids.basket(topic) + "'");
-                        }
-                    }
-                    column.positionColumn().ifPresent(position -> projections.add(alias + "." + quote(position)));
-                }
+                case REFERENCE ->
+                        appendReference(db, mapping, ids, column, alias, alias + "ref" + refIndex++, projections, from);
                 default -> {
                     if (column.jsonStructure().isPresent() || (db.gpkg() && column.array().isPresent())) {
                         projections.add(db.jsonProjection(field));
@@ -731,6 +694,48 @@ final class DbTransfer {
             projections.add("(SELECT " + basketField(mapping, "fragment") + " = " + basketField(mapping, alias) + lookup + ")");
             projections.add("(SELECT " + db.geometryProjection(field, geometry.column()) + lookup + ")");
         }
+    }
+
+    private static void appendReference(Database db, DbMapping mapping, ExportIds ids, Column column,
+                                        String alias, String ref, StringJoiner projections, StringBuilder from) {
+        String field = alias + "." + quote(column.name());
+        SymbolRef declared = column.target().orElseThrow();
+        var target = mapping.table(column.targetRelation());
+        var root = mapping.referenceRoot(column);
+        from.append(" LEFT JOIN ").append(db.table(root.name())).append(' ').append(ref)
+                .append(" ON ").append(ref).append('.').append(db.rowId()).append(" = ").append(field);
+        String targetBasket = basketField(mapping, ref);
+        String sourceBasket = basketField(mapping, alias);
+        String baskets = db.technicalTable(BASKET);
+        if (column.external() && mapping.hasBasketColumn()) {
+            from.append(" AND EXISTS (SELECT 1 FROM ").append(baskets).append(" dst WHERE dst.")
+                    .append(db.rowId()).append(" = ").append(targetBasket);
+            from.append(" AND dst.topic IN ").append(topicNames(mapping, declared)).append(')');
+        } else {
+            from.append(" AND ").append(targetBasket).append(" = ").append(sourceBasket);
+        }
+        if (!target.equals(root)) {
+            // Keep one outer join per reference within SQLite's join limit.
+            String fragment = ref + "part";
+            from.append(" AND EXISTS (SELECT 1 FROM ").append(db.table(target.name())).append(' ').append(fragment)
+                    .append(" WHERE ").append(fragment).append('.').append(db.rowId()).append(" = ")
+                    .append(ref).append('.').append(db.rowId())
+                    .append(" AND ").append(basketField(mapping, fragment)).append(" = ")
+                    .append(targetBasket).append(')');
+        }
+        projections.add(field).add(ids.tid(root, ref));
+        if (root.hasDiscriminator()) projections.add(ref + "." + T_TYPE);
+        if (projectsTargetBid(mapping, column)) {
+            if (mapping.hasBasketColumn()) {
+                projections.add("CASE WHEN " + targetBasket + " <> " + sourceBasket + " THEN (SELECT basket."
+                        + T_ILI_TID + " FROM " + baskets + " basket WHERE basket." + db.rowId() + " = "
+                        + targetBasket + ") END");
+            } else {
+                var topic = root.object().topic().flatMap(mapping.plan()::topic).orElseThrow();
+                projections.add("'" + ids.basket(topic) + "'");
+            }
+        }
+        column.positionColumn().ifPresent(position -> projections.add(alias + "." + quote(position)));
     }
 
     private static void checkExternalExportReferences(Database db, DbMapping mapping, ExportBaskets selection, CancellationToken token)
@@ -1056,23 +1061,34 @@ final class DbTransfer {
         return basketAlias + "." + db.rowId() + " IN (SELECT " + db.rowId() + " FROM export_baskets)";
     }
 
-    private static final class ScalarCollectionRows implements AutoCloseable {
+    private static final class DirectCollectionRows implements AutoCloseable {
         private final Database db;
+        private final DbMapping mapping;
+        private final ExportIds ids;
         private final CancellationToken token;
         private final List<PreparedStatement> statements = new ArrayList<>();
         private final List<Cursor> cursors = new ArrayList<>();
 
-        ScalarCollectionRows(Database db, CancellationToken token) {
+        DirectCollectionRows(Database db, DbMapping mapping, ExportIds ids, CancellationToken token) {
             this.db = db;
+            this.mapping = mapping;
+            this.ids = ids;
             this.token = token;
         }
 
         void open(Table owner, long basketId) throws SQLException {
-            for (var collection : owner.scalarCollections()) {
+            for (var collection : owner.directCollections()) {
                 token.throwIfCancellationRequested();
                 String parent = "item." + quote(collection.ownerColumn());
-                String sql = "SELECT " + parent + ", item." + T_SEQ + ", item." + quote(collection.element().name())
-                        + ", obj.t_basket = item.t_basket FROM " + DbDatasetWrite.scalarCollectionOwnerJoin(db, owner, collection)
+                var fields = new StringJoiner(", ").add(parent).add("item." + T_SEQ).add("obj.t_basket = item.t_basket");
+                var from = new StringBuilder(DbDatasetWrite.directCollectionOwnerJoin(db, owner, collection));
+                var element = collection.element();
+                if (element.kind() == DbMapping.Kind.REFERENCE) {
+                    appendReference(db, mapping, ids, element, "item", "ref", fields, from);
+                } else {
+                    fields.add("item." + quote(element.name()));
+                }
+                String sql = "SELECT " + fields + " FROM " + from
                         + " WHERE item.t_basket = ? OR obj.t_basket = ? ORDER BY " + parent + ", item." + T_SEQ
                         + ", item." + db.rowId();
                 var statement = db.connection().prepareStatement(sql);
@@ -1084,15 +1100,15 @@ final class DbTransfer {
             }
         }
 
-        void readFor(long owner, Map<SymbolRef, TransferValue> values) throws SQLException {
+        void readFor(long owner, String tid, Map<SymbolRef, TransferValue> values) throws SQLException {
             for (var cursor : cursors) {
-                cursor.readFor(owner, values);
+                cursor.readFor(owner, tid, values);
             }
         }
 
         void requireExhausted() {
             for (var cursor : cursors) {
-                if (cursor.available) throw DbDatasetWrite.inconsistentScalarCollectionOwner(cursor.collection);
+                if (cursor.available) throw DbDatasetWrite.inconsistentDirectCollectionOwner(cursor.collection);
             }
         }
 
@@ -1102,20 +1118,20 @@ final class DbTransfer {
         }
 
         private final class Cursor {
-            private final ScalarCollection collection;
+            private final DirectCollection collection;
             private final ResultSet rows;
             private boolean available;
             private long owner;
 
-            Cursor(ScalarCollection collection, ResultSet rows) throws SQLException {
+            Cursor(DirectCollection collection, ResultSet rows) throws SQLException {
                 this.collection = collection;
                 this.rows = rows;
                 advance();
             }
 
-            void readFor(long id, Map<SymbolRef, TransferValue> values) throws SQLException {
+            void readFor(long id, String tid, Map<SymbolRef, TransferValue> values) throws SQLException {
                 if (!available || owner > id) return;
-                if (owner < id) throw DbDatasetWrite.inconsistentScalarCollectionOwner(collection);
+                if (owner < id) throw DbDatasetWrite.inconsistentDirectCollectionOwner(collection);
                 var items = new ArrayList<TransferValue>();
                 Long previous = null;
                 do {
@@ -1128,7 +1144,7 @@ final class DbTransfer {
                     };
                     if (previous != null && position == previous) throw positionProblem("Duplicate");
                     previous = position;
-                    var value = readScalar(db, rows, 3, collection.element());
+                    var value = readValue(db, mapping, ids, rows, 4, collection.element(), tid);
                     if (value != null) items.add(value);
                     advance();
                 } while (available && owner == id);
@@ -1141,13 +1157,13 @@ final class DbTransfer {
                 token.throwIfCancellationRequested();
                 available = rows.next();
                 if (available) {
-                    if (!rows.getBoolean(4)) throw DbDatasetWrite.inconsistentScalarCollectionOwner(collection);
+                    if (!rows.getBoolean(3)) throw DbDatasetWrite.inconsistentDirectCollectionOwner(collection);
                     owner = rows.getLong(1);
                 }
             }
 
             private DbException positionProblem(String problem) {
-                return new DbException(problem + " scalar collection position at " + collection.element().slot().name().declared());
+                return new DbException(problem + " direct collection position at " + collection.element().slot().name().declared());
             }
         }
     }
@@ -1901,7 +1917,8 @@ final class DbTransfer {
         }
 
         private Set<SymbolRef> referenceTargets(boolean external) {
-            var declaredTargets = mapping.tables().stream().flatMap(table -> table.columns().stream())
+            var declaredTargets = mapping.tables().stream().flatMap(table -> Stream.concat(table.columns().stream(),
+                            table.directCollections().stream().map(DirectCollection::element)))
                     .filter(column -> column.kind() != DbMapping.Kind.REFERENCE_TEXT && column.external() == external)
                     .flatMap(column -> column.target().or(() -> column.array().flatMap(DbArray::target)).stream())
                     .collect(Collectors.toSet());
@@ -2165,20 +2182,21 @@ final class DbTransfer {
             }
             if (statement.executeUpdate() != 1) throw new DbException("Could not write object " + context + " in " + table.name());
             writeSecondaryGeometries(table, object.data(), id, context, update, found);
-            writeScalarCollections(table, object.data(), id, found);
+            writeDirectCollections(table, object, id, context, found);
             return found.size();
         }
 
-        private void writeScalarCollections(Table table, Structured data, long id, Set<SymbolRef> found) throws SQLException {
-            for (var collection : table.scalarCollections()) {
+        private void writeDirectCollections(Table table, TransferObject object, long id, String context, Set<SymbolRef> found)
+                throws SQLException {
+            for (var collection : table.directCollections()) {
                 var element = collection.element();
                 var slot = element.slot().symbol();
-                var value = data.value(slot).orElse(null);
+                var value = object.data().value(slot).orElse(null);
                 if (value == null) continue;
                 found.add(slot);
                 if (value == Undefined.INSTANCE) continue;
                 if (!(value instanceof Repeated repeated) || repeated.kind() != collection.kind()) {
-                    throw new DbException("Expected a scalar " + collection.kind() + " at " + element.slot().name().declared());
+                    throw new DbException("Expected a " + collection.kind() + " at " + element.slot().name().declared());
                 }
                 var statement = inserts.get(collection.table());
                 if (statement == null) {
@@ -2193,11 +2211,18 @@ final class DbTransfer {
                 long sequence = 0;
                 for (var item : repeated.values()) {
                     token.throwIfCancellationRequested();
-                    statement.setLong(1, db.nextId());
+                    long rowId = db.nextId();
+                    statement.setLong(1, rowId);
                     int index = bindBasketAndMetadata(statement, 2, false);
                     statement.setLong(index++, sequence++);
                     statement.setLong(index++, id);
-                    bindScalar(statement, index, element, item);
+                    if (element.kind() == DbMapping.Kind.REFERENCE) {
+                        var source = new ReferenceColumn(collection.table(), element);
+                        Long targetId = referenceId(source, rowId, context, object.identity().currentBasket(), (Reference) item, false);
+                        bindReferenceId(statement, index, targetId);
+                    } else {
+                        bindScalar(statement, index, element, item);
+                    }
                     statement.executeUpdate();
                 }
             }
@@ -2575,7 +2600,7 @@ final class DbTransfer {
                         }
                         tids.add(storedTid(target, reference.target().value()));
                     }
-                    pendingArrays.add(new PendingArray(new ReferenceColumn(table, column), id, path, tids));
+                    pendingArrays.add(new PendingArray(new ReferenceColumn(table.name(), column), id, path, tids));
                     db.bindArray(statement, index, array, List.of(), path);
                 } else {
                     db.bindArray(statement, index, array, values, path);
@@ -2600,11 +2625,7 @@ final class DbTransfer {
             Optional<BigInteger> position = Optional.empty();
             if (column.kind() == DbMapping.Kind.REFERENCE && value instanceof Reference reference) {
                 Long targetId = referenceId(table, column, id, context, basket, reference);
-                if (targetId == null) {
-                    statement.setNull(index++, Types.BIGINT);
-                } else {
-                    statement.setLong(index++, targetId);
-                }
+                bindReferenceId(statement, index++, targetId);
                 position = reference.orderPosition();
             } else {
                 index = bindValue(statement, index, table, column, value);
@@ -2615,6 +2636,14 @@ final class DbTransfer {
                 throw new DbException("Unexpected role position at " + column.slot().name().declared());
             }
             return index;
+        }
+
+        private static void bindReferenceId(PreparedStatement statement, int index, Long targetId) throws SQLException {
+            if (targetId == null) {
+                statement.setNull(index, Types.BIGINT);
+            } else {
+                statement.setLong(index, targetId);
+            }
         }
 
         private int bindExpanded(PreparedStatement statement, int index, DbExpandedStructure expanded,
@@ -2661,6 +2690,13 @@ final class DbTransfer {
                 }
                 return null;
             }
+            return referenceId(new ReferenceColumn(table.name(), column), id, tid, basket, reference,
+                    mapping.requiresEarlyReference(table, column));
+        }
+
+        private Long referenceId(ReferenceColumn source, long id, String tid, BasketId basket, Reference reference,
+                                 boolean requiresEarlyReference) throws SQLException {
+            var column = source.column();
             boolean external = column.external();
             var root = mapping.referenceRoot(column);
             if (reference.external() != external
@@ -2669,9 +2705,9 @@ final class DbTransfer {
                 throw new DbException("Unsupported reference in " + tid + " at " + column.slot().name().declared());
             }
             String targetTid = storedTid(root, reference.target().value());
-            var patch = new Pending(table, column, id, tid, targetTid, reference.targetBasket());
+            var patch = new Pending(source, id, tid, targetTid, reference.targetBasket());
             var target = (external ? externalObjects : objects).get(patch.targetTid());
-            if (target == null && mapping.requiresEarlyReference(table, column)) {
+            if (target == null && requiresEarlyReference) {
                 return reserveReferenceTarget(patch);
             }
             if (target == null) {
@@ -2758,7 +2794,7 @@ final class DbTransfer {
                 }
                 checkReference(patch, target);
                 if (!mappedInColumn(patch.column(), target)) continue;
-                patchReference(patch.table(), patch.column(), target, patch.objectId(), patch.objectTid());
+                patchReference(patch.source(), target, patch.objectId(), patch.objectTid());
             }
         }
 
@@ -2786,13 +2822,13 @@ final class DbTransfer {
                     throw new DbException("Cannot encode reference from " + patch.objectTid() + " at "
                             + patch.role().name().declared() + " to " + tid + " as an ID in an alternative target table in this basket");
                 }
-                patchReference(patch.table(), selected, target, patch.objectId(), patch.objectTid());
+                patchReference(new ReferenceColumn(patch.table().name(), selected), target, patch.objectId(), patch.objectTid());
             }
         }
 
-        private void patchReference(Table table, Column column, StoredObject target, long objectId, String objectTid)
+        private void patchReference(ReferenceColumn source, StoredObject target, long objectId, String objectTid)
                 throws SQLException {
-            var statement = referenceUpdate(new ReferenceColumn(table, column));
+            var statement = referenceUpdate(source);
             statement.setLong(1, target.id());
             statement.setLong(2, objectId);
             if (statement.executeUpdate() != 1) throw new DbException("Could not patch reference on object " + objectTid);
@@ -2821,7 +2857,7 @@ final class DbTransfer {
         private PreparedStatement referenceUpdate(ReferenceColumn key) throws SQLException {
             var statement = updates.get(key);
             if (statement == null) {
-                statement = db.connection().prepareStatement("UPDATE " + db.table(key.table().name())
+                statement = db.connection().prepareStatement("UPDATE " + db.table(key.table())
                         + " SET " + quote(key.column().name()) + " = ? WHERE " + db.rowId() + " = ?");
                 updates.put(key, statement);
             }
@@ -2857,12 +2893,14 @@ final class DbTransfer {
 
     private record ReferenceReservation(long id, List<Pending> references) { }
 
-    private record ReferenceColumn(Table table, Column column) { }
+    private record ReferenceColumn(String table, Column column) { }
 
     private record PendingRole(Table table, RoleSlot role, long objectId, String objectTid, Reference reference) { }
 
     private record PendingArray(ReferenceColumn column, long objectId, String path, List<String> targetTids) { }
 
-    private record Pending(Table table, Column column, long objectId, String objectTid, String targetTid,
-                           Optional<BasketId> targetBasket) { }
+    private record Pending(ReferenceColumn source, long objectId, String objectTid, String targetTid,
+                           Optional<BasketId> targetBasket) {
+        Column column() { return source.column(); }
+    }
 }

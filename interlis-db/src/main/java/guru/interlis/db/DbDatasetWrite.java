@@ -1,6 +1,6 @@
 package guru.interlis.db;
 
-import guru.interlis.db.DbMapping.ScalarCollection;
+import guru.interlis.db.DbMapping.DirectCollection;
 import guru.interlis.db.DbMapping.Table;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.SymbolKind;
@@ -142,8 +142,8 @@ final class DbDatasetWrite {
     static void clearBasketPayload(Database db, DbMapping mapping, long basket,
                                    CancellationToken token) throws SQLException {
         for (var table : mapping.tables().reversed()) {
-            checkScalarCollectionOwners(db, table, "= ?", basket, token);
-            for (var collection : table.scalarCollections()) {
+            checkDirectCollectionOwners(db, table, "= ?", basket, token);
+            for (var collection : table.directCollections()) {
                 token.throwIfCancellationRequested();
                 delete(db, "DELETE FROM " + db.table(collection.table()) + " WHERE " + T_BASKET + " = ?", basket);
             }
@@ -179,6 +179,14 @@ final class DbDatasetWrite {
                 if (targets != null) checkUpdateReferences(db, table.name(), column.name(),
                         column.slot().name().declared().toString(), arrayTarget.isPresent(),
                         List.copyOf(targets), removedSources, token);
+            }
+            for (var collection : table.directCollections()) {
+                var element = collection.element();
+                if (element.kind() != DbMapping.Kind.REFERENCE) continue;
+                var targets = byRoot.get(mapping.referenceRoot(element));
+                // A surviving helper row has its own ID, independent of the owner ID.
+                if (targets != null) checkUpdateReferences(db, collection.table(), element.name(),
+                        element.slot().name().declared().toString(), false, List.copyOf(targets), Set.of(), token);
             }
         }
         for (var reference : incomingReferences(db, mapping)) {
@@ -331,7 +339,7 @@ final class DbDatasetWrite {
         checkDatasetGeometryFragments(db, mapping, dataset, token);
         String basketPredicate = "IN (SELECT " + db.rowId() + " FROM " + baskets + " WHERE dataset = ?)";
         for (var table : mapping.tables()) {
-            checkScalarCollectionOwners(db, table, basketPredicate, dataset, token);
+            checkDirectCollectionOwners(db, table, basketPredicate, dataset, token);
         }
         for (var table : mapping.storageTables().reversed()) {
             token.throwIfCancellationRequested();
@@ -346,28 +354,28 @@ final class DbDatasetWrite {
         delete(db, "DELETE FROM " + baskets + " WHERE dataset = ?", dataset);
     }
 
-    static String scalarCollectionOwnerJoin(Database db, Table owner, ScalarCollection collection) {
+    static String directCollectionOwnerJoin(Database db, Table owner, DirectCollection collection) {
         return db.table(collection.table()) + " item LEFT JOIN " + db.table(owner.name())
                 + " obj ON obj." + db.rowId() + " = item." + Database.quote(collection.ownerColumn());
     }
 
-    static DbException inconsistentScalarCollectionOwner(ScalarCollection collection) {
-        return new DbException("Inconsistent scalar collection owner or basket at "
+    static DbException inconsistentDirectCollectionOwner(DirectCollection collection) {
+        return new DbException("Inconsistent direct collection owner or basket at "
                 + collection.element().slot().name().declared());
     }
 
-    private static void checkScalarCollectionOwners(Database db, Table owner, String basketPredicate,
+    private static void checkDirectCollectionOwners(Database db, Table owner, String basketPredicate,
                                                      long selectionId, CancellationToken token) throws SQLException {
-        for (var collection : owner.scalarCollections()) {
+        for (var collection : owner.directCollections()) {
             token.throwIfCancellationRequested();
-            String sql = "SELECT 1 FROM " + scalarCollectionOwnerJoin(db, owner, collection)
+            String sql = "SELECT 1 FROM " + directCollectionOwnerJoin(db, owner, collection)
                     + " WHERE (item.t_basket " + basketPredicate + " OR obj.t_basket " + basketPredicate
                     + ") AND (obj.t_basket IS NULL OR obj.t_basket <> item.t_basket) LIMIT 1";
             try (var statement = db.connection().prepareStatement(sql)) {
                 statement.setLong(1, selectionId);
                 statement.setLong(2, selectionId);
                 try (var rows = statement.executeQuery()) {
-                    if (rows.next()) throw inconsistentScalarCollectionOwner(collection);
+                    if (rows.next()) throw inconsistentDirectCollectionOwner(collection);
                 }
             }
         }
@@ -433,6 +441,12 @@ final class DbDatasetWrite {
                 var root = arrayTarget.map(mapping::table).orElseGet(() -> mapping.referenceRoot(column));
                 checkDatasetReference(db, table.name(), column.name(), root.name(), column.slot().name().declared().toString(),
                         arrayTarget.isPresent(), dataset, operation, true, token);
+            }
+            for (var collection : table.directCollections()) {
+                var element = collection.element();
+                if (element.kind() != DbMapping.Kind.REFERENCE) continue;
+                checkDatasetReference(db, collection.table(), element.name(), mapping.referenceRoot(element).name(),
+                        element.slot().name().declared().toString(), false, dataset, operation, true, token);
             }
         }
         for (var reference : incomingReferences(db, mapping)) {

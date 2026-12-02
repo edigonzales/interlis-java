@@ -6,6 +6,7 @@ import org.w3c.dom.Element;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -58,11 +59,12 @@ final class ScalarCollectionFixtures {
     }
 
     void assertDelivery(Path path, String prefix, boolean updated) throws Exception {
-        var objects = assets(path, prefix);
-        var expectedTids = updated ? List.of(prefix + "-data", prefix + "-empty")
-                : List.of(prefix + "-data", prefix + "-empty", prefix + "-removed");
+        var objects = objects(path, prefix);
+        var expectedTids = updated ? List.of(prefix + "-b", prefix + "-data", prefix + "-empty")
+                : List.of(prefix + "-a", prefix + "-b", prefix + "-c", prefix + "-data", prefix + "-empty", prefix + "-removed");
         assertEquals(expectedTids, objects.keySet().stream().sorted().toList());
         var asset = objects.get(prefix + "-data");
+        assertName(asset, 24, MODEL + ".Data.Asset");
         assertEquals(List.of(updated ? "changed" : "original"), items(asset, "Title"));
         for (String field : FIELDS) {
             var expected = (updated ? UPDATED : ORIGINAL).get(field);
@@ -73,8 +75,23 @@ final class ScalarCollectionFixtures {
                 assertEquals(expected, actual, field);
             }
         }
+        assertEquals(referenceTids(prefix, "Links", updated), references(asset, "Links"));
+        assertEquals(referenceTids(prefix, "Related", updated).stream().sorted().toList(),
+                references(asset, "Related").stream().sorted().toList());
+        assertName(objects.get(prefix + "-empty"), 24, MODEL + ".Data.Asset");
         assertTrue(children(objects.get(prefix + "-empty")).isEmpty());
-        if (!updated) assertEquals(List.of("removed"), items(objects.get(prefix + "-removed"), "Labels"));
+        assertTarget(objects.get(prefix + "-b"), "Bravo");
+        if (!updated) {
+            assertName(objects.get(prefix + "-removed"), 24, MODEL + ".Data.Asset");
+            assertEquals(List.of("removed"), items(objects.get(prefix + "-removed"), "Labels"));
+            assertTarget(objects.get(prefix + "-a"), "Alpha");
+            assertTarget(objects.get(prefix + "-c"), "Charlie");
+        }
+    }
+
+    private static void assertTarget(Element target, String name) {
+        assertName(target, 24, MODEL + ".Data.Target");
+        assertEquals(List.of(name), items(target, "Name"));
     }
 
     void assertStoredCollections(Target db, Connection sql, String prefix, boolean updated) throws Exception {
@@ -84,6 +101,51 @@ final class ScalarCollectionFixtures {
             assertStoredCollection(db, sql, field, prefix + "-empty", List.of());
             assertStoredCollection(db, sql, field, prefix + "-removed",
                     !updated && field.equals("Labels") ? List.of("removed") : List.of());
+        }
+        for (String field : List.of("Links", "Related")) {
+            assertStoredReferences(db, sql, field, prefix + "-data", referenceTids(prefix, field, updated));
+            assertStoredReferences(db, sql, field, prefix + "-empty", List.of());
+            assertStoredReferences(db, sql, field, prefix + "-removed", List.of());
+        }
+    }
+
+    private static List<String> referenceTids(String prefix, String field, boolean updated) {
+        List<String> ids;
+        if (field.equals("Links")) {
+            ids = updated ? List.of("b") : List.of("b", "a", "b");
+        } else {
+            ids = updated ? List.of() : List.of("c", "b", "c");
+        }
+        return ids.stream().map(id -> prefix + "-" + id).toList();
+    }
+
+    private static void assertStoredReferences(Target db, Connection sql, String field, String tid, List<String> expected)
+            throws Exception {
+        String column = field.toLowerCase(Locale.ROOT);
+        String table = "asset_" + column;
+        String query = """
+                SELECT h.t_seq, t.t_ili_tid, h.t_basket = p.t_basket, h.t_basket = t.t_basket
+                FROM %s h JOIN %s p ON h.%s = p.t_id
+                LEFT JOIN %s t ON t.t_id = h.%s
+                WHERE p.t_ili_tid = ? ORDER BY h.t_seq
+                """.formatted(db.table(table), db.table("asset"), table, db.table("target"), column);
+        var actual = new ArrayList<String>();
+        try (var statement = sql.prepareStatement(query)) {
+            statement.setString(1, tid);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    assertEquals(actual.size(), rows.getLong(1), field + " position");
+                    assertFalse(rows.wasNull(), field + " position is SQL NULL");
+                    actual.add(rows.getString(2));
+                    assertTrue(rows.getBoolean(3), field + " owner basket");
+                    assertTrue(rows.getBoolean(4), field + " target basket");
+                }
+            }
+        }
+        if (field.equals("Related")) {
+            assertEquals(expected.stream().sorted().toList(), actual.stream().sorted().toList(), field + " of " + tid);
+        } else {
+            assertEquals(expected, actual, field + " of " + tid);
         }
     }
 
@@ -110,16 +172,29 @@ final class ScalarCollectionFixtures {
     }
 
     static Map<String, Element> assets(Path path, String prefix) throws Exception {
+        return objects(path, prefix).entrySet().stream()
+                .filter(entry -> entry.getValue().getLocalName().equals("Asset"))
+                .peek(entry -> assertName(entry.getValue(), 24, MODEL + ".Data.Asset"))
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    }
+
+    private static Map<String, Element> objects(Path path, String prefix) throws Exception {
         var data = readDataSection(path, 24);
         assertEquals(List.of(MODEL), headerModels(data, 24));
         assertEquals(1, children(data).size());
         var basket = basket(data, 24, MODEL + ".Data", prefix + "-basket");
-        return children(basket).stream().peek(asset -> assertName(asset, 24, MODEL + ".Data.Asset"))
-                .collect(Collectors.toMap(asset -> id(asset, 24, "tid"), asset -> asset));
+        return children(basket).stream().collect(Collectors.toMap(object -> id(object, 24, "tid"), object -> object));
     }
 
     static List<String> items(Element asset, String field) {
         return children(asset).stream().filter(item -> field.equals(item.getLocalName()))
                 .map(Element::getTextContent).toList();
+    }
+
+    private static List<String> references(Element asset, String field) {
+        return children(asset).stream().filter(item -> field.equals(item.getLocalName())).map(item -> {
+            assertEquals("", id(item, 24, "bid"), field);
+            return id(item, 24, "ref");
+        }).toList();
     }
 }

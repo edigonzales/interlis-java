@@ -302,16 +302,16 @@ final class DbMapping {
     record SecondaryGeometry(String table, Column column) { }
 
     /** A direct collection with one independent SQL row per element. */
-    record ScalarCollection(String table, String ownerColumn, Column element, CollectionKind kind) { }
+    record DirectCollection(String table, String ownerColumn, Column element, CollectionKind kind) { }
 
     /** The declaration that names the table and its physical parent, when the rows share an ID. */
     record Table(ObjectDescriptor object, String name, Optional<SymbolRef> baseTable, List<Column> columns, boolean hasDiscriminator,
                  Optional<String> oidDomain, boolean storesTransferTid, List<SecondaryGeometry> secondaryGeometries,
-                 List<ScalarCollection> scalarCollections) {
+                 List<DirectCollection> directCollections) {
         Table {
             columns = List.copyOf(columns);
             secondaryGeometries = List.copyOf(secondaryGeometries);
-            scalarCollections = List.copyOf(scalarCollections);
+            directCollections = List.copyOf(directCollections);
             var names = new HashSet<String>();
             for (var column : columns) {
                 for (var field : column.physicalNames()) {
@@ -587,7 +587,7 @@ final class DbMapping {
         for (var table : tables) {
             names.add(table.name());
             for (var geometry : table.secondaryGeometries()) names.add(geometry.table());
-            for (var collection : table.scalarCollections()) names.add(collection.table());
+            for (var collection : table.directCollections()) names.add(collection.table());
         }
         return names;
     }
@@ -864,7 +864,7 @@ final class DbMapping {
             boolean discriminator = relation.discriminator();
             var columns = new ArrayList<Column>();
             var secondary = new ArrayList<SecondaryGeometry>();
-            var scalarCollections = new ArrayList<ScalarCollection>();
+            var directCollections = new ArrayList<DirectCollection>();
             boolean geometrySeen = false;
             var roles = linkRoles.getOrDefault(object.symbol(), List.of());
             for (var role : roles) {
@@ -921,21 +921,21 @@ final class DbMapping {
                         columns.add(arrayColumn(plan, attribute, field, array));
                         continue;
                     }
-                    var scalarCollection = describeScalarCollection(plan, object, attribute, profile, !sqlNotNull,
+                    var directCollection = describeDirectCollection(plan, object, attribute, profile, !sqlNotNull,
                             schemaOptions, enumOptions);
-                    if (scalarCollection.isPresent()) {
-                        var collection = scalarCollection.orElseThrow();
+                    if (directCollection.isPresent()) {
+                        var collection = directCollection.orElseThrow();
                         String helper = allocator.secondaryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
                                 object.topic().flatMap(plan::topic).orElseThrow().name().declared().last(),
                                 object.name().declared().last(), attributeName);
                         if (reservedTable(helper, gpkg)) {
-                            throw unsupported("scalar collection " + attribute.name().declared() + " maps to technical table " + helper);
+                            throw unsupported("direct collection " + attribute.name().declared() + " maps to technical table " + helper);
                         }
                         String column = allocator.column(helper, attributeName);
                         String ownerColumn = allocator.reverseColumn(helper, name, attributeName);
                         checkColumnName(attribute, column, true, false, gpkg);
                         checkColumnName(attribute, ownerColumn, true, false, gpkg);
-                        scalarCollections.add(new ScalarCollection(helper, ownerColumn, collection.element().withName(column), collection.kind()));
+                        directCollections.add(new DirectCollection(helper, ownerColumn, collection.element().withName(column), collection.kind()));
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attribute.symbol());
@@ -997,7 +997,7 @@ final class DbMapping {
                 }
             }
             tables.add(new Table(object, name, relation.base(), columns, discriminator, relation.oidDomain(),
-                    schemaOptions.contains(Ili2dbLayout.SchemaOption.TID_COLUMN), secondary, scalarCollections));
+                    schemaOptions.contains(Ili2dbLayout.SchemaOption.TID_COLUMN), secondary, directCollections));
         }
         var version = plan.model(plan.rootModels().getFirst()).orElseThrow().languageVersion();
         var mapping = new DbMapping(plan, version, tables, compositions, associations, crsPair, plan.rootModels(),
@@ -1565,7 +1565,7 @@ final class DbMapping {
         };
     }
 
-    static Optional<ScalarCollection> describeScalarCollection(TransferPlan plan, ObjectDescriptor object, AttributeSlot field,
+    static Optional<DirectCollection> describeDirectCollection(TransferPlan plan, ObjectDescriptor object, AttributeSlot field,
                                                                  DbInheritance.Profile profile, boolean sqlEnableNull,
                                                                  Set<Ili2dbLayout.SchemaOption> schemaOptions, DbEnumOptions enumOptions) {
         if (!(DbStructureShape.type(plan, field) instanceof CollectionType collection)) return Optional.empty();
@@ -1575,9 +1575,11 @@ final class DbMapping {
                     .known().orElseThrow();
         }
         if (type instanceof StructureValueType) return Optional.empty();
-        var kind = scalarKind(type);
+        var target = directCollectionTarget(plan, object, type);
+        var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         var upper = collection.cardinality().upper();
-        if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && !(type instanceof EnumerationType))
+        if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.REFERENCE
+                && !(type instanceof EnumerationType))
                 || CardinalityUpper.finite(0).equals(upper) || CardinalityUpper.finite(1).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || profile != DbInheritance.Profile.NEW_CLASS || !flatClass(plan, object) || !sqlEnableNull
@@ -1585,11 +1587,18 @@ final class DbMapping {
                 || schemaOptions.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT)
                 || (kind == Kind.ENUMERATION && (enumOptions.itfCodes() || enumOptions.lookup() != DbEnumOptions.Lookup.NONE))
                 || ((kind == Kind.ENUMERATION || kind == Kind.BOOLEAN) && enumOptions.textColumns())) {
-            throw unsupported("scalar collection at " + field.name().declared());
+            throw unsupported("direct collection at " + field.name().declared());
         }
         var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),
-                Optional.empty(), Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
-        return Optional.of(new ScalarCollection("", "", element, collection.collectionKind()));
+                target, Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
+        return Optional.of(new DirectCollection("", "", element, collection.collectionKind()));
+    }
+
+    private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type) {
+        if (!(type instanceof ReferenceType reference) || !simpleLocalReference(plan, reference)) return Optional.empty();
+        var target = new SymbolRef(plan.snapshotId(), reference.target().orElseThrow());
+        return plan.object(target).filter(object -> !target.equals(owner.symbol()) && object.topic().equals(owner.topic()))
+                .map(ObjectDescriptor::symbol);
     }
 
     static Column structureScalar(TransferPlan plan, ObjectDescriptor structure, AttributeSlot field) {

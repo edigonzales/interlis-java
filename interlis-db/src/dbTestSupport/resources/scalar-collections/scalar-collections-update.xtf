@@ -8,7 +8,9 @@
       <Scores>4</Scores>
       <Scores>-5</Scores>
       <Grades>Family.Higher</Grades>
+      <Links i:ref="fixture-b"/>
     </Asset>
     <Asset i:tid="fixture-empty"/>
+    <Target i:tid="fixture-b"><Name>Bravo</Name></Target>
   </Data></i:datasection>
 </i:transfer>

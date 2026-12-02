@@ -188,7 +188,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                 properties.add(new ColumnProperty(secondary.table(), null, Ili2dbLayout.ID_COLUMN,
                         Ili2dbLayout.PREFIX + "foreignKey", table.name()));
             }
-            for (var collection : table.scalarCollections()) {
+            for (var collection : table.directCollections()) {
                 addProperties(properties, geometries, mapping, table, collection.table(), collection.element());
                 properties.add(new ColumnProperty(collection.table(), null, collection.ownerColumn(),
                         Ili2dbLayout.PREFIX + "foreignKey", table.name()));
@@ -439,10 +439,14 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                     keys.add(new ForeignKey(geometry.table(), Ili2dbLayout.BASKET_COLUMN, Ili2dbLayout.BASKET));
                 }
             }
-            for (var collection : table.scalarCollections()) {
+            for (var collection : table.directCollections()) {
                 keys.add(new ForeignKey(collection.table(), collection.ownerColumn(), table.name()));
                 if (mapping.hasBasketColumn()) {
                     keys.add(new ForeignKey(collection.table(), Ili2dbLayout.BASKET_COLUMN, Ili2dbLayout.BASKET));
+                }
+                var element = collection.element();
+                if (element.kind() == DbMapping.Kind.REFERENCE) {
+                    keys.add(new ForeignKey(collection.table(), element.name(), mapping.table(element.targetRelation()).name()));
                 }
             }
         }

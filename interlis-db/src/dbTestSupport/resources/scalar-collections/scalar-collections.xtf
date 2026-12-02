@@ -19,8 +19,17 @@ second</Remarks>
       <Grades>Family.High</Grades>
       <Grades>Low</Grades>
       <Grades>Family.High</Grades>
+      <Links i:ref="fixture-b"/>
+      <Links i:ref="fixture-a"/>
+      <Links i:ref="fixture-b"/>
+      <Related i:ref="fixture-c"/>
+      <Related i:ref="fixture-b"/>
+      <Related i:ref="fixture-c"/>
     </Asset>
     <Asset i:tid="fixture-removed"><Labels>removed</Labels></Asset>
     <Asset i:tid="fixture-empty"/>
+    <Target i:tid="fixture-a"><Name>Alpha</Name></Target>
+    <Target i:tid="fixture-b"><Name>Bravo</Name></Target>
+    <Target i:tid="fixture-c"><Name>Charlie</Name></Target>
   </Data></i:datasection>
 </i:transfer>

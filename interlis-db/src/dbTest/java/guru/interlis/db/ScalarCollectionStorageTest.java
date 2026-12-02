@@ -110,10 +110,10 @@ final class ScalarCollectionStorageTest {
             assertEquals(List.of("", "last", "last"), items(assets(output, "fixture").get("fixture-data"), "Labels"));
 
             execute(sql, "UPDATE " + helper + " SET t_seq = 0 WHERE t_id = " + third);
-            assertExportRejected(db, MODEL, "original", output, "Duplicate scalar collection position");
+            assertExportRejected(db, MODEL, "original", output, "Duplicate direct collection position");
             execute(sql, "UPDATE " + helper + " SET t_seq = 2 WHERE t_id = " + third);
             execute(sql, "UPDATE " + helper + " SET t_seq = NULL WHERE t_id = " + first);
-            assertExportRejected(db, MODEL, "original", output, "Missing scalar collection position");
+            assertExportRejected(db, MODEL, "original", output, "Missing direct collection position");
             execute(sql, "UPDATE " + helper + " SET t_seq = 0 WHERE t_id = " + first);
 
             String mapping = db.table("t_ili2db_trafo") + " SET setting = '%s' WHERE iliname = '"
@@ -124,7 +124,7 @@ final class ScalarCollectionStorageTest {
 
             String foreignBasket = scalar(sql, "SELECT t_basket FROM " + db.table("asset") + " WHERE t_ili_tid = 'independent-data'");
             execute(sql, "UPDATE " + helper + " SET t_basket = " + foreignBasket + " WHERE t_id = " + first);
-            assertExportRejected(db, MODEL, "original", output, "Inconsistent scalar collection owner or basket");
+            assertExportRejected(db, MODEL, "original", output, "Inconsistent direct collection owner or basket");
         }
     }
 
