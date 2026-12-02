@@ -1105,3 +1105,120 @@ unveränderten Abnahmeschwellen. Die bekannte externe Normabweichung
 `RSU.T16a` und ein allfälliger neuer Nachweis für verkürzte
 Einschlussprüfungen bei echten Kontakten oder unentscheidbaren
 Bogenstrahlen bleiben separate spätere fachliche Entscheidungen.
+
+### Abnahmeentscheidung des Auftraggebers und gezielte Nachmessung
+
+Der Auftraggeber hat am 2. Dezember 2026 für den fixierten Produktstand
+`f4fd6cc6` **23 Zeit-Zellen und 18 Peak-RSS-Gates ausdrücklich als
+Ausnahmen akzeptiert**.
+Die Einstufungen der Hauptkampagne und die ursprünglichen Schwellen
+bleiben wie ausgewiesen. Der Geometriepilot `c652419b` wurde verworfen.
+Seine Messungen und fachlichen Gegenproben liegen getrennt unter
+`build/validator-benchmark/p4/last-pilot`.
+
+Bei allen sechs synthetischen Zellen ist das Verfehlen des
+15-%-Ziels als Ausnahme akzeptiert. Das betrifft AREA 2.3, AREA 2.4 und
+WithoutGaps 2.4, jeweils auf Memory und MVStore. Fünf dieser Zellen
+bestehen das allgemeine Zeitgate. Bei AREA 2.3 auf MVStore wird dieses
+allgemeine Gate nachgemessen. Die fünf vollständig entschiedenen
+synthetischen Zeit-Zellen und die 18 allgemeinen Zeit-Ausnahmen ergeben
+die 23 akzeptierten Zeit-Zellen.
+
+Die übrigen ausdrücklich akzeptierten Ausnahmen sind in der folgenden
+Tabelle nach Messgrösse aufgeführt. Die erste Spalte verwendet die
+Datensatznamen der Hauptkampagne.
+
+| Zelle | Akzeptierte Zeit-Ausnahmen | Akzeptierte Peak-RSS-Ausnahmen |
+| --- | --- | --- |
+| `scalar-23` | Memory, MVStore, File-Pool | Memory, File-Pool |
+| `scalar-24` | Memory, MVStore, File-Pool | Memory, MVStore |
+| `so-buildings` | File-Pool | — |
+| `unique-four-23` | Memory, MVStore, File-Pool | Memory, MVStore, File-Pool |
+| `unique-text-23` | Memory, MVStore | Memory, MVStore |
+| `unique-composite-24` | Memory, MVStore | Memory, MVStore |
+| `p2-reference-24` | Memory, File-Pool | Memory, File-Pool |
+| Singlepass XTF 2.3 und 2.4 | beide Kontrollen | — |
+| `area-23` | — | Memory |
+| `area-24` | — | MVStore |
+| `without-gaps-24` | — | Memory, MVStore |
+| `fff-ag-complete` | — | File-Pool |
+| **Anzahl** | **18 allgemeine Zeitgates** | **18 Peak-RSS-Gates** |
+
+Die acht ausgewählten Zellen decken die verbleibenden zwei allgemeinen
+Zeitgates und acht RSS-Gates ab. Sie laufen erneut gegen `a613a045`, je mit
+zwei ungewerteten und 20 gewerteten alternierenden Prozesspaaren. Die
+Nachmessung verwendet die eingefrorenen Artefakte, Eingaben und JVM-Flags
+der Hauptkampagne. Sie verwendet dieselben Kriterien für Abschluss,
+Objektzahl, Diagnosen, Store-Bereinigung und Berichtsparität. Die erste
+Messreihe bleibt als eigenständiger Nachweis erhalten. Die Nachmessung
+wird separat ausgewertet, mit den gleichen gepaarten 95-%-Intervallen
+und den ursprünglichen Schwellen für Zeit und Peak-RSS. Beide Reihen
+werden gemeinsam betrachtet, wenn die Befunde voneinander abweichen.
+
+| Nachmesszelle | Offene Messgrössen |
+| --- | --- |
+| `scalar-23` / MVStore | Peak-RSS |
+| `scalar-24` / File-Pool | Peak-RSS |
+| `so-buildings` / MVStore | Peak-RSS |
+| `so-geology` / File-Pool | Peak-RSS |
+| `p2-reference-24` / MVStore | Zeit und Peak-RSS |
+| `area-23` / MVStore | allgemeines Zeitgate und Peak-RSS |
+| `area-24` / Memory | Peak-RSS |
+| `fff-ag-complete` / MVStore | Peak-RSS |
+
+Das Aufrufprotokoll, die Rohdaten, der lokale Messskriptdiff und die
+Auswertung liegen unter `build/validator-benchmark/p4/p44/gate-recheck`.
+
+### Ergebnis der Nachmessung
+
+Alle 352 Prozesse erfüllten die erwarteten Exitcodes, Objektzahlen,
+Diagnosen und Bereinigungskriterien. Die vollständigen Berichte stimmen
+mit der Hauptkampagne überein. FFF schliesst wie zuvor mit 19’123
+Objekten, null Verletzungen und Exitcode 5 wegen der bekannten offenen
+`METAOBJECT.NameUnique`-Prüfung ab. Die Artefakt- und Eingabeprüfsummen
+stimmen mit der Hauptkampagne überein. Beide Reihen sind separat
+ausgewertet.
+
+| Zelle / Messgrösse | Hauptkampagne R [95-%-KI] | Nachmessung R [95-%-KI] | Median B / C der Nachmessung | Status der Nachmessung |
+| --- | ---: | ---: | ---: | --- |
+| `scalar-23` / MVStore · Peak-RSS | 1,01520 [0,98149–1,05005] | 0,99232 [0,96111–1,02454] | 475,2 / 471,3 MiB | Unentschieden |
+| `scalar-24` / File-Pool · Peak-RSS | 1,00831 [0,96712–1,05125] | 1,01375 [0,98663–1,04161] | 405,5 / 410,3 MiB | Offen |
+| `so-buildings` / MVStore · Peak-RSS | 1,00620 [0,98221–1,03078] | 0,98598 [0,95488–1,01809] | 669,9 / 647,5 MiB | Unentschieden |
+| `so-geology` / File-Pool · Peak-RSS | 0,99800 [0,94230–1,05699] | 1,03798 [0,97798–1,10165] | 405,8 / 440,3 MiB | Offen |
+| `p2-reference-24` / MVStore · Zeit | 1,02008 [0,99909–1,04150] | 0,97908 [0,91531–1,04729] | 1,170 / 1,150 s | Unentschieden |
+| `p2-reference-24` / MVStore · Peak-RSS | 1,00118 [0,99309–1,00933] | 1,00566 [0,99457–1,01687] | 297,6 / 298,3 MiB | Offen |
+| `area-23` / MVStore · Zeit | 0,99424 [0,98068–1,00798] | 1,00541 [0,97143–1,04059] | 5,090 / 5,035 s | Unentschieden |
+| `area-23` / MVStore · Peak-RSS | 1,00238 [0,98589–1,01914] | 1,00294 [0,97843–1,02807] | 712,1 / 713,6 MiB | Offen |
+| `area-24` / Memory · Peak-RSS | 1,01062 [0,99224–1,02934] | 1,00843 [0,98287–1,03465] | 687,8 / 691,2 MiB | Offen |
+| `fff-ag-complete` / MVStore · Peak-RSS | 1,04996 [0,99705–1,10568] | 0,96225 [0,89611–1,03328] | 840,5 / 849,0 MiB | Unentschieden |
+
+Alle zehn nachgemessenen Gates bleiben offen oder unentschieden.
+Keines der Intervalle belegt eine Regression. Der FFF-RSS-Schätzer
+wechselt von +5,00 % auf −3,77 %. Bei FFF liegt der Median der
+Nachmessung auf C höher. Das Gate bewertet den gepaarten Quotienten.
+Geologie SO auf File-Pool hat in der Nachmessung mit +3,80 % und einer oberen
+Grenze von +10,16 % den auffälligsten RSS-Befund. Die vier übrigen
+RSS-Schätzer über 1 liegen bei höchstens +1,38 %. Für die Laufzeit von
+AREA 2.4 auf Memory gilt weiterhin das allgemeine Zeitgate aus der
+Hauptkampagne, das die Zelle bestanden hat. Die ergänzende Zeitmessung
+aus der RSS-Nachmessung bleibt für diese Zelle unentschieden.
+
+Für die drei RSS-Zellen mit `R ≤ 1 < U` liegen separate Phasenprofile
+vor. Die Hauptkampagne enthält die Profile für Gebäude SO und FFF auf
+MVStore. Für `scalar-23` auf MVStore lief die gleiche Sonde nach der
+Nachmessung in getrennten Prozessen. In den beiden natürlichen Paaren
+mit entgegengesetzter Reihenfolge änderte sich die Threadallokation bis
+zum Abschluss um +0,94 beziehungsweise −12,71 MiB. Der nach GC beim
+Abschluss beobachtete Live-Heap lag bei 65,96 MiB auf B und 66,13 MiB
+auf C. Die logische Storegrösse betrug in beiden Lanes 35’080’899 Bytes.
+Die beiden Paare zeigen keine gleichgerichtete Allokationszunahme.
+Das Peak-RSS-Intervall bleibt unentschieden. Die Rohprofile liegen unter
+`gate-recheck/scalar-23-mvstore-profile` und
+`gate-recheck/scalar-23-mvstore-allocation-replay`.
+
+Die Gesamtabnahme bleibt offen. Die dokumentierten Ausnahmen gelten
+ausschliesslich für den fixierten Produktstand `f4fd6cc6`. Über die
+zwei allgemeinen Zeitgates und acht RSS-Gates ist noch zu entscheiden.
+Die unabhängigen Reviews der Nachmessung verwenden OpenCode 2.3.0 mit
+`deepseek/deepseek-flash`. Protokolle und geprüfte Diffs liegen unter
+`gate-recheck`.
