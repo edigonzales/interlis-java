@@ -9,6 +9,8 @@
       <Building ili:tid="fixture-building">
         <Name>Town Hall updated</Name>
         <Labels>a</Labels><Labels>b</Labels>
+        <WideValues>-9007199254740995</WideValues><WideValues>9007199254740993</WideValues>
+        <FixedValues>3.625</FixedValues>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

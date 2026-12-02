@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ili:transfer xmlns:ili="http://www.interlis.ch/xtf/2.4/INTERLIS"
+              xmlns="http://www.interlis.ch/xtf/2.4/NumericCollections24">
+  <ili:headersection>
+    <ili:models><ili:model>NumericCollections24</ili:model></ili:models>
+    <ili:sender>interlis-db tests</ili:sender>
+  </ili:headersection>
+  <ili:datasection>
+    <Data ili:bid="numeric-basket">
+      <Asset ili:tid="first">
+        <Label>before</Label>
+        <WideValues>-9223372036854775808</WideValues>
+        <WideValues>9007199254740993</WideValues>
+        <WideValues>9223372036854775807</WideValues>
+        <FixedValues>9007199254740993.125</FixedValues>
+        <WideSingle>9223372036854775807</WideSingle>
+        <FixedSingle>9007199254740993.125</FixedSingle>
+      </Asset>
+      <Asset ili:tid="waiting"><Label>unchanged</Label></Asset>
+    </Data>
+  </ili:datasection>
+</ili:transfer>

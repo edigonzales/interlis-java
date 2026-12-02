@@ -2,10 +2,16 @@ INTERLIS 2.4;
 
 MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
   TOPIC Data =
+    DOMAIN
+      Wide = -10000000000000000 .. 10000000000000000;
+      Fixed = -999.999 .. 999.999;
+
     CLASS Asset (ABSTRACT) =
       Name : TEXT*40;
       Labels : LIST OF TEXT*40;
       Aliases : BAG OF TEXT*40;
+      WideValues : LIST OF Wide;
+      FixedValues : BAG OF Fixed;
     END Asset;
 
     CLASS Building EXTENDS Asset =

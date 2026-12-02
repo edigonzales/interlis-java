@@ -3,6 +3,7 @@ package guru.interlis.db;
 import guru.interlis.db.DbTestSupport.Target;
 import org.w3c.dom.Element;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -25,20 +26,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ScalarCollectionFixtures {
     static final String MODEL = "ScalarCollections24";
-    static final List<String> FIELDS = List.of("Labels", "Remarks", "Flags", "Scores", "Grades");
+    static final List<String> FIELDS = List.of("Labels", "Remarks", "Flags", "Scores", "Grades", "WideNumbers", "FixedNumbers");
     private static final String DIRECTORY = "scalar-collections/";
     private static final Map<String, List<String>> ORIGINAL = Map.of(
             "Labels", List.of("first", "é & \"text\"", "last", "last"),
             "Remarks", List.of("first\nsecond", "single line"),
             "Flags", List.of("true", "false", "true"),
             "Scores", List.of("-5", "4", "0"),
-            "Grades", List.of("Family.High", "Low", "Family.High"));
+            "Grades", List.of("Family.High", "Low", "Family.High"),
+            "WideNumbers", List.of("9007199254740993", "-9007199254740995", "9007199254740993"),
+            "FixedNumbers", List.of("-12.125", "2.250", "-12.125"));
     private static final Map<String, List<String>> UPDATED = Map.of(
             "Labels", List.of("last", "first"),
             "Remarks", List.of(),
             "Flags", List.of(),
             "Scores", List.of("4", "-5"),
-            "Grades", List.of("Family.Higher"));
+            "Grades", List.of("Family.Higher"),
+            "WideNumbers", List.of("-9007199254740995", "9007199254740997"),
+            "FixedNumbers", List.of("0.125"));
 
     final Path source;
     final Path input;
@@ -69,7 +74,9 @@ final class ScalarCollectionFixtures {
         for (String field : FIELDS) {
             var expected = (updated ? UPDATED : ORIGINAL).get(field);
             var actual = items(asset, field);
-            if (field.equals("Flags") || field.equals("Grades")) {
+            if (field.equals("FixedNumbers")) {
+                assertEquals(decimals(expected).stream().sorted().toList(), decimals(actual).stream().sorted().toList(), field);
+            } else if (field.equals("Flags") || field.equals("Grades")) {
                 assertEquals(expected.stream().sorted().toList(), actual.stream().sorted().toList(), field);
             } else {
                 assertEquals(expected, actual, field);
@@ -164,8 +171,13 @@ final class ScalarCollectionFixtures {
                 assertTrue(rows.next(), field + " at position " + i + " of " + tid);
                 assertEquals(i, rows.getLong(1), field + " position");
                 assertFalse(rows.wasNull(), field + " position is SQL NULL");
-                assertEquals(expected.get(i), field.equals("Flags") ? Boolean.toString(rows.getBoolean(2)) : rows.getString(2), field);
+                String value = field.equals("Flags") ? Boolean.toString(rows.getBoolean(2)) : rows.getString(2);
                 assertFalse(rows.wasNull(), field + " value is SQL NULL");
+                if (field.equals("FixedNumbers")) {
+                    assertEquals(decimal(expected.get(i)), decimal(value), field);
+                } else {
+                    assertEquals(expected.get(i), value, field);
+                }
                 assertTrue(rows.getBoolean(3), field + " basket");
             }
             assertFalse(rows.next(), field + " has extra rows for " + tid);
@@ -190,6 +202,14 @@ final class ScalarCollectionFixtures {
     static List<String> items(Element asset, String field) {
         return children(asset).stream().filter(item -> field.equals(item.getLocalName()))
                 .map(Element::getTextContent).toList();
+    }
+
+    static List<BigDecimal> decimals(List<String> values) {
+        return values.stream().map(ScalarCollectionFixtures::decimal).toList();
+    }
+
+    private static BigDecimal decimal(String value) {
+        return new BigDecimal(value).stripTrailingZeros();
     }
 
     static List<String> references(Element asset, String field) {

@@ -3,6 +3,7 @@ package guru.interlis.db;
 import guru.interlis.db.DbTestSupport.Target;
 import org.w3c.dom.Element;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -55,16 +56,22 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
     void assertBranchDelivery(Element data, boolean updated) {
         var basket = basket(data, 24, model + ".Data", "fixture-" + basketName);
         assertEquals(3, children(basket).size());
-        assertObject(basket, "building", "Building", updated ? "Town Hall updated" : "Town Hall",
+        var building = assertObject(basket, "building", "Building", updated ? "Town Hall updated" : "Town Hall",
                 updated ? List.of("a", "b") : List.of("b", "a", "b"),
                 updated ? List.of() : List.of("hall", "west", "west"), List.of("construction"));
-        assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
+        assertNumericCollections(building, updated ? List.of("-9007199254740995", "9007199254740993")
+                        : List.of("9007199254740993", "-9007199254740995", "9007199254740993"),
+                updated ? List.of("3.625") : List.of("-12.125", "1.125", "1.125"));
+        var bridge = assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
                 updated ? List.of() : List.of("crossing", "crossing"), List.of());
-        assertObject(basket, "empty", "Bridge", null, List.of(), List.of(), List.of());
+        assertNumericCollections(bridge, updated ? List.of() : List.of("9007199254740997"),
+                updated ? List.of() : List.of("-2.375"));
+        var empty = assertObject(basket, "empty", "Bridge", null, List.of(), List.of(), List.of());
+        assertNumericCollections(empty, List.of(), List.of());
     }
 
-    private void assertObject(Element basket, String tid, String type, String name, List<String> labels,
-                              List<String> aliases, List<String> notes) {
+    private Element assertObject(Element basket, String tid, String type, String name, List<String> labels,
+                                 List<String> aliases, List<String> notes) {
         var object = children(basket).stream().filter(element -> id(element, 24, "tid").equals("fixture-" + tid))
                 .findFirst().orElseThrow();
         assertName(object, 24, model + ".Data." + type);
@@ -72,6 +79,14 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
         assertEquals(labels, values(object, "Labels"), tid + ".Labels");
         assertEquals(aliases, values(object, "Aliases").stream().sorted().toList(), tid + ".Aliases");
         assertEquals(notes, values(object, "Notes"), tid + ".Notes");
+        return object;
+    }
+
+    private static void assertNumericCollections(Element object, List<String> wide, List<String> fixed) {
+        String tid = id(object, 24, "tid");
+        assertEquals(wide, values(object, "WideValues"), tid + ".WideValues");
+        assertEquals(fixed, values(object, "FixedValues").stream().map(BigDecimal::new)
+                .map(BigDecimal::stripTrailingZeros).map(BigDecimal::toPlainString).sorted().toList(), tid + ".FixedValues");
     }
 
     private static List<String> values(Element object, String name) {

@@ -1077,13 +1077,18 @@ Direkte `LIST OF`- und `BAG OF`-Attribute mit Obergrenze über eins
 liegen im regulären XTF-2.4-FULL-Layout in eigenen Hilfstabellen.
 Das Profil gilt für flache Klassen im nullable `newClass`-Schema
 mit Basket- und TID-Spalten. Es speichert `TEXT`, `MTEXT`, Boolean,
-32-Bit-Ganzzahlen und Aufzählungen im XTF-Code. Jede Hilfszeile hat
-eine eigene `T_Id`, den Basket und den Rückverweis auf die Elternzeile.
+32- und 64-Bit-Ganzzahlen, Festkommazahlen und Aufzählungen im XTF-Code.
+Jede Hilfszeile hat eine eigene `T_Id`, den Basket und den Rückverweis
+auf die Elternzeile.
 `T_Seq` beginnt je Elternobjekt und Attribut bei null. Der Export
 erhält die Listenfolge und BAG-Duplikate. SQL `NULL` in der Wertspalte
 entfällt im XTF. `interlis-db` erhält Leertext als eigenen Wert.
 ili2db 5.5.2 lässt leere Textelemente in diesem Layout beim Import
 und Export aus.
+
+64-Bit-Ganzzahlen bleiben auf beiden Backends exakt. Festkommawerte
+verwenden `numeric(p,s)` in PostGIS und `DOUBLE` mit Binary64-Genauigkeit in
+GeoPackage. ili2db 5.5.2 kann grosse Dezimalwerte auch beim PostGIS-Import runden.
 
 Direkte Referenzsammlungen im selben Layout zeigen auf eine andere
 konkrete, vererbungsfreie Klasse desselben Topics und Baskets. Die

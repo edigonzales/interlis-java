@@ -8,10 +8,14 @@
       <Scores>4</Scores>
       <Scores>-5</Scores>
       <Grades>Family.Higher</Grades>
+      <WideNumbers>-9007199254740995</WideNumbers>
+      <WideNumbers>9007199254740997</WideNumbers>
+      <FixedNumbers>0.125</FixedNumbers>
       <Links i:ref="fixture-b"/>
       <SingleFlag>false</SingleFlag>
       <SingleScore>0</SingleScore>
       <SingleGrade>Family.Higher</SingleGrade>
+      <SingleWide>-9007199254740997</SingleWide>
       <SingleRelated i:ref="fixture-b"/>
     </Asset>
     <Asset i:tid="fixture-empty"/>

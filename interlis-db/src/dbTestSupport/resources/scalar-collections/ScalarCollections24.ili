@@ -2,6 +2,8 @@ INTERLIS 2.4;
 MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
   TOPIC Data =
     DOMAIN Grade = (Low, Family (High, Higher));
+    WideNumber = -10000000000000000 .. 10000000000000000;
+    FixedNumber = -10000000000000000.000 .. 10000000000000000.000;
     CLASS Target =
       Name : TEXT*20;
     END Target;
@@ -13,12 +15,16 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Flags : BAG {0..*} OF BOOLEAN;
       Scores : LIST {0..4} OF -20 .. 20;
       Grades : BAG {0..*} OF Grade;
+      WideNumbers : LIST {0..*} OF WideNumber;
+      FixedNumbers : BAG {0..*} OF FixedNumber;
       Links : LIST {0..*} OF REFERENCE TO Target;
       Related : BAG {0..*} OF REFERENCE TO Target;
       SingleLabel : LIST {0..1} OF TEXT*24;
       SingleFlag : BAG {0..1} OF BOOLEAN;
       SingleScore : LIST {0..1} OF -20 .. 20;
       SingleGrade : BAG {0..1} OF Grade;
+      SingleWide : BAG {0..1} OF WideNumber;
+      SingleFixed : LIST {0..1} OF FixedNumber;
       SingleLink : LIST {0..1} OF REFERENCE TO Target;
       SingleRelated : BAG {0..1} OF REFERENCE TO Target;
     END Asset;

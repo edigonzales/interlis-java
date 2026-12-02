@@ -1,0 +1,17 @@
+INTERLIS 2.4;
+
+MODEL NumericCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Data =
+    DOMAIN
+      Wide = -9223372036854775808 .. 9223372036854775807;
+      Fixed = -9999999999999999.999 .. 9999999999999999.999;
+
+    CLASS Asset =
+      Label : TEXT*40;
+      WideValues : LIST OF Wide;
+      FixedValues : BAG OF Fixed;
+      WideSingle : BAG {0..1} OF Wide;
+      FixedSingle : LIST {0..1} OF Fixed;
+    END Asset;
+  END Data;
+END NumericCollections24.

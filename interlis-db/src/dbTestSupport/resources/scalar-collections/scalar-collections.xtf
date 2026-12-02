@@ -19,6 +19,12 @@ second</Remarks>
       <Grades>Family.High</Grades>
       <Grades>Low</Grades>
       <Grades>Family.High</Grades>
+      <WideNumbers>9007199254740993</WideNumbers>
+      <WideNumbers>-9007199254740995</WideNumbers>
+      <WideNumbers>9007199254740993</WideNumbers>
+      <FixedNumbers>-12.125</FixedNumbers>
+      <FixedNumbers>2.250</FixedNumbers>
+      <FixedNumbers>-12.125</FixedNumbers>
       <Links i:ref="fixture-b"/>
       <Links i:ref="fixture-a"/>
       <Links i:ref="fixture-b"/>
@@ -29,6 +35,8 @@ second</Remarks>
       <SingleFlag>false</SingleFlag>
       <SingleScore>0</SingleScore>
       <SingleGrade>Family.High</SingleGrade>
+      <SingleWide>9007199254740997</SingleWide>
+      <SingleFixed>1.250</SingleFixed>
       <SingleLink i:ref="fixture-a"/>
       <SingleRelated i:ref="fixture-c"/>
     </Asset>

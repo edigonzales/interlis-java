@@ -10,12 +10,16 @@
         <Name>Town Hall</Name>
         <Labels>b</Labels><Labels>a</Labels><Labels>b</Labels>
         <Aliases>west</Aliases><Aliases>hall</Aliases><Aliases>west</Aliases>
+        <WideValues>9007199254740993</WideValues><WideValues>-9007199254740995</WideValues><WideValues>9007199254740993</WideValues>
+        <FixedValues>1.125</FixedValues><FixedValues>-12.125</FixedValues><FixedValues>1.125</FixedValues>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">
         <Name>Old Bridge</Name>
         <Labels>north</Labels><Labels>south</Labels>
         <Aliases>crossing</Aliases><Aliases>crossing</Aliases>
+        <WideValues>9007199254740997</WideValues>
+        <FixedValues>-2.375</FixedValues>
       </Bridge>
       <Bridge ili:tid="fixture-empty"/>
     </Data>

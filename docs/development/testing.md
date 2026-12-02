@@ -524,6 +524,9 @@ Der Mischlauf prüft auch Sammlungen mit Obergrenze eins in Fachtabellenspalten
 und liest nach Updates beider Werkzeuge den gespeicherten Zustand.
 `SingleCollectionStorageTest` prüft insbesondere SQL `NULL` und Leertext,
 Vorwärtsreferenzen, stabile IDs und den Rollback bei einem zweiten Element.
+Die numerischen Fälle vergleichen 64-Bit-Ganzzahlen und Festkommawerte
+in Hilfstabellen und Fachtabellenspalten. `NumericCollectionStorageTest`
+prüft die Genauigkeit je Backend und Rollback bei einem späten Überlauf.
 
 `--tests '*Smart1DirectCollectionInteropTest'` prüft skalare Hilfstabellen
 mit gemeinsamem und mit getrennten physischen Eigentümern. Der
@@ -532,6 +535,7 @@ Referenzexport liest den Zustand nach einem nativen Update.
 Hilfszeile, die einem Geschwistertyp zugeordnet ist.
 `--tests '*Smart2DirectCollectionInteropTest'` prüft den Katalog und
 Werkzeugwechsel für kopierte Sammlungen in zwei konkreten Tabellen.
+Beide Smart-Mischläufe prüfen auch geerbte numerische Sammlungen.
 `Smart2DirectCollectionStorageTest` prüft stabile IDs beim Update
 und die Bereinigung der Hilfszeilen bei Replace und Delete.
 
