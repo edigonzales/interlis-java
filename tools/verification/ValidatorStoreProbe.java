@@ -51,7 +51,14 @@ public final class ValidatorStoreProbe {
         var expectedObjects = Long.parseLong(args[1]);
         var expectedViolations = Long.parseLong(args[2]);
         var temp = Path.of(args[3]).toAbsolutePath();
-        var cli = ValidatorOptions.parse(Arrays.asList(args).subList(4, args.length));
+        int launcherStart = 4;
+        String expectedUnchecked = null;
+        if (args[launcherStart].equals("--expected-unchecked")) {
+            if (args.length < 7) throw new IllegalArgumentException("Expected an unchecked rule and launcher arguments");
+            expectedUnchecked = args[5];
+            launcherStart = 6;
+        }
+        var cli = ValidatorOptions.parse(Arrays.asList(args).subList(launcherStart, args.length));
         if (!cli.has("--offline")) throw new IllegalArgumentException("Probes require the offline launcher option");
         Files.createDirectories(temp);
         try (var contents = Files.list(temp)) {
@@ -87,7 +94,8 @@ public final class ValidatorStoreProbe {
             if (report.inspectedObjects() != expectedObjects || report.detectedViolations() != expectedViolations) {
                 throw new IllegalStateException(report.toString());
             }
-            if (expectedViolations == 0 && dataset.scope() == DatasetScope.SUPPLIED_DATASET && !gaps.isEmpty()) {
+            if (expectedUnchecked != null ? !gaps.equals(List.of(expectedUnchecked))
+                    : expectedViolations == 0 && dataset.scope() == DatasetScope.SUPPLIED_DATASET && !gaps.isEmpty()) {
                 throw new IllegalStateException("Unexpected unchecked rules: " + gaps);
             }
             System.out.println("report\t" + report);

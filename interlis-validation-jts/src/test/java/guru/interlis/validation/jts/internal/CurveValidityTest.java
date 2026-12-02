@@ -151,6 +151,31 @@ class CurveValidityTest {
     }
 
     @Test
+    void comparesAnEscapedHoleAgainstASpatiallySeparateComponent() {
+        var invalid = new Surface(ring("0,0", "2,0", "2,2", "0,2", "0,0"),
+                List.of(ring("6,0", "8,0", "8,2", "6,2", "6,0")));
+        var other = new Surface(ring("7,-1", "9,-1", "9,1", "7,1", "7,-1"), List.of());
+        var outcome = check(new MultiSurface(List.of(invalid, other)), GeometryKind.MULTISURFACE, true, false);
+        assertEquals(List.of(GEOMETRY_HOLE_OUTSIDE_SHELL, GEOMETRY_AREA_OVERLAP, GEOMETRY_AREA_OVERLAP), outcome.codes());
+        assertEquals(List.of("8,1", "7,0"), outcome.findings().stream().skip(1)
+                .map(finding -> finding.witness().orElseThrow())
+                .map(witness -> witness.x().stripTrailingZeros().toPlainString() + ","
+                        + witness.y().stripTrailingZeros().toPlainString()).toList());
+    }
+
+    @Test
+    void retainsUnresolvedNearTangentRayBetweenHorizontallySeparateComponents() {
+        var edge = new CurvePart(point("0", "0"), List.of(
+                new Straight(point("10", "0")), new Straight(point("10", "64")),
+                new Arc(point("5", "59"), point("0", "64"), Optional.empty()), new Straight(point("0", "0"))));
+        var curved = new Surface(new Ring(List.of(new Polyline(List.of(edge)))), List.of());
+        var nearTangent = BigDecimal.valueOf(59).add(BigDecimal.ONE.scaleByPowerOfTen(-Interval.MAX_DIGITS - 20));
+        var left = new Surface(ring("-4," + nearTangent, "-2," + nearTangent, "-2,60", "-4,60", "-4," + nearTangent), List.of());
+        assertEquals(NUMERICALLY_UNDETERMINED,
+                check(new MultiSurface(List.of(curved, left)), GeometryKind.MULTISURFACE, true, false).status());
+    }
+
+    @Test
     void validatesManyDisjointHolesWithoutExhaustivePairWork() {
         var shell = ring("0,0", "100,0", "100,100", "0,100", "0,0");
         var holes = new ArrayList<Ring>();
@@ -380,6 +405,38 @@ class CurveValidityTest {
             assertTrue(result.findings().isEmpty());
         }
         assertEquals(VALID, coverage(true, false, unit, east).status());
+    }
+
+    @Test
+    void keepsContainmentWitnessOnTheFirstOffendingRingInEitherDirection() {
+        var middle = new Surface(ring("2,2", "8,2", "8,8", "2,8", "2,2"), List.of());
+        var frame = new Surface(ring("0,0", "10,0", "10,10", "0,10", "0,0"),
+                List.of(ring("3,3", "7,3", "7,7", "3,7", "3,3")));
+        var holeFirst = coverage(true, false, middle, frame);
+        assertEquals(List.of(GEOMETRY_AREA_OVERLAP), holeFirst.codes());
+        var holeWitness = holeFirst.findings().getFirst().witness().orElseThrow();
+        assertEquals(GeometryWitness.Kind.CONTAINED_BOUNDARY, holeWitness.kind());
+        assertEquals(0, holeWitness.x().compareTo(BigDecimal.valueOf(3)));
+        assertEquals(0, holeWitness.y().compareTo(BigDecimal.valueOf(3)));
+
+        var shellFirst = coverage(true, false, frame, middle);
+        assertEquals(List.of(GEOMETRY_AREA_OVERLAP), shellFirst.codes());
+        var shellWitness = shellFirst.findings().getFirst().witness().orElseThrow();
+        assertEquals(GeometryWitness.Kind.CONTAINED_BOUNDARY, shellWitness.kind());
+        assertEquals(0, shellWitness.x().compareTo(BigDecimal.valueOf(2)));
+        assertEquals(0, shellWitness.y().compareTo(BigDecimal.valueOf(2)));
+    }
+
+    @Test
+    void keepsACurvedEnclaveInTheExteriorOfAnExactStraightFrame() {
+        var frame = new Surface(ring("0,0", "10,0", "10,10", "0,10", "0,0"),
+                List.of(ring("3,3", "7,3", "7,7", "3,7", "3,3")));
+        var enclave = curvedFace("4,5", "5,6", "6,5", "4,5");
+        for (var order : List.of(new Surface[]{frame, enclave}, new Surface[]{enclave, frame})) {
+            var result = coverage(true, false, order);
+            assertEquals(VALID, result.status());
+            assertTrue(result.findings().isEmpty());
+        }
     }
 
     @Test

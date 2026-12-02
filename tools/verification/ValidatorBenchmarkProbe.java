@@ -148,7 +148,11 @@ class ValidatorBenchmarkProbe {
                 objects = report.get("objects").getAsLong();
                 violations = report.get("violations").getAsLong();
                 seconds = Double.parseDouble(fields[5]);
-                String status = fields[9].equals("0") ? "passed" : "rejected";
+                String status = switch (fields[9]) {
+                    case "0" -> "passed";
+                    case "5" -> "incomplete";
+                    default -> "rejected";
+                };
                 report.remove("version");
                 var expected = expectedReports.putIfAbsent(List.of(fields[0], fields[12]), report);
                 valid = completed && Double.isFinite(seconds) && seconds > 0 && Long.parseLong(fields[6]) > 0
@@ -176,6 +180,7 @@ class ValidatorBenchmarkProbe {
         boolean geologyRss = mode.equals("geology-rss");
         boolean p2 = mode.equals("p2-main");
         boolean p3 = mode.equals("p3-main");
+        boolean p4 = mode.equals("p4-main");
         var cells = new LinkedHashMap<List<String>, Sample[][]>();
         for (var row : Files.readAllLines(runs).stream().skip(1).toList()) {
             var fields = row.split("\t", -1);
@@ -196,11 +201,11 @@ class ValidatorBenchmarkProbe {
             }
             cell[pair][lane] = new Sample(Double.parseDouble(fields[5]), Long.parseLong(fields[6]) / 1048576.0);
         }
-        int expectedCells = geologyRss ? 1 : p2 || p3 ? 23 : 20;
+        int expectedCells = geologyRss ? 1 : p4 ? 31 : p2 || p3 ? 23 : 20;
         if (cells.size() != expectedCells || geologyRss && !cells.containsKey(List.of("so-geology", "mvstore"))) {
             throw new IllegalArgumentException("Expected " + expectedCells + " cells, got " + cells.keySet());
         }
-        if ((p2 || p3) && !cells.keySet().stream().allMatch(ValidatorBenchmarkProbe::isP2Cell)) {
+        if ((p2 || p3 || p4) && !cells.keySet().stream().allMatch(cell -> isP2Cell(cell) || p4 && isAreaCell(cell))) {
             throw new IllegalArgumentException("Unexpected workload/backend cells: " + cells.keySet());
         }
         System.out.println("| Workload / storage | Baseline time s | Candidate time s | Time R [L, U] | Time decision"
@@ -221,25 +226,28 @@ class ValidatorBenchmarkProbe {
             boolean filePool = name.get(1).equals("file-pool");
             double timeTarget = 1;
             double upperTarget = 1;
-            if (p2 && !filePool && List.of("unique-four-23", "unique-composite-24", "p2-reference-24")
+            if (p4 && isSyntheticArea(workload)) {
+                timeTarget = 0.85;
+                upperTarget = 0.95;
+            } else if (p2 && !filePool && List.of("unique-four-23", "unique-composite-24", "p2-reference-24")
                     .contains(workload)) {
                 timeTarget = 0.85;
                 upperTarget = 0.95;
-            } else if (!p2 && !p3 && !filePool && workload.equals("unique-four-23")) {
+            } else if (!p2 && !p3 && !p4 && !filePool && workload.equals("unique-four-23")) {
                 timeTarget = 0.65;
                 upperTarget = 0.75;
-            } else if (!p2 && !p3 && (workload.equals("unique-text-23") || workload.equals("unique-composite-24"))) {
+            } else if (!p2 && !p3 && !p4 && (workload.equals("unique-text-23") || workload.equals("unique-composite-24"))) {
                 timeTarget = 0.80;
                 upperTarget = 0.90;
             }
             boolean timePass = time.ratio() <= timeTarget && time.upper() <= upperTarget;
             boolean rssProven = rss.ratio() <= 1 && rss.upper() <= 1;
             String timeDecision = timePass ? "Passed" : time.lower() > 1 ? "Regression"
-                    : p2 && time.upper() > 1 ? "Inconclusive"
+                    : (p2 || p4) && time.upper() > 1 ? "Inconclusive"
                     : timeTarget < 1 ? "Target missed" : "Inconclusive";
             String rssDecision = rssProven ? "Passed" : rss.lower() > 1 ? "Regression"
-                    : rss.ratio() > 1 ? "Open" : p2 || p3 ? "Inconclusive (check retention)" : "Inconclusive";
-            passed &= geologyRss ? rssProven : timePass && rss.ratio() <= 1;
+                    : rss.ratio() > 1 ? "Open" : p2 || p3 || p4 ? "Inconclusive (check retention)" : "Inconclusive";
+            passed &= geologyRss ? rssProven : timePass && (p4 ? rssProven : rss.ratio() <= 1);
             System.out.printf(Locale.ROOT, "| %s | %s | %s | %s | %s | %s | %s | %s | %s |%n",
                     String.join(" / ", name), time.baseline(), time.candidate(), time.interval(), timeDecision,
                     rss.baseline(), rss.candidate(), rss.interval(), rssDecision);
@@ -304,6 +312,19 @@ class ValidatorBenchmarkProbe {
         };
     }
 
+    private static boolean isAreaCell(List<String> cell) {
+        var backend = cell.get(1);
+        if (isSyntheticArea(cell.getFirst())) return backend.equals("memory") || backend.equals("mvstore");
+        return cell.getFirst().equals("fff-ag-complete") && (backend.equals("mvstore") || backend.equals("file-pool"));
+    }
+
+    private static boolean isSyntheticArea(String workload) {
+        return switch (workload) {
+            case "area-23", "area-24", "without-gaps-24" -> true;
+            default -> false;
+        };
+    }
+
     private static Comparison comparison(Sample[][] cell, java.util.function.ToDoubleFunction<Sample> metric) {
         int count = cell.length - 2;
         var baseline = new double[count];
@@ -360,6 +381,9 @@ class ValidatorBenchmarkProbe {
         switch (variant) {
             case "":
                 return diagnostics.isEmpty() && unchecked.isEmpty() && !truncated;
+            case "fff-ag-complete":
+                return diagnostics.isEmpty() && !truncated && unchecked.size() == 1
+                        && unchecked.get(0).getAsString().equals("NO_VIOLATION_IN_AVAILABLE_SCOPE predefined:ILI23:METAOBJECT.NameUnique");
             case "mixed":
                 return diagnostics.size() == 3 && !truncated
                         && malformed(diagnostics.get(0).getAsJsonObject(), "basket-1", "item-1", "/sample", "abc", 18, "mixed.xtf", 0)

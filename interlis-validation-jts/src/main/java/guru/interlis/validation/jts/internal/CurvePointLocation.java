@@ -4,9 +4,9 @@ import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.index.strtree.STRtree;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 
 import static guru.interlis.validation.jts.internal.CurveSegment.Point;
 import static guru.interlis.validation.jts.internal.Interval.OVERLAPS_ZERO;
@@ -18,16 +18,18 @@ final class CurvePointLocation {
 
     private static final int ON_BOUNDARY = -1;
     private static final int UNDETERMINED = -2;
-    private static final int MIN_INDEXED_RING_SIZE = 32;
+    static final int MIN_INDEXED_RING_SIZE = 32;
 
     private CurvePointLocation() {}
 
-    /** Prepares a ring with exact endpoints for repeated exact point queries. */
+    /** Holds the conservative bounds and a lazily built index of one active ring. */
     static final class PreparedRing {
         private static final Comparator<IndexedSegment> RING_ORDER = Comparator.comparingInt(IndexedSegment::offset);
 
         private final List<Segment> boundary;
-        private boolean attempted;
+        private Envelope[] envelopes;
+        private Envelope bounds;
+        private boolean exactEndpoints = true;
         private boolean hasArcs;
         private STRtree index;
 
@@ -37,6 +39,53 @@ final class CurvePointLocation {
             this.boundary = boundary;
         }
 
+        List<Segment> boundary() {
+            return boundary;
+        }
+
+        Envelope bounds(Runnable visit) {
+            prepareBounds(visit);
+            return bounds;
+        }
+
+        Envelope envelope(int segment) {
+            return envelopes[segment];
+        }
+
+        /** Returns whether preparation has established that every endpoint is exact. */
+        boolean exactEndpoints() {
+            return envelopes != null && exactEndpoints;
+        }
+
+        boolean hasArcs() {
+            return hasArcs;
+        }
+
+        List<?> candidates(Envelope query, Runnable visit) {
+            prepareBounds(visit);
+            if (bounds == null || !finite(query)) {
+                return boundary;
+            }
+            if (index == null) {
+                var tree = new STRtree();
+                for (int i = 0; i < boundary.size(); i++) {
+                    visit.run();
+                    var segment = boundary.get(i);
+                    tree.insert(envelopes[i], hasArcs ? new IndexedSegment(i, segment) : segment);
+                }
+                index = tree;
+            }
+            return index.query(query);
+        }
+
+        static Segment segment(Object candidate) {
+            return candidate instanceof IndexedSegment indexed ? indexed.segment() : (Segment) candidate;
+        }
+
+        Position locateWithExistingIndex(Point point, Runnable visit) {
+            return index == null ? CurvePointLocation.locate(boundary, point, visit) : locate(point, visit);
+        }
+
         Position locate(Point point, Runnable visit) {
             if (boundary.size() < MIN_INDEXED_RING_SIZE || !point.isExact()) {
                 return CurvePointLocation.locate(boundary, point, visit);
@@ -44,11 +93,8 @@ final class CurvePointLocation {
             if (!Double.isFinite(point.x()) || !Double.isFinite(point.y())) {
                 return CurvePointLocation.locate(boundary, point, visit);
             }
-            if (!attempted) {
-                index = prepareIndex(visit);
-                attempted = true;
-            }
-            if (index == null) {
+            prepareBounds(visit);
+            if (!exactEndpoints || bounds == null) {
                 return CurvePointLocation.locate(boundary, point, visit);
             }
             visit.run();
@@ -57,52 +103,58 @@ final class CurvePointLocation {
             if (!hasArcs) {
                 // Exact straight predicates cannot return an undetermined result.
                 @SuppressWarnings("unchecked")
-                List<Segment> candidates = index.query(ray);
-                return CurvePointLocation.locate(candidates, point, visit);
+                List<Segment> hits = (List<Segment>) candidates(ray, visit);
+                return CurvePointLocation.locate(hits, point, visit);
             }
 
             // Curved predicates can return UNDETERMINED before a later segment returns BOUNDARY.
             @SuppressWarnings("unchecked")
-            List<IndexedSegment> ordered = index.query(ray);
+            List<IndexedSegment> ordered = (List<IndexedSegment>) candidates(ray, visit);
             ordered.sort(RING_ORDER);
-            var candidates = new ArrayList<Segment>(ordered.size());
-            for (var candidate : ordered) {
-                candidates.add(candidate.segment());
-            }
-            return CurvePointLocation.locate(candidates, point, visit);
+            return CurvePointLocation.locate(ordered, point, visit, IndexedSegment::segment);
         }
 
-        private STRtree prepareIndex(Runnable visit) {
-            for (var segment : boundary) {
-                visit.run();
-                var curve = segment.curve();
-                if (!curve.start().isExact() || !curve.end().isExact()) {
-                    return null;
-                }
-                hasArcs |= curve instanceof CircularArc;
+        private void prepareBounds(Runnable visit) {
+            if (envelopes != null) {
+                return;
             }
-            var tree = new STRtree();
-            int offset = 0;
-            for (var segment : boundary) {
+            var prepared = new Envelope[boundary.size()];
+            var extent = new Envelope();
+            boolean indexable = true;
+            boolean exact = true;
+            boolean arcs = false;
+            for (int i = 0; i < boundary.size(); i++) {
                 visit.run();
-                var bounds = segment.curve().envelope();
-                if (!Double.isFinite(bounds.getMinX()) || !Double.isFinite(bounds.getMaxX())
-                        || !Double.isFinite(bounds.getMinY()) || !Double.isFinite(bounds.getMaxY())) {
-                    return null;
-                }
-                tree.insert(bounds, hasArcs ? new IndexedSegment(offset, segment) : segment);
-                offset++;
+                var curve = boundary.get(i).curve();
+                exact &= curve.start().isExact() && curve.end().isExact();
+                arcs |= curve instanceof CircularArc;
+                var envelope = curve.envelope();
+                prepared[i] = envelope;
+                indexable &= finite(envelope);
+                extent.expandToInclude(envelope);
             }
-            return tree;
+            envelopes = prepared;
+            bounds = indexable ? extent : null;
+            exactEndpoints = exact;
+            hasArcs = arcs;
+        }
+
+        private static boolean finite(Envelope envelope) {
+            return Double.isFinite(envelope.getMinX()) && Double.isFinite(envelope.getMaxX())
+                    && Double.isFinite(envelope.getMinY()) && Double.isFinite(envelope.getMaxY());
         }
     }
 
     static Position locate(List<Segment> boundary, Point point, Runnable visit) {
+        return locate(boundary, point, visit, Function.identity());
+    }
+
+    private static <T> Position locate(List<T> boundary, Point point, Runnable visit, Function<T, Segment> segmentOf) {
         var query = point.isExact() ? point : Point.exact(point.exactX(), point.exactY());
         int crossings = 0;
-        for (var segment : boundary) {
+        for (var entry : boundary) {
             visit.run();
-            var curve = segment.curve();
+            var curve = segmentOf.apply(entry).curve();
             if (!point.isExact() && !separated(curve, point)) {
                 return Position.UNDETERMINED;
             }
@@ -175,12 +227,17 @@ final class CurvePointLocation {
         var a = curve.start();
         var b = curve.end();
         if (a.isExact() && b.isExact()) {
+            int startY = a.exactY().compareTo(point.exactY());
+            int endY = b.exactY().compareTo(point.exactY());
+            if (startY == endY && startY != 0) {
+                return 0;
+            }
             int orientation = Point.orientation(a, b, point);
             if (orientation == 0 && between(point.exactX(), a.exactX(), b.exactX())
                     && between(point.exactY(), a.exactY(), b.exactY())) {
                 return ON_BOUNDARY;
             }
-            return crossing(a.exactY().compareTo(point.exactY()), b.exactY().compareTo(point.exactY()), orientation);
+            return crossing(startY, endY, orientation);
         }
         int digits = Interval.MAX_DIGITS;
         var x = point.xInterval(digits);
