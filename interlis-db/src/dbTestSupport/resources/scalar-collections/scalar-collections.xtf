@@ -25,6 +25,12 @@ second</Remarks>
       <Related i:ref="fixture-c"/>
       <Related i:ref="fixture-b"/>
       <Related i:ref="fixture-c"/>
+      <SingleLabel>original</SingleLabel>
+      <SingleFlag>false</SingleFlag>
+      <SingleScore>0</SingleScore>
+      <SingleGrade>Family.High</SingleGrade>
+      <SingleLink i:ref="fixture-a"/>
+      <SingleRelated i:ref="fixture-c"/>
     </Asset>
     <Asset i:tid="fixture-removed"><Labels>removed</Labels></Asset>
     <Asset i:tid="fixture-empty"/>

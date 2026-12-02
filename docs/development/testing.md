@@ -520,6 +520,10 @@ Update prüft gekürzte, umsortierte und geleerte Sammlungen. Ein
 Referenzimport im eigenen Schema prüft die gemeinsame ID-Vergabe.
 `ReferenceCollectionStorageTest` prüft stabile IDs, Rollback bei
 fehlenden Zielen und Schutz bei einem gespeicherten basketfremden Verweis.
+Der Mischlauf prüft auch Sammlungen mit Obergrenze eins in Fachtabellenspalten
+und liest nach Updates beider Werkzeuge den gespeicherten Zustand.
+`SingleCollectionStorageTest` prüft insbesondere SQL `NULL` und Leertext,
+Vorwärtsreferenzen, stabile IDs und den Rollback bei einem zweiten Element.
 
 `--tests '*ArraySmart2InteropTest'` vergleicht die geerbten Array-Spalten
 in den konkreten Tabellen und prüft beide Werkzeugrichtungen in beiden

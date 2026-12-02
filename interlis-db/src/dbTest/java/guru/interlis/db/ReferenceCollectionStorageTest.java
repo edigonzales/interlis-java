@@ -40,7 +40,7 @@ final class ReferenceCollectionStorageTest {
         assertCliSuccess(db, "import", MODEL, "original", fixture.input);
 
         var brokenUpdate = Files.writeString(work.resolve("missing-target.xtf"), Files.readString(fixture.update)
-                .replace("i:ref=\"fixture-b\"", "i:ref=\"fixture-absent\""));
+                .replace("<Links i:ref=\"fixture-b\"/>", "<Links i:ref=\"fixture-absent\"/>"));
         try (var sql = db.connect()) {
             String asset = objectId(db, sql, "asset", "fixture-data");
             String target = objectId(db, sql, "target", "fixture-b");

@@ -1099,6 +1099,14 @@ bei `--update` auf GeoPackage und PostGIS Erfolg und behält die bisherigen
 Sammlungszeilen. Der Austausch mit einem `interlis-db update`
 und anschliessendem ili2db-Export liefert die aktualisierten Werte.
 
+Bei einer Obergrenze von eins liegt dieselbe Auswahl skalarer und lokaler
+Referenzwerte in einer gewöhnlichen Spalte der Fachtabelle. Das gilt für
+`LIST` und `BAG` mit `{0..1}` oder `{1}` im nullable `newClass`-Profil.
+SQL `NULL` ergibt ein ausgelassenes XTF-Attribut. Der Import weist mehrere
+Elemente wegen der einzelnen SQL-Spalte zurück. Beide Werkzeuge aktualisieren
+die Spalte. `interlis-db` erhält leeren Text. ili2db 5.5.2 lässt ihn
+auch bei diesem Layout beim Import und Export aus.
+
 In bestehenden Schemata mit `--createEnumColAsItfCode` liegen skalare
 Aufzählungen als numerische Codes vor. Die Blattwerte werden in der
 effektiven Baumreihenfolge ab null nummeriert. Der XTF-Transfer verwendet

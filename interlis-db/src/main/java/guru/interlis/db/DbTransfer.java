@@ -923,6 +923,8 @@ final class DbTransfer {
             }
             var value = checkGeometrySelection(rows, index, column, ownerTid, selection)
                     ? readValue(db, mapping, ids, rows, index, column, ownerTid) : null;
+            var single = mapping.singleCollection(column);
+            if (value != null && single != null) value = new Repeated(single, List.of(value));
             if (value != null && values.putIfAbsent(column.slot().symbol(), value) != null) {
                 throw new DbException("Multiple stored values for " + column.slot().name().declared() + " of object " + ownerTid);
             }
@@ -2573,6 +2575,14 @@ final class DbTransfer {
 
         private int bindColumn(PreparedStatement statement, int index, Table table, Column column, long id,
                                String context, BasketId basket, TransferValue value) throws SQLException {
+            var single = mapping.singleCollection(column);
+            if (single != null && value != null && value != Undefined.INSTANCE) {
+                if (!(value instanceof Repeated repeated) || repeated.kind() != single || repeated.values().size() > 1) {
+                    throw new DbException("Expected at most one " + single + " element in " + context
+                            + " at " + column.slot().name().declared());
+                }
+                value = repeated.values().isEmpty() ? null : repeated.values().getFirst();
+            }
             if (column.kind().geometry()) value = storedGeometry(column, value, context);
             if (column.expandedStructure().isPresent()) {
                 return bindExpanded(statement, index, column.expandedStructure().orElseThrow(), value,

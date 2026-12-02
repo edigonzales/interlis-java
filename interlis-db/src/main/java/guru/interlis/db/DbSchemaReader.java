@@ -9,6 +9,7 @@ import guru.interlis.db.DbMapping.CrsDefaults;
 import guru.interlis.db.DbMapping.EmbeddedAssociation;
 import guru.interlis.db.DbMapping.Kind;
 import guru.interlis.db.DbMapping.DirectCollection;
+import guru.interlis.db.DbMapping.DirectCollectionValue;
 import guru.interlis.db.DbMapping.SecondaryGeometry;
 import guru.interlis.db.DbMapping.Table;
 import guru.interlis.execution.CancellationToken;
@@ -350,7 +351,7 @@ final class DbSchemaReader {
                     }
                     var directCollection = DbMapping.describeDirectCollection(plan, object, attr, settings.inheritance(),
                             settings.sqlEnableNull(), settings.schemaOptions(), settings.enumOptions());
-                    if (directCollection.isPresent()) {
+                    if (directCollection.isPresent() && !directCollection.orElseThrow().inline()) {
                         String secondaryKey = Ili2dbLayout.secondaryClass(path, object.name().declared().toString());
                         String table = classNames.remove(secondaryKey);
                         String transformed = transformations.secondary().remove(path);
@@ -363,7 +364,7 @@ final class DbSchemaReader {
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attr.symbol());
-                    var composition = wrapped == null ? DbMapping.describeComposition(plan, object, attr)
+                    var composition = wrapped == null && directCollection.isEmpty() ? DbMapping.describeComposition(plan, object, attr)
                             : Optional.<Composition>empty();
                     if (composition.isPresent()) {
                         var binding = composition.orElseThrow();
@@ -384,8 +385,10 @@ final class DbSchemaReader {
                         columnCrs = settings.crs(plan.model(componentModel).orElseThrow().name().declared().last());
                         usedAttributeTransformations.add(path);
                     }
-                    for (var described : DbMapping.storageColumns(plan, declaration, attr, columnCrs, crsPair, wrapped,
-                            geometryComponents.contains(attr.symbol()), settings.sqlEnableNull())) {
+                    var bindings = directCollection.isPresent() ? List.of(directCollection.orElseThrow().element())
+                            : DbMapping.storageColumns(plan, declaration, attr, columnCrs, crsPair, wrapped,
+                                    geometryComponents.contains(attr.symbol()), settings.sqlEnableNull());
+                    for (var described : bindings) {
                         if (described.kind() == Kind.REFERENCE) {
                             columns.addAll(bindReferences(db, parent, attrNames, layout, names, described, false, settings));
                             continue;
@@ -1396,7 +1399,7 @@ final class DbSchemaReader {
         return new SecondaryGeometry(table, bindGeometry(db, table, column, settings));
     }
 
-    private static DirectCollection bindDirectCollection(Database db, DirectCollection collection, AttributeNames names,
+    private static DirectCollection bindDirectCollection(Database db, DirectCollectionValue collection, AttributeNames names,
                                                           Map<SymbolRef, String> tableNames, String parent, String table,
                                                           String path, Settings settings)
             throws SQLException {

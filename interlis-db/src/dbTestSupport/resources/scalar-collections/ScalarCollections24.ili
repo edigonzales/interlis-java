@@ -15,6 +15,12 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Grades : BAG {0..*} OF Grade;
       Links : LIST {0..*} OF REFERENCE TO Target;
       Related : BAG {0..*} OF REFERENCE TO Target;
+      SingleLabel : LIST {0..1} OF TEXT*24;
+      SingleFlag : BAG {0..1} OF BOOLEAN;
+      SingleScore : LIST {0..1} OF -20 .. 20;
+      SingleGrade : BAG {0..1} OF Grade;
+      SingleLink : LIST {0..1} OF REFERENCE TO Target;
+      SingleRelated : BAG {0..1} OF REFERENCE TO Target;
     END Asset;
   END Data;
 END ScalarCollections24.

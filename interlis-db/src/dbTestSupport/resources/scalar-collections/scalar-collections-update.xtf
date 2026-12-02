@@ -9,6 +9,10 @@
       <Scores>-5</Scores>
       <Grades>Family.Higher</Grades>
       <Links i:ref="fixture-b"/>
+      <SingleLabel>native</SingleLabel>
+      <SingleFlag>true</SingleFlag>
+      <SingleScore>20</SingleScore>
+      <SingleLink i:ref="fixture-b"/>
     </Asset>
     <Asset i:tid="fixture-empty"/>
     <Target i:tid="fixture-b"><Name>Bravo</Name></Target>

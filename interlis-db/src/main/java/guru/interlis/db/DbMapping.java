@@ -304,6 +304,8 @@ final class DbMapping {
     /** A direct collection with one independent SQL row per element. */
     record DirectCollection(String table, String ownerColumn, Column element, CollectionKind kind) { }
 
+    record DirectCollectionValue(Column element, CollectionKind kind, boolean inline) { }
+
     /** The declaration that names the table and its physical parent, when the rows share an ID. */
     record Table(ObjectDescriptor object, String name, Optional<SymbolRef> baseTable, List<Column> columns, boolean hasDiscriminator,
                  Optional<String> oidDomain, boolean storesTransferTid, List<SecondaryGeometry> secondaryGeometries,
@@ -376,6 +378,7 @@ final class DbMapping {
     private final List<EmbeddedAssociation> associations;
     private final Map<SymbolRef, SymbolRef> roleOwners;
     private final Map<String, Set<String>> earlyReferences;
+    private final Map<SymbolRef, CollectionKind> singleCollections;
 
     DbMapping(TransferPlan plan, LanguageVersion version, List<Table> tables, List<CompositionColumn> compositionColumns,
               List<EmbeddedAssociation> associations, Optional<DbCrsPair> crsPair, List<SymbolRef> selectedModels,
@@ -419,6 +422,17 @@ final class DbMapping {
                 ObjectStorage::discriminator, Function.identity()));
         hierarchies = families.entrySet().stream().collect(Collectors.toUnmodifiableMap(
                 Map.Entry::getKey, entry -> List.copyOf(entry.getValue())));
+        var singles = new HashMap<SymbolRef, CollectionKind>();
+        for (var table : this.tables) {
+            for (var column : table.columns()) {
+                if (column.slot() instanceof AttributeSlot attribute && column.transformation() == null
+                        && DbStructureShape.type(plan, attribute) instanceof CollectionType collection
+                        && CardinalityUpper.finite(1).equals(collection.cardinality().upper())) {
+                    singles.put(attribute.symbol(), collection.collectionKind());
+                }
+            }
+        }
+        singleCollections = Map.copyOf(singles);
         var extensions = new HashMap<SymbolRef, Map<SymbolRef, SymbolRef>>();
         var labels = new HashMap<SymbolRef, Map<String, String>>();
         boolean hasEnumText = tables.stream().flatMap(table -> table.columns().stream())
@@ -526,6 +540,8 @@ final class DbMapping {
     Collection<ObjectStorage> objectStorage() { return storage.values(); }
 
     Set<Ili2dbLayout.SchemaOption> schemaOptions() { return schemaOptions; }
+
+    CollectionKind singleCollection(Column column) { return singleCollections.get(column.slot().symbol()); }
 
     boolean requiresEarlyReference(Table table, Column column) {
         return earlyReferences.getOrDefault(table.name(), Set.of()).contains(column.name());
@@ -923,7 +939,7 @@ final class DbMapping {
                     }
                     var directCollection = describeDirectCollection(plan, object, attribute, profile, !sqlNotNull,
                             schemaOptions, enumOptions);
-                    if (directCollection.isPresent()) {
+                    if (directCollection.isPresent() && !directCollection.orElseThrow().inline()) {
                         var collection = directCollection.orElseThrow();
                         String helper = allocator.secondaryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
                                 object.topic().flatMap(plan::topic).orElseThrow().name().declared().last(),
@@ -939,7 +955,7 @@ final class DbMapping {
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attribute.symbol());
-                    var composition = wrapped == null ? describeComposition(plan, object, attribute)
+                    var composition = wrapped == null && directCollection.isEmpty() ? describeComposition(plan, object, attribute)
                             : Optional.<Composition>empty();
                     if (composition.isPresent()) {
                         var edge = composition.orElseThrow();
@@ -953,8 +969,10 @@ final class DbMapping {
                         continue;
                     }
                     var declaration = attribute.member().overridden() ? object : contributor;
-                    for (var binding : storageColumns(plan, declaration, attribute, crs, crsPair, wrapped,
-                            geometryComponents.contains(attribute.symbol()), !sqlNotNull)) {
+                    var bindings = directCollection.isPresent() ? List.of(directCollection.orElseThrow().element())
+                            : storageColumns(plan, declaration, attribute, crs, crsPair, wrapped,
+                                    geometryComponents.contains(attribute.symbol()), !sqlNotNull);
+                    for (var binding : bindings) {
                         if (binding.kind() == Kind.REFERENCE) {
                             var references = planReferences(allocator, names, inheritance, name, discriminator, gpkg,
                                     binding, false, schemaOptions);
@@ -1565,7 +1583,7 @@ final class DbMapping {
         };
     }
 
-    static Optional<DirectCollection> describeDirectCollection(TransferPlan plan, ObjectDescriptor object, AttributeSlot field,
+    static Optional<DirectCollectionValue> describeDirectCollection(TransferPlan plan, ObjectDescriptor object, AttributeSlot field,
                                                                  DbInheritance.Profile profile, boolean sqlEnableNull,
                                                                  Set<Ili2dbLayout.SchemaOption> schemaOptions, DbEnumOptions enumOptions) {
         if (!(DbStructureShape.type(plan, field) instanceof CollectionType collection)) return Optional.empty();
@@ -1580,7 +1598,7 @@ final class DbMapping {
         var upper = collection.cardinality().upper();
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.REFERENCE
                 && !(type instanceof EnumerationType))
-                || CardinalityUpper.finite(0).equals(upper) || CardinalityUpper.finite(1).equals(upper)
+                || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || profile != DbInheritance.Profile.NEW_CLASS || !flatClass(plan, object) || !sqlEnableNull
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
@@ -1591,7 +1609,7 @@ final class DbMapping {
         }
         var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),
                 target, Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
-        return Optional.of(new DirectCollection("", "", element, collection.collectionKind()));
+        return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), CardinalityUpper.finite(1).equals(upper)));
     }
 
     private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type) {

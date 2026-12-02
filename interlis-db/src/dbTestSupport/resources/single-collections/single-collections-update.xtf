@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ili:transfer xmlns:ili="http://www.interlis.ch/xtf/2.4/INTERLIS"
+              xmlns="http://www.interlis.ch/xtf/2.4/SingleCollections24">
+  <ili:headersection>
+    <ili:models><ili:model>SingleCollections24</ili:model></ili:models>
+    <ili:sender>interlis-db tests</ili:sender>
+  </ili:headersection>
+  <ili:datasection>
+    <Data ili:bid="single-basket">
+      <Asset ili:tid="asset">
+        <Label>after</Label>
+        <TextEntry/>
+        <FlagEntry>true</FlagEntry>
+        <IntEntry>20</IntEntry>
+        <Link ili:ref="a"/>
+        <OneEntry>required</OneEntry>
+      </Asset>
+      <Asset ili:tid="waiting"><Label>waiting</Label></Asset>
+      <Target ili:tid="a"><Label>A</Label></Target>
+      <Target ili:tid="b"><Label>B</Label></Target>
+    </Data>
+  </ili:datasection>
+</ili:transfer>

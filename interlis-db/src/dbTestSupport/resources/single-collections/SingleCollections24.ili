@@ -1,0 +1,23 @@
+INTERLIS 2.4;
+
+MODEL SingleCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Data =
+    DOMAIN Grade = (Low, Family (High, Higher));
+
+    CLASS Target =
+      Label : TEXT*40;
+    END Target;
+
+    CLASS Asset =
+      Label : TEXT*40;
+      TextEntry : LIST {0..1} OF TEXT*16;
+      Memo : BAG {0..1} OF MTEXT*40;
+      FlagEntry : BAG {0..1} OF BOOLEAN;
+      IntEntry : LIST {0..1} OF -20 .. 20;
+      EnumEntry : BAG {0..1} OF Grade;
+      Link : LIST {0..1} OF REFERENCE TO Target;
+      Related : BAG {0..1} OF REFERENCE TO Target;
+      OneEntry : BAG {1} OF TEXT*16;
+    END Asset;
+  END Data;
+END SingleCollections24.

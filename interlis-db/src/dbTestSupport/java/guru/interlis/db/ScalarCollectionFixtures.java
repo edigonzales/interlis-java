@@ -58,7 +58,7 @@ final class ScalarCollectionFixtures {
         return Files.writeString(destination, Files.readString(input).replace("fixture-", prefix + "-"));
     }
 
-    void assertDelivery(Path path, String prefix, boolean updated) throws Exception {
+    Element assertDelivery(Path path, String prefix, boolean updated) throws Exception {
         var objects = objects(path, prefix);
         var expectedTids = updated ? List.of(prefix + "-b", prefix + "-data", prefix + "-empty")
                 : List.of(prefix + "-a", prefix + "-b", prefix + "-c", prefix + "-data", prefix + "-empty", prefix + "-removed");
@@ -87,6 +87,7 @@ final class ScalarCollectionFixtures {
             assertTarget(objects.get(prefix + "-a"), "Alpha");
             assertTarget(objects.get(prefix + "-c"), "Charlie");
         }
+        return asset;
     }
 
     private static void assertTarget(Element target, String name) {
@@ -191,7 +192,7 @@ final class ScalarCollectionFixtures {
                 .map(Element::getTextContent).toList();
     }
 
-    private static List<String> references(Element asset, String field) {
+    static List<String> references(Element asset, String field) {
         return children(asset).stream().filter(item -> field.equals(item.getLocalName())).map(item -> {
             assertEquals("", id(item, 24, "bid"), field);
             return id(item, 24, "ref");
