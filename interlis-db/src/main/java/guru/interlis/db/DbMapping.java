@@ -1601,8 +1601,8 @@ final class DbMapping {
         boolean inline = CardinalityUpper.finite(1).equals(upper);
         boolean supportedOwner = switch (profile) {
             case NEW_CLASS -> flatClass(plan, object);
-            case SMART1 -> !inline && kind != Kind.REFERENCE && object.kind() == SymbolKind.CLASS && relation.base().isEmpty();
-            case SMART2 -> false;
+            case SMART1, SMART2 -> !inline && kind != Kind.REFERENCE
+                    && object.kind() == SymbolKind.CLASS && relation.base().isEmpty();
         };
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.REFERENCE
                 && !(type instanceof EnumerationType))

@@ -530,6 +530,10 @@ mit gemeinsamem und mit getrennten physischen Eigentümern. Der
 Referenzexport liest den Zustand nach einem nativen Update.
 `Smart1DirectCollectionStorageTest` prüft stabile IDs und eine beschädigte
 Hilfszeile, die einem Geschwistertyp zugeordnet ist.
+`--tests '*Smart2DirectCollectionInteropTest'` prüft den Katalog und
+Werkzeugwechsel für kopierte Sammlungen in zwei konkreten Tabellen.
+`Smart2DirectCollectionStorageTest` prüft stabile IDs beim Update
+und die Bereinigung der Hilfszeilen bei Replace und Delete.
 
 `--tests '*ArraySmart2InteropTest'` vergleicht die geerbten Array-Spalten
 in den konkreten Tabellen und prüft beide Werkzeugrichtungen in beiden

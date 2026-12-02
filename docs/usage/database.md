@@ -1113,6 +1113,11 @@ speichern Basis- und Unterklassen ihre Werte in derselben Hilfstabelle
 je Attribut. Kopiert Smart1 ein geerbtes Attribut in getrennte konkrete
 Tabellen, besitzt jede dieser Tabellen ihre eigene Hilfstabelle.
 Ein Feld eines Untertyps darf nur dessen Objekten zugeordnet sein.
+In Smart2 besitzt jede konkrete Eigentümertabelle eine eigene
+Hilfstabelle für ein geerbtes skalares Sammlungsattribut. Ihr Rückverweis
+zeigt auf die konkrete Tabelle. Updates behalten die IDs verbleibender
+Objekte. Replace und Delete entfernen die Hilfszeilen des betroffenen
+Datensatzes.
 
 In bestehenden Schemata mit `--createEnumColAsItfCode` liegen skalare
 Aufzählungen als numerische Codes vor. Die Blattwerte werden in der
