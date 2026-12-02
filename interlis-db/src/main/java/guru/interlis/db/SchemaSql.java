@@ -261,6 +261,18 @@ final class SchemaSql {
         }
         if (createForeignKeyIndexes) {
             for (var key : keys) if (key.index()) commands.add(dialect.index(key.table(), key.column()));
+            for (var table : plan.addedTables()) {
+                for (var column : table.columns()) {
+                    if (column.kind() == DbMapping.Kind.REFERENCE_TEXT && plan.mapping().singleCollection(column) != null) {
+                        commands.add(dialect.index(table.name(), column.name()));
+                    }
+                }
+                for (var collection : table.directCollections()) {
+                    if (collection.element().kind() == DbMapping.Kind.REFERENCE_TEXT) {
+                        commands.add(dialect.index(collection.table(), collection.element().name()));
+                    }
+                }
+            }
         }
         if (createDatasetColumn) {
             for (String table : plan.addedStorageTables()) commands.add(dialect.index(table, DATASET_NAME_COLUMN));

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/ExternalTextCollections24">
+  <i:headersection><i:models><i:model>ExternalTextCollections24</i:model></i:models><i:sender>interop</i:sender></i:headersection>
+  <i:datasection>
+    <Data i:bid="source">
+      <Asset i:tid="owner">
+        <Label>before</Label>
+        <Links i:ref="79A11E73-5DA2-4F23-821D-ABF768A0A4B8"/>
+        <Links i:ref="C3EE0960-5285-41C1-B0DA-D0C4E643186E"/>
+        <Links i:ref="79A11E73-5DA2-4F23-821D-ABF768A0A4B8"/>
+        <Related i:ref="76AA8ECD-96EE-4A5B-A23A-DE090DCC24C3"/>
+        <Related i:ref="76AA8ECD-96EE-4A5B-A23A-DE090DCC24C3"/>
+        <SingleLink i:ref="79A11E73-5DA2-4F23-821D-ABF768A0A4B8"/>
+        <SingleRelated i:ref="76AA8ECD-96EE-4A5B-A23A-DE090DCC24C3"/>
+      </Asset>
+      <Asset i:tid="empty"/>
+    </Data>
+  </i:datasection>
+</i:transfer>

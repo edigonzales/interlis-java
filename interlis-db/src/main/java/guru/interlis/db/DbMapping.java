@@ -1617,11 +1617,11 @@ final class DbMapping {
                 || ((kind == Kind.ENUMERATION || kind == Kind.BOOLEAN) && enumOptions.textColumns())) {
             throw unsupported("direct collection at " + field.name().declared());
         }
-        if (external && schemaOptions.contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT)) {
-            throw unsupported("--sql-ext-ref-cols for external direct collection at " + field.name().declared());
-        }
         var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),
                 target, Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
+        if (external && !inline && schemaOptions.contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT)) {
+            element = element.asTextReference();
+        }
         return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), inline));
     }
 

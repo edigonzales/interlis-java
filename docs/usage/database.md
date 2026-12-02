@@ -1106,12 +1106,17 @@ enthält die Hilfszeile den Quellbasket und die SQL-ID des Ziels.
 Bei Obergrenze eins liegt die Ziel-ID in einer nullable Spalte
 der Fachtabelle. Die numerische Abbildung sucht nach Transferende
 über alle Datensätze im selben Schema und verlangt genau einen passenden
-Zieltyp mit der angegebenen TID. Der Export des Quellbaskets allein
-setzt ein eindeutig auflösbares Ziel voraus. `--sql-ext-ref-cols`
-wird bei diesen Sammlungen als nicht unterstützte Abbildung diagnostiziert.
+Zieltyp mit der angegebenen TID. Der numerische Export des Quellbaskets
+allein setzt ein eindeutig auflösbares Ziel voraus.
 Beim getrennten Import von Quell- und Zielbasket kann ili2db 5.5.2
 spätere Elemente der Sammlung auslassen. Der gemeinsame Import beider
 Baskets ist für den Werkzeugwechsel in beiden Richtungen geprüft.
+
+Mit `--sql-ext-ref-cols` enthalten die Einzelwertspalten und Hilfstabellen
+den XTF-`REF` als Text mit deklarierter Länge 255. Die Zieltabelle
+kann leer sein. `ATTRNAME.target` bezeichnet die Modellzieltabelle.
+Die Fremdschlüssel der Hilfstabellen betreffen Eigentümer und Basket.
+`--create-fk-idx` indiziert auch die Textwertspalten.
 
 Bei `update` baut `interlis-db` die Sammlung im betroffenen Basket
 neu auf und behält die `T_Id` überlebender Elternobjekte. `replace`

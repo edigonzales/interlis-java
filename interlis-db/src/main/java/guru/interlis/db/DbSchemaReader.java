@@ -1428,7 +1428,7 @@ final class DbSchemaReader {
         }
         requireForeignKey(db, table, reverse.name(), parent, path);
         var element = bindColumn(db, catalog, tableNames, column.withName(value.name()), value, path, settings);
-        if (target != null) requireForeignKey(db, table, value.name(), target, path);
+        if (element.kind() == Kind.REFERENCE) requireForeignKey(db, table, value.name(), target, path);
         checkApplicationColumns(db, table, physical.types(), used);
         return new DirectCollection(table, reverse.name(), element, collection.kind());
     }

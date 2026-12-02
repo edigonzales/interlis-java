@@ -1,0 +1,19 @@
+INTERLIS 2.4;
+MODEL ExternalTextCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Catalog =
+    CLASS Target =
+      OID AS INTERLIS.UUIDOID;
+      Label : TEXT*40;
+    END Target;
+  END Catalog;
+  TOPIC Data =
+    DEPENDS ON Catalog;
+    CLASS Asset =
+      Label : TEXT*40;
+      Links : LIST OF REFERENCE TO (EXTERNAL) ExternalTextCollections24.Catalog.Target;
+      Related : BAG OF REFERENCE TO (EXTERNAL) ExternalTextCollections24.Catalog.Target;
+      SingleLink : LIST {0..1} OF REFERENCE TO (EXTERNAL) ExternalTextCollections24.Catalog.Target;
+      SingleRelated : BAG {0..1} OF REFERENCE TO (EXTERNAL) ExternalTextCollections24.Catalog.Target;
+    END Asset;
+  END Data;
+END ExternalTextCollections24.

@@ -173,15 +173,6 @@ final class ExternalReferenceCollectionStorageTest {
         }
     }
 
-    @ParameterizedTest
-    @EnumSource(Backend.class)
-    void rejectsTextReferenceStorageForExternalCollections(Backend backend) throws Exception {
-        Target db = POSTGIS.target(work.resolve("external-text.gpkg"), backend);
-        assertCliFailure(db, "schemaimport", MODEL, null, fixture(work, DIRECTORY + MODEL + ".ili"),
-                "--sql-ext-ref-cols for external direct collection at " + LINKS,
-                "--create-basket-col", "--create-tid-col", "--sql-ext-ref-cols");
-    }
-
     private Target createSchema(Backend backend) throws Exception {
         Target db = POSTGIS.target(work.resolve("external-collections.gpkg"), backend);
         assertSchemaWithIdentityColumns(db, MODEL, fixture(work, DIRECTORY + MODEL + ".ili"));

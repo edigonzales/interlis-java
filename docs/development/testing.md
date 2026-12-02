@@ -539,6 +539,10 @@ Ziele, mehrdeutige oder fehlende Treffer, Rollback und Löschschutz.
 Speicherformen über ein importiertes `DEPENDS ON`-Topic.
 `DependentReferenceCollectionStorageTest` prüft den Löschschutz bei
 alleiniger Auswahl des Zielmodells.
+`--tests '*ExternalTextCollectionInteropTest'` prüft Textreferenzen in
+beiden Speicherformen bei leerer Zieltabelle, einschliesslich Indizes
+und Fremdschlüsseln. `ExternalTextCollectionStorageTest` prüft die
+Referenzwerte nach Update und Löschen der Zielobjekte.
 
 `--tests '*Smart1DirectCollectionInteropTest'` prüft skalare Hilfstabellen
 mit gemeinsamem und mit getrennten physischen Eigentümern. Der

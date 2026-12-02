@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/ExternalTextCollections24">
+  <i:headersection><i:models><i:model>ExternalTextCollections24</i:model></i:models><i:sender>interop</i:sender></i:headersection>
+  <i:datasection>
+    <Catalog i:bid="targets">
+      <Target i:tid="C3EE0960-5285-41C1-B0DA-D0C4E643186E"/>
+      <Target i:tid="76AA8ECD-96EE-4A5B-A23A-DE090DCC24C3"/>
+    </Catalog>
+  </i:datasection>
+</i:transfer>
