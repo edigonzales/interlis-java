@@ -686,15 +686,18 @@ Der interne Schnittaufruf dokumentiert die bereits bestätigte
 
 ## P4.4 – Gesamtabnahme auf dem fixierten Produktstand
 
-**Die Gesamtabnahme ist offen.** Die Hauptkampagne enthält alle 31 Dataset-
-und zwei Singlepass-Zellen. Acht Zellen erfüllen alle für sie geltenden
+**P4 ist für den Produktstand `f4fd6cc6` mit den ausdrücklich akzeptierten
+Ausnahmen abgenommen.** Die Hauptkampagne enthält alle 31 Dataset- und
+zwei Singlepass-Zellen. Acht Zellen erfüllen alle für sie geltenden
 Zeitkriterien. Fünf weitere erfüllen das allgemeine Zeitkriterium und
 verfehlen das synthetische 15-%-Ziel. Die übrigen 20 Zeitbefunde bleiben
 unentschieden, einschliesslich der sechsten synthetischen Zelle.
 Von den 31 Peak-RSS-Gates bestehen fünf. In 16 Zellen liegt der
 Punktschätzer über 1 und in zehn weiteren schneidet das Intervall bei einem
 Punktschätzer von höchstens 1 die Schwelle. Keine Zeit- oder RSS-Zelle hat
-eine untere Intervallgrenze über 1.
+eine untere Intervallgrenze über 1. Die
+[endgültige Abnahmeentscheidung](#abschliessende-abnahmeentscheidung)
+dokumentiert, welche Befunde als Ausnahmen gelten.
 
 Die Zeit der vollständigen FFF-Lieferung sinkt auf MVStore um 16,4 % und
 auf File-Pool um 18,1 %. Beide Zellen bestehen das allgemeine Zeitgate.
@@ -1095,13 +1098,13 @@ bis P4.3 mit Revisionen, Diffs und Behandlung der Befunde stehen in
 `p42/followup/review` und `p43/review*` unter
 `build/validator-benchmark/p4`. Die unabhängige Abschlussprüfung in
 `p44/review*` enthält den geprüften Diff, Rohdatenhashes und das
-Verdikt zur offenen Gesamtabnahme. Die Arbeitszähler und die
-Nachrechnung aus 1’452 Prozesszeilen bleiben unter
+Verdikt vor den Abnahmeentscheidungen des Auftraggebers. Die Arbeitszähler
+und die Nachrechnung aus 1’452 Prozesszeilen bleiben unter
 `p44/counts` und `p44/main-independent.tsv` erhalten.
 
-Der vermessene Produktstand C bleibt fixiert. Der reine
-Dokumentationsabschluss enthält die offenen Zeit- und RSS-Nachweise bei
-unveränderten Abnahmeschwellen. Die bekannte externe Normabweichung
+Der vermessene Produktstand C bleibt fixiert. Die Dokumentation weist
+die Zeit- und RSS-Nachweise an den ursprünglichen Abnahmeschwellen aus.
+Die bekannte externe Normabweichung
 `RSU.T16a` und ein allfälliger neuer Nachweis für verkürzte
 Einschlussprüfungen bei echten Kontakten oder unentscheidbaren
 Bogenstrahlen bleiben separate spätere fachliche Entscheidungen.
@@ -1192,7 +1195,7 @@ ausgewertet.
 | `area-24` / Memory · Peak-RSS | 1,01062 [0,99224–1,02934] | 1,00843 [0,98287–1,03465] | 687,8 / 691,2 MiB | Offen |
 | `fff-ag-complete` / MVStore · Peak-RSS | 1,04996 [0,99705–1,10568] | 0,96225 [0,89611–1,03328] | 840,5 / 849,0 MiB | Unentschieden |
 
-Alle zehn nachgemessenen Gates bleiben offen oder unentschieden.
+Die Nachmessung stuft alle zehn Gates als offen oder unentschieden ein.
 Keines der Intervalle belegt eine Regression. Der FFF-RSS-Schätzer
 wechselt von +5,00 % auf −3,77 %. Bei FFF liegt der Median der
 Nachmessung auf C höher. Das Gate bewertet den gepaarten Quotienten.
@@ -1216,9 +1219,24 @@ Das Peak-RSS-Intervall bleibt unentschieden. Die Rohprofile liegen unter
 `gate-recheck/scalar-23-mvstore-profile` und
 `gate-recheck/scalar-23-mvstore-allocation-replay`.
 
-Die Gesamtabnahme bleibt offen. Die dokumentierten Ausnahmen gelten
-ausschliesslich für den fixierten Produktstand `f4fd6cc6`. Über die
-zwei allgemeinen Zeitgates und acht RSS-Gates ist noch zu entscheiden.
 Die unabhängigen Reviews der Nachmessung verwenden OpenCode 2.3.0 mit
 `deepseek/deepseek-flash`. Protokolle und geprüfte Diffs liegen unter
 `gate-recheck`.
+
+### Abschliessende Abnahmeentscheidung
+
+Der Auftraggeber hat auch die beiden nachgemessenen allgemeinen
+Zeitgates für `area-23` und `p2-reference-24` auf MVStore sowie alle acht
+nachgemessenen Peak-RSS-Gates ausdrücklich als Ausnahmen akzeptiert.
+Die zehn Entscheidungen beziehen sich auf die Zellen und Befunde der
+Tabelle unter [Ergebnis der Nachmessung](#ergebnis-der-nachmessung).
+
+| Pflichtmatrix | Messtechnisch bestanden | Als Ausnahme akzeptiert | Offene Abnahmeentscheidungen |
+| --- | ---: | ---: | ---: |
+| Zeit-Zellen | 8 | 25 | 0 |
+| Peak-RSS-Gates | 5 | 26 | 0 |
+
+Damit ist die P4-Gesamtabnahme für `f4fd6cc6` abgeschlossen. Die
+Ausnahmen gelten für diesen Produktstand. Die ursprünglichen
+Grenzwerte, die Messergebnisse beider Reihen und die bekannten Grenzen
+des ilivalidator-Vergleichs sind im Bericht ausgewiesen.
