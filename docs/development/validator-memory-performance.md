@@ -1,0 +1,503 @@
+# Validator-Speicherverbrauch
+
+## P5.0 – Reproduzierbare Ausgangslage
+
+Nach `git fetch origin` zeigte `origin/codex/validator-performance-baseline`
+auf den integrierten P4-Stand. Der Arbeitsbranch
+`codex/validator-performance-memory` beginnt auf B. Für B wurde der
+separate, saubere Worktree `build/validator-benchmark/worktrees/p5-b`
+angelegt. Die beiden P4-Revisionen sind Vorfahren des Integrationsmerges.
+
+| Rolle | Revision |
+| --- | --- |
+| P5-Baseline B | `447427f02c7d03a4ad893beeca99976dca757bf0` |
+| Tree von B | `522474a4b576b3f8a3160be7f1f4ab46075b4714` |
+| Gemessener P4-Produktstand | `f4fd6cc62351fd6778e89f7759f0e9ed88ad88d1` |
+| P4-Abnahme und zweiter Elterncommit von B | `cd693e609943b3518c4b48c0cd33ffa06aa38e4c` |
+| P3-Integration und erster Elterncommit von B | `a613a045ca8bbfecf18b5f8e7b243685e2cbcb1e` |
+
+B hat denselben Tree wie der P4-Abnahmecommit. Der gesamte Diff zum
+gemessenen P4-Produktstand ergänzt den P4-Bericht. Der Gradle-Wrapper
+9.8.1 baute die Validator-Distribution auf B mit
+`./gradlew --offline :interlis-validator-cli:installDist`. Der
+Startskript- und JAR-Satz beider Installationen stimmt bytegenau überein.
+Der SDK-Vertrag ist in B auf Version 0.15 dokumentiert. P4 verzeichnet
+8 bestandene und 25 ausdrücklich akzeptierte Zeitgates sowie 5 bestandene
+und 26 ausdrücklich akzeptierte Peak-RSS-Gates. Diese Entscheidungen
+gelten für den P4-Produktstand. Die frische B/C-Gesamtabnahme verwendet
+die P5-Grenzen.
+[P4-Gesamtabnahme](validator-area-performance.md#abschliessende-abnahmeentscheidung)
+
+Die Hauptmessungen liefen auf einem Apple M5 (Mac17,3, 10 logische CPUs,
+24 GiB RAM) mit macOS 27.0.1 (26A434) am Netz. Die JVM war Temurin
+25.0.5+8-LTS unter
+`/Users/stefan/.sdkman/candidates/java/25.0.5.0+8-tem`. Jede Dataset-Zelle
+verwendete den installierten Launcher, eine frische JVM mit
+`-Xms256m -Xmx2g -XX:+UseG1GC`, das externe Prozesslimit von 300 s und
+einen frischen privaten Store. Die Eingaben und Modelle kamen aus den
+eingefrorenen absoluten Pfaden. Der Launcher arbeitete offline im
+Scope `supplied-dataset` und gab JSON mit höchstens 16 Diagnosebeispielen
+aus. `/usr/bin/time -lp` lieferte die gesamte Prozesslaufzeit und den
+Peak-RSS. Die Singlepass-Sonde verwendete dieselben Heap- und GC-Optionen.
+Ihre Zeit umfasst Aufnahme und lokale Prüfung der 60’036 Objekte nach
+Modell- und Planaufbau.
+
+### Identität der archivierten Baseline-Messungen
+
+| Manifest unter `build/validator-benchmark/` | Dateien | SHA-256 |
+| --- | ---: | --- |
+| `p4/p44/main/artifacts-C.sha256` | 16 | `3594330c365f760856120ffdae14d902b49a7beb343f020a667a3f852c2906a8` |
+| `continue-inputs.sha256` | 56 | `d18a634093cec7b0df5995f868205b34cc5c9adf6c0842a02556b2268f45716f` |
+| `p2-reference-inputs.sha256` | 4 | `7f22f5dda6a89669c151aca64cdb784603021d8c24ab3b263f94a32ac8c18bca` |
+| `p4/inputs.sha256` | 16 | `225e9213846b4407ba0e0c161510045375e89123c01b1154fa3582684f5d41a8` |
+
+Der Audit prüfte die drei vollständigen Eingabedateisätze einschliesslich
+Offline-Modellen und die ursprünglichen Eingabeprüfprotokolle. Die SHA-256
+der Benchmarksteuerung und der Singlepass-Sonde stimmen mit dem Archiv
+überein. Die Sonde wurde im ursprünglichen Lauf pro JVM aus dem Quelltext
+gegen die gemessene Installation kompiliert.
+
+| Messquelle | SHA-256 |
+| --- | --- |
+| `tools/benchmark-validator.sh` | `a3a7dccb6970a91050b0ab9fa259a86a140fad0694ba6c23c77f1dc3f623c9c1` |
+| `tools/verification/ValidatorBenchmarkProbe.java` | `f6f4fc53bc63d301535ac2d745766d726446566361aa6dc54cfb00308c9b33c0` |
+
+Die Archivspur C von P4 liefert damit für B 22 Läufe je Zelle. Der Audit
+prüfte bei allen 682 Dataset-Läufen die Befehle, nativen Zeit- und
+RSS-Werte, vollständigen JSON-Berichte, absoluten Eingabepfade,
+diagnostischen Ergebnisse und das Store-Cleanup. Alle Laufberichte eines
+Workloads stimmen über die Backendrollen bytegenau überein. Die
+separaten SDK-Replays stimmen in allen 31 Zellen zwischen den P4-Spuren
+überein. Die 44 Singlepass-Läufe haben jeweils 60’036 Objekte, null
+Verletzungen und 1’740’108 lokale Prüfungen. Die vollständigen Berichte
+der getrennten Replays stimmen für beide XTF-Versionen überein.
+
+Der ursprüngliche Lauf bleibt unter `p4/p44/main/` erhalten. Der Audit
+steht in `build/validator-benchmark/p5/p4-baseline-audit.log`. Die
+Extrakte liegen daneben unter `p4-baseline-audit/`. `dataset-baseline.tsv` und `singlepass-baseline.tsv` enthalten alle Läufe
+der übernommenen Spur samt gemessener Revision. Der Audit ist
+reproduzierbar mit
+
+```sh
+python3 build/validator-benchmark/p5/check-p4-baseline.py \
+  --output build/validator-benchmark/p5/p4-baseline-audit-replay
+```
+
+### Dataset-Baseline
+
+Median und Spannweite beruhen auf den 20 gewerteten Läufen je Zelle.
+Alle 31 Zellen erreichen den im Bericht ausgewiesenen Abschluss und
+null Verletzungen. Bei der vollständigen FFF-AG-Lieferung bleibt die
+bekannte Prüfung von `ILI23:METAOBJECT.NameUnique` offen. Die
+beiden FFF-Zellen liefern deshalb den erwarteten Exitcode 5
+bei vollständig gelesener Eingabe. Alle übrigen Zellen liefern
+Exitcode 0.
+
+| Workload | Backend | Objekte | Zeit in s, Median [Min–Max] | Peak-RSS in MiB, Median [Min–Max] |
+| --- | --- | ---: | ---: | ---: |
+| `scalar-23` | Memory | 60’036 | 2,285 [2,190–2,640] | 489,07 [475,16–621,58] |
+| `scalar-23` | MVStore | 60’036 | 2,760 [2,640–3,060] | 472,53 [419,92–482,59] |
+| `scalar-23` | File-Pool | 60’036 | 3,315 [3,200–4,040] | 400,41 [389,75–464,95] |
+| `scalar-24` | Memory | 60’036 | 2,345 [2,310–2,530] | 486,41 [479,86–548,70] |
+| `scalar-24` | MVStore | 60’036 | 2,755 [2,690–2,930] | 476,52 [451,66–561,53] |
+| `scalar-24` | File-Pool | 60’036 | 3,410 [3,230–3,800] | 405,49 [384,61–465,56] |
+| `geometry` | Memory | 2’005 | 1,780 [1,680–1,910] | 395,27 [378,44–434,16] |
+| `geometry` | MVStore | 2’005 | 1,920 [1,840–2,240] | 409,66 [385,58–529,13] |
+| `geometry` | File-Pool | 2’005 | 1,995 [1,890–2,450] | 373,55 [322,20–524,97] |
+| `so-buildings` | MVStore | 112’210 | 5,440 [5,190–5,700] | 658,88 [610,36–716,64] |
+| `so-buildings` | File-Pool | 112’210 | 5,260 [5,130–5,440] | 453,16 [428,25–467,72] |
+| `so-geology` | MVStore | 15’195 | 2,800 [2,690–2,990] | 381,78 [372,36–395,95] |
+| `so-geology` | File-Pool | 15’195 | 2,770 [2,690–3,210] | 386,95 [373,69–445,86] |
+| `unique-four-23` | Memory | 50’000 | 1,250 [1,210–1,360] | 397,13 [386,09–409,58] |
+| `unique-four-23` | MVStore | 50’000 | 1,470 [1,420–1,530] | 381,07 [367,25–385,55] |
+| `unique-four-23` | File-Pool | 50’000 | 1,745 [1,700–1,840] | 320,45 [312,17–324,92] |
+| `unique-text-23` | Memory | 50’000 | 1,115 [1,060–1,260] | 314,47 [311,56–316,83] |
+| `unique-text-23` | MVStore | 50’000 | 1,245 [1,190–1,330] | 308,15 [303,06–311,50] |
+| `unique-composite-24` | Memory | 50’000 | 1,650 [1,600–1,840] | 379,03 [356,88–383,19] |
+| `unique-composite-24` | MVStore | 50’000 | 1,850 [1,780–1,960] | 378,23 [374,45–381,13] |
+| `p2-reference-24` | Memory | 13’200 | 1,230 [1,180–1,320] | 303,81 [290,77–306,25] |
+| `p2-reference-24` | MVStore | 13’200 | 1,395 [1,320–1,490] | 299,16 [288,80–309,89] |
+| `p2-reference-24` | File-Pool | 13’200 | 1,405 [1,350–1,470] | 291,95 [284,80–299,84] |
+| `area-23` | Memory | 1’315 | 5,365 [5,190–5,540] | 706,54 [654,67–733,17] |
+| `area-23` | MVStore | 1’315 | 5,435 [5,180–5,950] | 710,24 [659,33–724,88] |
+| `area-24` | Memory | 1’327 | 5,275 [5,150–5,510] | 707,46 [673,33–722,45] |
+| `area-24` | MVStore | 1’327 | 5,305 [5,170–5,590] | 709,95 [662,03–731,72] |
+| `without-gaps-24` | Memory | 1’315 | 5,395 [5,240–5,620] | 664,88 [619,44–703,22] |
+| `without-gaps-24` | MVStore | 1’315 | 5,455 [5,330–5,650] | 683,56 [620,70–716,42] |
+| `fff-ag-complete` | MVStore | 19’123 | 5,495 [5,210–5,810] | 858,76 [722,52–1’015,58] |
+| `fff-ag-complete` | File-Pool | 19’123 | 5,450 [5,260–5,920] | 813,98 [765,80–968,94] |
+
+### Singlepass-Baseline
+
+| XTF-Version | Objekte | Lokale Prüfungen | Zeit in s, Median [Min–Max] |
+| --- | ---: | ---: | ---: |
+| 2.3 | 60’036 | 1’740’108 | 0,806190 [0,779450–0,891524] |
+| 2.4 | 60’036 | 1’740’108 | 0,873505 [0,840071–0,975003] |
+
+### Getrennte Speicherdiagnosen auf B
+
+Zusätzlich zur Hauptmatrix wurden 18 Zellen in je vier frischen
+Diagnoseprozessen vermessen. Der natürliche SDK-Replay misst die
+ThreadMXBean-Differenzen des Single-Callers und die Phasenzeit. Der
+Live-Replay misst den Heap nach vollständiger GC an denselben Grenzen.
+Der Store-Replay zählt Zugriffe und prüft die Summe der getrennten
+Key-/Value-Bereiche gegen `StorageUsage`. Er führt seine Inventurscans
+ausserhalb der Zugriffszählung aus. Der JFR-Replay zeichnet CPU-
+und gewichtete Allokationsstichproben, GC-Pausen, GC-CPU und den Heap
+an den GC-Messpunkten auf. Alle 72 vollständigen SDK-Berichte stimmen
+mit dem archivierten P4-Produktstand überein. Die SO- und FFF-Regelpfade
+verwenden dieselbe Modell- und Geometriebindung wie die produktive CLI.
+
+Zeit, Threadallokation, logische Storebytes und Dateispitze in der
+folgenden Tabelle stammen aus dem natürlichen Replay. Die Live-Werte
+stammen aus dem getrennten Live-Replay. Die Zugriffszähler und die
+Bereichsbilanz werden im Store-Replay erhoben, CPU-Stichproben und
+geschätzte Allokationen im JFR-Replay. «Plan» umfasst Modellauflösung, Kompilierung und
+Transfer-/Validierungsplan. «Aufnahme» umfasst XTF-Reader, lokale
+Prüfung, die Befüllung des Stores und Checkpoints je Eingabe. Der
+Session- und Store-Aufbau liegt davor. «Abschluss» endet mit dem
+fachlichen Bericht der Sitzung. Ausserhalb davon werden CLI-Hinweise
+und Ausgabe vorbereitet und Sitzung und Store geschlossen. Der
+Anschlusswert «Nach Close» stammt aus dem Diagnoseprozess, der den
+Plan noch im lokalen Aufruf hält. Er dient zur Abgrenzung der
+laufgebundenen Objekt- und Indexdaten. Die exakten Java-Threadzähler
+erfassen an den Phasengrenzen zusätzliche noch lebende Threads. Die
+JFR-Threadübersicht ordnet jedes erfasste Sample einem Thread zu.
+Die GC-CPU steht separat im JFR- und GC-Protokoll.
+
+| Zelle | Plan, Aufnahme, Abschluss s | Plan, Aufnahme, Abschluss MiB allokiert | KiB je Objekt Aufnahme + Abschluss | Live-Heap Aufnahme / Abschluss / nach Close MiB | Store am Abschluss MiB | Store-Dateispitze MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| area-23-mvstore | 0,217 / 1,637 / 2,853 | 42,2 / 4’284,8 / 11’036,4 | 11’930,7 | 13,6 / 13,7 / 5,2 | 6,2 | 6,4 |
+| area-24-mvstore | 0,352 / 1,970 / 3,010 | 42,7 / 4’280,6 / 11’051,1 | 11’831,0 | 13,7 / 13,8 / 5,3 | 6,3 | 6,4 |
+| fff-ag-complete-file-pool | 0,490 / 1,766 / 2,191 | 173,7 / 3’095,8 / 3’801,5 | 369,3 | 10,6 / 23,8 / 6,9 | 41,8 | 33,6 |
+| fff-ag-complete-mvstore | 0,472 / 1,789 / 1,999 | 172,5 / 3’213,8 / 3’929,4 | 382,5 | 50,7 / 62,4 / 7,0 | 41,9 | 61,7 |
+| p2-reference-24-file-pool | 0,340 / 0,420 / 0,318 | 126,9 / 150,2 / 380,6 | 41,2 | 7,4 / 8,1 / 5,7 | 5,9 | 5,3 |
+| p2-reference-24-memory | 0,368 / 0,422 / 0,317 | 126,5 / 155,6 / 386,7 | 42,1 | 13,5 / 14,1 / 5,8 | 5,9 | 0,0 |
+| p2-reference-24-mvstore | 0,309 / 0,419 / 0,299 | 126,0 / 194,0 / 390,9 | 45,4 | 15,8 / 15,9 / 5,3 | 6,0 | 6,4 |
+| scalar-23-memory | 0,240 / 0,877 / 1,181 | 46,6 / 998,6 / 2’005,5 | 51,2 | 33,8 / 81,0 / 5,8 | 33,0 | 0,0 |
+| scalar-23-mvstore | 0,223 / 0,914 / 1,206 | 46,6 / 1’185,0 / 2’467,9 | 62,3 | 31,9 / 66,5 / 5,4 | 33,5 | 38,9 |
+| scalar-24-memory | 0,247 / 0,887 / 1,025 | 46,5 / 1’103,6 / 2’012,8 | 53,1 | 33,7 / 81,0 / 5,8 | 33,0 | 0,0 |
+| scalar-24-mvstore | 0,237 / 0,943 / 1,112 | 46,5 / 1’287,0 / 2’474,9 | 64,2 | 31,9 / 66,5 / 5,4 | 33,5 | 38,9 |
+| so-buildings-file-pool | 0,452 / 4,044 / 0,010 | 181,8 / 7’669,7 / 1,6 | 70,0 | 29,8 / 30,4 / 7,4 | 13,7 | 6,7 |
+| so-buildings-mvstore | 0,481 / 4,223 / 0,014 | 182,1 / 8’130,3 / 1,7 | 74,2 | 51,9 / 52,5 / 7,5 | 13,7 | 231,8 |
+| so-geology-file-pool | 0,460 / 1,667 / 0,009 | 205,7 / 3’199,3 / 1,6 | 215,7 | 10,1 / 10,7 / 7,6 | 1,9 | 0,9 |
+| so-geology-mvstore | 0,458 / 1,690 / 0,009 | 207,1 / 3’228,5 / 1,7 | 217,7 | 13,2 / 13,8 / 7,7 | 1,9 | 6,2 |
+| unique-composite-24-memory | 0,253 / 0,820 / 0,327 | 47,6 / 768,7 / 595,8 | 27,9 | 22,5 / 46,7 / 5,2 | 22,1 | 0,0 |
+| unique-four-23-memory | 0,233 / 0,466 / 0,309 | 43,0 / 360,7 / 492,3 | 17,5 | 22,1 / 51,2 / 5,0 | 21,7 | 0,0 |
+| without-gaps-24-mvstore | 0,234 / 1,650 / 3,098 | 46,5 / 4’266,8 / 11’144,5 | 12’000,9 | 13,8 / 13,9 / 5,5 | 6,2 | 6,4 |
+
+#### Prozess-RSS und residente Seiten
+
+Die P3-Sonde mit `proc_pidinfo` wurde auf den fixierten B-Launcher
+und die originalen CLI-Aufrufe angewandt. Der Lebenszeit-Peak stammt
+aus Darwin-`wait4`. Die Tabelle aggregiert drei getrennte Läufe je
+Zelle ohne JFR. Jeder Prozess lieferte den vollständigen eingefrorenen
+CLI-Bericht und bereinigte den Store. Ein Sweep zählt nur, wenn die
+beiden ihn umschliessenden RSS-Abfragen höchstens 2 MiB auseinanderliegen
+und keine Region die Heapgrenze überlappt. Der Fehler zum Peak und
+der zeitliche Abstand zum nächsten GC-Heapwert sind separat erfasst.
+Die erste Serie endete beim Aufbau des ersten Memory-Kommandos, da
+dessen archivierte Argumente kein `--temp-dir` enthalten. Bis dahin
+waren sechs Disk-Läufe vollständig abgeschlossen. Diese sechs und die
+anschliessenden Wiederholungen liefern je drei gültige Prozesse pro
+Zelle. Das vorbereitete, ungestartete Kommando bleibt ausser Wertung.
+
+| Zelle | Peak-RSS | Resident im Heapbereich | RSS minus Heapbereich | Nächster Heap-Commit | Median / maximaler Abstand Sweep zum Peak | Dateispitze | OS-Schreibbytes bis zur letzten Stichprobe |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| so-buildings-mvstore | 681,6 | 553,6 | 125,3 | 567,0 | 2,7 / 6,5 | 231,8 | 231,9 |
+| so-buildings-file-pool | 450,7 | 306,3 | 143,6 | 372,0 | 0,9 / 1,6 | 6,7 | 0,1 |
+| so-geology-mvstore | 388,5 | 226,3 | 161,5 | 310,0 | 0,8 / 0,8 | 6,2 | 6,3 |
+| so-geology-file-pool | 445,9 | 287,3 | 158,3 | 372,0 | 0,8 / 1,7 | 0,9 | 0,1 |
+| fff-ag-complete-mvstore | 892,2 | 726,7 | 177,9 | 732,0 | 0,9 / 1,5 | 61,1 | 60,6 |
+| fff-ag-complete-file-pool | 832,5 | 692,8 | 171,7 | 716,0 | 0,3 / 2,5 | 33,6 | 33,7 |
+| scalar-23-memory | 480,3 | 348,5 | 131,3 | 379,0 | 0,7 / 1,2 | 0,0 | 0,0 |
+| scalar-24-memory | 495,6 | 360,3 | 131,6 | 378,0 | 0,3 / 0,9 | 0,0 | 0,0 |
+
+Alle Werte in MiB. Die GC-Commit-Messung liegt maximal 75,2 ms vom Sweep
+entfernt. Die Regionensumme liegt über die Einzelläufe rund 76 bis
+84 MiB über der Prozess-RSS. Die Spalte «RSS minus Heapbereich» zeigt
+die Differenz aus der eingeklammerten RSS und den Seiten im
+Java-Heap-Adressbereich als Näherung für die Residenz ausserhalb.
+Eine genaue Aufteilung dieses Rests auf native Komponenten ist offen.
+Dieser Bereich enthält rund 1 MiB CDS-Mapping. Die übrigen Dateimappings
+liegen im Median bei 47–49 MiB. Die Store-Dateien haben in allen
+Sweeps null residente gemappte Seiten. Die Darwin-I/O-Zähler werden
+bis zur letzten lebenden Stichprobe erfasst. Sie sind prozessweit und
+hängen unter anderem davon ab, welche I/O-Vorgänge der Kernel dem
+Prozess zurechnet. Die gemessenen Dateilängen und die in den
+Speicher-API-Aufrufen gezählten Bytes bleiben davon getrennt. Für
+den OS-Dateicache lässt sich aus den Regionsabfragen kein
+prozessbezogener Beleg ableiten.
+
+Bei Gebäude SO liegen auf MVStore 553,6 MiB im Heap-Adressbereich
+und 125,3 MiB ausserhalb. Auf File-Pool liegen 306,3 MiB im
+Heap-Adressbereich und 143,6 MiB ausserhalb. Diese Verteilung stützt
+die P3-Hypothese der G1-Heap-Residenz für B. Die Differenz von rund
+22 MiB im Live-Heap am Abschluss erklärt für sich allein den Abstand
+der residenten Heap-Seiten nicht. Geologie erreicht auf beiden
+Backends ähnlich hohe RSS ausserhalb des Heaps. Die RSS-Richtung
+zwischen den Backends kehrt sich in dieser Stichprobe um. Der
+Heap-Commit schwankt bei wiederholter gleicher fachlicher Last.
+Es handelt sich um Diagnoseläufe. Die archivierten nativen
+Hauptmatrixwerte bleiben die Performancebasis.
+
+Acht weitere CLI-Prozesse trennen mit niedrigfrequentem JFR-MethodTrace
+Modell und Planung, Aufnahme, Checkpoints, `finish` und Schliessen
+im selben Prozess. JFR verschiebt die absoluten Peaks teilweise
+in den JVM-Auslauf. Die zugeordneten grossen Sweeps treten je nach
+Lauf in der Aufnahme, am späten Checkpoint, beim Abschluss und
+beim Schliessen auf. Bei SO findet fast die gesamte beobachtete
+Allokation bereits in der Aufnahme statt. Die beiden Befunde
+zeigen die Entstehung und die spätere Residenz getrennt. Aus
+einem späten Peak folgt keine entsprechend grosse Allokation
+in `finish`. Die Einzelzeiten und der Abstand zu den
+methodengenauen Phasengrenzen stehen in
+`rss-cli-phases/peak-phases.tsv`.
+
+#### Zugriffe, Retention und CPU-/Allokationsstichproben
+
+Gebäude und Geologie behalten 112’210 beziehungsweise 15’195 Objektköpfe
+ohne Payload. Im SDK-Replay lesen beide Fälle nach der Aufnahme
+null Objektköpfe und null Payloadbytes per GET. Die physische
+Dateispitze bei Gebäude/MVStore liegt bei rund 232 MiB für 13,70 MiB
+logische Storebytes. File-Pool bleibt bei 6,74 MiB Dateilänge.
+Dabei verbleiben Schlüssel, Positionsrecords und geordnete
+Indexknoten im Heap. Die Zahlen belegen unterschiedliche Arbeit
+bei gleicher fachlicher Retention. Der MVStore-Schreibpuffer
+beträgt 1’024 KiB und der konfigurierte Cache 64 MiB. Zu den
+lebenden Klassen am Gebäude-Abschluss gehören 116’230 H2-Cache-
+Einträge mit 7,09 MiB flacher Objektgrösse und 16’396 Leaf-Pages
+mit 0,75 MiB flacher Objektgrösse. H2 hält Werte und Indexe auch
+über referenzierte Arrays. Die offenen Cursor registrieren
+Versionspins und geben sie beim Schliessen frei. Die gezählten
+Scans werden innerhalb ihrer jeweiligen fachlichen Phasen
+geschlossen. Die Store-Sonde zählt die drei expliziten
+Checkpoints des SDK-Laufs. Auf den Disk-Backends kommt der
+Checkpoint beim Öffnen hinzu.
+
+Im File-Pool-Gebäude-Profil zeigen 224’585 `TreeMap.Entry`
+8,57 MiB flache Grösse und 112’213 Positionsrecords 3,42 MiB.
+Bei Skalar 2.3 auf Memory zeigen 540’276 `TreeMap.Entry`
+20,61 MiB und 60’036 `ObjectParts` 1,37 MiB. Die Klasse `byte[]`
+belegt 54,58 MiB. Diese Klassensumme enthält auch den Heap
+ausserhalb der Objekt- und Tabellenwerte. Die per Bereich
+gemessenen logischen Storebytes und die Abnahme des Live-Heaps
+von 81,0 auf 5,8 MiB nach Close ordnen einen grossen Teil davon
+den laufgebundenen Tabellen zu. Skalar 2.4 zeigt vergleichbare
+Werte. Die Probe enthält keine Aussage über die Retention eines
+unbegrenzten Datenbestands.
+
+Der P2-Referenzbestand liefert je Backend 43’200 direkte
+Objektkopf-GETs und 42’000 Payload-GETs mit 66’473’459 Bytes
+tatsächlich gelieferter Nutzlast. Beide Skalar-Memory-Zellen
+liefern 120’000 Payloads mit 27’999’958 Bytes. Native AREA und
+WithoutGaps zeigen hohe transiente Geometrieallokation bei
+kleinerem Live-Heap. FFF verteilt die Allokation über
+Aufnahme und Abschluss, mit 96’265’344 gelesenen Nutzlastbytes
+im Abschluss. Die unveränderten P4-Proben zählen bei realem
+FFF 13’299 `within`-Aufrufe und bei den kontaktreichen Native-
+AREA- und WithoutGaps-Fällen 9’462. Die Stichproben erfassen
+unterschiedliche Lasten. Dieselben Operationen werden bei
+einem Pilot direkt wiederholt.
+
+Auf Gebäude/MVStore schätzt das separate JFR-Profil 1’210,7 MiB
+direkt bei den exakten numerischen Budgetprüfungen. Für
+Geologie/MVStore sind es 997,0 MiB. Die Frames führen über
+`unscaledValue()` zu temporären `BigInteger`/Magnitude-Arrays
+für kompakte Zahlen. In den Skalar-Memory-Zellen schätzen die
+JFR-Stichproben für `DatasetReferences.fields`, `projectLinks`
+und `RelationProjector.embedded` zusammen rund 439 bzw. 590 MiB.
+Die Stackklassierung ordnet jedes Sample genau einmal dem nächsten
+erkannten Produktframe zu. Konvertierung und Auflösung der
+Transferwerte sind separat von reiner Xerces-Tokenisierung
+gezählt. Das Sample für Skalar 2.3 umfasst 9 Tokenisierungs-
+und 9 typisierte Reader-Samples bei 136 CPU-Stichproben im
+Gesamtprozess. Bei XTF 2.4 ergeben sich 7 und 25 von 148.
+Die Zahlen beziehen sich auf die aufgelösten Frames und den
+gesamten SDK-Replay. Sie ersetzen den direkten
+Parser-/Reader-plus-Local-Vergleich in P5.3 nicht.
+
+Die kurzen direkten Proben prüfen 24’000 vorbereitete Operationen
+nach je 12’000 Warmups. Die lokale Coverage-Probe ergibt rund
+2’496 B pro gültiger und 3’069 B pro beschädigter Operation.
+Die Rundungsprobe mit 64 Segmenten und unveränderten Werten
+ergibt rund 7’925 B pro Operation. Die fachlichen Zähler und
+das Ergebnis der Rundungsprobe sind im Lauf geprüft. Modell-
+und Planaufbau gehören jeweils zur Vorbereitung der Sonde.
+
+Vollständige GC-Logs, JFR-Dateien, Phasenprotokolle, Bereichstabellen,
+Klassenhistogramme, argumentgenaue Aufrufe und Rohsummen stehen
+lokal unter `build/validator-benchmark/p5/` in `profiles`,
+`rss-peak*`, `rss-cli-phases` und `short-local.tsv`. Die
+aus den Rohdaten gebildeten Tabellen stehen daneben in
+`phase-summary.tsv`, `rss-summary.tsv` und `jfr-summary.tsv`.
+
+### Priorisierte Produktarbeit
+
+1. **Exakte numerische Vergleiche bei der lokalen Aufnahme.** Die
+   Hauptallokationsstelle auf den SO-Beständen ist anhand der
+   Stacks bis zur Betragsprüfung eingegrenzt. Ein lokaler Pilot
+   prüft einen beweisbar sicheren schnellen Pfad für kompakte
+   Dezimalwerte und vermeidet wiederholte Optional-Transformationen
+   bei den Grenzen. Genaue Grenzprüfungen, Reihenfolge der
+   Bereichsdiagnosen und signed `bitLength` bleiben erhalten.
+   Die Gegenproben decken Vorzeichen, Skalen und sehr grosse
+   SDK-Zahlen mit ungecachter Präzision ab. Die isolierte
+   Betragsprüfung, die Rundungsprobe und die SO-CLI-Läufe mit
+   Allokation in der Aufnahme entscheiden über den Piloten.
+   Die erwartete Wirkung sind mehrere hundert MiB weniger
+   temporäre Allokation bei Gebäude/MVStore, falls der Pilot
+   die bisherigen BigInteger- und Magnitude-Arrays auf dem
+   häufigen kompakten Pfad weitgehend vermeidet. Eine vorgeschaltete
+   Dezimalpräzisionsberechnung verwerfen wir wegen der Arbeit
+   mit Zehnerpotenzen bei sehr grossen ungecachten Koeffizienten.
+2. **Referenz- und Assoziationsdurchlauf im Skalarabschluss.**
+   `DatasetReferences` bestimmt Slots, Typ und Pfad auch für
+   primitive Werte, die keinen Referenzbeitrag leisten. Pro
+   Skalarbestand sollen 480’000 Typ- und Pfadvorbereitungen und
+   300’000 Slotprüfungen entfallen. Diese Mengen sind aus der
+   Objektstruktur und der Traversierung der 60’000 vollständigen
+   Item-Records abgeleitet. Die 36 Header-only-Ziele fallen vor
+   der Referenzprüfung aus diesem Durchlauf. Die Alternative
+   einer auf den Referenzdurchlauf zugeschnittenen Store-Codierung
+   würde zusätzliche Repräsentationen brauchen. Der lokale
+   Eingriff erhält das defekte Referenzvorkommen,
+   eingebettete Assoziationen, wiederholte Strukturen,
+   LINEATTR, die Besuchsreihenfolge und die vollständige
+   Berichtslast. Beide Skalarfassungen und die Referenzprobe prüfen
+   die vermiedenen Aufrufe, Threadallokation, Reportparität und
+   unveränderte Cursor- und Payloadmengen.
+3. **Temporäre Snapshot-Prüfstrukturen in `TransferObject`.**
+   Derselbe Konstruktor wird beim typisierten Lesen und beim
+   Dekodieren aus dem Store aufgerufen. Der Allokationsstack von
+   Skalar 2.3 und FFF enthält die vorsorglich angelegte `IdentityHashMap`
+   im Prüfpfad. Die Skalar-2.4-Stichprobe ist an dieser Stelle schwächer.
+   Erwartet wird, dass bei flachen Objekten die temporäre Identitätsmap
+   entfällt und bei kleinen verschachtelten Graphen ein kleineres
+   Anfangsarray genügt. Der Versuch mit vier statt 21 erwarteten
+   Einträgen würde in Temurin 48 Referenzplätze je kleiner Map sparen.
+   Eine Vorverlagerung der Snapshotprüfung in die Wertkonstruktoren
+   scheidet wegen des beobachtbaren SDK-Fehlerzeitpunkts aus. Der
+   direkte Vergleich unterscheidet flache,
+   normal verschachtelte, tiefe und breit geteilte Graphen.
+   Der Pilot darf weder die Snapshotprüfung für einen
+   öffentlich erzeugten Wert verschieben noch die iterative
+   Behandlung tiefer und geteilter Werte verlieren. Eine
+   kleinere oder bedarfsweise Prüfdatenstruktur genügt
+   als Versuch. Das Ergebnis des direkten Vergleichs
+   entscheidet über die Umsetzung.
+
+Die drei Stellen betreffen unterschiedliche Arbeit. Materialisierte
+Transferobjekte, Header/Payload-Trennung, Ownership, P1-Retention und
+die P4-Geometrieindizes bleiben an ihren bestehenden Grenzen. Ein
+breiter Geometrie-Lifecycle-Umbau und der Tausch des XML-Parsers
+folgen aus den Aufnahmestichproben nicht. Für P5.3 bleiben das
+Adjazenzprädikat zwischen geraden Randsegmenten und die getrennte
+Tokenisierungsprobe als direkte Untersuchungen offen. Die
+vorgegebenen Go-Grenzen für die relevanten Phasen, direkten
+Sonden und CLI-Wirkung bleiben verbindlich. Für P5.2 weist die
+Schreibverstärkung einen konkret zu prüfenden bestehenden
+Disk-Pfad aus. Sie begründet allein weder eine Entfernung
+von File-Pool oder MVStore noch ein neues Backend.
+
+### Eingefrorene Skalierungsprobe
+
+`tools/verification/prepare-validator-dataset.sh OUTPUT storage-scale`
+erzeugt zwei Grössen desselben XTF-2.4-Bestands. Beide verwenden vier
+Primärdateien und das Modell `StorageInventory24`. Das Modell übernimmt
+die verzögerte Zielwertprüfung aus der P2-Referenzprobe und ergänzt
+zwei zusammengesetzte UNIQUE-Regeln für TEXT- und Zahlenwerte. Die
+vier ursprünglichen P2-Dateien wurden zusätzlich erzeugt und gegen
+ihr bestehendes Manifest geprüft. Alle vier Hashes stimmen.
+
+| Fachliche Sollmenge | 250’000 | 1’000’000 |
+| --- | ---: | ---: |
+| Primärdateien | 4 | 4 |
+| Baskets je Datei | 25 | 100 |
+| Wide Targets mit stabiler UUID und P2-Werten | 25’000 | 100’000 |
+| Reine Referenzträger mit Ziel in der nächsten Datei | 125’000 | 500’000 |
+| Träger der verzögerten Zielprüfung | 25’000 | 100’000 |
+| Note-Objekte mit lokaler Prüfung und Header-only-Retention | 25’000 | 100’000 |
+| Träger der globalen und der basketbezogenen UNIQUE-Regel | 50’000 | 200’000 |
+| Fachliche Referenzprüfungen | 150’000 | 600’000 |
+| Zielpfade im Ausdruck der verzögerten Prüfung | 325’000 | 1’300’000 |
+| Gebildete UNIQUE-Gruppenschlüssel | 100’000 | 400’000 |
+| Key-only-Identitätseinträge einschliesslich stabiler UUIDs | 275’000 | 1’100’000 |
+| Überschriebene Zählerrecords je Basketscope | 100 | 400 |
+
+Jeder Basket enthält 2’500 Objekte. Die UUID-Referenzen der reinen
+Referenzträger verteilen sich über die Ziele im gleichrangigen Basket
+der nächsten Datei. Der letzte Sektor referenziert den ersten.
+Die Träger der verzögerten Regel stehen vor ihrem Ziel und benötigen
+alle 13 Zielpfadauswertungen. Jede Auswertung soll auf die
+modellgebundene Zielauflösung treffen. Das lokale Feld `reading`
+der Registerobjekte bleibt bei der Projektion für UNIQUE entbehrlich.
+Die beiden Negativeingaben ersetzen ausschliesslich den letzten
+Sektor der jeweiligen Grösse. Im letzten Basket fehlen ein Ziel,
+ein globaler und ein Basket-Schlüssel sind doppelt und beim letzten
+Objekt ist `reading` ein ungültiges Zahlenlexem. Alle vier fachlichen
+Befunde sollen bei vollständigem Abschluss gemeldet werden.
+
+Das SHA-256-Manifest `scale-inputs.sha256` fixiert das Modell
+und zehn Transferdateien. Seine SHA-256 lautet
+`881084ae964244157c9b8f50baf24fd8af4bd85c5f0d46a01d710691be1670fc`.
+Die CLI läuft mit `-Xms256m -Xmx2g -XX:+UseG1GC`, der Offline-Auflösung,
+dem vollen Dataset-Scope und 16 Diagnosebeispielen. Diese Probe
+verwendet ein gemeinsames externes Limit von 1’200 s. Der
+native Prozesspeak und die vollständige Laufzeit stammen aus
+`/usr/bin/time -l`. Die Backendreihenfolge wird zwischen
+den vier Wiederholungen umgekehrt. Memory bildet eine zusätzliche
+Vergleichsspur.
+
+| Objekte | Backend | Zeit in s, Median [Spanne] | Peak-RSS in MiB, Median [Spanne] |
+| ---: | --- | ---: | ---: |
+| 250’000 | mvstore | 4,21 [4,15–4,39] | 663,0 [638,3–689,0] |
+| 250’000 | file-pool | 5,61 [5,54–5,85] | 502,7 [501,4–506,7] |
+| 250’000 | memory | 3,83 [3,74–3,95] | 607,2 [602,0–608,1] |
+| 1’000’000 | mvstore | 14,56 [14,04–14,96] | 891,4 [861,7–929,5] |
+| 1’000’000 | file-pool | 21,92 [20,42–22,56] | 769,6 [748,1–779,5] |
+| 1’000’000 | memory | 12,96 [12,40–13,34] | 1’481,4 [1’476,6–1’528,1] |
+
+Alle 24 Prozesse schlossen vollständig ab, meldeten null Verletzungen
+und bereinigten ihre Stores. Pro Grösse waren die vollständigen
+Berichte über alle Läufe bytegleich. Beide Disk-Backends verarbeiteten
+auch die beschädigte Million-Objekt-Variante vollständig und lieferten
+denselben Bericht mit Exit 1. Der Doppelschlüssel über Dateigrenzen
+verknüpft `register-3` mit `register-199997`. Der Basketschlüssel
+verknüpft `register-199996` mit `register-199998`. Die fehlende
+Referenz liegt bei `observation-499999`. Der letzte Datensatz
+`register-199999` trägt den abgrenzbaren Fehler bei `/reading`.
+
+Die getrennte SDK-Sonde bestätigt die Storearbeit. Die Zähler enthalten
+die produktiven Aufrufe bis zum Abschluss. Inventurscans liefern die
+Bereichsbilanz separat.
+
+| Objekte | Backend | Logische Bytes | Dateispitze in Bytes | Objektkopf-GETs | Payload-GETs | Tatsächlich gelieferte Payloadbytes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 250’000 | mvstore | 144’483’175 | 154’353’664 | 800’000 | 725’000 | 1’389’369’739 |
+| 250’000 | file-pool | 142’683’175 | 122’628’165 | 800’000 | 725’000 | 1’389’369’739 |
+| 1’000’000 | mvstore | 580’030’832 | 627’527’680 | 3’200’000 | 2’900’000 | 5’564’967’382 |
+| 1’000’000 | file-pool | 572’830’832 | 491’811’622 | 3’200’000 | 2’900’000 | 5’564’967’382 |
+
+Bei der Million-Objekt-Variante verzeichnet MVStore intern 250’449
+FileChannel-Lesevorgänge mit 1’312’505’600 Bytes und 474 Schreibvorgänge
+mit 627’527’680 Bytes. Bei 250’000 Objekten sind es 7’492 Lesevorgänge
+mit 50’946’048 Bytes und 120 Schreibvorgänge mit 154’353’664 Bytes.
+Die internen Zugriffszähler enthalten auch Zugriffe, die das
+Dateisystem aus dem Cache bedient. H2 meldet bei beiden Grössen am
+Abschluss 63 MiB belegten Cache. `MvStoreValidationStorage.scans`
+enthält an dieser Messgrenze null offene Scans und damit null von
+dieser Klasse gehaltene Cursor-Versionspins. File-Pool speichert
+die Schlüssel und Positionsrecords
+bei beiden Grössen proportional zur Population. Die drei logischen
+Objektkopfscans besuchen bei 1’000’000 Objekten zusammen 3’000’000
+Einträge. Die 400 gesetzten Basketscope-Records werden je einmal
+mit den abschliessenden Zählwerten überschrieben. Das zusätzliche
+globale Scope entsteht einmal. Der Produktvergleich zu einem
+eventuellen Ersatzpfad folgt in P5.2.
+
+Befehle, vollständige CLI-Berichte und Rohwerte liegen unter
+`scale-baseline/`, `scale-damaged/` und `scale-structure/` im
+lokalen P5-Benchmarkverzeichnis. Der verkleinerte Vorlauf mit
+10’000 Objekten prüfte denselben Modell- und Fehlerpfad vor
+der eingefrorenen Messung.

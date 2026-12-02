@@ -5,7 +5,8 @@ set -eu
 root=${1:?Provide the directory for the benchmark inputs}
 
 reference_inventory_transfer() {
-    awk -v sector="$1" -v first_basket="$2" -v damaged="$3" '
+    awk -v sector="$1" -v first_basket="$2" -v damaged="$3" \
+        -v baskets="${4:-3}" -v model="${5:-ReferenceInventory24}" '
         function field(name, value) {
             return "<" name ">" value "</" name ">"
         }
@@ -18,6 +19,61 @@ reference_inventory_transfer() {
             return result
         }
 
+        function target(point, id, serial, record, detail, inspection, d) {
+            serial = "Inventory entry " point
+            record = field("code", point) field("serial", serial)
+            record = record field("description", notes("Field assessment", point, 0))
+            record = record field("maintenance", notes("Maintenance record", point, 1))
+            record = record field("access", notes("Access conditions", point, 2))
+            record = record field("remarks", notes("Register remarks", point, 3))
+            for (d = 0; d < 2; d++) {
+                detail = field("label", serial)
+                detail = detail field("notes", notes("Inspection details", point, 2 * d))
+                detail = detail field("delta", (point % 40 - 20 + d) ".25")
+                inspection = d == 0 ? "initialInspection" : "followUpInspection"
+                record = record field(inspection, field("Detail", detail))
+            }
+            printf "<Target i:tid=\"%s\">%s</Target>\n", id, record
+        }
+
+        function header_item(id, ref) {
+            printf "<HeaderItem i:tid=\"observation-%d\"><pointer><Pointer><target i:ref=\"%s\"/></Pointer></pointer></HeaderItem>\n", id, ref
+        }
+
+        function value_item(point, expected, ref) {
+            printf "<ValueItem i:tid=\"verification-%d\">%s<pointer><Pointer><target i:ref=\"%s\"/></Pointer></pointer></ValueItem>\n", point, field("expected", expected), ref
+        }
+
+        function survey_oid(point) {
+            return sprintf("a9d10000-7e11-4ca1-8111-%012d", point)
+        }
+
+        function scale_basket(b, broken, first, next_first, point, key, local_key, reading, fields, i) {
+            first = 250 * b
+            next_first = 250 * ((b + baskets) % (4 * baskets))
+            # Each observation checks only a target header in the next input.
+            for (i = 0; i < 1250; i++) {
+                point = next_first + (i * 73 + b * 19) % 250
+                if (broken && i == 1249) point = 9999999
+                header_item(1250 * b + i, survey_oid(point))
+            }
+            for (i = 0; i < 250; i++) {
+                point = first + i
+                value_item(point, point, survey_oid(point))
+                target(point, survey_oid(point))
+                printf "<Note i:tid=\"note-%d\">%s</Note>\n", point, field("description", "Field visit " point)
+            }
+            for (i = 0; i < 500; i++) {
+                key = broken && i == 497 ? 3 : 2 * first + i
+                local_key = broken && i == 498 ? 496 : i
+                reading = broken && i == 499 ? "unreadable" : i % 100 ".25"
+                fields = field("district", "District " int(key / 100)) field("number", key % 100)
+                fields = fields field("register", "Register " int(local_key / 50)) field("seat", local_key % 50)
+                fields = fields field("reading", reading)
+                printf "<RegisterItem i:tid=\"register-%d\">%s</RegisterItem>\n", 2 * first + i, fields
+            }
+        }
+
         BEGIN {
             observations[1] = "The western approach remains open to pedestrians along the marked survey corridor."
             observations[2] = "Archive coordinates were checked against the current register during the field visit."
@@ -27,37 +83,29 @@ reference_inventory_transfer() {
             observations[6] = "The cantonal survey office has discussed the revised access with the land manager."
             observations[7] = "The photograph facing the opposite slope shows the surrounding property boundaries."
             print "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-            print "<i:transfer xmlns:i=\"http://www.interlis.ch/xtf/2.4/INTERLIS\" xmlns=\"http://www.interlis.ch/xtf/2.4/ReferenceInventory24\">"
-            print "<i:headersection><i:models><i:model>ReferenceInventory24</i:model></i:models><i:sender>benchmark</i:sender></i:headersection>"
+            print "<i:transfer xmlns:i=\"http://www.interlis.ch/xtf/2.4/INTERLIS\" xmlns=\"http://www.interlis.ch/xtf/2.4/" model "\">"
+            print "<i:headersection><i:models><i:model>" model "</i:model></i:models><i:sender>benchmark</i:sender></i:headersection>"
             print "<i:datasection>"
-            for (b = first_basket; b < first_basket + 3; b++) {
+            for (b = first_basket; b < first_basket + baskets; b++) {
                 print "<Data i:bid=\"sector-" sector "-" (b - first_basket + 1) "\">"
+                if (model == "StorageInventory24") {
+                    scale_basket(b, damaged == "yes" && b == 4 * baskets - 1)
+                    print "</Data>"
+                    continue
+                }
                 for (i = 0; i < 1800; i++) {
                     point = 200 * b + (i * 73 + b * 19) % 200
-                    target = damaged == "yes" && b == 0 && i == 0 ? "target-not-delivered" : "survey-point-" point
-                    printf "<HeaderItem i:tid=\"observation-%d\"><pointer><Pointer><target i:ref=\"%s\"/></Pointer></pointer></HeaderItem>\n", 1800 * b + i, target
+                    ref = damaged == "yes" && b == 0 && i == 0 ? "target-not-delivered" : "survey-point-" point
+                    header_item(1800 * b + i, ref)
                 }
                 for (i = 0; i < 200; i++) {
                     point = 200 * b + i
                     expected = damaged == "yes" && point == 0 ? "unreadable" : (damaged == "yes" && point == 1 ? 1199 : point)
-                    printf "<ValueItem i:tid=\"verification-%d\">%s<pointer><Pointer><target i:ref=\"survey-point-%d\"/></Pointer></pointer></ValueItem>\n", point, field("expected", expected), point
+                    value_item(point, expected, "survey-point-" point)
                 }
                 for (i = 0; i < 200; i++) {
                     point = 200 * b + i
-                    serial = "Inventory entry " point
-                    record = field("code", point) field("serial", serial)
-                    record = record field("description", notes("Field assessment", point, 0))
-                    record = record field("maintenance", notes("Maintenance record", point, 1))
-                    record = record field("access", notes("Access conditions", point, 2))
-                    record = record field("remarks", notes("Register remarks", point, 3))
-                    for (d = 0; d < 2; d++) {
-                        detail = field("label", serial)
-                        detail = detail field("notes", notes("Inspection details", point, 2 * d))
-                        detail = detail field("delta", (point % 40 - 20 + d) ".25")
-                        inspection = d == 0 ? "initialInspection" : "followUpInspection"
-                        record = record field(inspection, field("Detail", detail))
-                    }
-                    printf "<Target i:tid=\"survey-point-%d\">%s</Target>\n", point, record
+                    target(point, "survey-point-" point)
                 }
                 print "</Data>"
             }
@@ -66,12 +114,10 @@ reference_inventory_transfer() {
     '
 }
 
-reference_inventory() {
-    directory="$root/p2-reference-24"
-    mkdir -p "$directory/models"
-    cat > "$directory/models/ReferenceInventory24.ili" <<'MODEL'
+reference_inventory_model() {
+    cat <<MODEL
 INTERLIS 2.4;
-MODEL ReferenceInventory24 (en) AT "https://example.org/validator-benchmark" VERSION "1" =
+MODEL $1 (en) AT "https://example.org/validator-benchmark" VERSION "1" =
   TOPIC Data =
     STRUCTURE Detail =
       label : MANDATORY TEXT*80;
@@ -79,7 +125,12 @@ MODEL ReferenceInventory24 (en) AT "https://example.org/validator-benchmark" VER
       delta : MANDATORY -100.00 .. 100.00;
     END Detail;
     CLASS Target =
-      code : MANDATORY 0 .. 1199;
+MODEL
+    if [ "$1" = StorageInventory24 ]; then
+        printf '      OID AS INTERLIS.UUIDOID;\n'
+    fi
+    cat <<MODEL
+      code : MANDATORY 0 .. $2;
       serial : MANDATORY TEXT*40;
       description : MANDATORY TEXT*1024;
       maintenance : MANDATORY TEXT*1024;
@@ -89,13 +140,13 @@ MODEL ReferenceInventory24 (en) AT "https://example.org/validator-benchmark" VER
       followUpInspection : MANDATORY Detail;
     END Target;
     STRUCTURE Pointer =
-      target : MANDATORY REFERENCE TO Target;
+      target : MANDATORY REFERENCE TO ${3:+$3 }Target;
     END Pointer;
     CLASS HeaderItem =
       pointer : MANDATORY Pointer;
     END HeaderItem;
     CLASS ValueItem =
-      expected : MANDATORY 0 .. 1199;
+      expected : MANDATORY 0 .. $2;
       pointer : MANDATORY Pointer;
       !! Each inspection must identify this point and supply independent evidence.
       MANDATORY CONSTRAINT ReadRecordedCode:
@@ -107,12 +158,52 @@ MODEL ReferenceInventory24 (en) AT "https://example.org/validator-benchmark" VER
         pointer->target->initialInspection->delta < pointer->target->followUpInspection->delta AND
         pointer->target->code == expected;
     END ValueItem;
-  END Data;
-END ReferenceInventory24.
 MODEL
+    if [ "$1" = StorageInventory24 ]; then
+        cat <<'MODEL'
+    CLASS Note =
+      description : MANDATORY TEXT*80;
+    END Note;
+    CLASS RegisterItem =
+      district : MANDATORY TEXT*24;
+      number : MANDATORY 0 .. 99;
+      register : MANDATORY TEXT*24;
+      seat : MANDATORY 0 .. 49;
+      reading : MANDATORY 0.00 .. 100.00;
+      UNIQUE GlobalNumber: district, number;
+      UNIQUE (BASKET) BasketSeat: register, seat;
+    END RegisterItem;
+MODEL
+    fi
+    cat <<MODEL
+  END Data;
+END $1.
+MODEL
+}
+
+reference_inventory() {
+    directory="$root/p2-reference-24"
+    mkdir -p "$directory/models"
+    reference_inventory_model ReferenceInventory24 1199 > "$directory/models/ReferenceInventory24.ili"
     reference_inventory_transfer east 0 no > "$directory/sector-east.xtf"
     reference_inventory_transfer west 3 no > "$directory/sector-west.xtf"
     reference_inventory_transfer east 0 yes > "$directory/sector-east-damaged.xtf"
+}
+
+storage_scale() {
+    directory="$root/storage-scale-24"
+    mkdir -p "$directory/models"
+    reference_inventory_model StorageInventory24 99999 '(EXTERNAL)' > "$directory/models/StorageInventory24.ili"
+    for size in 250000 1000000; do
+        baskets=$((size / 10000))
+        mkdir -p "$directory/$size"
+        for input in 0 1 2 3; do
+            reference_inventory_transfer "$input" "$((input * baskets))" no "$baskets" StorageInventory24 \
+                > "$directory/$size/sector-$input.xtf"
+        done
+        reference_inventory_transfer 3 "$((3 * baskets))" yes "$baskets" StorageInventory24 \
+            > "$directory/$size/sector-3-damaged.xtf"
+    done
 }
 
 scalar() {
@@ -196,6 +287,7 @@ MODEL
 
 case ${2:-} in
     p2-reference) reference_inventory; exit ;;
+    storage-scale) storage_scale; exit ;;
     p2-extra)
         scalar unique-work-4-10000-many-baskets WorkUnique4 10000 100 yes code number amount other
         mkdir -p "$root/scalar-24"
