@@ -1,5 +1,10 @@
 # Compiler-Modellauflösung
 
+**Gesamtabnahme offen.** B4, B4v und B6 erfüllen die Laufzeitgrenze.
+B1, B2, B3, B5 und B7 liegen weiterhin über dem Faktor 1,10.
+Der volle ARP-Lauf erreicht die fachliche Prüfung mit fünf vollständigen
+Parses und liefert dieselben sieben Diagnosen wie der isolierte Lauf.
+
 ## Referenzen und Wiederholung
 
 Die Baseline ist `228f0b49e7fc861a4e629309b5c1c447e45112e8` von
@@ -95,7 +100,9 @@ und einmal im Strict-Profil geparst. Die Wurzel wird elfmal im Editorprofil
 und einmal im Strict-Profil geparst, die vier HTTP-Abhängigkeiten acht-,
 sechs-, vier- und zweimal im Editorprofil und je einmal im Strict-Profil.
 B4 erreicht den Binder, bricht dort mit Ressourcenlimit ab und liefert
-Exit 4. B5 liefert Exit 1 und die sieben bereits bekannten
+Exit 4. Ein separater JFR-Lauf auf der Baseline zeichnet die Exception
+`analysis budget exceeded: maxDiagnostics > 1000` auf.
+B5 liefert Exit 1 und die sieben bereits bekannten
 Namensraumkonflikte. Die Baseline von B6 meldet Erfolg, verarbeitet aber
 alle 114 Quellen. Die Zahlen stammen aus separaten, temporär
 instrumentierten Läufen. Die Zeitreihen stammen aus unveränderten
@@ -221,3 +228,170 @@ Median. Die abschliessende Vergleichsreihe wiederholt alle Fälle.
 Die öffentlichen Änderungen betreffen die Java-SDK-API 0.12. Die
 ergänzten Aufrufe lassen die vorhandenen Signaturen und Capture-Defaults
 bestehen. Das Lockformat und die Diagnosekatalogversion sind unverändert.
+
+## Funktionsprüfung
+
+Der geprüfte Produktstand ist `a6fc322a`. Die Gradle-JVM-Prüfungen und
+die installierten Prozessprüfungen waren erfolgreich.
+
+| Prüfung | Ergebnis |
+|---|---|
+| `:interlis-compiler:test` | 899 bestanden |
+| `:interlis-compiler-cli:test` | 159 bestanden |
+| `:interlis-repository:test` | 117 bestanden |
+| `:interlis-workspace:test` | 31 bestanden |
+| `:interlis-lsp:test` | 100 bestanden |
+| `packageTest` | 6 bestanden mit Node.js 24.22.0 |
+| Codeberg-Konformität `88576ffc4cd491dd72d2375eb897ea9f3f55d2c3` | 574 PASS, 19 erwartete XFAIL, 0 neue Abweichungen |
+| Installierte HTTP- und Cacheprozesse | 22 Cache-, 17 Netzwerk- und 11 Redirectfälle bestanden |
+| Dokumentationshygiene im isolierten Checkout | 42 Dokumente und 542 lokale Links geprüft |
+
+```sh
+./gradlew :interlis-compiler:test :interlis-compiler-cli:test \
+  :interlis-repository:test :interlis-workspace:test :interlis-lsp:test
+./gradlew codebergConformance
+INTERLIS_NODE=/absolute/node-v24.22.0/bin/node ./gradlew packageTest
+```
+
+Die drei Node-Prozessprüfungen verwenden den installierten Compiler.
+[Direkte Befehle](../../tools/verification/README.md#installierte-prozesse)
+
+Ein erster Paketlauf überschnitt sich mit dem Phase-3-Commit. Zwei
+Pakettests erkannten den älteren Commit-Stempel im erzeugten ZIP.
+Ein neuer Build vom feststehenden Commit und der anschliessende
+Paketlauf bestanden. Die Compiler-Konformität prüfte dieselben
+Produktquellen. Der Commit-Stempel beeinflusst die verglichenen
+Diagnosen und Status nicht.
+
+## Verbleibende Laufzeit
+
+B1 enthält schon auf der Baseline eine einzige eigenständige Quelle.
+Nach P1.3 wird sie genau einmal geparst und kompiliert. Die
+Modellauflösung liest keine Nachbarn und lädt keine Repositories.
+Fünf separate JVM-Startproben mit `-Xlog:startuptime` ergaben für
+`Create VM` 62,0 ms Median beim modularen Compiler-Launcher und 13,9 ms
+bei ili2c. Mit zusätzlichem Klassenladeprotokoll wurden 2 509 gegenüber
+1 369 Klassenladeereignisse registriert. Diese Diagnoseproben fliessen
+nicht in die CLI-Zeitreihen ein. Sie zeigen einen festen Anteil der
+Laufzeitdifferenz bereits beim Start der JVM und beim Laden der
+unterschiedlichen Compiler-Laufzeiten.
+
+B4 und B5 prüfen nun dieselben fünf Quellen und 324 Deklarationen.
+B5 hat keine Nachbarn. In B3 und B7 bleiben die zwei benötigten
+Repositorymodelle und ihre Integritätsprüfung Teil jedes Laufs.
+Der vollständige Compilerprozess enthält damit weiterhin unter
+anderem Start-, Parser-, Bindungs- und Repositorykosten. Die
+vorliegenden Messungen isolieren keine weitere entbehrliche
+Modellbeschaffung in diesen Fällen.
+
+## Abschliessende Vergleichsreihe
+
+Gemessen wurden die installierten Distributionen von `a6fc322a`,
+`228f0b49` und ili2c 5.6.8. Jede Tabellenreihe beruht auf drei
+vorbereitenden und zehn gemessenen Prozessen je Compiler. Die
+drei Compiler starteten in rotierender Reihenfolge auf demselben
+M1-MacBook-Air am Netzteil. Die JVM-Ausgaben und Standardstreams
+wurden gleichartig umgeleitet.
+
+In B1 und B3 überschritt mindestens ein Maximum das 1,5-Fache des
+Medians. Die erste vollständige Wiederholung traf einen Systemlastanstieg.
+Für die Tabelle wurden beide Szenarien nochmals vollständig bei geringerer
+Systemaktivität wiederholt. `acceptance-runs`, `acceptance-repeat` und
+`acceptance-repeat-stable` enthalten sämtliche Einzelwerte, Ausgaben
+und HTTP-Requests unter `build/model-resolution-benchmark/`.
+`acceptance-reported.jsonl` enthält die vollständigen Reihen der Tabelle.
+
+In den warmen Fällen wurden null HTTP-Requests registriert. In jedem
+B7-Lauf wurden der Index und beide benötigten Modelle über Loopback
+abgerufen. Beide Compiler akzeptierten B1, B2, B3, B6 und B7.
+Bei B4, B4v und B5 kennzeichnet `*` unterschiedliche fachliche Ergebnisse.
+ili2c liefert Exit 0. Der neue Compiler liefert Exit 1 mit denselben
+sieben `ILI-SEM-0010`-Diagnosen und identischen Quellpositionen.
+`†` kennzeichnet die auf der Baseline bis zum Ressourcenabbruch
+gemessene Laufzeit für B4 und B4v.
+
+| Szenario | ili2c s | Baseline s | Neu s | Neu / ili2c | Abnahme |
+|---|---:|---:|---:|---:|---|
+| B1 | 0.122 | 0.261 | 0.284 | 2.337 | Nein |
+| B2 | 0.127 | 0.310 | 0.309 | 2.445 | Nein |
+| B3 | 0.140 | 0.324 | 0.320 | 2.288 | Nein |
+| B4 * | 1.307 | 9.577 † | 1.170 | 0.895 | Ja |
+| B4v * | 1.206 | 8.988 † | 0.997 | 0.827 | Ja |
+| B5 * | 0.302 | 0.917 | 0.796 | 2.634 | Nein |
+| B6 | 0.927 | 4.638 | 0.394 | 0.425 | Ja |
+| B7 | 0.177 | 0.526 | 0.509 | 2.871 | Nein |
+
+| JVM-spezifischer Pfad | Baseline s | Neu s | Neu / Baseline |
+|---|---:|---:|---:|
+| Modellpin | 0.388 | 0.372 | 0.959 |
+| Offline | 0.404 | 0.389 | 0.963 |
+| Lock-Replay offline | 0.328 | 0.319 | 0.971 |
+
+| Szenario | Compiler | Minimum s | Maximum s | p90 s | CPU-Median s | Höchstes Peak-RSS MiB |
+|---|---|---:|---:|---:|---:|---:|
+| B1 | ili2c | 0.117 | 0.129 | 0.128 | 0.205 | 55.7 |
+| B1 | Baseline | 0.251 | 0.291 | 0.265 | 0.510 | 104.5 |
+| B1 | Neu | 0.262 | 0.417 | 0.354 | 0.545 | 103.5 |
+| B2 | ili2c | 0.122 | 0.155 | 0.129 | 0.220 | 56.8 |
+| B2 | Baseline | 0.299 | 0.428 | 0.380 | 0.630 | 112.2 |
+| B2 | Neu | 0.299 | 0.351 | 0.321 | 0.615 | 112.1 |
+| B3 | ili2c | 0.136 | 0.150 | 0.144 | 0.250 | 61.0 |
+| B3 | Baseline | 0.316 | 0.472 | 0.367 | 0.650 | 116.5 |
+| B3 | Neu | 0.312 | 0.360 | 0.338 | 0.645 | 114.2 |
+| B4 | ili2c | 1.223 | 1.642 | 1.360 | 3.345 | 189.1 |
+| B4 | Baseline | 9.211 | 10.645 | 10.121 | 24.490 | 1273.0 |
+| B4 | Neu | 1.009 | 1.330 | 1.249 | 3.770 | 300.8 |
+| B4v | ili2c | 1.112 | 1.307 | 1.275 | 3.005 | 180.8 |
+| B4v | Baseline | 8.014 | 12.102 | 9.728 | 23.250 | 1324.5 |
+| B4v | Neu | 0.955 | 1.145 | 1.064 | 3.250 | 302.1 |
+| B5 | ili2c | 0.292 | 0.319 | 0.310 | 0.990 | 130.1 |
+| B5 | Baseline | 0.894 | 1.005 | 0.975 | 3.145 | 267.5 |
+| B5 | Neu | 0.744 | 0.856 | 0.809 | 2.605 | 217.1 |
+| B6 | ili2c | 0.853 | 1.205 | 1.144 | 2.185 | 216.3 |
+| B6 | Baseline | 4.336 | 5.797 | 5.498 | 10.335 | 1102.5 |
+| B6 | Neu | 0.373 | 0.481 | 0.479 | 0.970 | 137.3 |
+| B7 | ili2c | 0.169 | 0.214 | 0.185 | 0.335 | 70.2 |
+| B7 | Baseline | 0.499 | 0.612 | 0.595 | 1.180 | 152.4 |
+| B7 | Neu | 0.489 | 0.625 | 0.544 | 1.160 | 152.6 |
+| Modellpin | Baseline | 0.359 | 0.516 | 0.492 | 0.790 | 116.4 |
+| Modellpin | Neu | 0.349 | 0.517 | 0.491 | 0.760 | 115.0 |
+| Offline | Baseline | 0.327 | 0.495 | 0.457 | 0.820 | 117.0 |
+| Offline | Neu | 0.348 | 0.472 | 0.469 | 0.795 | 116.0 |
+| Lock-Replay offline | Baseline | 0.313 | 0.379 | 0.354 | 0.660 | 114.9 |
+| Lock-Replay offline | Neu | 0.316 | 0.346 | 0.330 | 0.640 | 114.2 |
+
+Die Pin-, Offline- und Replay-Mediane liegen unter den jeweiligen
+Baseline-Medianen. Der Offline-p90 liegt 0,012 s darüber. Zur
+isolierten Wiederholung dieser drei Pfade bleibt B3 in der Fallauswahl,
+weil der erste B3-Lauf den Cache und den Replay-Lock erstellt.
+
+## Review und Commitübersicht
+
+OpenCode 2.0.28 führte die unabhängigen Reviews über
+`deepseek/deepseek-flash` beim direkten DeepSeek-Provider aus.
+Die erneuten Quellreviews akzeptierten die Kandidatentrennung, die
+Parse-Wiederverwendung und den geprüften Produktstand `a6fc322a`.
+Das abschliessende Messreview bestätigte die Methode, alle einzelnen
+Entscheidungen in der Tabelle und die offene Gesamtabnahme. Selbst der
+schnellste neue Messlauf gegenüber dem langsamsten ili2c-Lauf liegt in
+jedem der fünf verfehlten Szenarien über dem Faktor 1,10.
+Die zusätzlichen Prüfungen zu lexikalischer Identität, Mehrdeutigkeit,
+Quelllängenbudget, Lock-Kollisionen sowie Revisions- und Moduswechseln
+stehen in den direkten Vertragstests. Die erweiterte Prüfung von
+Lock-Ausgabezielen ausserhalb des bisherigen Suchbereichs wurde
+als separate Verhaltensänderung beurteilt.
+
+Das exakte Namensmatching war bereits Teil von `ResolutionPolicy`.
+Die frischen und wiederverwendeten Syntaxwege nutzen `SyntaxBatch`
+einschliesslich der Identitäts-, Profil- und Budgetprüfungen. Die
+Scan-Digests gelangen über `RepositoryResolveOptions` in den
+gemeinsamen Repositorylauf. Die einmalige CLI-Kompilierung ruft den
+gemeinsamen Compiler mit dem fertigen Capture auf und schliesst ihren
+privaten Workspace anschliessend.
+
+| Commit | Inhalt |
+|---|---|
+| `a0340e1e` | Baseline, reproduzierbare Szenarien und rote Zielregressionen |
+| `5e4cf973` | Lexikalische Kandidaten, Quellenabgrenzung und gemeinsamer Repositorylauf |
+| `a6fc322a` | Revisions- und profilgebundene Syntaxweitergabe bis zum CLI-Gate |
+| Abnahmebericht | Messergebnisse, Gegenproben und Dokumentation des verbleibenden Performanceabstands |

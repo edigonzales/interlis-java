@@ -79,7 +79,7 @@ def arp_caches(work, modern, reference):
         if match is None:
             continue
         content = (reference / match).read_bytes()
-        if hashlib.sha256(content).hexdigest() != digest:
+        if hashlib.sha256(content).hexdigest() != digest or (target / digest).read_bytes() != content:
             raise ValueError(f"ARP cache mismatch for {match}")
         output = legacy / match
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -144,8 +144,15 @@ def main():
                             required=name != "current")
     parser.add_argument("--warmups", type=int, default=3)
     parser.add_argument("--runs", type=int, default=10)
-    parser.add_argument("--cases", nargs="+")
+    special_cases = {"pin", "offline", "replay"}
+    order = ("B1", "B2", "B3", "B4", "B4v", "B5", "B6", "B7", "pin", "offline", "replay")
+    parser.add_argument("--cases", nargs="+", choices=order)
     args = parser.parse_args()
+    if args.runs < 1 or args.warmups < 0:
+        parser.error("require at least one measured run and a nonnegative warmup count")
+    selected = set(args.cases or order)
+    if selected & special_cases and ("B3" not in selected or args.warmups < 1):
+        parser.error("pin, offline, and replay require B3 with at least one warmup")
     work = args.out
     work.mkdir(parents=True)
     cases = inputs(work, args.arp)
@@ -213,7 +220,7 @@ def main():
                 if case == "B4v":
                     command += ["--verbose"]
                 lock = cache.parent / "closure.xml"
-                if case == "B3" and warmup:
+                if case == "B3" and trial == 1:
                     command += ["--write-lock", str(lock)]
                 if case == "pin":
                     command += ["--model-pin", "RemoteBranch", "1", url + "RemoteBranch.ili",
@@ -228,12 +235,17 @@ def main():
             result = run(command, env, log)
             row = dict(case=case, compiler=compiler, trial=trial, warmup=warmup,
                        command=command, javaHome=env["JAVA_HOME"], http=requests[pos:], **result)
+            output = log.read_text()
+            diagnostics = [line.split(ARP + ">:", 1)[-1] for line in output.splitlines()
+                           if line.startswith("ERROR ") and not line.startswith("ERROR ...compiler run failed ")]
+            if diagnostics:
+                row["diagnostics"] = diagnostics
+            raw.write(json.dumps(row) + "\n")
             if case != "B7" and (case != "B3" or trial > 1):
                 if row["http"]:
                     raise ValueError(f"Warm command accessed network: {row}")
             if case == "B7" and not all(("GET", path) in row["http"] for path in content):
                 raise ValueError(f"Cold command did not fetch the complete closure: {row}")
-            output = log.read_text()
             expected = 0
             if is_arp and compiler != "ili2c":
                 expected = 4 if compiler == "baseline" and case != "B5" else 1
@@ -241,18 +253,16 @@ def main():
                 raise ValueError(f"Unexpected exit: {row}\n{output}")
             if compiler == "ili2c" and "compiler run done" not in output:
                 raise ValueError(f"Incomplete ili2c run: {row}\n{output}")
+            if expected == 0 and diagnostics:
+                raise ValueError(f"Successful run emitted errors: {row}")
             if expected == 1:
-                diagnostics = [line.split(ARP + ">:", 1)[-1] for line in output.splitlines()
-                               if line.startswith("ERROR ") and "[ILI-SEM-" in line]
                 if len(diagnostics) != 7 or any("[ILI-SEM-0010]" not in line for line in diagnostics):
                     raise ValueError(f"Unexpected ARP diagnostics: {row}\n{output}")
-                row["diagnostics"] = diagnostics
-            raw.write(json.dumps(row) + "\n")
             return row
 
         arp_diagnostics = None
-        for case in ("B1", "B2", "B3", "B4", "B4v", "B5", "B6", "B7", "pin", "offline", "replay"):
-            if args.cases and case not in args.cases:
+        for case in order:
+            if case not in selected:
                 continue
             input_file = cases[case]
             names = [name for name in compilers if case.startswith("B") or name != "ili2c"]
@@ -263,7 +273,7 @@ def main():
                 offset = index % len(names)
                 for compiler in names[offset:] + names[:offset]:
                     row = measure(case, compiler, index + 1, warmup)
-                    if "diagnostics" in row:
+                    if case.startswith(("B4", "B5")) and row["exit"] == 1:
                         if arp_diagnostics is None:
                             arp_diagnostics = row["diagnostics"]
                         if row["diagnostics"] != arp_diagnostics:

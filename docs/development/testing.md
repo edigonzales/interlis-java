@@ -83,6 +83,8 @@ reproduzierbare Seeds sowie explizite Grenzen für Exits und Skips.
 JUnit-XML und Prozesslogs liegen in den Buildausgaben. Halte für eine Prüfung
 Toolchain, Plattform, relevante Eingaben, Commit, Befehle, Exits und Skips fest.
 Die [Freigabeprüfung](release.md) beschreibt die Auslieferungsprüfungen.
+Die [Compiler-Modellauflösung](compiler-model-resolution-performance.md)
+dokumentiert die Benchmarks für lokale Kandidaten und Repositorybeschaffung.
 
 ## swisstopo-Validator-Konformität
 
