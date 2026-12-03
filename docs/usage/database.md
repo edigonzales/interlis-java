@@ -1197,6 +1197,9 @@ speichern direkte skalare und lokale Referenzsammlungen unter der
 Für den Referenzlauf mit Referenzattributen ist bei ili2db 5.5.2
 `--disableValidation` erforderlich, weil dessen Validator bei anonymen
 Linkobjekten nach dem Ziel in einem Basket ohne BID sucht.
+Bei eingebetteten Assoziationen gehören die Sammlungen ebenfalls zur
+Linkzeile. Der Export schreibt bei vorhandenen Sammlungswerten die
+Assoziationshülle und bei leerer Payload die direkte Rollenreferenz.
 
 In `newClass`-Klassenhierarchien gehört die Hilfstabelle zur
 deklarierenden Klassentabelle. Basis- und Unterklassensammlungen

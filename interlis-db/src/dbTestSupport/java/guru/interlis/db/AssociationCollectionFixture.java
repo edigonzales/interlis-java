@@ -23,6 +23,12 @@ record AssociationCollectionFixture(Path source, Path delivery) {
                       Note : BAG {0..1} OF TEXT*20;
                       Items : LIST OF REFERENCE TO Item;
                     END Pairing;
+                    ASSOCIATION Placement =
+                      Container -- {0..1} Owner;
+                      Member -- {0..*} Item;
+                      Notes : BAG OF TEXT*20;
+                      SingleNote : LIST {0..1} OF TEXT*20;
+                    END Placement;
                   END Data;
                 END LinkCollections.
                 """);
@@ -32,7 +38,12 @@ record AssociationCollectionFixture(Path source, Path delivery) {
                   <Items i:ref="c"/><Items i:ref="b"/><Items i:ref="c"/>
                 </Pairing>
                 <Pairing><Origin i:ref="a"/><Destination i:ref="c"/><Tags>other</Tags></Pairing>
-                <Owner i:tid="a"/><Item i:tid="b"/><Item i:tid="c"/>
+                <Owner i:tid="a"/>
+                <Item i:tid="b"><Container i:ref="a"><Placement>
+                  <Notes>twice</Notes><Notes>twice</Notes>
+                </Placement></Container></Item>
+                <Item i:tid="c"><Container i:ref="a"/></Item>
+                <Item i:tid="d"/>
                 """));
         return new AssociationCollectionFixture(source, delivery);
     }

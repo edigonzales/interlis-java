@@ -4,9 +4,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.w3c.dom.Element;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static guru.interlis.db.AssociationCollectionFixture.MODEL;
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
@@ -18,6 +20,7 @@ import static guru.interlis.db.DbTestSupport.id;
 import static guru.interlis.db.DbTestSupport.readDataSection;
 import static guru.interlis.db.InteropCommands.schema;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class AssociationCollectionInteropTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
@@ -65,11 +68,21 @@ final class AssociationCollectionInteropTest {
             assertEquals("a", id(child(link, "Origin"), 24, "ref"));
             boolean first = id(child(link, "Destination"), 24, "ref").equals("b");
             assertEquals(first ? List.of("second", "first") : List.of("other"), children(link).stream()
-                    .filter(element -> element.getLocalName().equals("Tags")).map(org.w3c.dom.Element::getTextContent).toList());
+                    .filter(element -> element.getLocalName().equals("Tags")).map(Element::getTextContent).toList());
             assertEquals(first ? List.of("c", "b", "c") : List.of(), children(link).stream()
                     .filter(element -> element.getLocalName().equals("Items")).map(element -> id(element, 24, "ref")).toList());
             assertEquals(first ? List.of("note") : List.of(), children(link).stream()
-                    .filter(element -> element.getLocalName().equals("Note")).map(org.w3c.dom.Element::getTextContent).toList());
+                    .filter(element -> element.getLocalName().equals("Note")).map(Element::getTextContent).toList());
         }
+        var items = children(basket).stream().filter(element -> element.getLocalName().equals("Item"))
+                .collect(Collectors.toMap(element -> id(element, 24, "tid"), element -> element));
+        var embedded = child(items.get("b"), "Container");
+        assertEquals("a", id(embedded, 24, "ref"));
+        assertEquals(List.of("twice", "twice"), children(child(embedded, "Placement")).stream()
+                .filter(element -> element.getLocalName().equals("Notes")).map(Element::getTextContent).toList());
+        var direct = child(items.get("c"), "Container");
+        assertEquals("a", id(direct, 24, "ref"));
+        assertNull(child(direct, "Placement"));
+        assertNull(child(items.get("d"), "Container"));
     }
 }

@@ -44,6 +44,9 @@ final class AssociationCollectionStorageTest {
             String tags = db.table("pairing_tags");
             assertEquals("2", scalar(sql, "SELECT count(DISTINCT pairing_tags) FROM " + tags));
             assertEquals("first", scalar(sql, "SELECT tags FROM " + tags + " WHERE t_seq = 1"));
+            assertEquals("2", scalar(sql, "SELECT count(*) FROM " + db.table("placement_notes") + " n JOIN "
+                    + db.table("placement") + " l ON l.t_id = n.placement_notes JOIN "
+                    + db.table("item") + " i ON l.amember = i.t_id WHERE i.t_ili_tid = 'b' AND n.notes = 'twice'"));
         }
 
         var updated = Files.writeString(work.resolve("updated.xtf"), input.replace("<Tags>first</Tags>", ""));

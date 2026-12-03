@@ -1687,12 +1687,11 @@ final class DbMapping {
         }
         boolean external = type instanceof ReferenceType reference && reference.external();
         boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE;
-        boolean standaloneOwner = sqlEnableNull && !external && object.kind() == SymbolKind.ASSOCIATION
+        boolean linkOwner = sqlEnableNull && !external && object.kind() == SymbolKind.ASSOCIATION
                 && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
-                && roleSlots(object).size() == 2
-                && roleSlots(object).stream().allMatch(role -> !CardinalityUpper.finite(1).equals(role.role().cardinality().upper()));
+                && roleSlots(object).size() == 2;
         boolean supportedOwner = switch (profile) {
-            case NEW_CLASS -> standaloneOwner || structureOwner || object.kind() == SymbolKind.CLASS
+            case NEW_CLASS -> linkOwner || structureOwner || object.kind() == SymbolKind.CLASS
                     && (kind != Kind.REFERENCE || flatClass(plan, object));
             case SMART1, SMART2 -> relation.base().isEmpty()
                     && (structureOwner || object.kind() == SymbolKind.CLASS && (kind != Kind.REFERENCE || !external));

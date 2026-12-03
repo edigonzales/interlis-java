@@ -395,7 +395,7 @@ final class DbTransfer {
                     String ownerTid = table.carriesObjectId() ? identifier(rows.getString(2), "TID", table.name()) : null;
                     int start = table.carriesObjectId() ? 3 : 2;
                     var values = readFields(db, mapping, ids, rows, start, table, ownerTid, selection);
-                    readEmbeddedLinks(db, mapping, ids, rows, start + projectionSize(mapping, table), links, ownerTid, values);
+                    readEmbeddedLinks(db, mapping, ids, rows, start + projectionSize(mapping, table), links, ownerTid, values, collections);
                     structures.readFor(rows.getLong(1), ownerTid, values, table.object().symbol());
                     collections.readFor(rows.getLong(1), ownerTid, table.object().symbol(), values);
                     var identity = objectIdentity(mapping, ids, table, bid, ownerTid);
@@ -430,11 +430,13 @@ final class DbTransfer {
 
     private static void readEmbeddedLinks(Database db, DbMapping mapping, ExportIds ids, ResultSet rows, int next,
                                           List<EmbeddedAssociation> links, String ownerTid,
-                                          Map<SymbolRef, TransferValue> values) throws SQLException {
+                                          Map<SymbolRef, TransferValue> values, DirectCollectionRows collections)
+            throws SQLException {
         for (var association : links) {
             var link = mapping.table(association.object().symbol());
             if (rows.getObject(next) != null) {
                 var fields = readFields(db, mapping, ids, rows, next + 1, link, ownerTid);
+                collections.readByOwner(link, rows.getLong(next), ownerTid, link.object().symbol(), fields);
                 var owner = (Reference) fields.remove(association.ownerRole().slot().symbol());
                 var role = association.role().symbol();
                 if (owner.orderPosition().isPresent()) {
@@ -485,8 +487,8 @@ final class DbTransfer {
                     String tid = hasTid ? identifier(rows.getString(field++), "TID", root.name()) : null;
                     var actual = mapping.concreteType(root, rows.getString(field++), id, topic.rowTopic());
                     var values = readFields(db, mapping, ids, rows, field, root, tid, selection, actual.object().symbol());
-                    readEmbeddedLinks(db, mapping, ids, rows, field + projectionSize(mapping, root), links, tid, values);
-                    fragments.readFor(actual, id, tid, values);
+                    readEmbeddedLinks(db, mapping, ids, rows, field + projectionSize(mapping, root), links, tid, values, collections);
+                    fragments.readFor(actual, id, tid, values, collections);
                     structures.readFor(id, tid, values, actual.object().symbol());
                     collections.readFor(id, tid, actual.object().symbol(), values);
                     mapping.extendedFields(actual.object().symbol()).forEach((base, effective) -> {
@@ -574,9 +576,10 @@ final class DbTransfer {
             }
         }
 
-        void readFor(DbMapping.ObjectStorage actual, long id, String tid, Map<SymbolRef, TransferValue> values) throws SQLException {
+        void readFor(DbMapping.ObjectStorage actual, long id, String tid, Map<SymbolRef, TransferValue> values,
+                     DirectCollectionRows collections) throws SQLException {
             for (var part : actual.rows()) {
-                if (part.subtype()) fragments.get(part).readFor(id, tid, values, actual.object().symbol());
+                if (part.subtype()) fragments.get(part).readFor(id, tid, values, actual.object().symbol(), collections);
             }
         }
 
@@ -614,11 +617,12 @@ final class DbTransfer {
                 advance();
             }
 
-            void readFor(long rootId, String tid, Map<SymbolRef, TransferValue> values, SymbolRef actual) throws SQLException {
+            void readFor(long rootId, String tid, Map<SymbolRef, TransferValue> values, SymbolRef actual,
+                         DirectCollectionRows collections) throws SQLException {
                 requireRow(rootId);
                 values.putAll(readFields(db, mapping, ids, rows, 3, table, tid, ALL_GEOMETRIES, actual));
                 if (!links.isEmpty()) {
-                    readEmbeddedLinks(db, mapping, ids, rows, 3 + projectionSize(mapping, table), links, tid, values);
+                    readEmbeddedLinks(db, mapping, ids, rows, 3 + projectionSize(mapping, table), links, tid, values, collections);
                 }
                 advance();
             }
@@ -1084,7 +1088,7 @@ final class DbTransfer {
         private final CancellationToken token;
         private final List<PreparedStatement> statements = new ArrayList<>();
         private final List<Cursor> cursors = new ArrayList<>();
-        private final Map<DirectCollection, PreparedStatement> structureStatements = new HashMap<>();
+        private final Map<DirectCollection, PreparedStatement> ownerStatements = new HashMap<>();
 
         DirectCollectionRows(Database db, DbMapping mapping, ExportIds ids, CancellationToken token) {
             this.db = db;
@@ -1129,15 +1133,15 @@ final class DbTransfer {
             return statement;
         }
 
-        void readStructure(Table table, long id, String tid, SymbolRef actual, Map<SymbolRef, TransferValue> values)
+        void readByOwner(Table table, long id, String tid, SymbolRef actual, Map<SymbolRef, TransferValue> values)
                 throws SQLException {
-            // Structure IDs can be visited out of order when reading nested compositions.
+            // Nested structures and embedded links can be visited out of SQL ID order.
             for (var collection : table.directCollections()) {
                 token.throwIfCancellationRequested();
-                var statement = structureStatements.get(collection);
+                var statement = ownerStatements.get(collection);
                 if (statement == null) {
                     statement = prepare(table, collection, "item." + quote(collection.ownerColumn()) + " = ?");
-                    structureStatements.put(collection, statement);
+                    ownerStatements.put(collection, statement);
                 }
                 statement.setLong(1, id);
                 try (var rows = statement.executeQuery()) {
@@ -1438,7 +1442,7 @@ final class DbTransfer {
                         ALL_GEOMETRIES, actual.object().symbol());
                 for (var part : actual.rows()) {
                     if (part.subtype()) readSubtype(part, id, parentTid, values, actual.object().symbol());
-                    collections.readStructure(part, id, parentTid, actual.object().symbol(), values);
+                    collections.readByOwner(part, id, parentTid, actual.object().symbol(), values);
                 }
                 readNested(actual.object().symbol(), id, parentTid, depth + 1, values);
                 advance();
@@ -2390,10 +2394,11 @@ final class DbTransfer {
                             payload == Undefined.INSTANCE ? null : payload);
                 }
             }
+            statement.executeUpdate();
+            writeDirectCollections(table, new Structured(table.object().symbol(), fields), id, context, basket, found);
             if (found.size() != fields.size()) {
                 throw new DbException("Embedded association contains a field without a stored mapping at " + context);
             }
-            statement.executeUpdate();
         }
 
         private void insertCompositions(Structured parent, List<Composition> compositions, long ownerId,
