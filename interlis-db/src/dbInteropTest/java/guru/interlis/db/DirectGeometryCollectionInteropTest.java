@@ -1,0 +1,51 @@
+package guru.interlis.db;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import java.nio.file.Path;
+
+import static guru.interlis.db.DbTestSupport.assertCliSuccess;
+import static guru.interlis.db.InteropCommands.exportDataset;
+import static guru.interlis.db.InteropCommands.importDataset;
+
+final class DirectGeometryCollectionInteropTest {
+    private static final PostgisTestServer POSTGIS = new PostgisTestServer();
+
+    @TempDir Path work;
+
+    @AfterAll
+    static void stopPostgis() {
+        POSTGIS.close();
+    }
+
+    @Test void geoPackagePoints() throws Exception { exchangePoints(null); }
+    @Test void postgisPoints() throws Exception { exchangePoints(POSTGIS.container()); }
+
+    private void exchangePoints(PostgreSQLContainer postgres) throws Exception {
+        var fixture = DirectGeometryCollectionFixtures.points(work);
+        var baseline = new TestDatabase(work, postgres, "direct_points_reference");
+        var own = baseline.peer("direct_points_native");
+        var reference = new ReferenceTool(work, baseline.postgis());
+        reference.run(baseline, work.toString(), "--schemaimport", "--createBasketCol", "--createTidCol", "--sqlEnableNull",
+                "--defaultSrsAuth", "EPSG", "--defaultSrsCode", "21781", "--models", fixture.model(),
+                "--noSmartMapping", "--createGeomIdx", "--createFk");
+        fixture.createSchema(own, "--default-epsg", "21781", "--create-geom-index", "--create-fk");
+        try (var expected = baseline.connect(); var actual = own.connect()) {
+            DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
+                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+        }
+
+        importDataset(reference, baseline, "points", fixture.input());
+        var nativeOutput = work.resolve("native-points.xtf");
+        assertCliSuccess(baseline, "export", fixture.model(), "points", nativeOutput);
+        DirectGeometryCollectionFixtures.assertPoints(nativeOutput);
+
+        assertCliSuccess(own, "import", fixture.model(), "points", fixture.input());
+        var referenceOutput = work.resolve("reference-points.xtf");
+        exportDataset(reference, own, "points", referenceOutput);
+        DirectGeometryCollectionFixtures.assertPoints(referenceOutput);
+    }
+}

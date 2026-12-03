@@ -938,8 +938,7 @@ final class DbTransfer {
             }
             var value = checkGeometrySelection(rows, index, column, ownerTid, selection)
                     ? readValue(db, mapping, ids, rows, index, column, ownerTid) : null;
-            var single = mapping.singleCollection(column);
-            if (value != null && single != null) value = new Repeated(single, List.of(value));
+            value = wrapSingleCollection(mapping, column, value);
             if (value != null && values.putIfAbsent(column.slot().symbol(), value) != null) {
                 throw new DbException("Multiple stored values for " + column.slot().name().declared() + " of object " + ownerTid);
             }
@@ -969,7 +968,7 @@ final class DbTransfer {
                         + " of object " + ownerTid);
             }
             if (checkGeometrySelection(rows, index, column, ownerTid, selection)) {
-                var value = readGeometry(db, rows, index, column);
+                var value = wrapSingleCollection(mapping, column, readGeometry(db, rows, index, column));
                 if (value != null) values.put(column.slot().symbol(), value);
             }
             index++;
@@ -1635,6 +1634,11 @@ final class DbTransfer {
     private static TransferValue readGeometry(Database db, ResultSet rows, int index, Column column) throws SQLException {
         var stored = db.readGeometry(rows, index, column);
         return column.wrappedGeometry().isPresent() ? column.wrappedGeometry().orElseThrow().wrap(stored) : stored;
+    }
+
+    private static TransferValue wrapSingleCollection(DbMapping mapping, Column column, TransferValue value) {
+        var kind = mapping.singleCollection(column);
+        return value == null || kind == null ? value : new Repeated(kind, List.of(value));
     }
 
     private static TransferGeometry storedGeometry(Column column, TransferValue value, String context) {
@@ -2314,7 +2318,8 @@ final class DbTransfer {
                 var slot = column.slot().symbol();
                 var value = basketGeometry.active(column) ? data.value(slot) : Optional.<TransferValue>empty();
                 if (value.isPresent()) found.add(slot);
-                var stored = storedGeometry(column, value.filter(item -> item != Undefined.INSTANCE).orElse(null), context);
+                var item = unwrapSingleCollection(column, value.orElse(null), context);
+                var stored = storedGeometry(column, item == Undefined.INSTANCE ? null : item, context);
                 writeSecondaryGeometry(geometry, stored, id, context, update);
             }
         }
@@ -2649,8 +2654,7 @@ final class DbTransfer {
             return next;
         }
 
-        private int bindColumn(PreparedStatement statement, int index, Table table, Column column, long id,
-                               String context, BasketId basket, TransferValue value) throws SQLException {
+        private TransferValue unwrapSingleCollection(Column column, TransferValue value, String context) {
             var single = mapping.singleCollection(column);
             if (single != null && value != null && value != Undefined.INSTANCE) {
                 if (!(value instanceof Repeated repeated) || repeated.kind() != single || repeated.values().size() > 1) {
@@ -2659,6 +2663,12 @@ final class DbTransfer {
                 }
                 value = repeated.values().isEmpty() ? null : repeated.values().getFirst();
             }
+            return value;
+        }
+
+        private int bindColumn(PreparedStatement statement, int index, Table table, Column column, long id,
+                               String context, BasketId basket, TransferValue value) throws SQLException {
+            value = unwrapSingleCollection(column, value, context);
             if (column.kind().geometry()) value = storedGeometry(column, value, context);
             if (column.expandedStructure().isPresent()) {
                 return bindExpanded(statement, index, column.expandedStructure().orElseThrow(), value,

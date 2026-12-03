@@ -1,0 +1,15 @@
+INTERLIS 2.4;
+MODEL DirectPointValues24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  DOMAIN
+    !!@CRS=EPSG:2056
+    Grid = COORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000;
+    !!@CRS=EPSG:2056
+    GridZ = COORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000, -100.000 .. 1000.000;
+  TOPIC Data =
+    CLASS Site =
+      Anchor : LIST {0..1} OF Grid;
+      Surveyed : BAG {0..1} OF GridZ;
+      Marks : LIST {0..1} OF MULTICOORD 420000.000 .. 900000.000, 30000.000 .. 350000.000;
+    END Site;
+  END Data;
+END DirectPointValues24.

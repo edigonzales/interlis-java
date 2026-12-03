@@ -1210,6 +1210,15 @@ Smart1 und Smart2 speichern direkte skalare Einzelwerte ebenfalls in
 der Eigentümertabelle. Die bestehende Vererbungsabbildung bestimmt,
 welche Typen eine Spalte teilen und welche sie in eigene Tabellen kopieren.
 
+Optionale direkte `LIST`- und `BAG`-Werte mit Elementtyp
+`COORD` oder `MULTICOORD` verwenden die reguläre Geometriespalte.
+Das gilt für XY und XYZ im nullable `newClass`-Profil mit Basket-
+und TID-Spalten. Der CRS folgt der Elementdomäne. Bei einer separaten
+Geometrietabelle teilen Fach- und Geometriezeile ihre `T_Id` und ihren Basket.
+Die direkte Variante mit Obergrenze über eins wird abgewiesen. ili2db 5.5.2
+verwendet auch dort nur eine Geometriespalte und importiert nur das erste
+Element.
+
 Skalare direkte Sammlungen mit Obergrenze über eins liegen auch im
 nullable Smart1-Profil in Hilfstabellen. In einer gemeinsamen Tabelle
 speichern Basis- und Unterklassen ihre Werte in derselben Hilfstabelle

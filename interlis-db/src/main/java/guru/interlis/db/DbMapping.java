@@ -431,13 +431,14 @@ final class DbMapping {
                 Map.Entry::getKey, entry -> List.copyOf(entry.getValue())));
         var singles = new HashMap<SymbolRef, CollectionKind>();
         for (var table : this.tables) {
-            for (var column : table.columns()) {
-                if (column.slot() instanceof AttributeSlot attribute && column.transformation() == null
-                        && DbStructureShape.type(plan, attribute) instanceof CollectionType collection
-                        && CardinalityUpper.finite(1).equals(collection.cardinality().upper())) {
-                    singles.put(attribute.symbol(), collection.collectionKind());
-                }
-            }
+            Stream.concat(table.columns().stream(), table.secondaryGeometries().stream().map(SecondaryGeometry::column))
+                    .forEach(column -> {
+                        if (column.slot() instanceof AttributeSlot attribute && column.transformation() == null
+                                && DbStructureShape.type(plan, attribute) instanceof CollectionType collection
+                                && CardinalityUpper.finite(1).equals(collection.cardinality().upper())) {
+                            singles.put(attribute.symbol(), collection.collectionKind());
+                        }
+                    });
         }
         singleCollections = Map.copyOf(singles);
         var extensions = new HashMap<SymbolRef, Map<SymbolRef, SymbolRef>>();
@@ -945,7 +946,7 @@ final class DbMapping {
                         continue;
                     }
                     var directCollection = describeDirectCollection(plan, relation, attribute, profile, !sqlNotNull,
-                            schemaOptions, enumOptions);
+                            schemaOptions, enumOptions, crs);
                     if (directCollection.isPresent() && !directCollection.orElseThrow().inline()) {
                         var collection = directCollection.orElseThrow();
                         String helper = allocator.secondaryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
@@ -1657,15 +1658,30 @@ final class DbMapping {
     static Optional<DirectCollectionValue> describeDirectCollection(TransferPlan plan, DbInheritance.Relation relation,
                                                                     AttributeSlot field, DbInheritance.Profile profile,
                                                                     boolean sqlEnableNull, Set<Ili2dbLayout.SchemaOption> schemaOptions,
-                                                                    DbEnumOptions enumOptions) {
+                                                                    DbEnumOptions enumOptions, CrsDefaults defaults) {
         if (!(DbStructureShape.type(plan, field) instanceof CollectionType collection)) return Optional.empty();
         var object = relation.object();
-        var type = directCollectionElement(plan, collection);
+        var declaredElement = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
+        var type = declaredElement;
+        while (type instanceof DomainReferenceType alias) {
+            var domain = DbDomains.domain(plan, alias.targetDomain());
+            type = plan.type(new TypeRef(plan.snapshotId(), domain.typeId())).known().orElseThrow();
+            if (domain.generic() && type instanceof CoordinateType) {
+                throw unsupported("generic point collection at " + field.name().declared());
+            }
+        }
         if (type instanceof StructureValueType) return Optional.empty();
         var upper = collection.cardinality().upper();
         boolean inline = CardinalityUpper.finite(1).equals(upper);
         var target = directCollectionTarget(plan, object, type, inline);
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
+        boolean point = type instanceof CoordinateType coordinates && storageDimensions(coordinates);
+        String path = field.name().declared().toString();
+        if (point && !inline) throw unsupported("direct geometry collection with more than one element at " + path);
+        if (point && (profile != DbInheritance.Profile.NEW_CLASS || !sqlEnableNull || !flatClass(plan, object)
+                || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN)))) {
+            throw unsupported("direct geometry collection at " + path);
+        }
         boolean external = type instanceof ReferenceType reference && reference.external();
         boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE;
         boolean supportedOwner = switch (profile) {
@@ -1678,7 +1694,7 @@ final class DbMapping {
                 && kind != Kind.DECIMAL && kind != Kind.DATE && kind != Kind.TIME && kind != Kind.DATETIME
                 && kind != Kind.FORMATTED && kind != Kind.CLASS_NAME && kind != Kind.ATTRIBUTE_PATH
                 && kind != Kind.UUID && kind != Kind.OID_TEXT && kind != Kind.BINARY && kind != Kind.XML
-                && kind != Kind.REFERENCE && kind != Kind.ENUMERATION)
+                && kind != Kind.REFERENCE && kind != Kind.ENUMERATION && !point)
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || (!sqlEnableNull && profile != DbInheritance.Profile.NEW_CLASS)
@@ -1686,7 +1702,12 @@ final class DbMapping {
                         Ili2dbLayout.SchemaOption.TID_COLUMN)))
                 || ((enumOptions.itfCodes() || enumOptions.textColumns())
                         && type instanceof EnumerationType enumeration && enumeration.treeValues())) {
-            throw unsupported("direct collection at " + field.name().declared());
+            throw unsupported("direct collection at " + path);
+        }
+        if (point) {
+            var coordinates = (CoordinateType) type;
+            var element = describePoint(plan, field, declaredElement, coordinates, defaults, Optional.empty(), Optional.empty());
+            return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), true));
         }
         var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),
                 target, Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
@@ -1839,12 +1860,17 @@ final class DbMapping {
         boolean geometrySupported = optional(attr) || allowStructureGeometry
                 || ((type instanceof CoordinateType || type instanceof GeometryType)
                 && selection.isEmpty() && flatClass(plan, object));
+        if (type instanceof CoordinateType coordinates && geometrySupported && storageDimensions(coordinates)) {
+            if (object.kind() == SymbolKind.STRUCTURE && !allowStructureGeometry || object.kind() == SymbolKind.ASSOCIATION) {
+                throw unsupported("attribute " + path + " (" + type.kind() + ")");
+            }
+            var declared = plan.type(attr.declaredType()).known().orElseThrow();
+            return describePoint(plan, attr, declared, coordinates, defaults, concrete, selection);
+        }
         var curve = type instanceof GeometryType geometry && geometrySupported
                 ? describeCurve(plan, geometry, path, defaults, concrete) : null;
         Kind scalar = scalarKind(type);
         Kind kind = scalar != null ? scalar : switch (type) {
-            case CoordinateType coordinates when geometrySupported && storageDimensions(coordinates) ->
-                    coordinates.multiCoordinate() ? Kind.MULTIPOINT : Kind.POINT;
             case GeometryType ignored when curve != null -> curve.kind();
             case ReferenceType reference when reference.target().isPresent()
                     && (optional(attr)
@@ -1861,16 +1887,8 @@ final class DbMapping {
         if (type instanceof ReferenceType ref) {
             target = Optional.of(referenceTarget(plan, object, attr, ref));
         }
-        int dimensions = curve != null ? curve.dimensions()
-                : kind.geometry() ? ((CoordinateType) type).dimensions() : 0;
-        int epsg = 0;
-        if (curve != null) {
-            epsg = curve.epsg();
-        } else if (kind.geometry()) {
-            var coordinates = (CoordinateType) type;
-            epsg = concrete.isPresent() ? explicitEpsg(coordinates, concrete.orElseThrow(), path)
-                    : pointEpsg(plan, attr, coordinates, defaults, path);
-        }
+        int dimensions = curve != null ? curve.dimensions() : 0;
+        int epsg = curve != null ? curve.epsg() : 0;
         return new Column(attr, name, kind, Optional.of(type), target, Optional.empty(), epsg, epsg, false, Optional.empty(), dimensions, selection);
     }
 
@@ -1925,10 +1943,21 @@ final class DbMapping {
                 .known().orElseThrow();
     }
 
-    private static int pointEpsg(TransferPlan plan, AttributeSlot attr, CoordinateType coordinates,
+    private static Column describePoint(TransferPlan plan, AttributeSlot attr, TypeDescriptor declared,
+                                        CoordinateType coordinates, CrsDefaults defaults, Optional<DomainSymbol> concrete,
+                                        Optional<DomainBinding> selection) {
+        String path = attr.name().declared().toString();
+        int epsg = concrete.isPresent() ? explicitEpsg(coordinates, concrete.orElseThrow(), path)
+                : pointEpsg(plan, attr, declared, coordinates, defaults, path);
+        var kind = coordinates.multiCoordinate() ? Kind.MULTIPOINT : Kind.POINT;
+        return new Column(attr, attr.name().declared().last(), kind, Optional.of(coordinates), Optional.empty(),
+                Optional.empty(), epsg, epsg, false, Optional.empty(), coordinates.dimensions(), selection);
+    }
+
+    private static int pointEpsg(TransferPlan plan, AttributeSlot attr, TypeDescriptor declared, CoordinateType coordinates,
                                  CrsDefaults defaults, String path) {
         Symbol declaration = attr.attribute();
-        if (plan.type(attr.declaredType()).known().orElseThrow() instanceof DomainReferenceType alias) {
+        if (declared instanceof DomainReferenceType alias) {
             var domain = (DomainSymbol) plan.symbol(new SymbolRef(plan.snapshotId(), alias.targetDomain()))
                     .known().orElseThrow();
             // ili2db uses the fallback when the immediate domain itself is an alias.

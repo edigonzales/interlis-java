@@ -352,7 +352,7 @@ final class DbSchemaReader {
                         continue;
                     }
                     var directCollection = DbMapping.describeDirectCollection(plan, relation, attr, settings.inheritance(),
-                            settings.sqlEnableNull(), settings.schemaOptions(), settings.enumOptions());
+                            settings.sqlEnableNull(), settings.schemaOptions(), settings.enumOptions(), defaults);
                     if (directCollection.isPresent() && !directCollection.orElseThrow().inline()) {
                         String secondaryKey = Ili2dbLayout.secondaryClass(path, object.name().declared().toString());
                         String table = classNames.remove(secondaryKey);
