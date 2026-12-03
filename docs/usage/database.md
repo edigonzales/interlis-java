@@ -1147,6 +1147,10 @@ kann leer sein. `ATTRNAME.target` bezeichnet die Modellzieltabelle.
 Die Fremdschlüssel der Hilfstabellen betreffen Eigentümer und Basket.
 `--create-fk-idx` indiziert auch die Textwertspalten.
 
+Ohne gespeicherte Transfer-TIDs verwendet der Export die erzeugten
+Kennungen auch für die Ziele lokaler Referenzsammlungen. Stabile
+Objekt-OIDs bleiben bei einem Update erhalten.
+
 Bei `update` baut `interlis-db` die Sammlung im betroffenen Basket
 neu auf und behält die `T_Id` überlebender Elternobjekte. `replace`
 und `delete` löschen die zugehörigen Hilfszeilen. ili2db 5.5.2 meldet

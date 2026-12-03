@@ -1664,7 +1664,8 @@ final class DbMapping {
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || (!sqlEnableNull && profile != DbInheritance.Profile.NEW_CLASS)
-                || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
+                || !schemaOptions.contains(Ili2dbLayout.SchemaOption.BASKET_COLUMN)
+                || (external && !schemaOptions.contains(Ili2dbLayout.SchemaOption.TID_COLUMN))
                 || ((enumOptions.itfCodes() || enumOptions.textColumns())
                         && type instanceof EnumerationType enumeration && enumeration.treeValues())) {
             throw unsupported("direct collection at " + field.name().declared());
