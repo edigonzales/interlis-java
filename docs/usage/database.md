@@ -1142,6 +1142,9 @@ verbleibenden Hilfszeilen schützen ihre Ziele bei `update`, `replace` und
 Bei `LIST OF REFERENCE TO (EXTERNAL)` und `BAG OF REFERENCE TO (EXTERNAL)`
 liegt das Ziel im selben oder einem per `DEPENDS ON` zugelassenen Topic.
 Die Abbildung des Zieltopics wird auch aus einem importierten Modell übernommen.
+Numerische Sammlungen können in Strukturzeilen liegen und polymorphe
+Ziele verwenden. In `newClass` zeigt der Schlüssel auf die deklarierte
+Zieltabelle. Smart1 und Smart2 verwenden die physischen Zielalternativen.
 Bei einer mehrwertigen Sammlung
 enthält die Hilfszeile den Quellbasket und die SQL-ID des Ziels.
 Bei Obergrenze eins liegt die Ziel-ID in einer nullable Spalte
