@@ -1646,7 +1646,7 @@ final class DbMapping {
         if (type instanceof StructureValueType) return Optional.empty();
         var upper = collection.cardinality().upper();
         boolean inline = CardinalityUpper.finite(1).equals(upper);
-        var target = directCollectionTarget(plan, object, type, inline);
+        var target = directCollectionTarget(plan, object, type, inline, profile);
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         boolean external = type instanceof ReferenceType reference && reference.external();
         boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE;
@@ -1694,10 +1694,13 @@ final class DbMapping {
     }
 
     private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type,
-                                                               boolean inline) {
-        if (!(type instanceof ReferenceType reference) || !reference.restrictions().isEmpty()) return Optional.empty();
+                                                               boolean inline, DbInheritance.Profile profile) {
+        if (!(type instanceof ReferenceType reference)) return Optional.empty();
+        boolean hierarchy = !reference.external() && profile == DbInheritance.Profile.NEW_CLASS;
+        if (!hierarchy && !reference.restrictions().isEmpty()) return Optional.empty();
         return reference.target().map(id -> new SymbolRef(plan.snapshotId(), id)).flatMap(plan::object)
-                .filter(target -> (inline || !target.symbol().equals(owner.symbol())) && flatClass(plan, target)
+                .filter(target -> (inline || !target.symbol().equals(owner.symbol())) && target.kind() == SymbolKind.CLASS
+                        && (hierarchy || flatClass(plan, target))
                         && (target.topic().equals(owner.topic())
                         || (reference.external() && inDependentTopic(plan, owner, target))))
                 .map(ObjectDescriptor::symbol);

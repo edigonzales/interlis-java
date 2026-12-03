@@ -1127,8 +1127,10 @@ Vorwärtsreferenzen am Basketende auf. Ein Einzelwert kann auf ein
 Objekt derselben Klasse oder auf das Quellobjekt selbst zeigen. Bei
 mehrwertigen Selbstreferenzen erzeugt ili2gpkg 5.5.2 doppelte
 Spaltennamen. Smart1 und Smart2 speichern lokale Referenzen mit genau
-einer physischen Zieltabelle in beiden Speicherformen. Eine fehlende oder basketfremde
-Zielzeile bricht den Export ab. Verweise aus verbleibenden Hilfszeilen
+einer physischen Zieltabelle in beiden Speicherformen. Im Profil
+`newClass` kann eine lokale Referenzsammlung auf eine Klassenhierarchie
+zeigen. Der Fremdschlüssel verweist auf die Tabelle der deklarierten
+Zielklasse. Eine fehlende oder basketfremde Zielzeile bricht den Export ab. Verweise aus verbleibenden Hilfszeilen
 schützen ihre Ziele bei `update`, `replace` und `delete`.
 
 Bei `LIST OF REFERENCE TO (EXTERNAL)` und `BAG OF REFERENCE TO (EXTERNAL)`
