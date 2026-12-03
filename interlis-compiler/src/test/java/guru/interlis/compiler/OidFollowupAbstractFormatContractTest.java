@@ -50,6 +50,16 @@ class OidFollowupAbstractFormatContractTest {
 
     }
 
+    @Test void anyOidRequiresAnAbstractTopicAndAbstractInheritingClasses() {
+        for (String version : List.of("2.3", "2.4")) {
+            String abstractTopic = "TOPIC T (ABSTRACT) = OID AS INTERLIS.ANYOID; ";
+            bad(version, abstractTopic.replace(" (ABSTRACT)", "") + "END T;", "OID_ABSTRACT");
+            bad(version, abstractTopic + "CLASS Feature = END Feature; END T;", "OID_ABSTRACT");
+            ok(version, abstractTopic + "CLASS Feature (ABSTRACT) = END Feature; END T;");
+            ok(version, abstractTopic + "CLASS Feature = OID AS INTERLIS.UUIDOID; END Feature; END T;");
+        }
+    }
+
     private static final String ABSTRACT = "STRUCTURE S (ABSTRACT) = n (ABSTRACT): NUMERIC; END S; "
             + "DOMAIN Code (ABSTRACT) = FORMAT BASED ON S (n/2); ";
     private static final String CONCRETE = ABSTRACT

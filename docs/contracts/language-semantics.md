@@ -789,8 +789,12 @@ Die Sprachmenge der gewählten Closure wird dadurch nicht erweitert.
 2.3 definiert ANYOID/I32OID/STANDARDOID/UUIDOID ohne ABSTRACT/EXTENDS (2.8.9,
 Anhang A); 2.4 definiert NOOID, ANYOID(ABSTRACT) EXTENDS NOOID und die drei
 konkreten Domänen EXTENDS ANYOID (3.8.9, Anhang A). Trägerwerte und Herkunft
-bleiben typisiert öffentlich abfragbar. Die gesonderte OID-AS-Regel für abstrakte
-Klassen/Themen wird nicht durch einen Domänenmodifikator ersetzt.
+bleiben typisiert öffentlich abfragbar. In beiden Sprachversionen setzt eine
+effektive OID-Regel mit `INTERLIS.ANYOID` ein abstraktes Topic, eine abstrakte
+Klasse oder eine abstrakte Assoziation voraus. Das gilt auch für geerbte
+Regeln und für Objekt-OIDs, die eine Klasse aus ihrem Topic übernimmt.
+Der Compiler meldet bei konkreten Deklarationen `OID_ABSTRACT`.
+Als Attributwertebereich bleibt `INTERLIS.ANYOID` zulässig.
 
 <a id="benannte-collection-elementtypen-nach-sprachversion"></a>
 ## Benannte Collection-Elementtypen nach Sprachversion
