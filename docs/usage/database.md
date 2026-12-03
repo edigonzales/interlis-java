@@ -1050,8 +1050,9 @@ einen eigenen `ATTRNAME`-Eintrag. Lokale Referenzsammlungen mit einer
 konkreten Zieltabelle speichern die jeweilige Ziel-ID in der
 Positionsspalte. Doppelte BAG-Einträge bleiben erhalten.
 Bei einer direkten Sammlung mit Obergrenze ab sechs speichert ili2db
-5.5.2 nur das erste Element. Diese EXPAND-Abbildung wird abgewiesen. Bei einer Obergrenze ab sechs verwendet ili2db für
-Strukturwerte die reguläre Strukturtabelle. Ein optionaler, ebenfalls
+5.5.2 nur das erste Element. Diese EXPAND-Abbildung wird abgewiesen.
+Für Strukturwerte verwendet ili2db ab dieser Obergrenze die reguläre
+Strukturtabelle. Ein optionaler, ebenfalls
 expandierter innerer Strukturwert erhält eine eigene Typmarkierung und
 eigene Feldspalten in derselben Tabelle.
 
@@ -1236,8 +1237,9 @@ verwenden dieselbe Objekt-ID wie das zugehörige Klassenfragment.
 Im nullable `newClass`- und Smart1-Profil können abgeleitete Topics
 die Kardinalität einer direkten skalaren Sammlung und ihre Elementdomäne
 verfeinern. Schmaleres `TEXT`, Ganzzahlen mit unverändertem SQL-Typ und
-Festkomma mit gleicher Skala behalten die Spaltendefinition der Basis. Smart1 verwendet dazu eine gemeinsam
-gespeicherte Basisdeklaration einer konkreten Klasse. Die Hilfszeilen
+Festkomma mit gleicher Skala behalten die Spaltendefinition der Basis.
+Smart1 verwendet dazu eine gemeinsam gespeicherte Basisdeklaration einer
+konkreten Klasse. Die Hilfszeilen
 bleiben in der Tabelle des Basisattributs. Der normale Export schreibt alle Werte im
 abgeleiteten Topic mit dem Namespace der Basisdeklaration.
 Der geprüfte ili2db-5.5.2-Basismodellexport überträgt nur den letzten
@@ -1257,14 +1259,18 @@ Das gilt für XY und XYZ in Klassen und Strukturen, einschliesslich
 Hierarchien in den nullable Profilen `newClass`, Smart1 und Smart2 mit
 Basket- und TID-Spalten. Der CRS folgt der Elementdomäne. Bei
 generischen Koordinatendomänen in Klassen wählt der Basket mit
-`--multi-srs` die zu seiner konkreten Domäne passende EPSG-Spalte. Bei einer separaten
-Geometrietabelle teilen Fach- und Geometriezeile ihre `T_Id` und ihren Basket.
+`--multi-srs` die zu seiner konkreten Domäne passende EPSG-Spalte. Bei
+einer separaten Geometrietabelle teilen Fach- und Geometriezeile ihre
+`T_Id` und ihren Basket.
 Bei eigenständigen und eingebetteten Assoziationen ist die Linkzeile
 Eigentümer der Geometrie. Eine Hilfstabelle für weitere Geometriespalten
 erhält dieselbe Link-ID.
 Die direkte Variante mit Obergrenze über eins wird abgewiesen. ili2db 5.5.2
 verwendet auch dort nur eine Geometriespalte und importiert nur das erste
-Element.
+Element, auch bei `EXPAND`. In den geprüften mehrwertigen JSON-Layouts
+speichert die Referenz zusätzliche Elemente und scheitert beim Export.
+Optionale `COORD`- und `MULTICOORD`-Werte in JSON-Spalten können beide
+Referenzwerkzeuge austauschen. Diese Abbildung ist in `interlis-db` offen.
 
 Skalare direkte Sammlungen mit Obergrenze über eins liegen auch im
 nullable Smart1-Profil in Hilfstabellen. In einer gemeinsamen Tabelle
@@ -1329,7 +1335,12 @@ Beim rekursiven Lesen des inneren Objekts behält
 `interlis-db` verwendet dieselbe JSON-Abbildung und kann den betroffenen
 Datensatz aus der bestehenden Datenbank exportieren. Flache JSON-Objekte
 und Arrays flacher Strukturen wurden mit beiden Werkzeugen in beiden
-Richtungen geprüft.
+Richtungen geprüft. Bei verschachtelten
+`LIST OF`- und `BAG OF`-Strukturen speichert ili2db ein einzelnes
+inneres Element als JSON-Objekt und scheitert danach am eigenen Export.
+`interlis-db` liest beide Formen und speichert innere Sammlungen
+durchgehend als Array. Beide Referenzwerkzeuge exportieren diese
+Arrays auch bei genau einem Element.
 [ili2db-Quellcode](https://github.com/claeis/ili2db/blob/4607cc3a1171ed8a885ed83076c197a12559b41f/src/ch/ehi/ili2db/json/Iox2jsonUtility.java#L309-L339) ·
 [Reproduktion](../development/testing.md#ili2db-json-export-reproduzieren)
 

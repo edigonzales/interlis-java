@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.w3c.dom.Element;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -15,6 +16,7 @@ import static guru.interlis.db.DbTestSupport.children;
 import static guru.interlis.db.DbTestSupport.id;
 import static guru.interlis.db.DbTestSupport.orderedOwners;
 import static guru.interlis.db.DbTestSupport.readDataSection;
+import static guru.interlis.db.DbTestSupport.transferredStructures;
 import static guru.interlis.db.InteropCommands.exportDataset;
 import static guru.interlis.db.InteropCommands.importDataset;
 import static guru.interlis.db.InteropCommands.schema;
@@ -33,6 +35,54 @@ final class JsonCollectionInteropTest {
 
     @Test void geoPackageReferences() throws Exception { exchange(null, JsonCollectionFixture.references(work), true); }
     @Test void postgisReferences() throws Exception { exchange(POSTGIS.container(), JsonCollectionFixture.references(work), true); }
+
+    @Test void geoPackageNested23() throws Exception { nested(null, 23); }
+    @Test void geoPackageNested24() throws Exception { nested(null, 24); }
+    @Test void postgisNested23() throws Exception { nested(POSTGIS.container(), 23); }
+    @Test void postgisNested24() throws Exception { nested(POSTGIS.container(), 24); }
+
+    private void nested(PostgreSQLContainer postgres, int version) throws Exception {
+        var fixture = JsonCollectionFixture.nested(work, version);
+        var baseline = new TestDatabase(work, postgres, "json_nested_ref_" + version);
+        var own = baseline.peer("json_nested_own_" + version);
+        var reference = new ReferenceTool(work, baseline.postgis());
+        schema(reference, baseline, work, fixture.model(), "newClass", "--coalesceJson");
+        assertSchemaWithIdentityColumns(own, fixture.model(), fixture.source(), "--coalesce-json");
+        try (var expected = baseline.connect(); var actual = own.connect()) {
+            DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
+                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+        }
+        importDataset(reference, baseline, "json", fixture.input());
+        var nativeOutput = work.resolve("native-nested.xtf");
+        assertCliSuccess(baseline, "export", fixture.model(), "json", nativeOutput);
+        assertNested(nativeOutput, fixture.model(), version);
+        reference.expectFailure(baseline, "%ILI_FROM_DB", "unexpected json token END_OBJECT", "--export",
+                "--dataset", "json", "--exportTid", work.resolve("reference-regression.xtf").toString());
+
+        assertCliSuccess(own, "import", fixture.model(), "json", fixture.input());
+        var referenceOutput = work.resolve("reference-nested.xtf");
+        exportDataset(reference, own, "json", referenceOutput);
+        assertNested(referenceOutput, fixture.model(), version);
+    }
+
+    private static void assertNested(Path output, String model, int version) throws Exception {
+        var data = readDataSection(output, version);
+        var basket = child(data, version == 23 ? model + ".Data" : "Data");
+        var owners = orderedOwners(basket, version == 23 ? model + ".Data.Asset" : "Asset", version);
+        var missing = transferredStructures(owners.get("missing"), "Entries").getFirst();
+        var single = transferredStructures(owners.get("single"), "Entries").getFirst();
+        var multiple = transferredStructures(owners.get("multiple"), "Entries").getFirst();
+        assertEquals(List.of(), labels(missing, "Children"));
+        assertEquals(List.of(), labels(missing, "Notes"));
+        assertEquals(List.of("only"), labels(single, "Children"));
+        assertEquals(List.of("one note"), labels(single, "Notes"));
+        assertEquals(List.of("second", "first"), labels(multiple, "Children"));
+        assertEquals(List.of("twice", "twice"), labels(multiple, "Notes"));
+    }
+
+    private static List<String> labels(Element parent, String field) {
+        return transferredStructures(parent, field).stream().map(child -> child(child, "Label").getTextContent()).toList();
+    }
 
     private void scalars(PostgreSQLContainer postgres) throws Exception {
         exchange(postgres, JsonCollectionFixture.scalars(work), false);

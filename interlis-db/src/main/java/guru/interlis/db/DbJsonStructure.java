@@ -36,7 +36,7 @@ import static guru.interlis.db.DbJsonValue.requireToken;
 
 /** Reads and writes the ili2db JSON representation of a structure value. */
 record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column> fields,
-                       Optional<CollectionKind> collection, boolean array) implements DbJsonValue {
+                       Optional<CollectionKind> collection, boolean array, boolean nested) implements DbJsonValue {
     private static final String TYPE = "@type";
 
     DbJsonStructure {
@@ -51,7 +51,6 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
         var type = DbStructureShape.type(plan, outer);
         Optional<CollectionKind> collection = Optional.empty();
         if (type instanceof CollectionType repeated) {
-            if (nested) throw DbMapping.unsupported("nested JSON collection at " + outer.name().declared());
             collection = Optional.of(repeated.collectionKind());
             type = plan.type(new TypeRef(plan.snapshotId(), repeated.elementType())).known().orElseThrow();
         }
@@ -63,7 +62,9 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
             if (!(slot instanceof AttributeSlot field) || field.attribute().transientAttribute()) continue;
             String name = field.name().declared().last();
             var member = DbStructureShape.type(plan, field);
-            if (member instanceof StructureValueType) {
+            boolean structureMember = member instanceof StructureValueType || (member instanceof CollectionType nestedCollection
+                    && DbMapping.directCollectionElement(plan, nestedCollection) instanceof StructureValueType);
+            if (structureMember) {
                 if (nested) throw DbMapping.unsupported("nested JSON structure at " + field.name().declared());
                 fields.put(name, DbMapping.jsonColumn(plan, field, name, describe(plan, field, true)));
             } else {
@@ -74,18 +75,23 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
                 }
             }
         }
-        boolean array = collection.isPresent() && !CardinalityUpper.finite(1).equals(outer.cardinality().upper());
-        return new DbJsonStructure(object.symbol(), object.name().declared().toString(), fields, collection, array);
+        boolean array = collection.isPresent() && (nested || !CardinalityUpper.finite(1).equals(outer.cardinality().upper()));
+        return new DbJsonStructure(object.symbol(), object.name().declared().toString(), fields, collection, array, nested);
     }
 
     @Override
     public TransferValue read(JsonReader reader) throws IOException {
         if (collection.isEmpty()) return readObject(reader);
-        if (!array) return new Repeated(collection.orElseThrow(), List.of(readObject(reader)));
+        if (!array || (nested && reader.peek() == JsonToken.BEGIN_OBJECT)) {
+            return new Repeated(collection.orElseThrow(), List.of(readObject(reader)));
+        }
         requireToken(reader, JsonToken.BEGIN_ARRAY);
         reader.beginArray();
         var items = new ArrayList<TransferValue>();
-        while (reader.hasNext()) items.add(readObject(reader));
+        while (reader.hasNext()) {
+            DbArray.checkCount(items.size() + 1, typeName);
+            items.add(readObject(reader));
+        }
         reader.endArray();
         return items.isEmpty() ? null : new Repeated(collection.orElseThrow(), items);
     }
@@ -100,6 +106,7 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
             throw new DbException("Expected JSON structure collection of " + typeName);
         }
         if (array) {
+            DbArray.checkCount(items.values().size(), typeName);
             writer.beginArray();
             for (var item : items.values()) writeObject(writer, item);
             writer.endArray();
@@ -152,13 +159,18 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
                 case BooleanValue bool -> writer.value(bool.value());
                 case NumberValue number -> writer.value(DbTransfer.readInteger(number.lexeme(), field).exactValue());
                 case Enumeration enumeration -> writer.value(String.join(".", enumeration.path()));
-                case Structured child -> field.jsonValue().orElseThrow(() ->
-                        new DbException("Expected scalar JSON structure member " + entry.getKey())).write(writer, child);
+                case Structured child -> writeStructureMember(writer, entry.getKey(), field, child);
+                case Repeated children -> writeStructureMember(writer, entry.getKey(), field, children);
                 default -> throw new DbException("Unsupported JSON structure member " + entry.getKey());
             }
         }
         if (used != item.values().size()) throw new DbException("Unmapped JSON structure member in " + typeName);
         writer.endObject();
+    }
+
+    private static void writeStructureMember(JsonWriter writer, String name, Column field, TransferValue value)
+            throws IOException {
+        field.jsonValue().orElseThrow(() -> new DbException("Expected scalar JSON structure member " + name)).write(writer, value);
     }
 
     private static TransferValue readValue(JsonReader reader, Column field) throws IOException {

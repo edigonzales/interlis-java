@@ -573,6 +573,21 @@ Vorwärtsreferenzen sowie Reihenfolge und doppelte Ziele im XTF und in den
 SQL-Arrays beider Schematypen. Ein ili2db-Folgeimport prüft die gemeinsame
 ID-Vergabe.
 
+`AssociationCollectionInteropTest` prüft Sammlungen auf eigenständigen
+und eingebetteten Links. Die Strukturhüllen laufen mit XTF 2.3 und 2.4.
+`ReferenceOwnerCollectionInteropTest` und `ExternalHierarchyCollectionInteropTest`
+prüfen Referenzsammlungen in Hierarchien und Strukturen. Der Katalogvergleich
+berücksichtigt die Referenzspalten nach SQL-Namen, weil ili2db deren
+physische Reihenfolge variieren kann.
+
+`ExpandedCollectionInteropTest`, `TypedArrayInteropTest` und
+`ExternalArrayInteropTest` prüfen direkte XTF-2.4-Sammlungen mit
+EXPAND und ARRAY. `JsonCollectionInteropTest` prüft direkte Skalare
+und Referenzen sowie verschachtelte Struktur-LISTs und -BAGs in JSON
+mit XTF 2.3 und 2.4. Bei einer inneren Sammlung mit einem Element
+prüft der Mischlauf den erwarteten Referenzfehler und den Export des
+von `interlis-db` gespeicherten Arrays mit ili2db.
+
 `--tests '*StructureMappingInteropTest'` prüft EXPAND für Einzelwerte,
 LIST, BAG, Verschachtelung und die Rückkehr zur Strukturtabelle bei
 Obergrenze sechs in einem Modell. Der Smart2-Lauf prüft die beiden

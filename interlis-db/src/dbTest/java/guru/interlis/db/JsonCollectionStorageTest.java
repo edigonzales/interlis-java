@@ -60,4 +60,21 @@ final class JsonCollectionStorageTest {
         }
         assertExportRejected(db, fixture.model(), "json", output, "Invalid JSON reference");
     }
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void nestedCollectionsUseArraysEvenForOneChild(Backend backend) throws Exception {
+        var fixture = JsonCollectionFixture.nested(work, 24);
+        var db = POSTGIS.target(work.resolve("json-nested.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, fixture.model(), fixture.source(), "--coalesce-json");
+        assertCliSuccess(db, "import", fixture.model(), "json", fixture.input());
+        try (var sql = db.connect()) {
+            String row = " FROM " + db.table("asset") + " WHERE t_ili_tid = 'single'";
+            String length = db.postgis() ? "jsonb_array_length(entries->0->'Children')"
+                    : "json_array_length(entries, '$[0].Children')";
+            assertEquals("1", scalar(sql, "SELECT " + length + row));
+            String child = db.postgis() ? "entries #>> '{0,Children,0,Label}'"
+                    : "json_extract(entries, '$[0].Children[0].Label')";
+            assertEquals("only", scalar(sql, "SELECT " + child + row));
+        }
+    }
 }

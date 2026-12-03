@@ -68,17 +68,56 @@ record JsonCollectionFixture(String model, Path source, Path input) {
                 """.formatted(ExternalArrayFixture.FIRST, ExternalArrayFixture.FIRST));
     }
 
+    static JsonCollectionFixture nested(Path work, int version) throws IOException {
+        String model = "NestedJsonCollections" + version;
+        String definitions = """
+                STRUCTURE Leaf = Label : TEXT*20; END Leaf;
+                STRUCTURE Parent =
+                  Children : LIST OF Leaf;
+                  Notes : BAG OF Leaf;
+                END Parent;
+                CLASS Asset =
+                  !!@ili2db.mapping=JSON
+                  Entries : LIST OF Parent;
+                END Asset;
+                """;
+        String objects = """
+                <Asset i:tid="missing"><Entries><Parent/></Entries></Asset>
+                <Asset i:tid="single"><Entries><Parent>
+                  <Children><Leaf><Label>only</Label></Leaf></Children>
+                  <Notes><Leaf><Label>one note</Label></Leaf></Notes>
+                </Parent></Entries></Asset>
+                <Asset i:tid="multiple"><Entries><Parent>
+                  <Children><Leaf><Label>second</Label></Leaf><Leaf><Label>first</Label></Leaf></Children>
+                  <Notes><Leaf><Label>twice</Label></Leaf><Leaf><Label>twice</Label></Leaf></Notes>
+                </Parent></Entries></Asset>
+                """;
+        if (version == 23) {
+            for (String type : new String[] {"Asset", "Parent", "Leaf"}) {
+                objects = objects.replace("<" + type, "<" + model + ".Data." + type)
+                        .replace("</" + type, "</" + model + ".Data." + type);
+            }
+            objects = objects.replace("i:tid", "TID");
+        }
+        return create(work, model, version, definitions, objects);
+    }
+
     private static JsonCollectionFixture create(Path work, String model, String definitions, String objects)
             throws IOException {
+        return create(work, model, 24, definitions, objects);
+    }
+
+    private static JsonCollectionFixture create(Path work, String model, int version, String definitions, String objects)
+            throws IOException {
         var source = Files.writeString(work.resolve(model + ".ili"), """
-                INTERLIS 2.4;
+                INTERLIS 2.%d;
                 MODEL %s (en) AT "https://example.org/interlis/db" VERSION "1" =
                   TOPIC Data =
                 %s
                   END Data;
                 END %s.
-                """.formatted(model, definitions.indent(4), model));
-        var input = Files.writeString(work.resolve(model + ".xtf"), referenceDatasetFixture(model, 24, "json-b", objects));
+                """.formatted(version - 20, model, definitions.indent(4), model));
+        var input = Files.writeString(work.resolve(model + ".xtf"), referenceDatasetFixture(model, version, "json-b", objects));
         return new JsonCollectionFixture(model, source, input);
     }
 }
