@@ -27,6 +27,9 @@
       <SingleDate>2000-02-29</SingleDate>
       <SingleClock>12:30:15.125</SingleClock>
       <SingleLink i:ref="fixture-b"/>
+      <Uuids>550e8400-e29b-41d4-a716-446655440001</Uuids>
+      <NumberKeys>0099</NumberKeys>
+      <TextKeys>a-b</TextKeys>
     </Asset>
     <Asset i:tid="fixture-empty"/>
     <Target i:tid="fixture-b"><Name>Bravo</Name></Target>

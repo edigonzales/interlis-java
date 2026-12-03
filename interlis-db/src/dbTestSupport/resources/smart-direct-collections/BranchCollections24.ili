@@ -11,6 +11,7 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Fixed = -999.999 .. 999.999;
       Ticket = FORMAT BASED ON Digits (Numeral/4) "0000" .. "9999";
 
+    DOMAIN TextKey = OID TEXT*40;
     CLASS Asset (ABSTRACT) =
       Name : TEXT*40;
       Labels : LIST OF TEXT*40;
@@ -24,6 +25,9 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Classes : LIST OF CLASS;
       Structures : BAG OF STRUCTURE;
       Properties : LIST OF ATTRIBUTE;
+      Uuids : LIST OF INTERLIS.UUIDOID;
+      NumberKeys : BAG OF INTERLIS.I32OID;
+      TextKeys : LIST OF TextKey;
     END Asset;
 
     CLASS Building EXTENDS Asset =

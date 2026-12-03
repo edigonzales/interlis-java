@@ -23,6 +23,13 @@
         <Structures>BranchCollections24.Data.Digits</Structures>
         <Structures>BranchCollections24.Data.Digits</Structures>
         <Properties>BranchCollections24.Data.Digits.Numeral</Properties>
+        <Uuids>550e8400-e29b-41d4-a716-446655440000</Uuids>
+        <Uuids>550e8400-e29b-41d4-a716-446655440001</Uuids>
+        <NumberKeys>0012</NumberKeys>
+        <NumberKeys>0099</NumberKeys>
+        <NumberKeys>0012</NumberKeys>
+        <TextKeys>code:0012</TextKeys>
+        <TextKeys>a-b</TextKeys>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

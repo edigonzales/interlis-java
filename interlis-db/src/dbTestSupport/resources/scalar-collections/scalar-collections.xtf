@@ -64,6 +64,16 @@ second</Remarks>
       <SingleProperty>ScalarCollections24.Data.Asset.Title</SingleProperty>
       <SingleLink i:ref="fixture-a"/>
       <SingleRelated i:ref="fixture-c"/>
+      <Uuids>550E8400-E29B-41D4-A716-446655440000</Uuids>
+      <Uuids>550e8400-e29b-41d4-a716-446655440001</Uuids>
+      <NumberKeys>0012</NumberKeys>
+      <NumberKeys>0099</NumberKeys>
+      <NumberKeys>0012</NumberKeys>
+      <TextKeys>code:0012</TextKeys>
+      <TextKeys>a-b</TextKeys>
+      <SingleUuid>550E8400-E29B-41D4-A716-446655440000</SingleUuid>
+      <SingleNumberKey>0012</SingleNumberKey>
+      <SingleTextKey>code:0012</SingleTextKey>
     </Asset>
     <Asset i:tid="fixture-removed"><Labels>removed</Labels></Asset>
     <Asset i:tid="fixture-empty"/>

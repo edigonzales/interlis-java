@@ -1079,7 +1079,8 @@ Das Profil gilt für flache Klassen im nullable `newClass`-Schema
 mit Basket- und TID-Spalten. Es speichert `TEXT`, `MTEXT`, Boolean,
 32- und 64-Bit-Ganzzahlen, Festkommazahlen, Aufzählungen im XTF-Code,
 `DATE`, `TIMEOFDAY`, `DATETIME`, benutzerdefinierte `FORMAT`-Domänen
-und qualifizierte Modellnamen aus `CLASS`, `STRUCTURE` und `ATTRIBUTE`.
+qualifizierte Modellnamen aus `CLASS`, `STRUCTURE` und `ATTRIBUTE`
+sowie UUID-, Text- und numerische OID-Werte.
 Jede Hilfszeile hat eine eigene `T_Id`, den Basket und den Rückverweis
 auf die Elternzeile.
 `T_Seq` beginnt je Elternobjekt und Attribut bei null. Der Export

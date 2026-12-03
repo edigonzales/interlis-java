@@ -17,6 +17,9 @@
         <StampValues>2023-12-31T23:59:59.125</StampValues>
         <Classes>BranchCollections24.Data.Bridge</Classes>
         <Properties>BranchCollections24.Data.Asset.Name</Properties>
+        <Uuids>550e8400-e29b-41d4-a716-446655440001</Uuids>
+        <NumberKeys>0099</NumberKeys>
+        <TextKeys>a-b</TextKeys>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

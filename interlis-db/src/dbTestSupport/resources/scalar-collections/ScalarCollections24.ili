@@ -6,6 +6,7 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
     WideNumber = -10000000000000000 .. 10000000000000000;
     FixedNumber = -10000000000000000.000 .. 10000000000000000.000;
     Ticket = FORMAT BASED ON Digits (Numeral/4) "0000" .. "9999";
+    DOMAIN TextKey = OID TEXT*40;
     CLASS Target =
       Name : TEXT*20;
     END Target;
@@ -43,6 +44,12 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       SingleProperty : LIST {0..1} OF ATTRIBUTE;
       SingleLink : LIST {0..1} OF REFERENCE TO Target;
       SingleRelated : BAG {0..1} OF REFERENCE TO Target;
+      Uuids : LIST OF INTERLIS.UUIDOID;
+      NumberKeys : BAG OF INTERLIS.I32OID;
+      TextKeys : LIST OF TextKey;
+      SingleUuid : LIST {0..1} OF INTERLIS.UUIDOID;
+      SingleNumberKey : BAG {0..1} OF INTERLIS.I32OID;
+      SingleTextKey : LIST {0..1} OF TextKey;
     END Asset;
   END Data;
 END ScalarCollections24.
