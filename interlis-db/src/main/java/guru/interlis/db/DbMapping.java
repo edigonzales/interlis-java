@@ -1619,7 +1619,6 @@ final class DbMapping {
                 || !supportedOwner || !sqlEnableNull
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
                 || schemaOptions.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT)
-                || (kind == Kind.ENUMERATION && enumOptions.lookup() == DbEnumOptions.Lookup.WITH_ID)
                 || (enumOptions.itfCodes() && type instanceof EnumerationType enumeration && enumeration.treeValues())
                 || ((kind == Kind.ENUMERATION || kind == Kind.BOOLEAN) && enumOptions.textColumns())) {
             throw unsupported("direct collection at " + field.name().declared());

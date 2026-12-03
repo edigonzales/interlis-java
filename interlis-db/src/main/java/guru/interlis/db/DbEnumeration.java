@@ -4,6 +4,7 @@ import guru.interlis.model.AlignmentKind;
 import guru.interlis.model.EnumerationType;
 import guru.interlis.model.EnumerationValue;
 import guru.interlis.model.AttributeSymbol;
+import guru.interlis.model.CollectionType;
 import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.EnumElementSymbol;
@@ -53,7 +54,11 @@ record DbEnumeration(Map<String, Long> numbers, Map<Long, String> paths, Map<Str
     }
 
     static Symbol definition(TransferPlan plan, AttributeSlot slot) {
-        return definition(plan, slot, plan.type(slot.declaredType()).known().orElseThrow());
+        var declared = plan.type(slot.declaredType()).known().orElseThrow();
+        if (declared instanceof CollectionType collection) {
+            declared = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
+        }
+        return definition(plan, slot, declared);
     }
 
     static Symbol definition(TransferPlan plan, AttributeSlot slot, TypeDescriptor declaredType) {

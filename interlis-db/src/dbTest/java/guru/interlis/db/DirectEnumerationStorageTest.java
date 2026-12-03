@@ -57,4 +57,22 @@ final class DirectEnumerationStorageTest {
             assertEquals("1", scalar(sql, "SELECT itfcode FROM " + db.table("valignment") + " WHERE ilicode='Cap'"));
         }
     }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void helperAndOwnerValuesReferenceTheStoredLookupIds(Backend backend) throws Exception {
+        var db = POSTGIS.target(work.resolve("enum-ids.gpkg"), backend);
+        var model = fixture(work, "enum-collections/" + MODEL + ".ili");
+        assertSchemaWithIdentityColumns(db, MODEL, model, "--create-enum-tabs-with-id", "--create-fk");
+        assertCliSuccess(db, "import", MODEL, "original", fixture(work, "enum-collections/values.xtf"));
+        try (var sql = db.connect()) {
+            String query = "SELECT e.ilicode FROM %s f JOIN %s e ON e.t_id=f.%s WHERE ";
+            assertEquals("Family.High", scalar(sql, query.formatted(db.table("asset_grades"), db.table("grade"), "grades")
+                    + "f.t_seq=0"));
+            assertEquals("Family.Higher", scalar(sql, query.formatted(db.table("asset"), db.table("grade"), "singlegrade")
+                    + "f.t_ili_tid='values'"));
+            assertEquals("Right", scalar(sql, query.formatted(db.table("asset_alignments"), db.table("halignment"),
+                    "alignments") + "f.t_seq=0"));
+        }
+    }
 }

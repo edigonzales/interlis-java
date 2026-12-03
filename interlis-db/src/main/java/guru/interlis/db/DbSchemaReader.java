@@ -360,7 +360,7 @@ final class DbSchemaReader {
                             throw new DbException("Inconsistent direct collection CLASSNAME/TRAFO mapping for " + path);
                         }
                         directCollections.add(bindDirectCollection(db, plan, directCollection.orElseThrow(), attrNames,
-                                names, parent.name(), table, path, settings));
+                                names, parent.name(), table, path, settings, enumerations));
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attr.symbol());
@@ -399,17 +399,7 @@ final class DbSchemaReader {
                         String table = settings.splitGeometries() && described.kind().geometry() ? classNames.remove(secondaryKey) : null;
                         var mapping = attrNames.take(attribute, table == null ? parent.name() : table, null);
                         var column = described.withName(mapping.name()).withStrokeArcs(plan, settings.strokeArcs());
-                        settings.enumOptions().checkAlignment(plan, column);
-                        if (column.kind() == Kind.ENUMERATION) {
-                            if (settings.enumOptions().itfCodes()) {
-                                column = column.withItfCodes();
-                            } else if (enumLookup == DbEnumOptions.Lookup.WITH_ID) {
-                                String definition = column.effectiveType().orElseThrow() instanceof AlignmentType alignment
-                                        ? DbEnumeration.alignmentName(alignment.alignment())
-                                        : DbEnumLookup.name(plan, DbEnumeration.definition(plan, attr));
-                                column = column.withEnumeration(enumeration(enumerations, definition));
-                            }
-                        }
+                        column = bindEnumeration(plan, column, settings.enumOptions(), enumerations);
                         if (settings.enumOptions().textColumns() && (column.kind() == Kind.ENUMERATION || column.kind() == Kind.BOOLEAN)) {
                             column = column.withEnumText(DbEnumText.describe(plan, column, settings.enumOptions().beautify()));
                         }
@@ -1406,9 +1396,22 @@ final class DbSchemaReader {
         return new SecondaryGeometry(table, bindGeometry(db, table, column, settings));
     }
 
+    private static Column bindEnumeration(TransferPlan plan, Column column, DbEnumOptions options,
+                                          Map<String, DbEnumeration> enumerations) {
+        options.checkAlignment(plan, column);
+        if (column.kind() != Kind.ENUMERATION) return column;
+        if (options.itfCodes()) return column.withItfCodes();
+        if (options.lookup() != DbEnumOptions.Lookup.WITH_ID) return column;
+
+        String definition = column.effectiveType().orElseThrow() instanceof AlignmentType alignment
+                ? DbEnumeration.alignmentName(alignment.alignment())
+                : DbEnumLookup.name(plan, DbEnumeration.definition(plan, (AttributeSlot) column.slot()));
+        return column.withEnumeration(enumeration(enumerations, definition));
+    }
+
     private static DirectCollection bindDirectCollection(Database db, TransferPlan plan, DirectCollectionValue collection, AttributeNames names,
                                                           Map<SymbolRef, String> tableNames, String parent, String table,
-                                                          String path, Settings settings)
+                                                          String path, Settings settings, Map<String, DbEnumeration> enumerations)
             throws SQLException {
         var column = collection.element();
         String target = column.target().map(tableNames::get).orElse(null);
@@ -1427,9 +1430,7 @@ final class DbSchemaReader {
             throw new DbException("Expected non-null basket and owner columns in " + table + " for " + path);
         }
         requireForeignKey(db, table, reverse.name(), parent, path);
-        column = column.withName(value.name());
-        settings.enumOptions().checkAlignment(plan, column);
-        if (settings.enumOptions().itfCodes() && column.kind() == Kind.ENUMERATION) column = column.withItfCodes();
+        column = bindEnumeration(plan, column.withName(value.name()), settings.enumOptions(), enumerations);
         var element = bindColumn(db, catalog, tableNames, column, value, path, settings);
         if (element.kind() == Kind.REFERENCE) requireForeignKey(db, table, value.name(), target, path);
         checkApplicationColumns(db, table, physical.types(), used);

@@ -12,6 +12,7 @@ import static guru.interlis.db.DbTestSupport.assertCliSuccess;
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
 import static guru.interlis.db.DbTestSupport.children;
 import static guru.interlis.db.DbTestSupport.id;
+import static guru.interlis.db.DbTestSupport.foreignKeyColumns;
 import static guru.interlis.db.DbTestSupport.readDataSection;
 import static guru.interlis.db.DbTestSupport.scalar;
 import static guru.interlis.db.InteropCommands.exportDataset;
@@ -58,6 +59,14 @@ final class DirectEnumerationInteropTest {
         exchange(POSTGIS.container(), "--create-enum-tabs", "--createEnumTabs");
     }
 
+    @Test void geoPackageLookupIds() throws Exception {
+        exchange(null, "--create-enum-tabs-with-id", "--createEnumTabsWithId");
+    }
+
+    @Test void postgisLookupIds() throws Exception {
+        exchange(POSTGIS.container(), "--create-enum-tabs-with-id", "--createEnumTabsWithId");
+    }
+
     private void exchange(PostgreSQLContainer postgres, String nativeOption, String referenceOption) throws Exception {
         var model = fixture(work, "enum-collections/" + MODEL + ".ili");
         var input = fixture(work, "enum-collections/values.xtf");
@@ -70,6 +79,7 @@ final class DirectEnumerationInteropTest {
         try (var expected = baseline.connect(); var actual = own.connect()) {
             DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
                     .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+            assertEquals(foreignKeyColumns(baseline, expected), foreignKeyColumns(own, actual));
             switch (nativeOption) {
                 case "--create-single-enum-tab" -> {
                     String query = "SELECT itfcode FROM %s WHERE thisclass='EnumCollections24.Data.Grade'"

@@ -176,13 +176,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             }
             for (var column : table.columns()) {
                 addProperties(properties, geometries, mapping, table, table.name(), column);
-                if (!enumTables.isEmpty() && column.kind() == DbMapping.Kind.ENUMERATION && column.array().isEmpty()) {
-                    String target = enumTables.get(DbEnumLookup.storedDefinitionName(mapping.plan(), column));
-                    if (target == null) {
-                        throw new DbException("Missing planned enumeration lookup for " + column.slot().name().declared());
-                    }
-                    property(properties, table.name(), null, column, "foreignKey", target);
-                }
+                addEnumerationForeignKey(properties, mapping, enumTables, table.name(), column);
             }
             for (var secondary : table.secondaryGeometries()) {
                 addProperties(properties, geometries, mapping, table, secondary.table(), secondary.column());
@@ -191,6 +185,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             }
             for (var collection : table.directCollections()) {
                 addProperties(properties, geometries, mapping, table, collection.table(), collection.element());
+                addEnumerationForeignKey(properties, mapping, enumTables, collection.table(), collection.element());
                 properties.add(new ColumnProperty(collection.table(), null, collection.ownerColumn(),
                         Ili2dbLayout.PREFIX + "foreignKey", table.name()));
                 columnChecks.put(collection.table(), columnChecks(List.of(collection.element()), gpkg, schemaOptions, List.of()));
@@ -214,6 +209,16 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                 enumLookups, Map.copyOf(uniqueKeys), Map.copyOf(columnChecks),
                 schemaOptions.contains(SchemaOption.META_INFO) ? DbMetaInfo.plan(mapping, token) : List.of(),
                 sqlNotNull, required);
+    }
+
+    private static void addEnumerationForeignKey(List<ColumnProperty> properties, DbMapping mapping,
+                                                 Map<String, String> enumTables, String table, DbMapping.Column column) {
+        if (enumTables.isEmpty() || column.kind() != DbMapping.Kind.ENUMERATION || column.array().isPresent()) return;
+        String target = enumTables.get(DbEnumLookup.storedDefinitionName(mapping.plan(), column));
+        if (target == null) {
+            throw new DbException("Missing planned enumeration lookup for " + column.slot().name().declared());
+        }
+        property(properties, table, null, column, "foreignKey", target);
     }
 
     private static Map<String, Set<String>> requiredColumns(DbMapping mapping, List<DbMapping.Table> addedTables) {
