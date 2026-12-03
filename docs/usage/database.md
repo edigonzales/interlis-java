@@ -728,6 +728,10 @@ des umgebenden XTF-Elements. Das Profil unterstützt Enum-Codes ohne
 zusätzliche Enum-Schemaoptionen und ohne `--expandStruct`.
 `schemaimport --sql-cols-as-text` erzeugt dieses Profil. `--add-models`
 übernimmt die Textabbildung aus dem bestehenden Schema.
+Bei direkten XTF-2.4-Sammlungen belegen skalare Elemente unbeschränkte
+Textspalten in der Hilfstabelle oder in der Fachtabelle bei Obergrenze eins.
+Der typisierte Import erhält die Wertschreibweise. Numerische
+Objektreferenzen behalten ihre SQL-ID-Abbildung.
 `import --raw-scalar-text` speichert den XML-Textinhalt direkt abgelegter
 skalarer Attribute in diesem Profil auch bei ungültiger Wertschreibweise.
 Referenzen, Geometrien, OIDs und BLACKBOX behalten ihre Transferkodierung.

@@ -1624,7 +1624,6 @@ final class DbMapping {
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || !sqlEnableNull
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
-                || schemaOptions.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT)
                 || ((enumOptions.itfCodes() || enumOptions.textColumns())
                         && type instanceof EnumerationType enumeration && enumeration.treeValues())) {
             throw unsupported("direct collection at " + field.name().declared());

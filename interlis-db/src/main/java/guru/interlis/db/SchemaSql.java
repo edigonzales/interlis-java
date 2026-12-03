@@ -185,11 +185,7 @@ final class SchemaSql {
             }
             var required = plan.requiredColumns().getOrDefault(table.name(), Set.of());
             for (var column : table.columns()) {
-                if (column.scalarText(plan.schemaOptions())) {
-                    columns.add(quote(column.name()) + " TEXT" + (required.contains(column.name()) ? " NOT NULL" : ""));
-                } else {
-                    addColumnDefinitions(columns, column, dialect, required);
-                }
+                addColumnDefinitions(columns, column, dialect, required, plan.schemaOptions());
                 column.positionColumn().ifPresent(position -> columns.add(quote(position) + " " + dialect.idType()));
             }
             columns.addAll(auditColumns);
@@ -224,7 +220,7 @@ final class SchemaSql {
                 if (createDatasetColumn) collectionColumns.add(datasetColumn);
                 collectionColumns.add(SEQ_COLUMN + " " + dialect.idType());
                 collectionColumns.add(quote(collection.ownerColumn()) + " " + dialect.idType() + " NOT NULL");
-                addColumnDefinitions(collectionColumns, collection.element(), dialect, Set.of());
+                addColumnDefinitions(collectionColumns, collection.element(), dialect, Set.of(), plan.schemaOptions());
                 collectionColumns.addAll(auditColumns);
                 addColumnChecks(collectionColumns, plan.columnChecks().get(collection.table()), dialect.gpkg());
                 commands.add(dialect.create(collection.table(), String.join(", ", collectionColumns),
@@ -514,17 +510,19 @@ final class SchemaSql {
         }
     }
 
-    private static void addColumnDefinitions(List<String> columns, DbMapping.Column column, Dialect dialect, Set<String> required) {
+    private static void addColumnDefinitions(List<String> columns, DbMapping.Column column, Dialect dialect,
+                                             Set<String> required, Set<Ili2dbLayout.SchemaOption> options) {
         if (column.expandedStructure().isPresent()) {
             for (var group : column.expandedStructure().orElseThrow().groups()) {
                 columns.add(quote(group.typeColumn()) + " " + dialect.text(60));
-                for (var field : group.fields()) addColumnDefinitions(columns, field, dialect, required);
+                for (var field : group.fields()) addColumnDefinitions(columns, field, dialect, required, options);
             }
         } else {
             var names = column.physicalNames();
             for (int i = 0; i < names.size(); i++) {
                 String name = names.get(i);
-                columns.add(quote(name) + " " + dialect.columnType(column, i) + (required.contains(name) ? " NOT NULL" : ""));
+                String type = column.scalarText(options) ? "TEXT" : dialect.columnType(column, i);
+                columns.add(quote(name) + " " + type + (required.contains(name) ? " NOT NULL" : ""));
             }
         }
     }

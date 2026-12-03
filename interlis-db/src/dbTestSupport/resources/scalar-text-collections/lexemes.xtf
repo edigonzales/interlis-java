@@ -1,0 +1,24 @@
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/ScalarTextCollections24">
+  <i:headersection><i:models><i:model>ScalarTextCollections24</i:model></i:models><i:sender>fixture</i:sender></i:headersection>
+  <i:datasection><Data i:bid="lexemes-basket">
+    <Asset i:tid="present">
+      <Amounts>9007199254740993.125</Amounts>
+      <Amounts>-10.250</Amounts>
+      <Times>10:15:20.120</Times>
+      <States>Active.Review</States>
+      <States>Open</States>
+      <States>Active.Review</States>
+      <BinaryValues>AAEC/w==</BinaryValues>
+      <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></XmlValues>
+      <Links i:ref="second"/>
+      <Links i:ref="first"/>
+      <Links i:ref="second"/>
+      <SingleAmount>0.500</SingleAmount>
+      <SingleKey>0012</SingleKey>
+      <SingleLink i:ref="first"/>
+    </Asset>
+    <Asset i:tid="absent"/>
+    <Target i:tid="first"><Name>First</Name></Target>
+    <Target i:tid="second"><Name>Second</Name></Target>
+  </Data></i:datasection>
+</i:transfer>

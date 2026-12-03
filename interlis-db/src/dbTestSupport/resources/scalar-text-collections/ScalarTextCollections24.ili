@@ -1,0 +1,21 @@
+INTERLIS 2.4;
+MODEL ScalarTextCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  TOPIC Data =
+    DOMAIN Amount = -9999999999999999.999 .. 9999999999999999.999;
+    State = (Open, Active (Review, Live));
+    CLASS Target =
+      Name : MANDATORY TEXT*20;
+    END Target;
+    CLASS Asset =
+      Amounts : LIST OF Amount;
+      Times : LIST OF TIMEOFDAY;
+      States : BAG OF State;
+      BinaryValues : BAG OF BLACKBOX BINARY;
+      XmlValues : LIST OF BLACKBOX XML;
+      Links : LIST OF REFERENCE TO Target;
+      SingleAmount : LIST {0..1} OF Amount;
+      SingleKey : BAG {0..1} OF INTERLIS.I32OID;
+      SingleLink : BAG {0..1} OF REFERENCE TO Target;
+    END Asset;
+  END Data;
+END ScalarTextCollections24.
