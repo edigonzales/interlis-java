@@ -242,7 +242,10 @@ final class DbMapping {
         }
 
         AttributeTransformation transformation() {
-            if (expandedStructure.isPresent()) return AttributeTransformation.EXPANDED_STRUCTURE;
+            if (expandedStructure.isPresent()) {
+                return expandedStructure.orElseThrow().direct() ? AttributeTransformation.EXPANDED_ARRAY
+                        : AttributeTransformation.EXPANDED_STRUCTURE;
+            }
             if (jsonStructure.isPresent()) return AttributeTransformation.JSON_STRUCTURE;
             if (array.isPresent()) return AttributeTransformation.ARRAY;
             if (catalogueReference.isPresent()) return AttributeTransformation.CATALOGUE_REFERENCE;
@@ -922,8 +925,8 @@ final class DbMapping {
                         columns.add(column);
                         continue;
                     }
-                    if (transformations.contains(AttributeTransformation.EXPANDED_STRUCTURE) && DbExpandedStructure.planned(attribute)) {
-                        var binding = DbExpandedStructure.bind(plan, attribute, names, DbExpandedStructure::planned, (path, kind) -> {
+                    if (transformations.contains(AttributeTransformation.EXPANDED_STRUCTURE) && DbExpandedStructure.planned(plan, attribute)) {
+                        var binding = DbExpandedStructure.bind(plan, attribute, names, field -> DbExpandedStructure.planned(plan, field), (path, kind) -> {
                             enumOptions.checkExpandedField(kind, path);
                             String field = allocator.expandedColumn(name, path);
                             checkColumnName(attribute, field, object.kind() == SymbolKind.STRUCTURE, discriminator, gpkg);
@@ -1626,7 +1629,7 @@ final class DbMapping {
     }
 
     static Column expandedColumn(TransferPlan plan, AttributeSlot outer, DbExpandedStructure binding) {
-        return new Column(outer, binding.groups().getFirst().typeColumn(), Kind.TEXT, Optional.of(DbStructureShape.type(plan, outer)),
+        return new Column(outer, binding.physicalNames().getFirst(), Kind.TEXT, Optional.of(DbStructureShape.type(plan, outer)),
                 Optional.empty(), Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), 0, Optional.of(binding), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
     }
@@ -1741,7 +1744,7 @@ final class DbMapping {
         return describePoint(plan, field, declared, point, defaults, concrete, selection);
     }
 
-    private static TypeDescriptor directCollectionElement(TransferPlan plan, CollectionType collection) {
+    static TypeDescriptor directCollectionElement(TransferPlan plan, CollectionType collection) {
         var type = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
         while (type instanceof DomainReferenceType alias) {
             type = plan.type(new TypeRef(plan.snapshotId(), DbDomains.domain(plan, alias.targetDomain()).typeId()))

@@ -569,9 +569,11 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
         if (column.expandedStructure().isPresent()) {
             var expansion = column.expandedStructure().orElseThrow();
             for (var group : expansion.groups()) {
-                properties.add(new ColumnProperty(table, null, group.typeColumn(), Ili2dbLayout.PREFIX + "types",
-                        "[\"" + expansion.typeName() + "\"]"));
-                for (var field : group.fields()) addProperties(properties, geometries, mapping, owner, table, field, true);
+                group.typeColumn().ifPresent(marker -> properties.add(new ColumnProperty(table, null, marker,
+                        Ili2dbLayout.PREFIX + "types", "[\"" + expansion.typeName() + "\"]")));
+                for (var field : group.fields()) {
+                    addProperties(properties, geometries, mapping, owner, table, field, !expansion.direct());
+                }
             }
             return;
         }

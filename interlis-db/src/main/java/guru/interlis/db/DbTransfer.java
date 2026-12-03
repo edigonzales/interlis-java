@@ -1575,6 +1575,16 @@ final class DbTransfer {
         var items = new ArrayList<TransferValue>();
         boolean gap = false;
         for (var group : expanded.groups()) {
+            if (expanded.direct()) {
+                var value = readScalar(db, rows, index++, group.fields().getFirst());
+                if (value == null) {
+                    gap = true;
+                } else {
+                    if (gap) throw new DbException("Missing earlier expanded position at " + group.path());
+                    items.add(value);
+                }
+                continue;
+            }
             String type = rows.getString(index++);
             String context = group.path() + " of object " + ownerTid;
             if (type != null && !expanded.typeName().equals(type)) {
@@ -1593,7 +1603,7 @@ final class DbTransfer {
                 gap = true;
             } else {
                 if (gap) throw new DbException("Missing earlier expanded structure position at " + context);
-                items.add(new Structured(expanded.structure(), values));
+                items.add(new Structured(expanded.structure().orElseThrow(), values));
             }
         }
         if (items.isEmpty()) return null;
@@ -2764,7 +2774,12 @@ final class DbTransfer {
             var items = expanded.items(value, context);
             for (int position = 0; position < expanded.groups().size(); position++) {
                 var group = expanded.groups().get(position);
-                var item = position < items.size() ? expanded.checked(items.get(position), context) : null;
+                var element = position < items.size() ? items.get(position) : null;
+                if (expanded.direct()) {
+                    index = bindScalar(statement, index, group.fields().getFirst(), element);
+                    continue;
+                }
+                var item = element == null ? null : expanded.checked(element, context);
                 statement.setString(index++, item == null ? null : expanded.typeName());
                 for (var field : group.fields()) {
                     var fieldValue = item == null ? null : item.values().get(field.slot().symbol());

@@ -299,7 +299,8 @@ final class DbSchemaReader {
                         usedAttributeTransformations.add(path);
                         continue;
                     }
-                    if (transformation == Ili2dbLayout.AttributeTransformation.EXPANDED_STRUCTURE) {
+                    if (transformation == Ili2dbLayout.AttributeTransformation.EXPANDED_STRUCTURE
+                            || transformation == Ili2dbLayout.AttributeTransformation.EXPANDED_ARRAY) {
                         var binding = DbExpandedStructure.bind(plan, attr, names,
                                 field -> transformations.attributes().get(field.name().declared().toString())
                                         == Ili2dbLayout.AttributeTransformation.EXPANDED_STRUCTURE, (field, kind) -> {
@@ -310,7 +311,9 @@ final class DbSchemaReader {
                                     requireColumns(db, parent.name(), parent.columns(), Map.of(stored.name(), kind));
                                     return stored.name();
                                 });
-                        columns.add(DbMapping.expandedColumn(plan, attr, binding));
+                        var column = DbMapping.expandedColumn(plan, attr, binding);
+                        if (transformation != column.transformation()) throw unsupported("expanded TRAFO at " + path);
+                        columns.add(column);
                         usedAttributeTransformations.add(path);
                         continue;
                     }
@@ -1276,11 +1279,11 @@ final class DbSchemaReader {
                 if (!scope.includes(path)) continue;
                 String setting = required(rows, 3, "TRAFO.setting");
                 String tag = rows.getString(2);
-                var transformation = Ili2dbLayout.AttributeTransformation.fromTag(tag);
+                var transformation = Ili2dbLayout.AttributeTransformation.fromTag(tag, setting);
                 if (Ili2dbLayout.SECONDARY_TABLE_TAG.equals(tag)) {
                     if (secondary.putIfAbsent(path, setting) != null) throw unsupported("TRAFO entries for " + path);
                 } else if (transformation != null) {
-                    if (!transformation.setting.equals(setting) || attributes.putIfAbsent(path, transformation) != null) {
+                    if (attributes.putIfAbsent(path, transformation) != null) {
                         throw unsupported("attribute TRAFO entry for " + path);
                     }
                 } else if (!INHERITANCE_TAG.equals(tag) || result.putIfAbsent(path, setting) != null) {

@@ -525,7 +525,7 @@ final class SchemaSql {
                                              Set<String> required, Set<Ili2dbLayout.SchemaOption> options) {
         if (column.expandedStructure().isPresent()) {
             for (var group : column.expandedStructure().orElseThrow().groups()) {
-                columns.add(quote(group.typeColumn()) + " " + dialect.text(60));
+                group.typeColumn().ifPresent(marker -> columns.add(quote(marker) + " " + dialect.text(60)));
                 for (var field : group.fields()) addColumnDefinitions(columns, field, dialect, required, options);
             }
         } else {
@@ -541,12 +541,15 @@ final class SchemaSql {
     private static void writeExpandedAttributes(PreparedStatement statement, String table, DbExpandedStructure expansion)
             throws SQLException {
         for (var group : expansion.groups()) {
-            row(statement, group.path() + "._type", group.typeColumn(), table, null);
+            if (group.typeColumn().isPresent()) {
+                row(statement, group.path() + "._type", group.typeColumn().orElseThrow(), table, null);
+            }
             for (var field : group.fields()) {
                 if (field.expandedStructure().isPresent()) {
                     writeExpandedAttributes(statement, table, field.expandedStructure().orElseThrow());
                 } else {
-                    row(statement, group.path() + "." + field.slot().name().declared().last(), field.name(), table, null);
+                    String path = expansion.direct() ? group.path() : group.path() + "." + field.slot().name().declared().last();
+                    row(statement, path, field.name(), table, null);
                 }
             }
         }

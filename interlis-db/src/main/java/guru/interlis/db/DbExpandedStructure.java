@@ -7,8 +7,8 @@ import guru.interlis.model.CollectionKind;
 import guru.interlis.model.CollectionType;
 import guru.interlis.model.Modifier;
 import guru.interlis.model.SymbolKind;
+import guru.interlis.model.StructureValueType;
 import guru.interlis.model.SymbolRef;
-import guru.interlis.model.TypeRef;
 import guru.interlis.transfer.AttributeSlot;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferValue;
@@ -24,26 +24,33 @@ import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
-/** The ordered columns of an ili2db expanded structure attribute. */
-record DbExpandedStructure(SymbolRef structure, String typeName, Optional<CollectionKind> collection, List<Group> groups) {
+/** The ordered columns of an ili2db expanded structure or direct collection. */
+record DbExpandedStructure(Optional<SymbolRef> structure, String typeName, Optional<CollectionKind> collection, List<Group> groups) {
     private static final BigInteger MAX_GROUPS = BigInteger.valueOf(5);
 
-    record Group(String path, String typeColumn, List<Column> fields) {
+    record Group(String path, Optional<String> typeColumn, List<Column> fields) {
         Group {
             fields = List.copyOf(fields);
         }
 
-        int width() { return 1 + fields.stream().mapToInt(Column::physicalWidth).sum(); }
+        int width() { return (typeColumn.isPresent() ? 1 : 0) + fields.stream().mapToInt(Column::physicalWidth).sum(); }
     }
 
     DbExpandedStructure {
         groups = List.copyOf(groups);
     }
 
-    static boolean planned(AttributeSlot field) {
-        return "EXPAND".equals(DbMapping.metaText(field.attribute(), "ili2db.mapping"))
-                && field.cardinality().upper() instanceof CardinalityUpper.Finite upper
+    boolean direct() { return structure.isEmpty(); }
+
+    static boolean planned(TransferPlan plan, AttributeSlot field) {
+        if (!"EXPAND".equals(DbMapping.metaText(field.attribute(), "ili2db.mapping"))) return false;
+        boolean bounded = field.cardinality().upper() instanceof CardinalityUpper.Finite upper
                 && upper.value().signum() > 0 && upper.value().compareTo(MAX_GROUPS) <= 0;
+        if (!bounded && DbStructureShape.type(plan, field) instanceof CollectionType collection
+                && !(DbMapping.directCollectionElement(plan, collection) instanceof StructureValueType)) {
+            throw DbMapping.unsupported("expanded direct collection requires one to five positions at " + field.name().declared());
+        }
+        return bounded;
     }
 
     static DbExpandedStructure bind(TransferPlan plan, AttributeSlot outer, Map<SymbolRef, String> tableNames,
@@ -64,7 +71,22 @@ record DbExpandedStructure(SymbolRef structure, String typeName, Optional<Collec
             }
             count = upper.value().intValueExact();
             collection = Optional.of(repeated.collectionKind());
-            type = plan.type(new TypeRef(plan.snapshotId(), repeated.elementType())).known().orElseThrow();
+            type = DbMapping.directCollectionElement(plan, repeated);
+            if (!(type instanceof StructureValueType)) {
+                var kind = DbMapping.scalarKind(type);
+                if (kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER
+                        && kind != Kind.BIGINT && kind != Kind.DECIMAL && kind != Kind.ENUMERATION) {
+                    throw DbMapping.unsupported("expanded direct collection element at " + path);
+                }
+                var groups = new ArrayList<Group>(count);
+                for (int index = 0; index < count; index++) {
+                    String position = path + "[" + index + "]";
+                    var field = new Column(outer, bindColumn.apply(position, kind), kind, Optional.of(type),
+                            Optional.empty(), Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
+                    groups.add(new Group(position, Optional.empty(), List.of(field)));
+                }
+                return new DbExpandedStructure(Optional.empty(), path, collection, groups);
+            }
         }
         var object = DbStructureShape.target(plan, type)
                 .filter(target -> target.kind() == SymbolKind.STRUCTURE && !target.modifiers().contains(Modifier.ABSTRACT))
@@ -88,15 +110,15 @@ record DbExpandedStructure(SymbolRef structure, String typeName, Optional<Collec
                     fields.add(column.withName(bindColumn.apply(fieldPath, column.kind())));
                 }
             }
-            groups.add(new Group(position, marker, fields));
+            groups.add(new Group(position, Optional.of(marker), fields));
         }
-        return new DbExpandedStructure(object.symbol(), typeName, collection, groups);
+        return new DbExpandedStructure(Optional.of(object.symbol()), typeName, collection, groups);
     }
 
     List<String> physicalNames() {
         var names = new ArrayList<String>(width());
         for (var group : groups) {
-            names.add(group.typeColumn());
+            group.typeColumn().ifPresent(names::add);
             for (var field : group.fields()) names.addAll(field.physicalNames());
         }
         return names;
@@ -117,7 +139,7 @@ record DbExpandedStructure(SymbolRef structure, String typeName, Optional<Collec
     }
 
     Structured checked(TransferValue value, String context) {
-        if (!(value instanceof Structured item) || !structure.equals(item.type())
+        if (!(value instanceof Structured item) || !structure.orElseThrow().equals(item.type())
                 || item.values().keySet().stream().anyMatch(key -> groups.getFirst().fields().stream()
                         .noneMatch(field -> field.slot().symbol().equals(key)))) {
             throw new DbException("Unsupported expanded structure at " + context);

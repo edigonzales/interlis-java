@@ -129,6 +129,7 @@ final class Ili2dbLayout {
         MULTILINE("--coalesce-multi-line", "multiLineTrafo", COALESCE),
         MULTISURFACE("--coalesce-multi-surface", "multiSurfaceTrafo", COALESCE),
         EXPANDED_STRUCTURE("--expand-struct", "structTrafo", "expand"),
+        EXPANDED_ARRAY(null, "arrayTrafo", "expand"),
         JSON_STRUCTURE("--coalesce-json", "jsonTrafo", COALESCE),
         ARRAY("--coalesce-array", "arrayTrafo", COALESCE);
 
@@ -142,9 +143,9 @@ final class Ili2dbLayout {
             this.setting = setting;
         }
 
-        static AttributeTransformation fromTag(String tag) {
+        static AttributeTransformation fromTag(String tag, String setting) {
             for (var transformation : values()) {
-                if (transformation.tag.equals(tag)) return transformation;
+                if (transformation.tag.equals(tag) && transformation.setting.equals(setting)) return transformation;
             }
             return null;
         }

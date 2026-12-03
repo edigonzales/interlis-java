@@ -1044,7 +1044,11 @@ direkt in der Eigentümertabelle liegen. `TRAFO` weist die Expansion aus,
 den gespeicherten SQL-Namen der Struktur. Eine vorhandene, leere Struktur
 hat eine Typmarkierung und ausschliesslich `NULL`-Felder.
 Expandierte `LIST OF`- und `BAG OF`-Attribute verwenden bis zu fünf
-nummerierte Spaltengruppen. Doppelte BAG-Einträge bleiben erhalten. Bei einer Obergrenze ab sechs verwendet ili2db für
+nummerierte Spaltengruppen. Direkte skalare XTF-2.4-Sammlungen verwenden
+bis zu fünf nummerierte Wertspalten ohne Typmarkierung. Jede Position hat
+einen eigenen `ATTRNAME`-Eintrag. Doppelte BAG-Einträge bleiben erhalten.
+Bei einer direkten Sammlung mit Obergrenze ab sechs speichert ili2db
+5.5.2 nur das erste Element. Diese EXPAND-Abbildung wird abgewiesen. Bei einer Obergrenze ab sechs verwendet ili2db für
 Strukturwerte die reguläre Strukturtabelle. Ein optionaler, ebenfalls
 expandierter innerer Strukturwert erhält eine eigene Typmarkierung und
 eigene Feldspalten in derselben Tabelle.
