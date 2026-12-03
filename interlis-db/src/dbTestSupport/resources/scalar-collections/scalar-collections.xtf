@@ -82,6 +82,9 @@ second</Remarks>
       <VerticalValues>Cap</VerticalValues>
       <SingleHorizontal>Right</SingleHorizontal>
       <SingleVertical>Top</SingleVertical>
+      <Binaries>AAEC/w==</Binaries>
+      <Binaries>YQ==</Binaries>
+      <SingleBinary>AAEC/w==</SingleBinary>
     </Asset>
     <Asset i:tid="fixture-removed"><Labels>removed</Labels></Asset>
     <Asset i:tid="fixture-empty"/>

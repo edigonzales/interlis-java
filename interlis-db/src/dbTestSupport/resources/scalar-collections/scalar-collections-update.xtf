@@ -33,6 +33,7 @@
       <HorizontalValues>Center</HorizontalValues>
       <HorizontalValues>Left</HorizontalValues>
       <VerticalValues>Half</VerticalValues>
+      <Binaries>Yg==</Binaries>
     </Asset>
     <Asset i:tid="fixture-empty"/>
     <Target i:tid="fixture-b"><Name>Bravo</Name></Target>

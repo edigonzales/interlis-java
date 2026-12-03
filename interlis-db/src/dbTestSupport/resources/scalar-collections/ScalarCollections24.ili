@@ -54,6 +54,8 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       VerticalValues : BAG OF VALIGNMENT;
       SingleHorizontal : LIST {0..1} OF HALIGNMENT;
       SingleVertical : BAG {0..1} OF VALIGNMENT;
+      Binaries : LIST OF BLACKBOX BINARY;
+      SingleBinary : BAG {0..1} OF BLACKBOX BINARY;
     END Asset;
   END Data;
 END ScalarCollections24.

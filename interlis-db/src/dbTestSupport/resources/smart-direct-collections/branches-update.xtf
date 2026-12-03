@@ -23,6 +23,7 @@
         <HorizontalValues>Center</HorizontalValues>
         <HorizontalValues>Left</HorizontalValues>
         <VerticalValues>Half</VerticalValues>
+        <Binaries>Yg==</Binaries>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

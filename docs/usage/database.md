@@ -1082,6 +1082,9 @@ mit Basket- und TID-Spalten. Es speichert `TEXT`, `MTEXT`, Boolean,
 qualifizierte Modellnamen aus `CLASS`, `STRUCTURE` und `ATTRIBUTE`
 sowie UUID-, Text- und numerische OID-Werte. `HALIGNMENT` und
 `VALIGNMENT` verwenden ihre vordefinierten Enum-Domänen.
+`BLACKBOX BINARY` verwendet `BLOB` beziehungsweise `bytea` mit
+begrenztem Lesen je Element. Die Referenz kann leere Binärwerte beim
+Import ins GeoPackage auslassen.
 Jede Hilfszeile hat eine eigene `T_Id`, den Basket und den Rückverweis
 auf die Elternzeile.
 `T_Seq` beginnt je Elternobjekt und Attribut bei null. Der Export

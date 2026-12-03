@@ -10,6 +10,7 @@ import java.sql.Connection;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,6 +24,7 @@ import static guru.interlis.db.ModelFixtures.assertName;
 import static guru.interlis.db.ModelFixtures.basket;
 import static guru.interlis.db.ModelFixtures.headerModels;
 import static java.util.Map.entry;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -33,7 +35,8 @@ final class ScalarCollectionFixtures {
             "WideNumbers", "FixedNumbers", "CalendarDates", "TicketCodes", "ClockValues", "StampValues",
             "Classes", "Structures", "Properties",
             "Uuids", "NumberKeys", "TextKeys",
-            "HorizontalValues", "VerticalValues");
+            "HorizontalValues", "VerticalValues",
+            "Binaries");
     private static final String DIRECTORY = "scalar-collections/";
     private static final Map<String, List<String>> ORIGINAL = Map.ofEntries(
             entry("Labels", List.of("first", "é & \"text\"", "last", "last")),
@@ -54,7 +57,8 @@ final class ScalarCollectionFixtures {
             entry("NumberKeys", List.of("0012", "0099", "0012")),
             entry("TextKeys", List.of("code:0012", "a-b")),
             entry("HorizontalValues", List.of("Left", "Right", "Center")),
-            entry("VerticalValues", List.of("Cap", "Bottom", "Cap")));
+            entry("VerticalValues", List.of("Cap", "Bottom", "Cap")),
+            entry("Binaries", List.of("AAEC/w==", "YQ==")));
     private static final Map<String, List<String>> UPDATED = Map.ofEntries(
             entry("Labels", List.of("last", "first")),
             entry("Remarks", List.of()),
@@ -74,7 +78,8 @@ final class ScalarCollectionFixtures {
             entry("NumberKeys", List.of("0099")),
             entry("TextKeys", List.of("a-b")),
             entry("HorizontalValues", List.of("Center", "Left")),
-            entry("VerticalValues", List.of("Half")));
+            entry("VerticalValues", List.of("Half")),
+            entry("Binaries", List.of("Yg==")));
     private static final Map<String, String> ADDITIONAL_SINGLE_VALUES = Map.of(
             "SingleClass", MODEL + ".Data.Target",
             "SingleStructure", MODEL + ".Data.Digits",
@@ -83,7 +88,8 @@ final class ScalarCollectionFixtures {
             "SingleNumberKey", "0012",
             "SingleTextKey", "code:0012",
             "SingleHorizontal", "Right",
-            "SingleVertical", "Top");
+            "SingleVertical", "Top",
+            "SingleBinary", "AAEC/w==");
 
     final Path source;
     final Path input;
@@ -217,6 +223,7 @@ final class ScalarCollectionFixtures {
                 assertFalse(rows.wasNull(), field + " value is SQL NULL");
                 String expectedValue = expected.get(i);
                 switch (field) {
+                    case "Binaries" -> assertArrayEquals(Base64.getDecoder().decode(expectedValue), rows.getBytes(2), field);
                     case "FixedNumbers" -> assertEquals(decimal(expectedValue), decimal(value), field);
                     case "ClockValues" -> assertEquals(LocalTime.parse(expectedValue), LocalTime.parse(value), field);
                     case "StampValues" -> {

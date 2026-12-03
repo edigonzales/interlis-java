@@ -30,6 +30,7 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       TextKeys : LIST OF TextKey;
       HorizontalValues : LIST OF HALIGNMENT;
       VerticalValues : BAG OF VALIGNMENT;
+      Binaries : LIST OF BLACKBOX BINARY;
     END Asset;
 
     CLASS Building EXTENDS Asset =

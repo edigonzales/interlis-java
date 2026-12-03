@@ -85,6 +85,8 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
                 values(building, "HorizontalValues"), "HorizontalValues");
         assertEquals(updated ? List.of("Half") : List.of("Bottom", "Cap", "Cap"),
                 values(building, "VerticalValues").stream().sorted().toList(), "VerticalValues");
+        assertEquals(updated ? List.of("Yg==") : List.of("AAEC/w==", "YQ=="),
+                values(building, "Binaries"), "Binaries");
         var bridge = assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
                 updated ? List.of() : List.of("crossing", "crossing"), List.of());
         assertNumericCollections(bridge, updated ? List.of() : List.of("9007199254740997"),

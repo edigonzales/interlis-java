@@ -36,6 +36,8 @@
         <VerticalValues>Cap</VerticalValues>
         <VerticalValues>Bottom</VerticalValues>
         <VerticalValues>Cap</VerticalValues>
+        <Binaries>AAEC/w==</Binaries>
+        <Binaries>YQ==</Binaries>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

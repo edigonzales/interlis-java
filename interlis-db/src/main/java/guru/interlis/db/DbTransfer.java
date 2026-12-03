@@ -672,8 +672,7 @@ final class DbTransfer {
             switch (column.kind()) {
                 case POINT, POLYLINE, SURFACE, MULTIPOINT, MULTICURVE, MULTISURFACE ->
                         projections.add(db.geometryProjection(field, column));
-                case BINARY -> projections.add(column.scalarText(mapping.schemaOptions())
-                        ? db.xmlProjection(field) : db.binaryProjection(field));
+                case BINARY -> projections.add(binaryProjection(db, mapping, column, field));
                 case XML -> projections.add(db.xmlProjection(field));
                 case REFERENCE ->
                         appendReference(db, mapping, ids, column, alias, alias + "ref" + refIndex++, projections, from);
@@ -694,6 +693,10 @@ final class DbTransfer {
             projections.add("(SELECT " + basketField(mapping, "fragment") + " = " + basketField(mapping, alias) + lookup + ")");
             projections.add("(SELECT " + db.geometryProjection(field, geometry.column()) + lookup + ")");
         }
+    }
+
+    private static String binaryProjection(Database db, DbMapping mapping, Column column, String field) {
+        return column.scalarText(mapping.schemaOptions()) ? db.xmlProjection(field) : db.binaryProjection(field);
     }
 
     private static void appendReference(Database db, DbMapping mapping, ExportIds ids, Column column,
@@ -1097,7 +1100,8 @@ final class DbTransfer {
                 if (element.kind() == DbMapping.Kind.REFERENCE) {
                     appendReference(db, mapping, ids, element, "item", "ref", fields, from);
                 } else {
-                    fields.add("item." + quote(element.name()));
+                    String field = "item." + quote(element.name());
+                    fields.add(element.kind() == DbMapping.Kind.BINARY ? binaryProjection(db, mapping, element, field) : field);
                 }
                 String sql = "SELECT " + fields + " FROM " + from
                         + " WHERE item.t_basket = ? OR obj.t_basket = ? ORDER BY " + parent + ", item." + T_SEQ
