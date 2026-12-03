@@ -13,6 +13,7 @@ import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
 import static guru.interlis.db.DbTestSupport.children;
 import static guru.interlis.db.DbTestSupport.id;
 import static guru.interlis.db.DbTestSupport.readDataSection;
+import static guru.interlis.db.DbTestSupport.scalar;
 import static guru.interlis.db.InteropCommands.exportDataset;
 import static guru.interlis.db.InteropCommands.importDataset;
 import static guru.interlis.db.InteropCommands.schema;
@@ -41,17 +42,48 @@ final class DirectEnumerationInteropTest {
         exchange(POSTGIS.container(), "--create-enum-col-as-itf-code", "--createEnumColAsItfCode");
     }
 
+    @Test void geoPackageCentralLookup() throws Exception {
+        exchange(null, "--create-single-enum-tab", "--createSingleEnumTab");
+    }
+
+    @Test void postgisCentralLookup() throws Exception {
+        exchange(POSTGIS.container(), "--create-single-enum-tab", "--createSingleEnumTab");
+    }
+
+    @Test void geoPackageSeparateLookups() throws Exception {
+        exchange(null, "--create-enum-tabs", "--createEnumTabs");
+    }
+
+    @Test void postgisSeparateLookups() throws Exception {
+        exchange(POSTGIS.container(), "--create-enum-tabs", "--createEnumTabs");
+    }
+
     private void exchange(PostgreSQLContainer postgres, String nativeOption, String referenceOption) throws Exception {
         var model = fixture(work, "enum-collections/" + MODEL + ".ili");
         var input = fixture(work, "enum-collections/values.xtf");
-        var baseline = new TestDatabase(work, postgres, "direct_enum_ref");
-        var own = baseline.peer("direct_enum_native");
+        String profile = nativeOption.substring(2).replace('-', '_');
+        var baseline = new TestDatabase(work, postgres, "direct_ref_" + profile);
+        var own = baseline.peer("direct_own_" + profile);
         var reference = new ReferenceTool(work, baseline.postgis(), "UTC");
         schema(reference, baseline, work, MODEL, "newClass", "--createFk", referenceOption);
         assertSchemaWithIdentityColumns(own, MODEL, model, "--create-fk", nativeOption);
         try (var expected = baseline.connect(); var actual = own.connect()) {
             DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
                     .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+            switch (nativeOption) {
+                case "--create-single-enum-tab" -> {
+                    String query = "SELECT itfcode FROM %s WHERE thisclass='EnumCollections24.Data.Grade'"
+                            + " AND ilicode='Family.High'";
+                    assertEquals("1", scalar(expected, query.formatted(baseline.table("t_ili2db_enum"))));
+                    assertEquals("1", scalar(actual, query.formatted(own.table("t_ili2db_enum"))));
+                }
+                case "--create-enum-tabs" -> {
+                    String query = "SELECT itfcode FROM %s WHERE ilicode='Family.High'";
+                    assertEquals("1", scalar(expected, query.formatted(baseline.table("grade"))));
+                    assertEquals("1", scalar(actual, query.formatted(own.table("grade"))));
+                }
+                default -> { }
+            }
         }
 
         importDataset(reference, baseline, "original", input);

@@ -42,4 +42,19 @@ final class DirectEnumerationStorageTest {
             assertNull(scalar(sql, "SELECT singlegrade FROM " + db.table("asset") + " WHERE t_ili_tid='empty'"));
         }
     }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void writesSeparateLookupTablesForCollectionElementDomains(Backend backend) throws Exception {
+        var db = POSTGIS.target(work.resolve("enum-lookup.gpkg"), backend);
+        var model = fixture(work, "enum-collections/" + MODEL + ".ili");
+        assertSchemaWithIdentityColumns(db, MODEL, model, "--create-enum-tabs");
+        assertCliSuccess(db, "import", MODEL, "original", fixture(work, "enum-collections/values.xtf"));
+        try (var sql = db.connect()) {
+            assertEquals("Family.High", scalar(sql, "SELECT grades FROM " + db.table("asset_grades") + " WHERE t_seq=0"));
+            assertEquals("High grade", scalar(sql, "SELECT dispname FROM " + db.table("grade") + " WHERE ilicode='Family.High'"));
+            assertEquals("2", scalar(sql, "SELECT itfcode FROM " + db.table("halignment") + " WHERE ilicode='Right'"));
+            assertEquals("1", scalar(sql, "SELECT itfcode FROM " + db.table("valignment") + " WHERE ilicode='Cap'"));
+        }
+    }
 }

@@ -14,6 +14,7 @@ import guru.interlis.model.Symbol;
 import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.model.TypeRef;
+import guru.interlis.model.TypeDescriptor;
 import guru.interlis.model.TypeKind;
 import guru.interlis.source.SourceRange;
 import guru.interlis.syntax.EnumerationTypeSyntax;
@@ -91,7 +92,7 @@ record DbEnumLookup(String table, Optional<String> mappedName, boolean create, L
 
     static List<AlignmentKind> alignmentKinds(TransferPlan plan, List<ObjectDescriptor> objects) {
         return objects.stream().flatMap(object -> DbMapping.attributes(object).stream())
-                .map(slot -> plan.type(slot.effectiveType()).known().orElseThrow())
+                .map(slot -> storedElement(plan, slot))
                 .filter(AlignmentType.class::isInstance).map(AlignmentType.class::cast)
                 .map(AlignmentType::alignment).distinct().sorted().toList();
     }
@@ -117,7 +118,19 @@ record DbEnumLookup(String table, Optional<String> mappedName, boolean create, L
 
     static boolean hasBoolean(TransferPlan plan, List<ObjectDescriptor> objects) {
         return objects.stream().flatMap(object -> DbMapping.attributes(object).stream())
-                .anyMatch(slot -> plan.type(slot.effectiveType()).known().orElseThrow().kind() == TypeKind.BOOLEAN);
+                .anyMatch(slot -> storedElement(plan, slot).kind() == TypeKind.BOOLEAN);
+    }
+
+    private static TypeDescriptor storedElement(TransferPlan plan, AttributeSlot slot) {
+        var type = plan.type(slot.effectiveType()).known().orElseThrow();
+        if (type instanceof CollectionType collection) {
+            type = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
+        }
+        while (type instanceof DomainReferenceType alias) {
+            var domain = DbDomains.domain(plan, alias.targetDomain());
+            type = plan.type(new TypeRef(plan.snapshotId(), domain.typeId())).known().orElseThrow();
+        }
+        return type;
     }
 
     static Symbol root(TransferPlan plan, Symbol declaration) {
