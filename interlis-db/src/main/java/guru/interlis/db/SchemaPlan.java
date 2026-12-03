@@ -255,6 +255,13 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                 }
             }
             if (!columns.isEmpty()) required.put(table.name(), Set.copyOf(columns));
+            for (var collection : table.directCollections()) {
+                var element = collection.element();
+                if (element.simpleScalar()
+                        && ((AttributeSlot) element.slot()).cardinality().lower().signum() > 0) {
+                    required.put(collection.table(), Set.of(element.name()));
+                }
+            }
             if (!table.secondaryGeometries().isEmpty() && (!newClass || !DbMapping.flatClass(mapping.plan(), table.object()))) {
                 throw DbMapping.unsupported("--sql-not-null at " + table.object().name().declared());
             }

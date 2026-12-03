@@ -220,7 +220,8 @@ final class SchemaSql {
                 if (createDatasetColumn) collectionColumns.add(datasetColumn);
                 collectionColumns.add(SEQ_COLUMN + " " + dialect.idType());
                 collectionColumns.add(quote(collection.ownerColumn()) + " " + dialect.idType() + " NOT NULL");
-                addColumnDefinitions(collectionColumns, collection.element(), dialect, Set.of(), plan.schemaOptions());
+                addColumnDefinitions(collectionColumns, collection.element(), dialect,
+                        plan.requiredColumns().getOrDefault(collection.table(), Set.of()), plan.schemaOptions());
                 collectionColumns.addAll(auditColumns);
                 addColumnChecks(collectionColumns, plan.columnChecks().get(collection.table()), dialect.gpkg());
                 commands.add(dialect.create(collection.table(), String.join(", ", collectionColumns),

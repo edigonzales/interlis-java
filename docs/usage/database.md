@@ -1158,6 +1158,9 @@ Sammlungen mit Obergrenze eins speichern die unterstützten Skalare
 sowie lokale und externe Referenzen in einer gewöhnlichen Spalte
 der Fachtabelle. Das gilt für `LIST` und `BAG` mit `{0..1}` oder
 `{1}` im nullable `newClass`-Profil.
+Im strikten `newClass`-Profil erhalten skalare Sammlungselemente bei
+positiver Untergrenze eine `NOT NULL`-Wertspalte. Das gilt für
+Einzelwerte und für Hilfstabellen. `T_Seq` bleibt nullable.
 SQL `NULL` ergibt ein ausgelassenes XTF-Attribut. Der Import weist mehrere
 Elemente wegen der einzelnen SQL-Spalte zurück. Beide Werkzeuge aktualisieren
 die Spalte. `interlis-db` erhält leeren Text. ili2db 5.5.2 lässt ihn

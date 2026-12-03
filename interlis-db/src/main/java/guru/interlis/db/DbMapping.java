@@ -1663,7 +1663,7 @@ final class DbMapping {
                 && kind != Kind.REFERENCE && kind != Kind.ENUMERATION)
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
-                || !supportedOwner || !sqlEnableNull
+                || !supportedOwner || (!sqlEnableNull && profile != DbInheritance.Profile.NEW_CLASS)
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
                 || ((enumOptions.itfCodes() || enumOptions.textColumns())
                         && type instanceof EnumerationType enumeration && enumeration.treeValues())) {
