@@ -24,6 +24,7 @@
         <HorizontalValues>Left</HorizontalValues>
         <VerticalValues>Half</VerticalValues>
         <Binaries>Yg==</Binaries>
+        <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">changed</p:sample></XmlValues>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

@@ -1085,6 +1085,9 @@ sowie UUID-, Text- und numerische OID-Werte. `HALIGNMENT` und
 `BLACKBOX BINARY` verwendet `BLOB` beziehungsweise `bytea` mit
 begrenztem Lesen je Element. Die Referenz kann leere Binärwerte beim
 Import ins GeoPackage auslassen.
+`BLACKBOX XML` verwendet `TEXT` beziehungsweise `xml`.
+Der Werkzeugwechsel erhält Elemente und Namespaces des XML-Fragments.
+ili2db 5.5.2 gibt den Inhalt in XTF 2.4 als maskierten Text aus.
 Jede Hilfszeile hat eine eigene `T_Id`, den Basket und den Rückverweis
 auf die Elternzeile.
 `T_Seq` beginnt je Elternobjekt und Attribut bei null. Der Export

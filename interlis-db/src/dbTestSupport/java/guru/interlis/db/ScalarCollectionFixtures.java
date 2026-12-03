@@ -128,6 +128,8 @@ final class ScalarCollectionFixtures {
                 default -> assertEquals(expected, actual, field);
             }
         }
+        assertXmlValues(asset, "XmlValues", updated ? List.of("changed") : List.of("ascii", "ascii", "other"));
+        assertXmlValues(asset, "SingleXml", updated ? List.of() : List.of("ascii"));
         ADDITIONAL_SINGLE_VALUES.forEach((field, value) ->
                 assertEquals(updated ? List.of() : List.of(value), items(asset, field), field));
         assertEquals(referenceTids(prefix, "Links", updated), references(asset, "Links"));
@@ -145,6 +147,19 @@ final class ScalarCollectionFixtures {
         return asset;
     }
 
+    static void assertXmlValues(Element object, String field, List<String> expected) throws Exception {
+        var contents = new ArrayList<String>();
+        for (var value : children(object)) {
+            if (!field.equals(value.getLocalName())) continue;
+            var embedded = children(value);
+            var fragment = embedded.isEmpty() ? ScalarFixtures.parseFragment(value.getTextContent()) : embedded.getFirst();
+            String content = fragment.getTextContent();
+            ScalarFixtures.assertFragment(fragment, content);
+            contents.add(content);
+        }
+        assertEquals(expected, contents.stream().sorted().toList(), field);
+    }
+
     private static void assertTarget(Element target, String name) {
         assertName(target, 24, MODEL + ".Data.Target");
         assertEquals(List.of(name), items(target, "Name"));
@@ -157,6 +172,21 @@ final class ScalarCollectionFixtures {
             assertStoredCollection(db, sql, field, prefix + "-empty", List.of());
             assertStoredCollection(db, sql, field, prefix + "-removed",
                     !updated && field.equals("Labels") ? List.of("removed") : List.of());
+        }
+        try (var statement = sql.prepareStatement("SELECT h.xmlvalues FROM " + db.table("asset_xmlvalues")
+                + " h JOIN " + db.table("asset") + " p ON p.t_id=h.asset_xmlvalues WHERE p.t_ili_tid=?")) {
+            statement.setString(1, prefix + "-data");
+            try (var rows = statement.executeQuery()) {
+                var contents = new ArrayList<String>();
+                while (rows.next()) {
+                    var fragment = ScalarFixtures.parseFragment(rows.getString(1));
+                    String content = fragment.getTextContent();
+                    ScalarFixtures.assertFragment(fragment, content);
+                    contents.add(content);
+                }
+                assertEquals(updated ? List.of("changed") : List.of("ascii", "ascii", "other"),
+                        contents.stream().sorted().toList(), "stored BLACKBOX XML");
+            }
         }
         for (String field : List.of("Links", "Related")) {
             assertStoredReferences(db, sql, field, prefix + "-data", referenceTids(prefix, field, updated));

@@ -53,7 +53,7 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
         assertObject(basket, "shelter", "Shelter", "Park", updated ? List.of() : List.of("shelter"), List.of(), List.of());
     }
 
-    void assertBranchDelivery(Element data, boolean updated) {
+    void assertBranchDelivery(Element data, boolean updated) throws Exception {
         var basket = basket(data, 24, model + ".Data", "fixture-" + basketName);
         assertEquals(3, children(basket).size());
         var building = assertObject(basket, "building", "Building", updated ? "Town Hall updated" : "Town Hall",
@@ -87,6 +87,8 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
                 values(building, "VerticalValues").stream().sorted().toList(), "VerticalValues");
         assertEquals(updated ? List.of("Yg==") : List.of("AAEC/w==", "YQ=="),
                 values(building, "Binaries"), "Binaries");
+        ScalarCollectionFixtures.assertXmlValues(building, "XmlValues",
+                updated ? List.of("changed") : List.of("ascii", "ascii", "other"));
         var bridge = assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
                 updated ? List.of() : List.of("crossing", "crossing"), List.of());
         assertNumericCollections(bridge, updated ? List.of() : List.of("9007199254740997"),

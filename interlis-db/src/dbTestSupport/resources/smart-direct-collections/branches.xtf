@@ -38,6 +38,9 @@
         <VerticalValues>Cap</VerticalValues>
         <Binaries>AAEC/w==</Binaries>
         <Binaries>YQ==</Binaries>
+        <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></XmlValues>
+        <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">other</p:sample></XmlValues>
+        <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></XmlValues>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

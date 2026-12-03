@@ -58,4 +58,21 @@ final class BlackboxCollectionStorageTest {
             assertExportRejected(db, MODEL, "binary", output, "Oversized BLACKBOX BINARY");
         }
     }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void preservesPublishedTransferWhenStoredXmlCannotBeExported(Backend backend) throws Exception {
+        var db = POSTGIS.target(work.resolve("xml.gpkg"), backend);
+        var fixture = new ScalarCollectionFixtures(work);
+        fixture.schema(db);
+        assertCliSuccess(db, "import", MODEL, "xml", fixture.input);
+        var output = work.resolve("result.xtf");
+        assertCliSuccess(db, "export", MODEL, "xml", output);
+
+        try (var sql = db.connect()) {
+            String oversized = db.postgis() ? "repeat('x', 1048577)::xml" : "printf('%01048577d', 0)";
+            execute(sql, "UPDATE " + db.table("asset_xmlvalues") + " SET xmlvalues=" + oversized + " WHERE t_seq=0");
+            assertExportRejected(db, MODEL, "xml", output, "Oversized BLACKBOX XML");
+        }
+    }
 }

@@ -1101,7 +1101,11 @@ final class DbTransfer {
                     appendReference(db, mapping, ids, element, "item", "ref", fields, from);
                 } else {
                     String field = "item." + quote(element.name());
-                    fields.add(element.kind() == DbMapping.Kind.BINARY ? binaryProjection(db, mapping, element, field) : field);
+                    fields.add(switch (element.kind()) {
+                        case BINARY -> binaryProjection(db, mapping, element, field);
+                        case XML -> db.xmlProjection(field);
+                        default -> field;
+                    });
                 }
                 String sql = "SELECT " + fields + " FROM " + from
                         + " WHERE item.t_basket = ? OR obj.t_basket = ? ORDER BY " + parent + ", item." + T_SEQ

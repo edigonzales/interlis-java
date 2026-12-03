@@ -34,6 +34,7 @@
       <HorizontalValues>Left</HorizontalValues>
       <VerticalValues>Half</VerticalValues>
       <Binaries>Yg==</Binaries>
+      <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">changed</p:sample></XmlValues>
     </Asset>
     <Asset i:tid="fixture-empty"/>
     <Target i:tid="fixture-b"><Name>Bravo</Name></Target>

@@ -85,6 +85,10 @@ second</Remarks>
       <Binaries>AAEC/w==</Binaries>
       <Binaries>YQ==</Binaries>
       <SingleBinary>AAEC/w==</SingleBinary>
+      <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></XmlValues>
+      <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">other</p:sample></XmlValues>
+      <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></XmlValues>
+      <SingleXml><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></SingleXml>
     </Asset>
     <Asset i:tid="fixture-removed"><Labels>removed</Labels></Asset>
     <Asset i:tid="fixture-empty"/>
