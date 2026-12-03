@@ -119,6 +119,14 @@ Die in einer LSP-`didChange`-Nachricht enthaltenen Änderungen beziehen sich dag
 
 `capture(request, token)` prüft die erwartete WorkspaceRevision, bereitet über den reinen Resolver die Wurzeln auf und friert sämtliche benötigten Quellen, Importbindungen, Optionen und den PreparedClosure-Bericht ein. Der Token wird an Headeranalyse und Closureaufbereitung weitergereicht; Budget- und Abbruchprüfungen beginnen vor dieser Arbeit. Fehlende Modelle werden als explizite fehlende Bindungen erfasst, nicht stillschweigend aus dem Request entfernt. I/O innerhalb der Methode ist verboten. Die Beschaffung benötigter Quellen erfolgt durch den Host gemäss [Repositoryvertrag](repositories.md) vor beziehungsweise zwischen Analyseläufen.
 
+Der Capture-Overload mit `ParseMode` nimmt lauflokale Syntaxhinweise
+entgegen. Der Standardworkspace prüft Parserherkunft, Quell-ID, Revision,
+Text und Profil und rechnet den ursprünglichen Syntaxaufwand auf dieselben
+Budgets an. Die Hinweise sind unveränderliche Eingaben des Captures.
+`acceptAnalysis` bleibt für die Übernahme in den Workspace zuständig.
+Andere Workspace-Implementierungen können ihre bisherige Capture-Methode
+verwenden.
+
 `compileCaptured(request, context, token)` verwendet denselben strikten
 Compilerlauf und dieselbe Workspace-Akzeptanz wie `compile(request, context, token)`.
 Der unveränderliche `WorkspaceCompilation` enthält das fachliche Ergebnis und

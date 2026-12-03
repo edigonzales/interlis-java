@@ -288,6 +288,20 @@ class RepositoryCliContractTest {
         assertEquals(unrelatedText, Files.readString(unrelated));
     }
 
+    @Test void recoverableExplicitRootStillResolvesItsLocalImport() throws Exception {
+        writeRootImportingDep();
+        Path root = directory.resolve("root.ili");
+        Files.writeString(root, Files.readString(root).replace("END Root.", "DOMAIN D=; END Root."));
+        Files.writeString(directory.resolve("dep.ili"), model("1"));
+        var implicit = run("check", "root.ili", "--offline", "--no-cache");
+        var explicit = run("check", "root.ili", "dep.ili", "--offline", "--no-cache");
+
+        assertEquals(CliTermination.INCOMPLETE_ANALYSIS, implicit.result().termination(), implicit.stderr());
+        assertEquals(explicit.result().diagnostics(), implicit.result().diagnostics());
+        assertTrue(implicit.stderr().contains("root.ili") && implicit.stderr().contains("[ILI-SYN-"), implicit.stderr());
+        assertFalse(implicit.stderr().contains("[ILI-RES-0001]"), implicit.stderr());
+    }
+
     @Test void localTranslationSelectsTheExactOriginalVersion() throws Exception {
         writeRootImportingDep();
         Files.writeString(directory.resolve("dep-fr.ili"), """

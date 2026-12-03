@@ -180,3 +180,44 @@ In der ersten P1.2-Reihe lagen die Mediane für B2 bei 0,361 s, B4 bei
 Namensraumkonflikte. B2 wies Ausreisser in der Baseline auf. Die
 Vergleichsreihe wird für die Gesamtabnahme unter denselben aktualisierten
 Versuchsbedingungen erneut ausgeführt.
+
+Die Gegenprobe bestätigte den bisherigen Schutz des Ausgabeziels für
+einen lesbaren Nachbarn im Suchbereich. Zwei weitere Fälle aus dem
+Review wurden mit einer Kopie der Baseline reproduziert. Bei einer
+bereits aufgelösten Eingabe findet keine Nachbarsuche statt, und bei
+ungültigem UTF-8 überspringt die offene Suche die Datei. Ein explizit
+angegebener Lockpfad konnte solche nicht berücksichtigten Dateien bereits
+auf der Baseline ersetzen. Der Kollisionsschutz dieser Änderung erhält
+den bisherigen Suchbereich.
+
+## Wiederverwendung im CLI-Lauf (P1.3)
+
+Der CLI-Host erfasst `check`, `compile` und `diagram` von Anfang an
+mit `STRICT` und `analyze` mit `EDITOR`. Das Parseprofil bestimmt
+weiterhin die Snapshotidentität. Beide Modi rufen gegenwärtig denselben
+Parser auf. Die Gateentscheidung bleibt auf den angeforderten Modus
+bezogen. Wenn der Workspace durch eine Beschaffung weitergeschaltet
+wird, gibt der Host den exakten Syntaxstand als lauflokalen Hinweis in
+den letzten Capture. Auch im Standardfall eines nicht gefundenen Modells
+erhält er die inzwischen geladenen lokalen Quellen und deren Syntax.
+Eine andere Revision oder ein anderes Profil erzwingt den regulären
+Parsepfad. Weder Repositorylauf noch Capture committen Reusedaten.
+
+| Fall | P1.2 Captures | P1.2 Parses EDITOR / STRICT | P1.3 Captures | P1.3 Parses EDITOR / STRICT | Quellen / Deklarationen im Binder nach P1.3 |
+|---|---:|---:|---:|---:|---:|
+| B1 | 2 | 1 / 1 | 1 | 0 / 1 | 1 / 1 |
+| B2 | 2 | 4 / 4 | 2 | 0 / 4 | 4 / 5 |
+| B3 | 2 | 3 / 3 | 2 | 0 / 3 | 3 / 3 |
+| B4 | 2 | 5 / 5 | 2 | 0 / 5 | 5 / 324 |
+| B5 | 2 | 5 / 5 | 2 | 0 / 5 | 5 / 324 |
+| B6 | 2 | 4 / 4 | 2 | 0 / 4 | 4 / 5 |
+
+Die Zähler stammen aus separaten, temporär instrumentierten Läufen.
+Die `*.profile`-Dateien geben jeden Parse nach Quelle und Modus an.
+Die regulären Messartefakte sind frei von Instrumentierung. Die P1.3
+Vergleichsreihe für B1, B3 und B5 ergab 0,254 s, 0,384 s und 0,877 s
+Median. Die abschliessende Vergleichsreihe wiederholt alle Fälle.
+
+Die öffentlichen Änderungen betreffen die Java-SDK-API 0.12. Die
+ergänzten Aufrufe lassen die vorhandenen Signaturen und Capture-Defaults
+bestehen. Das Lockformat und die Diagnosekatalogversion sind unverändert.

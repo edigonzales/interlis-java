@@ -14,6 +14,8 @@ import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRevision;
 import guru.interlis.source.SourceText;
 import guru.interlis.source.TextEdit;
+import guru.interlis.syntax.ParseMode;
+import guru.interlis.syntax.SyntaxSnapshot;
 import guru.interlis.workspace.resolution.DefaultModelResolutionService;
 import guru.interlis.workspace.resolution.IncompleteClosure;
 import guru.interlis.workspace.resolution.ResolvedClosure;
@@ -42,7 +44,7 @@ final class DefaultWorkspace implements Workspace {
     private WorkspaceConfiguration configuration;
     private WorkspaceRevision revision = WorkspaceRevision.initial();
     private AnalysisSnapshot lastAnalysis;
-    private final Map<SourceId, guru.interlis.syntax.SyntaxSnapshot> syntaxCache = new LinkedHashMap<>();
+    private final Map<SourceId, SyntaxSnapshot> syntaxCache = new LinkedHashMap<>();
     private boolean closed;
     private boolean busy;
     private long parses;
@@ -230,17 +232,24 @@ final class DefaultWorkspace implements Workspace {
 
     @Override
     public WorkspaceCapture capture(AnalysisRequest request, CancellationToken token) {
-        return capture(request, token, guru.interlis.syntax.ParseMode.EDITOR);
+        return capture(request, token, ParseMode.EDITOR);
     }
 
-    private WorkspaceCapture capture(AnalysisRequest request, CancellationToken token,
-                                     guru.interlis.syntax.ParseMode mode) {
+    private WorkspaceCapture capture(AnalysisRequest request, CancellationToken token, ParseMode mode) {
+        return capture(request, mode, Map.of(), token);
+    }
+
+    @Override
+    public WorkspaceCapture capture(AnalysisRequest request, ParseMode mode,
+                                    Map<SourceId, SyntaxSnapshot> hints, CancellationToken token) {
         Objects.requireNonNull(request, "request");
+        Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(token, "token");
+        var supplied = Map.copyOf(hints);
         final WorkspaceRevision capturedRevision;
         final WorkspaceConfiguration capturedConfiguration;
         final Map<SourceId, SourceText> capturedSources;
-        final Map<SourceId, guru.interlis.syntax.SyntaxSnapshot> cached;
+        final Map<SourceId, SyntaxSnapshot> cached;
         final AnalysisSnapshot previous;
         synchronized (this) {
             requireOpen();
@@ -254,6 +263,7 @@ final class DefaultWorkspace implements Workspace {
             cached = new LinkedHashMap<>(syntaxCache);
             previous = lastAnalysis;
         }
+        cached.putAll(supplied);
         var budget = capturedConfiguration.compilerOptions().budget();
         long totalUtf16 = 0;
         for (SourceText text : capturedSources.values()) {
@@ -267,7 +277,7 @@ final class DefaultWorkspace implements Workspace {
             throw new OperationCancelledException(CancellationReason.RESOURCE_LIMIT);
         }
         var options = new guru.interlis.syntax.ParseOptions(mode, Optional.empty(), budget);
-        Map<SourceId, guru.interlis.syntax.SyntaxSnapshot> parsed = new LinkedHashMap<>();
+        Map<SourceId, SyntaxSnapshot> parsed = new LinkedHashMap<>();
         var batch = guru.interlis.syntax.SyntaxServices.batch(options, token);
         var ordered = capturedSources.values().stream()
                 .sorted(Comparator.comparing(text -> text.id().value())).toList();
@@ -379,7 +389,7 @@ final class DefaultWorkspace implements Workspace {
         Objects.requireNonNull(request,"request");Objects.requireNonNull(token,"token");
         try {
             WorkspaceCapture capture = capture(new AnalysisRequest(
-                    request.expectedWorkspaceRevision(), request.roots()), token, guru.interlis.syntax.ParseMode.STRICT);
+                    request.expectedWorkspaceRevision(), request.roots()), token, ParseMode.STRICT);
             recordSemanticInvocation();
             CompilationOutcome outcome = engine.compile(capture.request(), capture.reuse(), token);
             acceptOutcome(capture, outcome);
@@ -405,7 +415,7 @@ final class DefaultWorkspace implements Workspace {
         WorkspaceCapture capture = null;
         try {
             capture = capture(new AnalysisRequest(request.expectedWorkspaceRevision(), request.roots()),
-                    token, guru.interlis.syntax.ParseMode.STRICT);
+                    token, ParseMode.STRICT);
             recordSemanticInvocation();
             CompilationOutcome outcome = engine.compile(capture.request(), capture.reuse(), context, token);
             acceptOutcome(capture, outcome);

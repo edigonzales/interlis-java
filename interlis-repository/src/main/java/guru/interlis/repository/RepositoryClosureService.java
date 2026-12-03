@@ -75,7 +75,7 @@ public final class RepositoryClosureService {
         try {
             var configuration=workspace.configuration();
             var capture=workspace.capture(request,token);
-            var outcome=resolveCaptured(workspace,capture,configuration,options,List.of(),observer,token);
+            var outcome=resolveCaptured(workspace,capture,configuration,options,List.of(),ParseMode.EDITOR,observer,token,new LinkedHashMap<>());
             return workspace.currentRevision().equals(capture.workspaceRevision())?outcome:stale(workspace,capture.workspaceRevision());
         } catch(OperationCancelledException cancelled) { return new RepositoryResolutionOutcome.Cancelled(cancelled.reason()); }
     }
@@ -89,7 +89,7 @@ public final class RepositoryClosureService {
      */
     public RepositoryResolutionOutcome resolveCaptured(Workspace workspace, WorkspaceCapture initial,
             WorkspaceConfiguration originalConfig, RepositoryResolveOptions options, CancellationToken token) {
-        return resolveCaptured(workspace, initial, originalConfig, options, List.of(), event -> { }, token);
+        return resolveCaptured(workspace, initial, originalConfig, options, List.of(), ParseMode.EDITOR, event -> { }, token, new LinkedHashMap<>());
     }
 
     /**
@@ -97,9 +97,26 @@ public final class RepositoryClosureService {
      * loose file search. Candidates must name file sources and include their
      * discovery digests in the source pins. They never modify the owner.
      */
-    public RepositoryResolutionOutcome resolveCaptured(Workspace workspace, WorkspaceCapture initial,
+    public CapturedResolution resolveCaptured(Workspace workspace, WorkspaceCapture initial,
             WorkspaceConfiguration originalConfig, RepositoryResolveOptions options, List<ModelHeader> localCandidates,
-            Consumer<RepositorySearchStep> observer, CancellationToken token) {
+            ParseMode mode, Consumer<RepositorySearchStep> observer, CancellationToken token) {
+        var syntax = new LinkedHashMap<SourceId, SyntaxSnapshot>();
+        var outcome = resolveCaptured(workspace, initial, originalConfig, options, localCandidates, mode, observer, token, syntax);
+        return new CapturedResolution(outcome, syntax);
+    }
+
+    /** Detached syntax hints for the sources actually parsed during this preparation. */
+    public record CapturedResolution(RepositoryResolutionOutcome outcome, Map<SourceId, SyntaxSnapshot> syntax) {
+        public CapturedResolution {
+            Objects.requireNonNull(outcome, "outcome");
+            syntax = Map.copyOf(syntax);
+        }
+    }
+
+    private RepositoryResolutionOutcome resolveCaptured(Workspace workspace, WorkspaceCapture initial,
+            WorkspaceConfiguration originalConfig, RepositoryResolveOptions options, List<ModelHeader> localCandidates,
+            ParseMode mode, Consumer<RepositorySearchStep> observer, CancellationToken token,
+            Map<SourceId, SyntaxSnapshot> syntax) {
         Consumer<RepositorySearchStep> safeObserver = event -> {
             try { observer.accept(event); } catch (RuntimeException ignored) { /* observation only */ }
         };
@@ -113,15 +130,14 @@ public final class RepositoryClosureService {
             }
         }
         var expected = initial.workspaceRevision();
-        var failureSources = new LinkedHashMap<SourceId,SourceText>();
+        var sources = new LinkedHashMap<>(initial.request().sources().sources());
         var failureSites = new ArrayList<ImportSite>();
-        var failureSteps = new ArrayList<RepositorySearchStep>();
+        List<RepositorySearchStep> failureSteps = List.of();
         var failureDiagnostics = new ArrayList<guru.interlis.diagnostics.Diagnostic>();
         String failureModel = "";
         SourceId failureSource = null;
         try {
             token.throwIfCancellationRequested();
-            failureSources.putAll(initial.request().sources().sources());
             var selections = new LinkedHashMap<>(originalConfig.resolutionPolicy().modelSelections());
             var ranks = new LinkedHashMap<>(originalConfig.resolutionPolicy().sourcePriorities());
             var pins = new LinkedHashMap<>(options.modelPins());
@@ -153,10 +169,8 @@ public final class RepositoryClosureService {
             var added = new LinkedHashSet<SourceId>();
             var selectedPins = new LinkedHashMap<String, List<ModelPin>>();
             var trace = new ArrayList<String>();
-            var sources = new LinkedHashMap<>(initial.request().sources().sources());
-            var syntax = new LinkedHashMap<SourceId, SyntaxSnapshot>();
             var budget = originalConfig.compilerOptions().budget();
-            var parseOptions = new ParseOptions(ParseMode.EDITOR, Optional.empty(), budget);
+            var parseOptions = new ParseOptions(mode, Optional.empty(), budget);
             var batch = SyntaxServices.batch(parseOptions, token);
             long totalUtf16 = 0;
             for (var source : sources.values()) {
@@ -164,6 +178,7 @@ public final class RepositoryClosureService {
                 syntax.put(source.id(), batch.prepare(source, initial.reuse().previousSyntax().get(source.id())));
             }
             var resolver = new DefaultModelResolutionService();
+            failureSteps = options.lock().map(ResolutionLock::steps).orElse(List.of());
             long steps = 0;
             while (true) {
                 token.throwIfCancellationRequested();
@@ -179,9 +194,6 @@ public final class RepositoryClosureService {
                     case ResolutionOutcome.ResolutionFailed failed ->
                             throw new IllegalStateException("model resolution failed: " + failed.failureId());
                 };
-                failureSources.clear();
-                failureSources.putAll(sources);
-                failureSteps.clear(); failureSteps.addAll(options.lock().map(ResolutionLock::steps).orElse(search.steps()));
                 if (closure.complete()) {
                     // Existing workspace metadata remains part of the frozen provenance.
                     // Complete already-loaded closures deliberately perform no IO.
@@ -299,7 +311,7 @@ public final class RepositoryClosureService {
                     if(matching.isEmpty())reject(RepositoryProblem.Reason.LOCK_MISMATCH,query.modelName());
                 } else {
                     try { matching = search.find(query,language).map(List::of).orElse(List.of()); }
-                    finally { failureSteps.clear();failureSteps.addAll(search.steps()); }
+                    finally { failureSteps = search.steps(); }
                 }
                 if (matching.isEmpty()) {
                     if (search.hasIndexFailures()) reject(RepositoryProblem.Reason.INDEX_FAILURE,query.modelName());
@@ -330,7 +342,7 @@ public final class RepositoryClosureService {
                 if (totalUtf16 > budget.maxTotalSourceUtf16Length())
                     throw new OperationCancelledException(CancellationReason.RESOURCE_LIMIT);
                 var parsed = batch.prepare(source, null);
-                failureSources.put(id, source);
+                sources.put(id, source);
                 failureDiagnostics.addAll(parsed.diagnostics());
                 var actual = parsed.root().models().stream().filter(m -> m.name().equals(metadata.name())
                         && m.modelVersion().equals(metadata.version()) && schemaLanguage(m.languageVersion()).equals(metadata.schemaLanguage())).toList();
@@ -351,19 +363,19 @@ public final class RepositoryClosureService {
         } catch (RepositorySearch.AmbiguousSelection ambiguous) {
             var problem=new RepositoryProblem(RepositoryProblem.Reason.AMBIGUOUS,ambiguous.model,
                     ambiguous.candidates.stream().map(m->new SourceId(m.location().toString())).toList(),Optional.empty(),Optional.empty(),ambiguous.candidates);
-            return rejected(problem,failureSites,failureSteps,failureSources,failureDiagnostics,originalConfig.compilerOptions().budget().maxDiagnostics());
+            return rejected(problem,failureSites,failureSteps,sources,failureDiagnostics,originalConfig.compilerOptions().budget().maxDiagnostics());
         } catch (RepositoryIndexException failure) {
             var problem=new RepositoryProblem(RepositoryProblem.Reason.INDEX_FAILURE,failureModel,List.of(),Optional.empty());
-            return rejected(problem,failureSites,failureSteps,failureSources,failureDiagnostics,originalConfig.compilerOptions().budget().maxDiagnostics());
+            return rejected(problem,failureSites,failureSteps,sources,failureDiagnostics,originalConfig.compilerOptions().budget().maxDiagnostics());
         } catch (SourceLoadException failure) {
             var problem=new RepositoryProblem(RepositoryProblem.Reason.LOAD_FAILURE,failureModel,List.of(),Optional.of(failure.reason()),Optional.ofNullable(failureSource),List.of());
-            return rejected(problem,failureSites,failureSteps,failureSources,failureDiagnostics,originalConfig.compilerOptions().budget().maxDiagnostics());
+            return rejected(problem,failureSites,failureSteps,sources,failureDiagnostics,originalConfig.compilerOptions().budget().maxDiagnostics());
         } catch (Rejection rejected) {
             var problem = rejected.problem;
             if(problem.modelName().isEmpty()) problem=new RepositoryProblem(problem.reason(),failureModel,problem.candidates(),problem.loadReason(),problem.source(),problem.candidateModels());
             if(problem.source().isEmpty() && failureSource != null)
                 problem=new RepositoryProblem(problem.reason(),problem.modelName(),problem.candidates(),problem.loadReason(),Optional.of(failureSource),problem.candidateModels());
-            return rejected(problem,failureSites,failureSteps,failureSources,failureDiagnostics,originalConfig.compilerOptions().budget().maxDiagnostics());
+            return rejected(problem,failureSites,failureSteps,sources,failureDiagnostics,originalConfig.compilerOptions().budget().maxDiagnostics());
         }
     }
 

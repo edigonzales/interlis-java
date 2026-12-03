@@ -1,6 +1,7 @@
 package guru.interlis.cli;
 
 import guru.interlis.compiler.CompilationOutcome;
+import guru.interlis.compiler.CompilerEngine;
 import guru.interlis.compiler.CompilerEngines;
 import guru.interlis.compiler.ModelSelector;
 import guru.interlis.compiler.RejectionSummary;
@@ -40,12 +41,12 @@ import guru.interlis.repository.SourceLocator;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRevision;
 import guru.interlis.source.SourceText;
+import guru.interlis.syntax.ParseMode;
 import guru.interlis.workspace.AnalysisRequest;
 import guru.interlis.workspace.SourceChange;
 import guru.interlis.workspace.SourceExpectation;
 import guru.interlis.workspace.SourceUpdate;
 import guru.interlis.workspace.Workspace;
-import guru.interlis.workspace.WorkspaceCompileRequest;
 import guru.interlis.workspace.WorkspaceConfiguration;
 import guru.interlis.workspace.Workspaces;
 
@@ -55,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -392,15 +394,18 @@ public final class DefaultCompilerCli implements CliApplication {
             invocation.runBannerStarted = true;
         }
         Loaded loaded = load(parsed.files(), environment, token);
-        try (Workspace workspace = workspace(loaded, environment, warningPolicy)) {
-            List<ModelSelector> roots = roots(parsed.roots(), loaded.sources());
+        var engine = CompilerEngines.create(environment.services());
+        boolean analyze = supplied.command().equals("analyze");
+        var mode = analyze ? ParseMode.EDITOR : ParseMode.STRICT;
+        try (Workspace workspace = workspace(loaded, engine, warningPolicy)) {
+            List<ModelSelector> roots = roots(parsed.roots(), loaded.sources().keySet());
             invocation.rootCount = roots.size();
             PreparedRepositoryUpdate update = null;
             boolean useDefaults = configuration.origins().get("--repository") == ConfigurationLoader.Origin.PROFILE_DEFAULT;
             var sources = parsed.repositories().stream().map(value -> repositorySource(value, environment)).toList();
             var request = new AnalysisRequest(workspace.currentRevision(), roots);
-            var initial = useDefaults ? workspace.capture(request, token) : null;
-            boolean pendingModels = initial != null && initial.resolution().pendingFetches()
+            var capture = useDefaults ? workspace.capture(request, mode, Map.of(), token) : null;
+            boolean pendingModels = capture != null && capture.resolution().pendingFetches()
                     .stream().anyMatch(fetch -> !fetch.modelName().isEmpty());
             if (!useDefaults || pendingModels || parsed.readLock().isPresent() || parsed.writeLock().isPresent()
                     || !parsed.modelPins().isEmpty() || !parsed.sourcePins().isEmpty()) {
@@ -458,15 +463,16 @@ public final class DefaultCompilerCli implements CliApplication {
                                 invocation.language, diagnosticOptions(invocation)));
                     }
                 }, RepositoryNetworkOptions.proxy(configuration.command()));
-                var outcome = access.closureService()
-                        .resolveCaptured(workspace, initial == null ? workspace.capture(request, token) : initial,
-                                workspace.configuration(), resolveOptions, localCandidates, observation -> {
+                if (capture == null) capture = workspace.capture(request, mode, Map.of(), token);
+                var resolution = access.closureService()
+                        .resolveCaptured(workspace, capture, workspace.configuration(), resolveOptions,
+                                localCandidates, mode, observation -> {
                                     if (logResolution) {
                                         resolutionRenderer.render(observation, invocation.language, invocation.ansiEnabled)
                                                 .ifPresent(environment.err()::println);
                                     }
                                 }, token);
-                switch (outcome) {
+                switch (resolution.outcome()) {
                     case RepositoryResolutionOutcome.Prepared prepared -> {
                         update = prepared.update();
                         invocation.resolutionLock=update.lock(); invocation.repositorySteps=update.lock().steps();
@@ -486,12 +492,11 @@ public final class DefaultCompilerCli implements CliApplication {
                                 && problem.reason() == RepositoryProblem.Reason.NOT_FOUND
                                 && rejected.steps().stream().noneMatch(step -> step.kind() == RepositorySearchStep.Kind.SELECTED)) {
                             // Report the missing input together with diagnostics from available sources.
-                            for (var source : rejected.sources().values()) {
-                                if (workspace.source(source.id()).isEmpty()) {
-                                    workspace.update(new SourceUpdate(source.id(), new SourceExpectation.Absent(),
-                                            new SourceChange.Replace(source.text())));
-                                }
-                            }
+                            var available = rejected.sources().values().stream()
+                                    .filter(source -> workspace.source(source.id()).isEmpty())
+                                    .map(source -> new SourceUpdate(source.id(), new SourceExpectation.Absent(),
+                                            new SourceChange.Replace(source.text()))).toList();
+                            if (!available.isEmpty()) workspace.applyBatch(available, capture.workspaceRevision());
                             break;
                         }
                         String output = "resolution rejected";
@@ -500,18 +505,21 @@ public final class DefaultCompilerCli implements CliApplication {
                                 ? CliTermination.OPERATIONAL_FAILURE : CliTermination.INPUT_UNRESOLVED, rejected.diagnostics(), output);
                     }
                 }
+                if (!capture.workspaceRevision().equals(workspace.currentRevision())) {
+                    capture = workspace.capture(new AnalysisRequest(workspace.currentRevision(), roots),
+                            mode, resolution.syntax(), token);
+                }
             }
-            invocation.rootCount = roots.size();
-            if (supplied.command().equals("analyze")) {
-                var analysis = workspace.analyze(new AnalysisRequest(workspace.currentRevision(), roots),
+            if (analyze) {
+                var analysis = engine.analyze(capture.request(), capture.reuse(),
                         environment.services().runContexts().createChild(invocation.context), token);
                 invocation.analysisComplete = !analysis.coverage().entries().isEmpty()
                         && analysis.coverage().incompleteEntries().isEmpty();
                 writeLock(parsed, update, workspace, environment, token, invocation);
-                print(parsed.json(), environment, analysis.diagnostics(), "analyzed", texts(workspace), invocation);
+                print(parsed.json(), environment, analysis.diagnostics(), "analyzed", capture.request().sources().sources(), invocation);
                 return result(CliTermination.SUCCESS, analysis.diagnostics(), "analyzed");
             }
-            CompilationOutcome outcome = workspace.compile(new WorkspaceCompileRequest(workspace.currentRevision(), roots),
+            CompilationOutcome outcome = engine.compile(capture.request(), capture.reuse(),
                     environment.services().runContexts().createChild(invocation.context), token);
             invocation.compiled(outcome);
             List<Diagnostic> diagnostics = diagnostics(outcome);
@@ -535,7 +543,7 @@ public final class DefaultCompilerCli implements CliApplication {
                 }
                 writeLock(parsed, update, workspace, environment, token, invocation);
             }
-            print(parsed.json(), environment, diagnostics, output, texts(workspace), invocation);
+            print(parsed.json(), environment, diagnostics, output, capture.request().sources().sources(), invocation);
             if (diagram && outcome instanceof CompilationOutcome.Succeeded) environment.out().println(output);
             return result(new CliOutcomeMapper().classify(outcome), diagnostics, output);
         } catch (java.io.IOException unavailable) {
@@ -562,12 +570,6 @@ public final class DefaultCompilerCli implements CliApplication {
         fileWriter.write(target, bytes, Optional.empty(), token);
         invocation.artifacts.add(new CliExecutionResult.Artifact(CliExecutionResult.ArtifactKind.RESOLUTION_LOCK,
                 target.toUri(), bytes.length));
-    }
-
-    private static Map<SourceId, SourceText> texts(Workspace workspace) {
-        var texts = new LinkedHashMap<SourceId, SourceText>();
-        workspace.state().sourceRevisions().keySet().forEach(id -> workspace.source(id).ifPresent(text -> texts.put(id, text)));
-        return texts;
     }
 
     private static Path hostPath(String value, CliEnvironment environment) {
@@ -721,7 +723,7 @@ public final class DefaultCompilerCli implements CliApplication {
     private record FormatOutput(FormatInput input, String text) {
     }
 
-    private static Workspace workspace(Loaded loaded, CliEnvironment environment,
+    private static Workspace workspace(Loaded loaded, CompilerEngine engine,
                                        guru.interlis.compiler.WarningPolicy warningPolicy) {
         var defaults = WorkspaceConfiguration.defaults();
         var options = defaults.compilerOptions();
@@ -729,12 +731,11 @@ public final class DefaultCompilerCli implements CliApplication {
                 options.semanticProfile(), options.allowedLanguages(), warningPolicy,
                 options.budget(), options.overlays()), defaults.resolutionPolicy(),
                 defaults.resolverCatalog(), defaults.cacheLimits());
-        Workspace workspace = Workspaces.create(CompilerEngines.create(environment.services()),
-                configuration);
-        for (SourceText source : loaded.sources().values()) {
-            workspace.update(new SourceUpdate(source.id(), new SourceExpectation.Absent(),
-                    new SourceChange.Replace(source.text())));
-        }
+        Workspace workspace = Workspaces.create(engine, configuration);
+        var updates = loaded.sources().entrySet().stream()
+                .map(source -> new SourceUpdate(source.getKey(), new SourceExpectation.Absent(),
+                        new SourceChange.Replace(source.getValue()))).toList();
+        workspace.applyBatch(updates, workspace.currentRevision());
         return workspace;
     }
 
@@ -766,24 +767,23 @@ public final class DefaultCompilerCli implements CliApplication {
     }
 
     private static List<ModelSelector> roots(List<String> roots,
-                                             Map<SourceId, SourceText> sources) {
+                                             Set<SourceId> sources) {
         if (!roots.isEmpty()) {
             return roots.stream().map(r -> (ModelSelector) new ModelSelector.ByName(r,
                     Optional.empty(), Optional.empty())).toList();
         }
-        return sources.keySet().stream()
+        return sources.stream()
                 .map(id -> (ModelSelector) new ModelSelector.BySource(id)).toList();
     }
 
     private static Loaded load(List<String> files, CliEnvironment environment,
                                CancellationToken token) {
         FileSourceLoader loader = new FileSourceLoader(environment.workingDirectory());
-        Map<SourceId, SourceText> sources = new LinkedHashMap<>();
+        Map<SourceId, String> sources = new LinkedHashMap<>();
         for (String file : files) {
             LoadedSource loaded = loader.load(new SourceLocator(file), FetchPolicy.defaults(),
                     token);
-            sources.put(loaded.sourceId(), new SourceText(loaded.sourceId(),
-                    new SourceRevision(1), loaded.text()));
+            sources.put(loaded.sourceId(), loaded.text());
         }
         return new Loaded(sources);
     }
@@ -860,7 +860,7 @@ public final class DefaultCompilerCli implements CliApplication {
                                    Optional<String> writeLock, Optional<String> cache) {
     }
 
-    private record Loaded(Map<SourceId, SourceText> sources) {
+    private record Loaded(Map<SourceId, String> sources) {
     }
 
     /** Mutable only for one invocation; never retained on the reusable CLI instance. */

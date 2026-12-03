@@ -7,8 +7,12 @@ import guru.interlis.execution.RunContext;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRevision;
 import guru.interlis.source.SourceText;
+import guru.interlis.syntax.ParseMode;
+import guru.interlis.syntax.SyntaxSnapshot;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -101,6 +105,20 @@ public interface Workspace extends AutoCloseable {
      * @return detached capture
      */
     WorkspaceCapture capture(AnalysisRequest request, CancellationToken token);
+
+    /**
+     * Captures with the requested parse mode and invocation-local syntax hints.
+     * The default workspace checks each hint against the exact source and
+     * profile and charges the same budget as a fresh capture. Hints are not
+     * installed as accepted analysis. Alternative workspaces can use the
+     * default, which delegates to their ordinary capture.
+     */
+    default WorkspaceCapture capture(AnalysisRequest request, ParseMode mode,
+                                     Map<SourceId, SyntaxSnapshot> syntax, CancellationToken token) {
+        Objects.requireNonNull(mode, "mode");
+        Objects.requireNonNull(syntax, "syntax");
+        return capture(request, token);
+    }
 
     /** Accepts a capture only if its revision and configuration still match.
      *

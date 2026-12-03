@@ -118,6 +118,12 @@ einzige Entscheidung über die gültige Schemasicht.
 4. Der Host verwirft veraltete Ergebnisse vor Übernahme oder Veröffentlichung.
    Darstellung und Layout bleiben vom Compiler getrennt.
 
+Die Compiler-CLI unterscheidet bei der Standardsuche lexikalische
+Dateikandidaten und ausgewählte Quellen. Der Repositorylauf prüft die
+Closure mit dem gemeinsamen Resolver und führt die Syntax neu geladener
+Quellen im selben Lauf weiter. Die endgültige Compile- oder Analysesicht
+verwendet diese Syntax nach Prüfung von Revision, Inhalt und Parseprofil.
+
 Im LSP-Host verwaltet `LspDocumentRegistry` die akzeptierten Dokumentstände
 und `LspFileIdentityRegistry` die vom Dateisystem bestätigten Identitäten.
 `LspInputReadiness` ordnet Dokumentoperationen und Anfragen während laufender
