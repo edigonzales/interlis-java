@@ -405,7 +405,7 @@ final class SchemaSql {
                     String target = attributeTarget(plan.mapping(), column);
                     String path = Ili2dbLayout.geometryAttribute(column.slot().name().declared().toString(), column.epsgCode(), plan.multiSrs());
                     if (column.expandedStructure().isPresent()) {
-                        writeExpandedAttributes(attributes, table.name(), column.expandedStructure().orElseThrow());
+                        writeExpandedAttributes(attributes, plan.mapping(), table.name(), column.expandedStructure().orElseThrow());
                     } else {
                         row(attributes, path, column.name(), table.name(), target);
                     }
@@ -538,7 +538,7 @@ final class SchemaSql {
         }
     }
 
-    private static void writeExpandedAttributes(PreparedStatement statement, String table, DbExpandedStructure expansion)
+    private static void writeExpandedAttributes(PreparedStatement statement, DbMapping mapping, String table, DbExpandedStructure expansion)
             throws SQLException {
         for (var group : expansion.groups()) {
             if (group.typeColumn().isPresent()) {
@@ -546,10 +546,10 @@ final class SchemaSql {
             }
             for (var field : group.fields()) {
                 if (field.expandedStructure().isPresent()) {
-                    writeExpandedAttributes(statement, table, field.expandedStructure().orElseThrow());
+                    writeExpandedAttributes(statement, mapping, table, field.expandedStructure().orElseThrow());
                 } else {
                     String path = expansion.direct() ? group.path() : group.path() + "." + field.slot().name().declared().last();
-                    row(statement, path, field.name(), table, null);
+                    row(statement, path, field.name(), table, attributeTarget(mapping, field));
                 }
             }
         }

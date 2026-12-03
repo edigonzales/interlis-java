@@ -344,6 +344,12 @@ final class DbMapping {
             }
         }
 
+        Stream<Column> columnBindings() {
+            return columns.stream().flatMap(column -> column.expandedStructure().filter(DbExpandedStructure::direct)
+                    .map(binding -> binding.groups().stream().flatMap(group -> group.fields().stream()))
+                    .orElseGet(() -> Stream.of(column)));
+        }
+
         boolean subtype() { return baseTable.isPresent(); }
         boolean hasTidColumn() {
             return carriesObjectId() && (oidDomain.isPresent() || storesTransferTid)
@@ -428,7 +434,7 @@ final class DbMapping {
             paths.put(alias.object().symbol(), new ObjectStorage(alias.object(), alias.discriminator(), owner.rows()));
         }
         storage = Map.copyOf(paths);
-        referenceTables = this.tables.stream().flatMap(table -> Stream.concat(table.columns().stream(),
+        referenceTables = this.tables.stream().flatMap(table -> Stream.concat(table.columnBindings(),
                         table.directCollections().stream().flatMap(collection -> collection.columns().stream())))
                 .filter(column -> column.kind() == Kind.REFERENCE)
                 .collect(Collectors.groupingBy(column -> column.target().orElseThrow(),
@@ -926,7 +932,8 @@ final class DbMapping {
                         continue;
                     }
                     if (transformations.contains(AttributeTransformation.EXPANDED_STRUCTURE) && DbExpandedStructure.planned(plan, attribute)) {
-                        var binding = DbExpandedStructure.bind(plan, attribute, names, field -> DbExpandedStructure.planned(plan, field), (path, kind) -> {
+                        var binding = DbExpandedStructure.bind(plan, attribute, names, inheritance,
+                                field -> DbExpandedStructure.planned(plan, field), (path, kind, target) -> {
                             enumOptions.checkExpandedField(kind, path);
                             String field = allocator.expandedColumn(name, path);
                             checkColumnName(attribute, field, object.kind() == SymbolKind.STRUCTURE, discriminator, gpkg);

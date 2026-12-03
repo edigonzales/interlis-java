@@ -443,11 +443,8 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             if (mapping.hasBasketColumn()) {
                 keys.add(new ForeignKey(table.name(), Ili2dbLayout.BASKET_COLUMN, Ili2dbLayout.BASKET));
             }
-            for (var column : table.columns()) {
-                if (column.kind() == DbMapping.Kind.REFERENCE) {
-                    keys.add(new ForeignKey(table.name(), column.name(), mapping.table(column.targetRelation()).name()));
-                }
-            }
+            table.columnBindings().filter(column -> column.kind() == DbMapping.Kind.REFERENCE)
+                    .forEach(column -> keys.add(new ForeignKey(table.name(), column.name(), mapping.table(column.targetRelation()).name())));
             for (var geometry : table.secondaryGeometries()) {
                 keys.add(new ForeignKey(geometry.table(), Ili2dbLayout.ID_COLUMN, table.name(), false));
                 if (mapping.hasBasketColumn()) {

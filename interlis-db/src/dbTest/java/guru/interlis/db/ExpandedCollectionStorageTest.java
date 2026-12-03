@@ -46,6 +46,13 @@ final class ExpandedCollectionStorageTest {
             assertCliSuccess(db, "update", MODEL, "expanded", update);
             assertEquals("second", scalar(sql, "SELECT tags0" + row));
             assertNull(scalar(sql, "SELECT tags1" + row));
+
+            var missing = Files.writeString(work.resolve("missing.xtf"), input
+                    .replace("<Links i:ref=\"a\"/>", "<Links i:ref=\"missing\"/>"));
+            assertCliFailure(db, "update", MODEL, "expanded", missing, "missing");
+            assertNull(scalar(sql, "SELECT tags1" + row));
+            assertEquals(scalar(sql, "SELECT t_id FROM " + db.table("target") + " WHERE t_ili_tid = 'a'"),
+                    scalar(sql, "SELECT links1" + row));
         }
     }
 }

@@ -301,18 +301,31 @@ final class DbSchemaReader {
                     }
                     if (transformation == Ili2dbLayout.AttributeTransformation.EXPANDED_STRUCTURE
                             || transformation == Ili2dbLayout.AttributeTransformation.EXPANDED_ARRAY) {
-                        var binding = DbExpandedStructure.bind(plan, attr, names,
+                        var binding = DbExpandedStructure.bind(plan, attr, names, layout,
                                 field -> transformations.attributes().get(field.name().declared().toString())
-                                        == Ili2dbLayout.AttributeTransformation.EXPANDED_STRUCTURE, (field, kind) -> {
+                                        == Ili2dbLayout.AttributeTransformation.EXPANDED_STRUCTURE, (field, kind, target) -> {
                                     settings.enumOptions().checkExpandedField(kind, field);
-                                    var stored = attrNames.take(field, parent.name(), null);
+                                    String targetName = target.map(names::get).orElse(null);
+                                    var stored = attrNames.take(field, parent.name(), targetName);
                                     useColumn(db, parent, stored, field);
-                                    if (stored.target() != null) throw new DbException("Unexpected ATTRNAME.target for " + field);
+                                    if (target.isPresent()) {
+                                        requireTarget(db, targetName, stored, field);
+                                    } else if (stored.target() != null) {
+                                        throw new DbException("Unexpected ATTRNAME.target for " + field);
+                                    }
                                     requireColumns(db, parent.name(), parent.columns(), Map.of(stored.name(), kind));
                                     return stored.name();
                                 });
                         var column = DbMapping.expandedColumn(plan, attr, binding);
                         if (transformation != column.transformation()) throw unsupported("expanded TRAFO at " + path);
+                        if (binding.direct()) {
+                            for (var group : binding.groups()) {
+                                var field = group.fields().getFirst();
+                                if (field.kind() == Kind.REFERENCE) {
+                                    requireForeignKey(db, parent.name(), field.name(), names.get(field.targetRelation()), group.path());
+                                }
+                            }
+                        }
                         columns.add(column);
                         usedAttributeTransformations.add(path);
                         continue;

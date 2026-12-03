@@ -171,7 +171,7 @@ final class DbDatasetWrite {
         for (var table : mapping.tables()) {
             var sourceRoot = mapping.rootTable(table.object().symbol());
             var removedSources = byRoot.getOrDefault(sourceRoot, Set.of());
-            for (var column : table.columns()) {
+            for (var column : table.columnBindings().toList()) {
                 var arrayTarget = column.array().flatMap(DbArray::target);
                 if (column.kind() != DbMapping.Kind.REFERENCE && arrayTarget.isEmpty()) continue;
                 var targetRoot = arrayTarget.map(mapping::table).orElseGet(() -> mapping.referenceRoot(column));
@@ -440,7 +440,7 @@ final class DbDatasetWrite {
     private static void checkDatasetReferences(Database db, DbMapping mapping, long dataset, String operation,
                                                CancellationToken token) throws SQLException {
         for (var table : mapping.tables()) {
-            for (var column : table.columns()) {
+            for (var column : table.columnBindings().toList()) {
                 var arrayTarget = column.array().flatMap(DbArray::target);
                 if (column.kind() != DbMapping.Kind.REFERENCE && arrayTarget.isEmpty()) continue;
                 var root = arrayTarget.map(mapping::table).orElseGet(() -> mapping.referenceRoot(column));

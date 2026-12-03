@@ -675,7 +675,7 @@ final class DbTransfer {
     private static void appendColumns(Database db, DbMapping mapping, ExportIds ids, Table table, String alias,
                                       StringJoiner projections, StringBuilder from) {
         int refIndex = 0;
-        for (var column : table.columns()) {
+        for (var column : table.columnBindings().toList()) {
             String field = alias + "." + quote(column.name());
             switch (column.kind()) {
                 case POINT, POLYLINE, SURFACE, MULTIPOINT, MULTICURVE, MULTISURFACE ->
@@ -903,6 +903,11 @@ final class DbTransfer {
 
     private static int projectionSize(DbMapping mapping, Column column) {
         if (column.array().flatMap(DbArray::target).isPresent()) return 2;
+        var expanded = column.expandedStructure().filter(DbExpandedStructure::direct);
+        if (expanded.isPresent()) {
+            return expanded.orElseThrow().groups().stream().flatMap(group -> group.fields().stream())
+                    .mapToInt(field -> projectionSize(mapping, field)).sum();
+        }
         if (column.kind() != DbMapping.Kind.REFERENCE) return column.physicalWidth();
         int targetFields = mapping.referenceRoot(column).hasDiscriminator() ? 3 : 2;
         return targetFields + (projectsTargetBid(mapping, column) ? 1 : 0)
@@ -1501,7 +1506,7 @@ final class DbTransfer {
             return DbScalarText.read(column.kind(), rows.getString(index), context);
         }
         if (column.expandedStructure().isPresent()) {
-            return readExpanded(db, rows, index, column.expandedStructure().orElseThrow(), ownerTid);
+            return readExpanded(db, mapping, ids, rows, index, column.expandedStructure().orElseThrow(), ownerTid);
         }
         if (column.jsonStructure().isPresent()) {
             return column.jsonStructure().orElseThrow().decode(rows.getString(index), column.slot().name().declared() + " of object " + ownerTid);
@@ -1570,13 +1575,15 @@ final class DbTransfer {
         };
     }
 
-    private static TransferValue readExpanded(Database db, ResultSet rows, int index, DbExpandedStructure expanded,
+    private static TransferValue readExpanded(Database db, DbMapping mapping, ExportIds ids, ResultSet rows, int index, DbExpandedStructure expanded,
                                                String ownerTid) throws SQLException {
         var items = new ArrayList<TransferValue>();
         boolean gap = false;
         for (var group : expanded.groups()) {
             if (expanded.direct()) {
-                var value = readScalar(db, rows, index++, group.fields().getFirst());
+                var field = group.fields().getFirst();
+                var value = readValue(db, mapping, ids, rows, index, field, ownerTid);
+                index += projectionSize(mapping, field);
                 if (value == null) {
                     gap = true;
                 } else {
@@ -1593,7 +1600,7 @@ final class DbTransfer {
             var values = new LinkedHashMap<SymbolRef, TransferValue>();
             for (var field : group.fields()) {
                 var value = field.expandedStructure().isPresent()
-                        ? readExpanded(db, rows, index, field.expandedStructure().orElseThrow(), ownerTid)
+                        ? readExpanded(db, mapping, ids, rows, index, field.expandedStructure().orElseThrow(), ownerTid)
                         : readScalar(db, rows, index, field);
                 index += field.physicalWidth();
                 if (value != null) values.put(field.slot().symbol(), value);
@@ -2006,7 +2013,7 @@ final class DbTransfer {
         private Set<SymbolRef> referenceTargets(boolean external) {
             // External collections resolve against the final database, so they need no cached targets.
             var declaredTargets = mapping.tables().stream().flatMap(table -> external ? table.columns().stream()
-                    : Stream.concat(table.columns().stream(),
+                    : Stream.concat(table.columnBindings(),
                             table.directCollections().stream().flatMap(collection -> collection.columns().stream())))
                     .filter(column -> column.kind() != DbMapping.Kind.REFERENCE_TEXT && column.external() == external)
                     .filter(column -> !external || mapping.singleCollection(column) == null)
@@ -2698,8 +2705,18 @@ final class DbTransfer {
             value = unwrapSingleCollection(column, value, context);
             if (column.kind().geometry()) value = storedGeometry(column, value, context);
             if (column.expandedStructure().isPresent()) {
-                return bindExpanded(statement, index, column.expandedStructure().orElseThrow(), value,
-                        column.slot().name().declared() + " of object " + context);
+                var expanded = column.expandedStructure().orElseThrow();
+                String path = column.slot().name().declared() + " of object " + context;
+                if (expanded.direct()) {
+                    var items = expanded.items(value, path);
+                    for (int position = 0; position < expanded.groups().size(); position++) {
+                        var field = expanded.groups().get(position).fields().getFirst();
+                        var element = position < items.size() ? items.get(position) : null;
+                        index = bindColumn(statement, index, table, field, id, context, basket, element);
+                    }
+                    return index;
+                }
+                return bindExpanded(statement, index, expanded, value, path);
             }
             if (column.jsonStructure().isPresent()) {
                 statement.setString(index, column.jsonStructure().orElseThrow().encode(value,
@@ -2775,10 +2792,6 @@ final class DbTransfer {
             for (int position = 0; position < expanded.groups().size(); position++) {
                 var group = expanded.groups().get(position);
                 var element = position < items.size() ? items.get(position) : null;
-                if (expanded.direct()) {
-                    index = bindScalar(statement, index, group.fields().getFirst(), element);
-                    continue;
-                }
                 var item = element == null ? null : expanded.checked(element, context);
                 statement.setString(index++, item == null ? null : expanded.typeName());
                 for (var field : group.fields()) {

@@ -1046,7 +1046,9 @@ hat eine Typmarkierung und ausschliesslich `NULL`-Felder.
 Expandierte `LIST OF`- und `BAG OF`-Attribute verwenden bis zu fünf
 nummerierte Spaltengruppen. Direkte skalare XTF-2.4-Sammlungen verwenden
 bis zu fünf nummerierte Wertspalten ohne Typmarkierung. Jede Position hat
-einen eigenen `ATTRNAME`-Eintrag. Doppelte BAG-Einträge bleiben erhalten.
+einen eigenen `ATTRNAME`-Eintrag. Lokale Referenzsammlungen mit einer
+konkreten Zieltabelle speichern die jeweilige Ziel-ID in der
+Positionsspalte. Doppelte BAG-Einträge bleiben erhalten.
 Bei einer direkten Sammlung mit Obergrenze ab sechs speichert ili2db
 5.5.2 nur das erste Element. Diese EXPAND-Abbildung wird abgewiesen. Bei einer Obergrenze ab sechs verwendet ili2db für
 Strukturwerte die reguläre Strukturtabelle. Ein optionaler, ebenfalls

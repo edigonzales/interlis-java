@@ -6,6 +6,7 @@ import guru.interlis.model.CardinalityUpper;
 import guru.interlis.model.CollectionKind;
 import guru.interlis.model.CollectionType;
 import guru.interlis.model.Modifier;
+import guru.interlis.model.ReferenceType;
 import guru.interlis.model.SymbolKind;
 import guru.interlis.model.StructureValueType;
 import guru.interlis.model.SymbolRef;
@@ -21,11 +22,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
 /** The ordered columns of an ili2db expanded structure or direct collection. */
 record DbExpandedStructure(Optional<SymbolRef> structure, String typeName, Optional<CollectionKind> collection, List<Group> groups) {
+    @FunctionalInterface
+    interface ColumnName {
+        String bind(String path, Kind kind, Optional<SymbolRef> target);
+    }
+
     private static final BigInteger MAX_GROUPS = BigInteger.valueOf(5);
 
     record Group(String path, Optional<String> typeColumn, List<Column> fields) {
@@ -54,12 +59,12 @@ record DbExpandedStructure(Optional<SymbolRef> structure, String typeName, Optio
     }
 
     static DbExpandedStructure bind(TransferPlan plan, AttributeSlot outer, Map<SymbolRef, String> tableNames,
-                                    Predicate<AttributeSlot> isExpanded, BiFunction<String, Kind, String> bindColumn) {
-        return bind(plan, outer, tableNames, isExpanded, bindColumn, outer.name().declared().toString(), false);
+                                    DbInheritance inheritance, Predicate<AttributeSlot> isExpanded, ColumnName bindColumn) {
+        return bind(plan, outer, tableNames, inheritance, isExpanded, bindColumn, outer.name().declared().toString(), false);
     }
 
     private static DbExpandedStructure bind(TransferPlan plan, AttributeSlot outer, Map<SymbolRef, String> tableNames,
-                                             Predicate<AttributeSlot> isExpanded, BiFunction<String, Kind, String> bindColumn,
+                                             DbInheritance inheritance, Predicate<AttributeSlot> isExpanded, ColumnName bindColumn,
                                              String path, boolean nested) {
         var type = DbStructureShape.type(plan, outer);
         Optional<CollectionKind> collection = Optional.empty();
@@ -73,16 +78,25 @@ record DbExpandedStructure(Optional<SymbolRef> structure, String typeName, Optio
             collection = Optional.of(repeated.collectionKind());
             type = DbMapping.directCollectionElement(plan, repeated);
             if (!(type instanceof StructureValueType)) {
-                var kind = DbMapping.scalarKind(type);
+                Optional<SymbolRef> target = Optional.empty();
+                if (type instanceof ReferenceType reference && !reference.external() && reference.restrictions().isEmpty()) {
+                    var owner = plan.object(new SymbolRef(plan.snapshotId(), outer.attribute().owner().orElseThrow())).orElseThrow();
+                    target = reference.target().map(id -> new SymbolRef(plan.snapshotId(), id)).flatMap(plan::object)
+                            .filter(candidate -> candidate.kind() == SymbolKind.CLASS && candidate.topic().equals(owner.topic())
+                                    && DbMapping.flatClass(plan, candidate)
+                                    && inheritance.referenceTables(candidate.symbol()).equals(List.of(candidate.symbol())))
+                            .map(candidate -> candidate.symbol());
+                }
+                var kind = target.isPresent() ? Kind.REFERENCE : DbMapping.scalarKind(type);
                 if (kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER
-                        && kind != Kind.BIGINT && kind != Kind.DECIMAL && kind != Kind.ENUMERATION) {
+                        && kind != Kind.BIGINT && kind != Kind.DECIMAL && kind != Kind.ENUMERATION && kind != Kind.REFERENCE) {
                     throw DbMapping.unsupported("expanded direct collection element at " + path);
                 }
                 var groups = new ArrayList<Group>(count);
                 for (int index = 0; index < count; index++) {
                     String position = path + "[" + index + "]";
-                    var field = new Column(outer, bindColumn.apply(position, kind), kind, Optional.of(type),
-                            Optional.empty(), Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
+                    var field = new Column(outer, bindColumn.bind(position, kind, target), kind, Optional.of(type),
+                            target, Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
                     groups.add(new Group(position, Optional.empty(), List.of(field)));
                 }
                 return new DbExpandedStructure(Optional.empty(), path, collection, groups);
@@ -96,18 +110,18 @@ record DbExpandedStructure(Optional<SymbolRef> structure, String typeName, Optio
         var groups = new ArrayList<Group>(count);
         for (int index = 0; index < count; index++) {
             String position = path + "[" + index + "]";
-            String marker = bindColumn.apply(position + "._type", Kind.TEXT);
+            String marker = bindColumn.bind(position + "._type", Kind.TEXT, Optional.empty());
             var fields = new ArrayList<Column>();
             for (var slot : object.slots()) {
                 if (!(slot instanceof AttributeSlot field) || field.attribute().transientAttribute()) continue;
                 String fieldPath = position + "." + field.name().declared().last();
                 if (isExpanded.test(field)) {
                     if (nested) throw DbMapping.unsupported("nested expanded structure at " + fieldPath);
-                    var child = bind(plan, field, tableNames, isExpanded, bindColumn, fieldPath, true);
+                    var child = bind(plan, field, tableNames, inheritance, isExpanded, bindColumn, fieldPath, true);
                     fields.add(DbMapping.expandedColumn(plan, field, child));
                 } else {
                     var column = DbMapping.structureScalar(plan, object, field);
-                    fields.add(column.withName(bindColumn.apply(fieldPath, column.kind())));
+                    fields.add(column.withName(bindColumn.bind(fieldPath, column.kind(), Optional.empty())));
                 }
             }
             groups.add(new Group(position, Optional.of(marker), fields));
