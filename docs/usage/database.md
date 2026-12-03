@@ -1211,7 +1211,8 @@ der Eigentümertabelle. Die bestehende Vererbungsabbildung bestimmt,
 welche Typen eine Spalte teilen und welche sie in eigene Tabellen kopieren.
 
 Optionale direkte `LIST`- und `BAG`-Werte mit Elementtyp
-`COORD` oder `MULTICOORD` verwenden die reguläre Geometriespalte.
+`COORD`, `MULTICOORD`, `POLYLINE` oder `MULTIPOLYLINE` verwenden
+die reguläre Geometriespalte. Linien erhalten Geraden und Kreisbögen.
 Das gilt für XY und XYZ im nullable `newClass`-Profil mit Basket-
 und TID-Spalten. Der CRS folgt der Elementdomäne. Bei einer separaten
 Geometrietabelle teilen Fach- und Geometriezeile ihre `T_Id` und ihren Basket.

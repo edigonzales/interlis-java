@@ -1,0 +1,29 @@
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns:g="http://www.interlis.ch/geometry/1.0" xmlns="http://www.interlis.ch/xtf/2.4/DirectGeometryValues24">
+  <i:headersection><i:models><i:model>DirectGeometryValues24</i:model></i:models><i:sender>fixture</i:sender></i:headersection>
+  <i:datasection><Data i:bid="geometry-basket">
+    <Site i:tid="present">
+      <Anchor><g:coord><g:c1>2600100.125</g:c1><g:c2>1200200.375</g:c2></g:coord></Anchor>
+      <Surveyed><g:coord><g:c1>2600300.250</g:c1><g:c2>1200400.500</g:c2><g:c3>42.875</g:c3></g:coord></Surveyed>
+      <Marks><g:multicoord>
+        <g:coord><g:c1>600000.250</g:c1><g:c2>200000.500</g:c2></g:coord>
+        <g:coord><g:c1>600010.375</g:c1><g:c2>200040.750</g:c2></g:coord>
+      </g:multicoord></Marks>
+      <Trace><g:polyline>
+        <g:coord><g:c1>2602360</g:c1><g:c2>1202220</g:c2></g:coord>
+        <g:arc><g:c1>2602240</g:c1><g:c2>1202380</g:c2><g:a1>2602380</g:a1><g:a2>1202360</g:a2></g:arc>
+        <g:coord><g:c1>2602230</g:c1><g:c2>1202390</g:c2></g:coord>
+      </g:polyline></Trace>
+      <Routes><g:multipolyline>
+        <g:polyline>
+          <g:coord><g:c1>2600650</g:c1><g:c2>1200600</g:c2></g:coord>
+          <g:coord><g:c1>2600660</g:c1><g:c2>1200620</g:c2></g:coord>
+        </g:polyline>
+        <g:polyline>
+          <g:coord><g:c1>2602360</g:c1><g:c2>1202220</g:c2></g:coord>
+          <g:arc><g:c1>2602240</g:c1><g:c2>1202380</g:c2><g:a1>2602380</g:a1><g:a2>1202360</g:a2></g:arc>
+        </g:polyline>
+      </g:multipolyline></Routes>
+    </Site>
+    <Site i:tid="absent"/>
+  </Data></i:datasection>
+</i:transfer>

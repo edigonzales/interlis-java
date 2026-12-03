@@ -17,22 +17,22 @@ import static guru.interlis.db.ModelFixtures.headerModels;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 record DirectGeometryCollectionFixtures(String model, Path source, Path input) {
-    static DirectGeometryCollectionFixtures points(Path work) throws Exception {
-        String model = "DirectPointValues24";
+    static DirectGeometryCollectionFixtures geometry(Path work) throws Exception {
+        String model = "DirectGeometryValues24";
         String directory = "direct-geometry-collections/";
         return new DirectGeometryCollectionFixtures(model, fixture(work, directory + model + ".ili"),
-                fixture(work, directory + "points.xtf"));
+                fixture(work, directory + "geometries.xtf"));
     }
 
     void createSchema(Target db, String... mappingOptions) {
         assertSchemaWithIdentityColumns(db, model, source, mappingOptions);
     }
 
-    static void assertPoints(Path transfer) throws Exception {
+    static void assertTransfer(Path transfer) throws Exception {
         var data = readDataSection(transfer, 24);
-        assertEquals(List.of("DirectPointValues24"), headerModels(data, 24));
+        assertEquals(List.of("DirectGeometryValues24"), headerModels(data, 24));
         assertEquals(1, children(data).size());
-        var objects = children(basket(data, 24, "DirectPointValues24.Data", "points-basket"));
+        var objects = children(basket(data, 24, "DirectGeometryValues24.Data", "geometry-basket"));
         assertEquals(List.of("absent", "present"), objects.stream().map(object -> id(object, 24, "tid")).sorted().toList());
         var present = objects.stream().filter(object -> id(object, 24, "tid").equals("present")).findFirst().orElseThrow();
         var absent = objects.stream().filter(object -> id(object, 24, "tid").equals("absent")).findFirst().orElseThrow();
@@ -44,6 +44,18 @@ record DirectGeometryCollectionFixtures(String model, Path source, Path input) {
         assertNumbers(value(present, "Surveyed", "coord"), "c3", "42.875");
         assertNumbers(value(present, "Marks", "multicoord"), "c1", "600000.250", "600010.375");
         assertNumbers(value(present, "Marks", "multicoord"), "c2", "200000.500", "200040.750");
+        var trace = value(present, "Trace", "polyline");
+        assertEquals(List.of("coord", "arc", "coord"), children(trace).stream().map(Element::getLocalName).toList());
+        assertNumbers(trace, "c1", "2602360", "2602240", "2602230");
+        assertNumbers(trace, "c2", "1202220", "1202380", "1202390");
+        assertNumbers(trace, "a1", "2602380");
+        assertNumbers(trace, "a2", "1202360");
+        var routes = value(present, "Routes", "multipolyline");
+        assertEquals(List.of("polyline", "polyline"), children(routes).stream().map(Element::getLocalName).toList());
+        assertNumbers(routes, "c1", "2600650", "2600660", "2602360", "2602240");
+        assertNumbers(routes, "c2", "1200600", "1200620", "1202220", "1202380");
+        assertNumbers(routes, "a1", "2602380");
+        assertNumbers(routes, "a2", "1202360");
     }
 
     private static Element value(Element object, String field, String geometry) {

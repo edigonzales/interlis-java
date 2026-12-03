@@ -1676,9 +1676,13 @@ final class DbMapping {
         var target = directCollectionTarget(plan, object, type, inline);
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         boolean point = type instanceof CoordinateType coordinates && storageDimensions(coordinates);
+        boolean line = type instanceof GeometryType geometry && switch (geometry.geometryKind()) {
+            case POLYLINE, MULTIPOLYLINE -> true;
+            default -> false;
+        };
         String path = field.name().declared().toString();
-        if (point && !inline) throw unsupported("direct geometry collection with more than one element at " + path);
-        if (point && (profile != DbInheritance.Profile.NEW_CLASS || !sqlEnableNull || !flatClass(plan, object)
+        if ((point || line) && !inline) throw unsupported("direct geometry collection with more than one element at " + path);
+        if ((point || line) && (profile != DbInheritance.Profile.NEW_CLASS || !sqlEnableNull || !flatClass(plan, object)
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN)))) {
             throw unsupported("direct geometry collection at " + path);
         }
@@ -1694,7 +1698,7 @@ final class DbMapping {
                 && kind != Kind.DECIMAL && kind != Kind.DATE && kind != Kind.TIME && kind != Kind.DATETIME
                 && kind != Kind.FORMATTED && kind != Kind.CLASS_NAME && kind != Kind.ATTRIBUTE_PATH
                 && kind != Kind.UUID && kind != Kind.OID_TEXT && kind != Kind.BINARY && kind != Kind.XML
-                && kind != Kind.REFERENCE && kind != Kind.ENUMERATION && !point)
+                && kind != Kind.REFERENCE && kind != Kind.ENUMERATION && !point && !line)
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || (!sqlEnableNull && profile != DbInheritance.Profile.NEW_CLASS)
@@ -1709,8 +1713,11 @@ final class DbMapping {
             var element = describePoint(plan, field, declaredElement, coordinates, defaults, Optional.empty(), Optional.empty());
             return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), true));
         }
-        var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),
-                target, Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty());
+        var curve = line ? describeCurve(plan, (GeometryType) type, path, defaults, Optional.empty()) : null;
+        int epsg = curve == null ? 0 : curve.epsg();
+        var element = new Column(field, field.name().declared().last(), curve == null ? kind : curve.kind(),
+                Optional.of(type), target, Optional.empty(), epsg, epsg, false, Optional.empty(),
+                curve == null ? 0 : curve.dimensions(), Optional.empty());
         if (external && !inline && schemaOptions.contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT)) {
             element = element.asTextReference();
         }
