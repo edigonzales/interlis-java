@@ -29,6 +29,45 @@ record TypedArrayFixture(String model, Path source, Path input) {
                 """);
     }
 
+    static TypedArrayFixture geoPackageValues(Path work) throws IOException {
+        return create(work, "GeoPackageArrays24", """
+                STRUCTURE Digits = Numeral : 0 .. 9999; END Digits;
+                DOMAIN
+                  Ticket = FORMAT BASED ON Digits (Numeral/4) "0000" .. "9999";
+                  Family = (parent(child), other);
+                  Nodes = ALL OF Family;
+                  TextKey = OID TEXT*40;
+                """, """
+                !!@ili2db.mapping=ARRAY
+                WideValues : LIST OF -10000000000000000 .. 10000000000000000;
+                !!@ili2db.mapping=ARRAY
+                Tickets : BAG OF Ticket;
+                !!@ili2db.mapping=ARRAY
+                Models : LIST OF CLASS;
+                !!@ili2db.mapping=ARRAY
+                StructureNames : LIST OF STRUCTURE;
+                !!@ili2db.mapping=ARRAY
+                Properties : LIST OF ATTRIBUTE;
+                !!@ili2db.mapping=ARRAY
+                TextKeys : LIST OF TextKey;
+                !!@ili2db.mapping=ARRAY
+                NumberKeys : LIST OF INTERLIS.I32OID;
+                !!@ili2db.mapping=ARRAY
+                Tree : BAG OF Nodes;
+                !!@ili2db.mapping=ARRAY
+                Binaries : LIST OF BLACKBOX BINARY;
+                """, """
+                <WideValues>9007199254740993</WideValues><WideValues>-2</WideValues>
+                <Tickets>0012</Tickets><Tickets>0012</Tickets>
+                <Models>GeoPackageArrays24.Data.Asset</Models>
+                <StructureNames>GeoPackageArrays24.Data.Digits</StructureNames>
+                <Properties>GeoPackageArrays24.Data.Digits.Numeral</Properties>
+                <TextKeys>0012</TextKeys><NumberKeys>0012</NumberKeys>
+                <Tree>parent</Tree><Tree>parent.child</Tree>
+                <Binaries>YQ==</Binaries><Binaries>Yg==</Binaries>
+                """);
+    }
+
     private static TypedArrayFixture create(Path work, String model, String definitions, String attributes, String values)
             throws IOException {
         var source = Files.writeString(work.resolve(model + ".ili"), """

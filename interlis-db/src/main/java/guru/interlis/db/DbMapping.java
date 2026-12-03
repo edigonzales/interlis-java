@@ -953,7 +953,7 @@ final class DbMapping {
                             && "ARRAY".equals(metaText(attribute.attribute(), "ili2db.mapping"))) {
                         String field = allocator.column(name, attributeName);
                         checkColumnName(attribute, field, object.kind() == SymbolKind.STRUCTURE, discriminator, gpkg);
-                        var array = DbArray.describe(plan, inheritance, object, attribute);
+                        var array = DbArray.describe(plan, inheritance, object, attribute, gpkg);
                         if (enumOptions.numeric() && array.type() instanceof AlignmentType) {
                             throw unsupported("numeric enumeration options for alignment array at " + attribute.name().declared());
                         }

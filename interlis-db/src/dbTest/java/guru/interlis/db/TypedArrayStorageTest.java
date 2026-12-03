@@ -45,4 +45,17 @@ final class TypedArrayStorageTest {
         var owners = orderedOwners(child(readDataSection(output, 24), "Data"), "Asset", 24);
         assertEquals(List.of("12:12:12.125", "01:02:03.000", "01:02:03.000"), items(owners.get("values"), "Times"));
     }
+    @org.junit.jupiter.api.Test
+    void geoPackageKeepsWideIntegerAndTypedStringsInJsonArray() throws Exception {
+        var fixture = TypedArrayFixture.geoPackageValues(work);
+        var db = POSTGIS.target(work.resolve("geo-values.gpkg"), Backend.GEOPACKAGE);
+        assertSchemaWithIdentityColumns(db, fixture.model(), fixture.source(), "--coalesce-array");
+        assertCliSuccess(db, "import", fixture.model(), "arrays", fixture.input());
+        try (var sql = db.connect()) {
+            String row = " FROM " + db.table("asset") + " WHERE t_ili_tid = 'values'";
+            assertEquals("9007199254740993", scalar(sql, "SELECT json_extract(widevalues, '$[0]')" + row));
+            assertEquals("0012", scalar(sql, "SELECT json_extract(tickets, '$[0]')" + row));
+            assertEquals("YQ==", scalar(sql, "SELECT json_extract(binaries, '$[0]')" + row));
+        }
+    }
 }

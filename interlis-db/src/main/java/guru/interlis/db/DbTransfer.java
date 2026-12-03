@@ -1725,7 +1725,7 @@ final class DbTransfer {
         }
     }
 
-    private static long bigIntValue(NumberValue value, String context) {
+    static long bigIntValue(NumberValue value, String context) {
         try {
             return value.exactValue().longValueExact();
         } catch (ArithmeticException failure) {

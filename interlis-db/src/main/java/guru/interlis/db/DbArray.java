@@ -49,7 +49,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
     private static final int MAX_ELEMENTS = 1_000_000;
     private static final int MAX_DECIMAL_LENGTH = 4_096;
 
-    static DbArray describe(TransferPlan plan, DbInheritance layout, ObjectDescriptor owner, AttributeSlot outer) {
+    static DbArray describe(TransferPlan plan, DbInheritance layout, ObjectDescriptor owner, AttributeSlot outer, boolean gpkg) {
         String path = outer.name().declared().toString();
         var type = DbStructureShape.type(plan, outer);
         Optional<CollectionKind> collection = Optional.empty();
@@ -92,7 +92,8 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
         }
         var kind = DbMapping.scalarKind(type);
         if (kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.DECIMAL
-                && kind != Kind.ENUMERATION && kind != Kind.UUID && !temporal(kind)) {
+                && kind != Kind.ENUMERATION && kind != Kind.UUID && !temporal(kind)
+                && !(gpkg && (kind == Kind.BIGINT || geoPackageText(kind)))) {
             throw DbMapping.unsupported("coalesced array element at " + path);
         }
         return new DbArray(collection, wrapper, kind, type, Optional.empty(), Optional.empty());
@@ -117,6 +118,11 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
     }
 
     int textLength() { return ((TextType) type).maxLength().orElse(0); }
+
+    private static boolean geoPackageText(Kind kind) {
+        return kind == Kind.FORMATTED || kind == Kind.OID_TEXT || kind == Kind.CLASS_NAME
+                || kind == Kind.ATTRIBUTE_PATH || kind == Kind.BINARY;
+    }
 
     boolean temporal() { return temporal(kind); }
 
@@ -195,6 +201,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
     private TransferValue readElement(Object value, String context) {
         return switch (value) {
             case String text when kind == Kind.TEXT -> new Text(text);
+            case String text when geoPackageText(kind) -> DbScalarText.read(kind, text, context);
             case String text when temporal() -> new Text(Database.temporalArrayElement(kind, text, context));
             case String text when kind == Kind.UUID -> new Oid(DbTransfer.uuid(text, context).toString());
             case UUID uuid when kind == Kind.UUID -> new Oid(uuid.toString());
@@ -202,6 +209,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
             case Long code when enumeration.isPresent() -> enumeration.orElseThrow().read(code.longValue(), context);
             case Boolean bool when kind == Kind.BOOLEAN -> new BooleanValue(bool);
             case Integer number when kind == Kind.INTEGER -> new NumberValue(number.toString(), BigDecimal.valueOf(number));
+            case Long number when kind == Kind.BIGINT -> new NumberValue(number.toString(), BigDecimal.valueOf(number));
             case BigDecimal number when kind == Kind.DECIMAL -> new NumberValue(number.toString(), number);
             case Reference reference when kind == Kind.REFERENCE -> reference;
             default -> throw unexpectedElement(context);
@@ -218,6 +226,8 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
             case BooleanValue bool when kind == Kind.BOOLEAN -> bool.value();
             case NumberValue number when kind == Kind.INTEGER -> DbTransfer.integerValue(number, context);
             case NumberValue number when kind == Kind.DECIMAL -> number.exactValue();
+            case NumberValue number when kind == Kind.BIGINT -> DbTransfer.bigIntValue(number, context);
+            case TransferValue scalar when geoPackageText(kind) -> DbScalarText.write(scalar);
             case Reference reference when kind == Kind.REFERENCE -> reference;
             default -> throw unexpectedElement(context);
         };
@@ -260,7 +270,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
                     case Integer integer -> writer.value(integer);
                     case BigDecimal number -> writer.value(number);
                     case Long id when kind == Kind.REFERENCE -> writer.value(id.toString());
-                    case Long code when enumeration.isPresent() -> writer.value(code);
+                    case Long number when kind == Kind.BIGINT || enumeration.isPresent() -> writer.value(number);
                     default -> throw unexpectedElement(context);
                 }
             }
@@ -274,15 +284,15 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
 
     private Object readJsonElement(JsonReader reader, String context) throws IOException {
         var expected = switch (kind) {
-            case TEXT, REFERENCE, DATE, TIME, DATETIME, UUID -> JsonToken.STRING;
+            case TEXT, REFERENCE, DATE, TIME, DATETIME, UUID, FORMATTED, OID_TEXT, CLASS_NAME, ATTRIBUTE_PATH, BINARY -> JsonToken.STRING;
             case ENUMERATION -> enumeration.isPresent() ? JsonToken.NUMBER : JsonToken.STRING;
             case BOOLEAN -> JsonToken.BOOLEAN;
-            case INTEGER, DECIMAL -> JsonToken.NUMBER;
+            case INTEGER, BIGINT, DECIMAL -> JsonToken.NUMBER;
             default -> throw new IllegalStateException("Unsupported JSON array element " + kind);
         };
         if (reader.peek() != expected) throw unexpectedElement(context);
         return switch (kind) {
-            case TEXT, DATE, TIME, DATETIME, UUID -> reader.nextString();
+            case TEXT, DATE, TIME, DATETIME, UUID, FORMATTED, OID_TEXT, CLASS_NAME, ATTRIBUTE_PATH, BINARY -> reader.nextString();
             case ENUMERATION -> {
                 String code = reader.nextString();
                 yield enumeration.isPresent() ? numericElement(code, context) : code;
@@ -290,7 +300,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
             case BOOLEAN -> reader.nextBoolean();
             case INTEGER -> DbTransfer.readInteger(reader.nextString(), context).exactValue().intValueExact();
             case DECIMAL -> decimalElement(reader.nextString(), context);
-            case REFERENCE -> numericElement(reader.nextString(), context);
+            case REFERENCE, BIGINT -> numericElement(reader.nextString(), context);
             default -> throw new IllegalStateException("Unsupported JSON array element " + kind);
         };
     }

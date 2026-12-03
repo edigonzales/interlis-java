@@ -588,7 +588,8 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             var binding = column.array().orElseThrow();
             binding.target().ifPresent(target ->
                     property(properties, table, null, column, "foreignKey", mapping.table(target).name()));
-            if (binding.kind() == DbMapping.Kind.ENUMERATION || binding.kind() == DbMapping.Kind.BOOLEAN) {
+            if ((binding.kind() == DbMapping.Kind.ENUMERATION || binding.kind() == DbMapping.Kind.BOOLEAN)
+                    && !(binding.type() instanceof EnumerationType enumeration && enumeration.treeValues())) {
                 String domain = null;
                 if (binding.declaredElement(mapping.plan(), attribute) instanceof DomainReferenceType alias) {
                     domain = qualifiedName(mapping, symbol(mapping, new SymbolRef(mapping.plan().snapshotId(), alias.targetDomain())));

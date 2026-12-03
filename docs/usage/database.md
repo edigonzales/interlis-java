@@ -1073,6 +1073,10 @@ können `LIST OF` und `BAG OF` die unterstützten Skalare direkt übertragen.
 Arrays können auch Datum, Uhrzeit, Datumszeit, UUID und Alignment
 speichern. ili2pg 5.5.2 schneidet beim Import Sekundenbruchteile in
 Uhrzeit-Arrays ab. `interlis-db` erhält sie.
+GeoPackage-Arrays speichern auch exakte 64-Bit-Ganzzahlen, FORMAT-Werte,
+Modellnamen, Text- und numerische OIDs, ALL-OF-Codes sowie Binärwerte.
+Bei diesen Typen scheitert auf PostGIS der ili2pg-5.5.2-Transfer oder
+verändert Werte.
 Ein gespeichertes `NULL`-Element ist in dieser direkten XTF-Form nicht
 darstellbar und wird am Attribut diagnostiziert.
 
