@@ -359,7 +359,7 @@ final class DbSchemaReader {
                                 || !usedNames.add(key(db, table)) || Ili2dbLayout.reservedTable(foldedName(table), db.gpkg())) {
                             throw new DbException("Inconsistent direct collection CLASSNAME/TRAFO mapping for " + path);
                         }
-                        directCollections.add(bindDirectCollection(db, directCollection.orElseThrow(), attrNames,
+                        directCollections.add(bindDirectCollection(db, plan, directCollection.orElseThrow(), attrNames,
                                 names, parent.name(), table, path, settings));
                         continue;
                     }
@@ -1406,7 +1406,7 @@ final class DbSchemaReader {
         return new SecondaryGeometry(table, bindGeometry(db, table, column, settings));
     }
 
-    private static DirectCollection bindDirectCollection(Database db, DirectCollectionValue collection, AttributeNames names,
+    private static DirectCollection bindDirectCollection(Database db, TransferPlan plan, DirectCollectionValue collection, AttributeNames names,
                                                           Map<SymbolRef, String> tableNames, String parent, String table,
                                                           String path, Settings settings)
             throws SQLException {
@@ -1427,7 +1427,10 @@ final class DbSchemaReader {
             throw new DbException("Expected non-null basket and owner columns in " + table + " for " + path);
         }
         requireForeignKey(db, table, reverse.name(), parent, path);
-        var element = bindColumn(db, catalog, tableNames, column.withName(value.name()), value, path, settings);
+        column = column.withName(value.name());
+        settings.enumOptions().checkAlignment(plan, column);
+        if (settings.enumOptions().itfCodes() && column.kind() == Kind.ENUMERATION) column = column.withItfCodes();
+        var element = bindColumn(db, catalog, tableNames, column, value, path, settings);
         if (element.kind() == Kind.REFERENCE) requireForeignKey(db, table, value.name(), target, path);
         checkApplicationColumns(db, table, physical.types(), used);
         return new DirectCollection(table, reverse.name(), element, collection.kind());

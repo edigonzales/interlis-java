@@ -1,0 +1,14 @@
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/EnumCollections24">
+  <i:headersection><i:models><i:model>EnumCollections24</i:model></i:models><i:sender>fixture</i:sender></i:headersection>
+  <i:datasection><Data i:bid="enum-basket">
+    <Asset i:tid="values">
+      <Grades>Family.High</Grades><Grades>Low</Grades><Grades>Family.High</Grades>
+      <Alignments>Right</Alignments><Alignments>Left</Alignments><Alignments>Right</Alignments>
+      <Flags>true</Flags><Flags>false</Flags>
+      <SingleGrade>Family.Higher</SingleGrade>
+      <SingleAlignment>Cap</SingleAlignment>
+      <SingleFlag>true</SingleFlag>
+    </Asset>
+    <Asset i:tid="empty"/>
+  </Data></i:datasection>
+</i:transfer>

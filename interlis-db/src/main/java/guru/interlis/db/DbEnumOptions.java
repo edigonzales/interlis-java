@@ -1,6 +1,8 @@
 package guru.interlis.db;
 
 import guru.interlis.model.AlignmentType;
+import guru.interlis.model.CollectionType;
+import guru.interlis.model.TypeRef;
 import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.Origin;
 import guru.interlis.transfer.AttributeSlot;
@@ -15,6 +17,9 @@ record DbEnumOptions(boolean itfCodes, boolean textColumns, boolean beautify, Lo
         if (!(column.effectiveType().orElse(null) instanceof AlignmentType) || (!itfCodes && lookup == Lookup.NONE)) return;
         var attribute = (AttributeSlot) column.slot();
         var declared = plan.type(attribute.declaredType()).known().orElseThrow();
+        if (declared instanceof CollectionType collection) {
+            declared = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
+        }
         if (declared instanceof DomainReferenceType alias
                 && !(DbDomains.domain(plan, alias.targetDomain()).header().origin() instanceof Origin.PredefinedOrigin)) {
             throw DbMapping.unsupported("numeric or lookup alignment through a named domain at " + attribute.name().declared());

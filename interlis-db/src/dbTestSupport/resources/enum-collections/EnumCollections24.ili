@@ -1,0 +1,17 @@
+INTERLIS 2.4;
+MODEL EnumCollections24 (en) AT "https://example.org/interlis/enum-collections" VERSION "1" =
+  TOPIC Data =
+    DOMAIN
+      Grade = (Low, Family (
+        !!@ili2db.dispName="High grade"
+        High, Higher));
+    CLASS Asset =
+      Grades : LIST OF Grade;
+      Alignments : BAG OF HALIGNMENT;
+      Flags : BAG OF BOOLEAN;
+      SingleGrade : BAG {0..1} OF Grade;
+      SingleAlignment : LIST {0..1} OF VALIGNMENT;
+      SingleFlag : BAG {0..1} OF BOOLEAN;
+    END Asset;
+  END Data;
+END EnumCollections24.

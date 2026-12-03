@@ -1096,6 +1096,8 @@ erhält die Listenfolge und BAG-Duplikate. SQL `NULL` in der Wertspalte
 entfällt im XTF. `interlis-db` erhält Leertext als eigenen Wert.
 ili2db 5.5.2 lässt leere Textelemente in diesem Layout beim Import
 und Export aus.
+`--create-enum-col-as-itf-code` speichert direkte Enum- und
+Alignment-Elemente als ITF-Codes. `ALL OF` verwendet XTF-Codes.
 
 64-Bit-Ganzzahlen bleiben auf beiden Backends exakt. Festkommawerte
 verwenden `numeric(p,s)` in PostGIS und `DOUBLE` mit Binary64-Genauigkeit in

@@ -952,7 +952,10 @@ final class DbMapping {
                         String ownerColumn = allocator.reverseColumn(helper, name, attributeName);
                         checkColumnName(attribute, column, true, false, gpkg);
                         checkColumnName(attribute, ownerColumn, true, false, gpkg);
-                        directCollections.add(new DirectCollection(helper, ownerColumn, collection.element().withName(column), collection.kind()));
+                        var element = collection.element().withName(column);
+                        enumOptions.checkAlignment(plan, element);
+                        if (enumOptions.itfCodes() && element.kind() == Kind.ENUMERATION) element = element.withItfCodes();
+                        directCollections.add(new DirectCollection(helper, ownerColumn, element, collection.kind()));
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attribute.symbol());
@@ -1616,7 +1619,8 @@ final class DbMapping {
                 || !supportedOwner || !sqlEnableNull
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
                 || schemaOptions.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT)
-                || (kind == Kind.ENUMERATION && (enumOptions.itfCodes() || enumOptions.lookup() != DbEnumOptions.Lookup.NONE))
+                || (kind == Kind.ENUMERATION && enumOptions.lookup() != DbEnumOptions.Lookup.NONE)
+                || (enumOptions.itfCodes() && type instanceof EnumerationType enumeration && enumeration.treeValues())
                 || ((kind == Kind.ENUMERATION || kind == Kind.BOOLEAN) && enumOptions.textColumns())) {
             throw unsupported("direct collection at " + field.name().declared());
         }

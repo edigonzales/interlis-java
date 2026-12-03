@@ -1,0 +1,45 @@
+package guru.interlis.db;
+
+import guru.interlis.db.PostgisTestServer.Backend;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.nio.file.Path;
+
+import static guru.interlis.db.DbTestSupport.assertCliSuccess;
+import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
+import static guru.interlis.db.DbTestSupport.scalar;
+import static guru.interlis.db.ModelFixtures.fixture;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+final class DirectEnumerationStorageTest {
+    private static final PostgisTestServer POSTGIS = new PostgisTestServer();
+    private static final String MODEL = "EnumCollections24";
+
+    @TempDir Path work;
+
+    @AfterAll
+    static void stopPostgis() {
+        POSTGIS.close();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void storesItfCodesInOwnerAndHelperColumns(Backend backend) throws Exception {
+        var db = POSTGIS.target(work.resolve("enum-itf.gpkg"), backend);
+        var model = fixture(work, "enum-collections/" + MODEL + ".ili");
+        assertSchemaWithIdentityColumns(db, MODEL, model, "--create-enum-col-as-itf-code");
+        assertCliSuccess(db, "import", MODEL, "original", fixture(work, "enum-collections/values.xtf"));
+        try (var sql = db.connect()) {
+            assertEquals("1", scalar(sql, "SELECT grades FROM " + db.table("asset_grades") + " WHERE t_seq=0"));
+            assertEquals("0", scalar(sql, "SELECT grades FROM " + db.table("asset_grades") + " WHERE t_seq=1"));
+            assertEquals("2", scalar(sql, "SELECT alignments FROM " + db.table("asset_alignments") + " WHERE t_seq=0"));
+            assertEquals("2", scalar(sql, "SELECT singlegrade FROM " + db.table("asset") + " WHERE t_ili_tid='values'"));
+            assertEquals("1", scalar(sql, "SELECT singlealignment FROM " + db.table("asset") + " WHERE t_ili_tid='values'"));
+            assertNull(scalar(sql, "SELECT singlegrade FROM " + db.table("asset") + " WHERE t_ili_tid='empty'"));
+        }
+    }
+}
