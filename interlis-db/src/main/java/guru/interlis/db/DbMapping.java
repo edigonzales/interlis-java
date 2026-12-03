@@ -954,6 +954,9 @@ final class DbMapping {
                         String field = allocator.column(name, attributeName);
                         checkColumnName(attribute, field, object.kind() == SymbolKind.STRUCTURE, discriminator, gpkg);
                         var array = DbArray.describe(plan, inheritance, object, attribute);
+                        if (enumOptions.numeric() && array.type() instanceof AlignmentType) {
+                            throw unsupported("numeric enumeration options for alignment array at " + attribute.name().declared());
+                        }
                         if (enumOptions.itfCodes() && array.kind() == Kind.ENUMERATION) {
                             array = array.withEnumeration(DbEnumeration.itfCodes((EnumerationType) array.type(),
                                     attribute.name().declared().toString()));

@@ -1070,6 +1070,9 @@ eigenen Export mit `illegal value null for Entry` ab, wenn das Textfeld
 `Entry` heisst. Ein optionaler Struktureinzelwert mit `ili2db.mapping=ARRAY`
 verwendet dieselbe Kodierung mit höchstens einem Element. In XTF 2.4
 können `LIST OF` und `BAG OF` die unterstützten Skalare direkt übertragen.
+Arrays können auch Datum, Uhrzeit, Datumszeit, UUID und Alignment
+speichern. ili2pg 5.5.2 schneidet beim Import Sekundenbruchteile in
+Uhrzeit-Arrays ab. `interlis-db` erhält sie.
 Ein gespeichertes `NULL`-Element ist in dieser direkten XTF-Form nicht
 darstellbar und wird am Attribut diagnostiziert.
 

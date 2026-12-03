@@ -344,6 +344,9 @@ final class DbSchemaReader {
                     }
                     if (transformation == Ili2dbLayout.AttributeTransformation.ARRAY) {
                         var binding = DbArray.describe(plan, layout, object, attr);
+                        if (settings.enumOptions().numeric() && binding.type() instanceof AlignmentType) {
+                            throw unsupported("numeric enumeration options for alignment array at " + path);
+                        }
                         if (binding.kind() == Kind.ENUMERATION && settings.enumOptions().numeric()) {
                             var encoding = settings.enumOptions().itfCodes()
                                     ? DbEnumeration.itfCodes((EnumerationType) binding.type(), path)

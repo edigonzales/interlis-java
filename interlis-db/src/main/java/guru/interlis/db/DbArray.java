@@ -5,7 +5,6 @@ import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
 import guru.interlis.db.DbMapping.Kind;
-import guru.interlis.model.AlignmentType;
 import guru.interlis.model.CollectionKind;
 import guru.interlis.model.CollectionType;
 import guru.interlis.model.DomainReferenceType;
@@ -25,6 +24,7 @@ import guru.interlis.transfer.TransferValue;
 import guru.interlis.transfer.TransferValue.BooleanValue;
 import guru.interlis.transfer.TransferValue.Enumeration;
 import guru.interlis.transfer.TransferValue.NumberValue;
+import guru.interlis.transfer.TransferValue.Oid;
 import guru.interlis.transfer.TransferValue.Reference;
 import guru.interlis.transfer.TransferValue.Repeated;
 import guru.interlis.transfer.TransferValue.Structured;
@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /** The ili2db representation of single-field values stored together in one column. */
 record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, Kind kind, TypeDescriptor type,
@@ -90,8 +91,8 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
             return new DbArray(collection, wrapper, Kind.REFERENCE, type, Optional.of(symbol), Optional.empty());
         }
         var kind = DbMapping.scalarKind(type);
-        if (type instanceof AlignmentType || (kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER
-                && kind != Kind.DECIMAL && kind != Kind.ENUMERATION)) {
+        if (kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.DECIMAL
+                && kind != Kind.ENUMERATION && kind != Kind.UUID && !temporal(kind)) {
             throw DbMapping.unsupported("coalesced array element at " + path);
         }
         return new DbArray(collection, wrapper, kind, type, Optional.empty(), Optional.empty());
@@ -117,6 +118,12 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
 
     int textLength() { return ((TextType) type).maxLength().orElse(0); }
 
+    boolean temporal() { return temporal(kind); }
+
+    private static boolean temporal(Kind kind) {
+        return kind == Kind.DATE || kind == Kind.TIME || kind == Kind.DATETIME;
+    }
+
     String pgElementType() {
         return switch (kind) {
             case TEXT -> textLength() == 0 ? "text" : "varchar";
@@ -124,6 +131,10 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
             case BOOLEAN -> "bool";
             case INTEGER -> "int4";
             case DECIMAL -> "numeric";
+            case DATE -> "date";
+            case TIME -> "time";
+            case DATETIME -> "timestamp";
+            case UUID -> "uuid";
             case REFERENCE -> "int8";
             default -> throw new IllegalStateException("Unsupported PostgreSQL array element " + kind);
         };
@@ -184,6 +195,9 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
     private TransferValue readElement(Object value, String context) {
         return switch (value) {
             case String text when kind == Kind.TEXT -> new Text(text);
+            case String text when temporal() -> new Text(Database.temporalArrayElement(kind, text, context));
+            case String text when kind == Kind.UUID -> new Oid(DbTransfer.uuid(text, context).toString());
+            case UUID uuid when kind == Kind.UUID -> new Oid(uuid.toString());
             case String text when kind == Kind.ENUMERATION && enumeration.isEmpty() -> DbTransfer.readEnumeration(text, context);
             case Long code when enumeration.isPresent() -> enumeration.orElseThrow().read(code.longValue(), context);
             case Boolean bool when kind == Kind.BOOLEAN -> new BooleanValue(bool);
@@ -197,6 +211,8 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
     private Object writeElement(TransferValue value, String context) {
         return switch (value) {
             case Text text when kind == Kind.TEXT -> text.value();
+            case Text text when temporal() -> Database.temporalArrayElement(kind, text.value(), context);
+            case Oid oid when kind == Kind.UUID -> DbTransfer.uuid(oid.lexeme(), context).toString();
             case Enumeration enumValue when kind == Kind.ENUMERATION -> enumeration.<Object>map(binding -> binding.number(enumValue, context))
                     .orElseGet(() -> String.join(".", enumValue.path()));
             case BooleanValue bool when kind == Kind.BOOLEAN -> bool.value();
@@ -258,7 +274,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
 
     private Object readJsonElement(JsonReader reader, String context) throws IOException {
         var expected = switch (kind) {
-            case TEXT, REFERENCE -> JsonToken.STRING;
+            case TEXT, REFERENCE, DATE, TIME, DATETIME, UUID -> JsonToken.STRING;
             case ENUMERATION -> enumeration.isPresent() ? JsonToken.NUMBER : JsonToken.STRING;
             case BOOLEAN -> JsonToken.BOOLEAN;
             case INTEGER, DECIMAL -> JsonToken.NUMBER;
@@ -266,7 +282,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
         };
         if (reader.peek() != expected) throw unexpectedElement(context);
         return switch (kind) {
-            case TEXT -> reader.nextString();
+            case TEXT, DATE, TIME, DATETIME, UUID -> reader.nextString();
             case ENUMERATION -> {
                 String code = reader.nextString();
                 yield enumeration.isPresent() ? numericElement(code, context) : code;

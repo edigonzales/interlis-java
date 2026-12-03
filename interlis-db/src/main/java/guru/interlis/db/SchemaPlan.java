@@ -594,6 +594,8 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                     domain = qualifiedName(mapping, symbol(mapping, new SymbolRef(mapping.plan().snapshotId(), alias.targetDomain())));
                 } else if (binding.kind() == DbMapping.Kind.BOOLEAN) {
                     domain = "INTERLIS.BOOLEAN";
+                } else if (binding.type() instanceof AlignmentType alignment) {
+                    domain = DbEnumeration.alignmentName(alignment.alignment());
                 }
                 if (domain != null) {
                     property(properties, table, null, column, "enumDomain", domain);

@@ -1,6 +1,7 @@
 package guru.interlis.db;
 
 import guru.interlis.db.DbMapping.Column;
+import guru.interlis.db.DbMapping.Kind;
 import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TransferGeometry.MultiCoordinate;
 import guru.interlis.transfer.TransferGeometry.MultiPolyline;
@@ -242,6 +243,15 @@ final class Database implements AutoCloseable {
         var date = date(value.value(), context);
         if (gpkg()) statement.setString(index, date.toString());
         else statement.setObject(index, date);
+    }
+
+    static String temporalArrayElement(Kind kind, String value, String context) {
+        return switch (kind) {
+            case DATE -> date(value, context).toString();
+            case TIME -> MILLISECOND_TIME.format(time(value, context));
+            case DATETIME -> MILLISECOND_TIMESTAMP.format(timestamp(value.replace(' ', 'T'), context));
+            default -> throw new IllegalArgumentException("Expected a temporal array element");
+        };
     }
 
     private static LocalDate date(String value, String context) {

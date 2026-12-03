@@ -741,6 +741,10 @@ final class SchemaSql {
                     case BOOLEAN -> "BOOLEAN";
                     case INTEGER -> "INTEGER";
                     case DECIMAL -> numericType(array.type());
+                    case DATE -> "DATE";
+                    case TIME -> "TIME";
+                    case DATETIME -> "TIMESTAMP";
+                    case UUID -> "UUID";
                     case REFERENCE -> "BIGINT";
                     default -> throw new IllegalStateException("Unsupported SQL array element " + array.kind());
                 };

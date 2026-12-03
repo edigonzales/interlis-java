@@ -687,6 +687,8 @@ final class DbTransfer {
                 default -> {
                     if (column.jsonStructure().isPresent() || (db.gpkg() && column.array().isPresent())) {
                         projections.add(db.jsonProjection(field));
+                    } else if (column.array().filter(DbArray::temporal).isPresent()) {
+                        projections.add("CAST(" + field + " AS text[])");
                     } else {
                         column.physicalNames().forEach(name -> projections.add(alias + "." + quote(name)));
                     }
@@ -1911,7 +1913,7 @@ final class DbTransfer {
         return uuid(tid, context).toString();
     }
 
-    private static UUID uuid(String tid, String context) {
+    static UUID uuid(String tid, String context) {
         try {
             var parsed = UUID.fromString(tid);
             if (parsed.toString().equalsIgnoreCase(tid)) return parsed;
