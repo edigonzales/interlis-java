@@ -1174,6 +1174,16 @@ In `newClass`-Klassenhierarchien gehört die Hilfstabelle zur
 deklarierenden Klassentabelle. Basis- und Unterklassensammlungen
 verwenden dieselbe Objekt-ID wie das zugehörige Klassenfragment.
 
+Im nullable `newClass`- und Smart1-Profil können abgeleitete Topics
+die Kardinalität einer direkten skalaren Sammlung bei derselben
+Elementdeklaration verfeinern. Smart1 verwendet dazu eine gemeinsam
+gespeicherte Basisdeklaration einer konkreten Klasse. Die Hilfszeilen
+bleiben in der Tabelle des Basisattributs. Der normale Export schreibt alle Werte im
+abgeleiteten Topic mit dem Namespace der Basisdeklaration.
+Der geprüfte ili2db-5.5.2-Basismodellexport überträgt nur den letzten
+Wert einer solchen Sammlung. Beim geprüften Referenzimport in Smart2
+fehlen die Werte danach in der Hilfstabelle der verfeinerten Deklaration.
+
 Smart1 und Smart2 speichern direkte skalare Einzelwerte ebenfalls in
 der Eigentümertabelle. Die bestehende Vererbungsabbildung bestimmt,
 welche Typen eine Spalte teilen und welche sie in eigene Tabellen kopieren.

@@ -2241,11 +2241,12 @@ final class DbTransfer {
 
         private void writeDirectCollections(Table table, Structured owner, long id, String context, BasketId basket,
                                             Set<SymbolRef> found) throws SQLException {
+            var extended = mapping.extendedFields(owner.type());
             for (var collection : table.directCollections()) {
                 var element = collection.element();
                 if (!mapping.applies(element, owner.type())) continue;
                 var slot = element.slot().symbol();
-                var value = owner.value(slot).orElse(null);
+                var value = owner.value(extended.getOrDefault(slot, slot)).orElse(null);
                 if (value == null) continue;
                 found.add(slot);
                 if (value == Undefined.INSTANCE) continue;

@@ -635,6 +635,14 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             if (domain != null) {
                 if (mapping.profile() == DbInheritance.Profile.NEW_CLASS && !DbTextExpansion.isLocalisationBase(owner.object())) {
                     property(properties, table, owner.name(), column, "enumDomain", domain);
+                    if (DbStructureShape.type(mapping.plan(), attribute) instanceof CollectionType) {
+                        for (var storage : mapping.objectStorage()) {
+                            if (storage.rows().contains(owner)
+                                    && mapping.extendedFields(storage.object().symbol()).containsKey(attribute.symbol())) {
+                                property(properties, table, storage.discriminator(), column, "enumDomain", domain);
+                            }
+                        }
+                    }
                 } else {
                     for (var type : mapping.objectStorage()) {
                         if (type.rows().contains(owner) && !type.object().modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)

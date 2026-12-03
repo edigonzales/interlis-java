@@ -1240,7 +1240,8 @@ final class DbMapping {
                 if (attribute.member().overridden() && !multilingual
                         && !(catalogueWrapper && DbCatalogueReference.isReferenceField(attribute))
                         && !supportsExtendedClassAttribute(plan, object, attribute, profile, enumOptions)
-                        && !(refinedCompositions && supportsRefinedComposition(plan, object, attribute))) {
+                        && !(refinedCompositions && supportsRefinedComposition(plan, object, attribute))
+                        && !(sqlEnableNull && supportsExtendedCollection(plan, object, attribute, profile, enumOptions))) {
                     throw unsupported("extended attribute in inheritance at " + attribute.name().declared());
                 }
                 if (object.kind() != SymbolKind.STRUCTURE || attribute.attribute().transientAttribute()) continue;
@@ -1318,6 +1319,44 @@ final class DbMapping {
                     var originalType = plan.type(original.effectiveType()).known().orElseThrow();
                     return sameNumericStorage(originalType, type);
                 });
+    }
+
+    private static boolean supportsExtendedCollection(TransferPlan plan, ObjectDescriptor object, AttributeSlot slot,
+                                                      DbInheritance.Profile profile, DbEnumOptions enumOptions) {
+        if (object.kind() != SymbolKind.CLASS || slot.attribute().transientAttribute()
+                || profile == DbInheritance.Profile.SMART2 || !enumOptions.equals(DbEnumOptions.DEFAULT)
+                || !(DbStructureShape.type(plan, slot) instanceof CollectionType collection)
+                || !hasCollectionRows(collection) || scalarKind(directCollectionElement(plan, collection)) == null) {
+            return false;
+        }
+        var base = baseAttribute(plan, slot.attribute());
+        var owner = plan.object(new SymbolRef(plan.snapshotId(), base.header().owner().orElseThrow())).orElseThrow();
+        if (base.transientAttribute() || owner.topic().equals(object.topic()) || !localTopic(plan, object, owner)
+                || (profile == DbInheritance.Profile.SMART1 && owner.modifiers().contains(Modifier.ABSTRACT))) {
+            return false;
+        }
+        return owner.slots().stream().filter(AttributeSlot.class::isInstance).map(AttributeSlot.class::cast)
+                .filter(original -> original.attribute().id().equals(base.id()))
+                .map(original -> DbStructureShape.type(plan, original)).filter(CollectionType.class::isInstance)
+                .map(CollectionType.class::cast)
+                .anyMatch(original -> original.collectionKind() == collection.collectionKind()
+                        && hasCollectionRows(original) && sameCollectionElement(plan, original, collection));
+    }
+
+    private static boolean hasCollectionRows(CollectionType collection) {
+        var upper = collection.cardinality().upper();
+        return !CardinalityUpper.finite(0).equals(upper) && !CardinalityUpper.finite(1).equals(upper);
+    }
+
+    private static boolean sameCollectionElement(TransferPlan plan, CollectionType original, CollectionType refined) {
+        var base = plan.type(new TypeRef(plan.snapshotId(), original.elementType())).known().orElseThrow();
+        var current = plan.type(new TypeRef(plan.snapshotId(), refined.elementType())).known().orElseThrow();
+        if (base.id().equals(current.id())) return true;
+        if (base instanceof DomainReferenceType a && current instanceof DomainReferenceType b) {
+            return a.targetDomain().equals(b.targetDomain());
+        }
+        return base instanceof TextType a && current instanceof TextType b
+                && a.textKind() == b.textKind() && a.maxLength().equals(b.maxLength());
     }
 
     static boolean sameNumericStorage(TypeDescriptor base, TypeDescriptor refined) {
