@@ -381,6 +381,10 @@ Modelllookup, Auswahl, Download, Treffer und Cachefehler in der Reihenfolge
 des tatsächlichen Zugriffs. Der lokale Suchhinweis erscheint einmal pro
 tatsächlich gelesenem Verzeichnis; er gehört weder zum Diagnoseergebnis
 noch zum Lock. Provenienz aus einem gelesenen Lock ist keine neue Suchmeldung.
+Für optionale Nachbardateien mit ungültigem UTF-8 erscheint die übersprungene
+Datei mit dem Ladegrund als Suchinformation in der Verbose-Textausgabe.
+Fatale lokale Ladefehler verwenden `ILI-RES-0003` mit Quellen-URI und
+typisiertem Ladegrund.
 Der Diagnosekatalog v4 bleibt die Quelle für Codes und Argumente. In der
 CLI-Textausgabe steht der Code am Ende der ersten Zeile; `--diagnostic-context`
 ergänzt davon unabhängig Quellausschnitte, verwandte Fundstellen und Hinweise.

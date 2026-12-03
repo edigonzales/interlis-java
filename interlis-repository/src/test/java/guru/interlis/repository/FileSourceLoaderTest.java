@@ -38,13 +38,15 @@ class FileSourceLoaderTest {
                 new SourceLocator("absent.ili"), FetchPolicy.defaults(),
                 CancellationToken.none()));
         assertEquals(SourceLoadException.Reason.NOT_FOUND, missing.reason());
+        assertEquals(directory.resolve("absent.ili").toUri().toString(), missing.source().orElseThrow().value());
 
         Path invalid = directory.resolve("invalid.ili");
         Files.write(invalid, new byte[]{(byte) 0xC3, 0x28});
         SourceLoadException encoding = assertThrows(SourceLoadException.class, () -> loader.load(
-                new SourceLocator("invalid.ili"), FetchPolicy.defaults(),
+                new SourceLocator("./invalid.ili"), FetchPolicy.defaults(),
                 CancellationToken.none()));
         assertEquals(SourceLoadException.Reason.INVALID_ENCODING, encoding.reason());
+        assertEquals(invalid.toUri().toString(), encoding.source().orElseThrow().value());
 
         Path large = directory.resolve("large.ili");
         Files.writeString(large, "0123456789", StandardCharsets.UTF_8);
@@ -52,6 +54,7 @@ class FileSourceLoaderTest {
                 new SourceLocator("large.ili"),
                 new FetchPolicy(false, 4, Duration.ofSeconds(1), Duration.ofSeconds(1), java.util.Optional.of(Duration.ofSeconds(1))), CancellationToken.none()));
         assertEquals(SourceLoadException.Reason.TOO_LARGE, oversized.reason());
+        assertEquals(large.toUri().toString(), oversized.source().orElseThrow().value());
     }
 
     @Test
@@ -67,5 +70,6 @@ class FileSourceLoaderTest {
         SourceLoadException invalid = assertThrows(SourceLoadException.class, () -> loader.load(
                 new SourceLocator("\u0000"), FetchPolicy.defaults(), CancellationToken.none()));
         assertEquals(SourceLoadException.Reason.IO_FAILURE, invalid.reason());
+        assertTrue(invalid.source().isEmpty());
     }
 }

@@ -276,6 +276,8 @@ ungepinnten Editoränderungen ein.
 `RoutingSourceLoader` verarbeitet lokale Pfade, `file:` und HTTP(S). Datei-URIs
 werden im Host lexikalisch auf absolute normalisierte Pfade kanonisiert; keine
 Symlinkauflösung, Querybereinigung oder plattformfremde Pfadumschreibung.
+`SourceLoadException.source()` liefert bei Ladefehlern für einen aufgelösten
+lokalen Pfad dessen kanonische Datei-URI. Der Ladegrund steht in `reason()`.
 `FileSourceLoader` begrenzt auch den tatsächlichen Streaming-Read, nicht nur eine
 vorherige Dateigrösse. Indexauflösung vergleicht URI-Komponenten und dekodierte
 Pfade und weist auch kodierte `..`-Ausbrüche ab. `RepositoryCatalog.revision`
@@ -314,8 +316,11 @@ steht in [CLI-Vertrag](../usage/cli.md). `format` benötigt nur Syntax und führ
 aus. Der CLI-Host sucht ohne explizite Repositoryliste zuerst in den
 Verzeichnissen der übergebenen Modelldateien und verwendet anschliessend
 das zentrale HTTPS-Repository für noch offene Modellanfragen. Die lokale
-Suche arbeitet ohne Index und ohne Rekursion. Lokal entdeckte, aufgelöste
-Modelle werden im Lock mit Quellenidentität und Digest erfasst.
+Suche arbeitet ohne Index und ohne Rekursion. In der offenen Suche werden
+optionale Nachbarn mit `INVALID_ENCODING` übersprungen. Explizite Eingaben,
+Quellen aus Modell- oder Quellenpins und Lock-Quellen behalten den strikten
+Ladevertrag. Lokal entdeckte, aufgelöste Modelle werden im Lock mit
+Quellenidentität und Digest erfasst.
 Der Compilerkern erhält die aufgelösten Quellen vom Host.
 `SemanticRepositoryCommandsTest` prüft lokale und HTTP-Closures, explizite
 Quellen, mehrere Repositories, Pins, Locks, Offlinebetrieb, Fehler und Abbruch.

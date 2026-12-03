@@ -43,6 +43,10 @@ In `format --check` bezeichnet 1 auch einen Formatierungsbedarf.
 JSON-Ergebnis nach stdout. Textdiagnosen gehen nach stderr. Datenströme und
 Dateien bleiben UTF-8 und frei von automatisch eingefügten ANSI-Sequenzen.
 
+Fatale lokale Ladefehler erscheinen als `ILI-RES-0003` mit Quellen-URI und
+konkretem Ladegrund, etwa ungültigem UTF-8. Im JSON-Ergebnis stehen diese
+Angaben in den Diagnoseargumenten `source` und `reason`. Der Exitcode ist 1.
+
 Bei einer Ablehnung durch das Compiler-Gate enthält das JSON-Ergebnis von
 `check` und `compile` zusätzlich das Objekt `rejection`. `reasons`
 enthält die stabilen Namen der Ablehnungsgründe, zum Beispiel `SOURCE_ERRORS`
@@ -88,6 +92,11 @@ und steigt nicht in Unterverzeichnisse ab. Für weiterhin fehlende Modelle
 folgt `https://models.interlis.ch/`. Ein Aufruf mit vollständig lokal
 aufgelösten Modellen benötigt keinen Netzwerkzugriff. Mit `--offline`
 verwendet der HTTP-Fallback nur verifizierte Cacheinhalte.
+
+Bei der offenen lokalen Suche überspringt die CLI optionale Nachbardateien
+mit ungültigem UTF-8. `--verbose` zeigt die betroffene Datei und den Grund
+als Suchinformation. Explizit übergebene, gepinnte und im Lock festgelegte
+Dateien müssen gültiges UTF-8 enthalten.
 
 Eine explizite Repositoryliste ersetzt diese Standards. `--repository`
 ist wiederholbar. `--repositories "aaa.xml;bbb.xml"` fügt mehrere Einträge

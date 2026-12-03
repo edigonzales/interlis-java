@@ -15,6 +15,14 @@ public final class RepositoryResolutionRenderer {
                 List.of(new DiagnosticArgument.TextArgument("directory", delimitedLocation(directory.toString()))), language, ansiEnabled);
     }
 
+    String renderSkippedInvalidEncoding(Path source, DiagnosticLanguage language, boolean ansiEnabled) {
+        String message = language == DiagnosticLanguage.DE
+                ? "Überspringe Nachbardatei mit ungültigem UTF-8: "
+                : "Skipping neighbouring file with invalid UTF-8: ";
+        return ConsoleDiagnosticRenderer.renderLog(Severity.INFO,
+                message + delimitedLocation(source.toString()), ansiEnabled);
+    }
+
     /**
      * Renders a non-null observation using the common language/style policy. Search
      * warnings are left to their existing diagnostic owner, preventing duplicates.

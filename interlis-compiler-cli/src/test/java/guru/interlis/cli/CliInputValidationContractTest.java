@@ -50,6 +50,47 @@ class CliInputValidationContractTest {
         assertEquals(1, run.result.exitCode());
     }
 
+    @Test void explicitInvalidUtf8UsesTheLocalizedSourceDiagnostic() throws Exception {
+        Files.write(directory.resolve("invalid.ili"), new byte[] {(byte) 0xC3, 0x28});
+        for (var command : List.of("check", "format")) {
+            var english = run(List.of(command, "--color", "never", "invalid.ili"));
+            assertEquals(CliTermination.OPERATIONAL_FAILURE, english.result.termination());
+            assertEquals(1, english.result.exitCode());
+            assertTrue(english.out.isEmpty(), english.out);
+            assertTrue(english.err.lines().anyMatch(line -> line.startsWith("ERROR ")
+                    && line.contains("invalid.ili") && line.contains("invalid UTF-8")
+                    && line.contains("[ILI-RES-0003]")), english.err);
+        }
+        var german = run(List.of("check", "--diagnostic-language", "de", "invalid.ili"));
+        assertEquals(CliTermination.OPERATIONAL_FAILURE, german.result.termination());
+        assertTrue(german.err.lines().anyMatch(line -> line.startsWith("ERROR ")
+                && line.contains("invalid.ili") && line.contains("ungültiges UTF-8")
+                && line.contains("[ILI-RES-0003]")), german.err);
+    }
+
+    @Test void explicitInvalidUtf8IsStructuredInJson() throws Exception {
+        Files.write(directory.resolve("invalid.ili"), new byte[] {(byte) 0xC3, 0x28});
+        var run = run(List.of("check", "--json", "--verbose", "invalid.ili"));
+        assertEquals(CliTermination.OPERATIONAL_FAILURE, run.result.termination());
+        assertEquals(1, run.result.exitCode());
+        assertTrue(run.err.isEmpty(), run.err);
+        var response = JsonParser.parseString(run.out).getAsJsonObject();
+        assertEquals("source loading failed", response.get("status").getAsString());
+        var diagnostics = response.getAsJsonArray("diagnostics");
+        assertEquals(1, diagnostics.size(), run.out);
+        var diagnostic = diagnostics.get(0).getAsJsonObject();
+        assertEquals("ILI-RES-0003", diagnostic.get("code").getAsString());
+        assertEquals("ERROR", diagnostic.get("severity").getAsString());
+        assertFalse(diagnostic.has("range"), run.out);
+        var arguments = diagnostic.getAsJsonArray("arguments").asList().stream()
+                .map(value -> value.getAsJsonObject())
+                .collect(java.util.stream.Collectors.toMap(
+                        argument -> argument.get("name").getAsString(),
+                        argument -> argument.get("value").getAsString()));
+        assertEquals("INVALID_ENCODING", arguments.get("reason"));
+        assertEquals(directory.resolve("invalid.ili"), Path.of(java.net.URI.create(arguments.get("source"))));
+    }
+
     @Test void endOfOptionsAllowsAFileWhoseNameStartsWithAHyphen() throws Exception {
         Files.writeString(directory.resolve("-model.ili"),
                 "INTERLIS 2.4; MODEL F AT \"https://example.org\" VERSION \"1\" = END F.");

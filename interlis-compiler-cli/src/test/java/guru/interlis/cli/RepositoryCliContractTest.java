@@ -1,5 +1,6 @@
 package guru.interlis.cli;
 
+import com.google.gson.JsonParser;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.repository.*;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RepositoryCliContractTest {
+    private static final byte[] INVALID_UTF8 = {(byte) 0xC3, 0x28};
     @TempDir Path directory;
     record Run(CliExecutionResult result,String output,String stderr) { }
     Run run(String... args) {
@@ -126,6 +128,92 @@ class RepositoryCliContractTest {
         assertEquals(0, json.result().exitCode(), json.output());
         assertTrue(json.stderr().isEmpty());
         assertFalse(json.output().contains("ILI-RES-0015"));
+    }
+
+    @Test void invalidUtf8NeighbourDoesNotPreventLocalOrRepositoryResolution() throws Exception {
+        writeRootImportingDep();
+        Path invalid = Files.write(directory.resolve("a-invalid.ili"), INVALID_UTF8);
+        Path neighbour = Files.writeString(directory.resolve("z-local-dependency.ili"), model("1"));
+
+        var local = run("check", "root.ili", "--offline", "--no-cache", "--warnings", "reject",
+                "--write-lock", "local.xml", "--verbose");
+        assertEquals(CliTermination.SUCCESS, local.result().termination(), local.stderr());
+        assertTrue(local.result().diagnostics().isEmpty());
+        assertTrue(local.stderr().lines().anyMatch(line -> line.startsWith("INFO ")
+                && line.contains(invalid.getFileName().toString()) && line.contains("invalid UTF-8")), local.stderr());
+        assertFalse(local.stderr().lines().anyMatch(line -> line.startsWith("ERROR ")), local.stderr());
+        var localLock = local.result().resolutionLock().orElseThrow();
+        assertEquals(neighbour.toUri().toString(), localLock.models().get("Dep").getFirst().source().value());
+        String savedLock = Files.readString(directory.resolve("local.xml"));
+        assertFalse(savedLock.contains(invalid.getFileName().toString()), savedLock);
+        var quiet = run("check", "root.ili", "--offline", "--no-cache");
+        assertEquals(CliTermination.SUCCESS, quiet.result().termination(), quiet.stderr());
+        assertTrue(quiet.stderr().isEmpty(), quiet.stderr());
+        assertTrue(quiet.output().isEmpty(), quiet.output());
+
+        Files.delete(neighbour);
+        Path cache = directory.resolve("cache");
+        cache(cache, "https://models.interlis.ch/ilimodels.xml", "<TRANSFER>" + entry("2", "remote.ili") + "</TRANSFER>");
+        cache(cache, "https://models.interlis.ch/remote.ili", model("2"));
+        var remote = run("check", "root.ili", "--offline", "--cache", "cache", "--json", "--verbose");
+        assertEquals(CliTermination.SUCCESS, remote.result().termination(), remote.output());
+        assertTrue(remote.stderr().isEmpty(), remote.stderr());
+        var payload = JsonParser.parseString(remote.output()).getAsJsonObject();
+        assertEquals("ok", payload.get("status").getAsString());
+        assertTrue(payload.getAsJsonArray("diagnostics").isEmpty(), remote.output());
+        assertEquals("https://models.interlis.ch/remote.ili",
+                remote.result().resolutionLock().orElseThrow().models().get("Dep").getFirst().source().value());
+    }
+
+    @Test void missingImportRemainsUnresolvedAfterSkippingInvalidUtf8() throws Exception {
+        writeRootImportingDep();
+        Files.write(directory.resolve("Dep.ili"), INVALID_UTF8);
+        cache(directory.resolve("cache"), "https://models.interlis.ch/ilimodels.xml", "<TRANSFER>"
+                + entry("1", "other.ili").replace("<Name>Dep</Name>", "<Name>Other</Name>") + "</TRANSFER>");
+
+        var missing = run("check", "root.ili", "--offline", "--cache", "cache");
+        assertEquals(CliTermination.INPUT_UNRESOLVED, missing.result().termination(), missing.stderr());
+        assertEquals(1, missing.result().exitCode());
+        assertTrue(missing.stderr().lines().anyMatch(line -> line.startsWith("ERROR ")
+                && line.contains("Dep") && line.contains("[ILI-RES-0001]")), missing.stderr());
+        assertFalse(missing.stderr().contains("ILI-RES-0003"), missing.stderr());
+    }
+
+    @Test void explicitlyPinnedNeighboursWithInvalidUtf8StillFail() throws Exception {
+        writeRootImportingDep();
+        Path dependency = Files.write(directory.resolve("Dep.ili"), INVALID_UTF8);
+        String alternateUri = "file:" + dependency.toUri().getRawPath();
+        String digest = ContentDigest.sha256(INVALID_UTF8).value();
+        assertInvalidUtf8Load(run("check", "root.ili", "--offline", "--no-cache",
+                "--source-pin", alternateUri, digest), dependency);
+        assertInvalidUtf8Load(run("check", "root.ili", "--offline", "--no-cache",
+                "--model-pin", "Dep", "1", dependency.toUri().toString(), digest), dependency);
+    }
+
+    @Test void lockedNeighbourWithInvalidUtf8StillFailsDuringReplay() throws Exception {
+        writeRootImportingDep();
+        Path dependency = Files.writeString(directory.resolve("Dep.ili"), model("1"));
+        var initial = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "closure.xml");
+        assertEquals(CliTermination.SUCCESS, initial.result().termination(), initial.stderr());
+        assertEquals(dependency.toUri().toString(),
+                initial.result().resolutionLock().orElseThrow().models().get("Dep").getFirst().source().value());
+
+        Files.write(dependency, INVALID_UTF8);
+        assertInvalidUtf8Load(run("check", "root.ili", "--offline", "--no-cache", "--read-lock", "closure.xml"),
+                dependency);
+    }
+
+    private void writeRootImportingDep() throws IOException {
+        Files.writeString(directory.resolve("root.ili"),
+                "INTERLIS 2.4; MODEL Root AT \"x\" VERSION \"1\" = IMPORTS Dep; END Root.");
+    }
+
+    private static void assertInvalidUtf8Load(Run failed, Path source) {
+        assertEquals(CliTermination.OPERATIONAL_FAILURE, failed.result().termination(), failed.stderr());
+        assertEquals(1, failed.result().exitCode());
+        assertTrue(failed.stderr().lines().anyMatch(line -> line.startsWith("ERROR ")
+                && line.contains(source.getFileName().toString()) && line.contains("invalid UTF-8")
+                && line.contains("[ILI-RES-0003]")), failed.stderr());
     }
 
     static void cache(Path root, String uri, String content) throws IOException {

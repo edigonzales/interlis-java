@@ -1,5 +1,8 @@
 package guru.interlis.cli;
 
+import guru.interlis.repository.SourceLoadException;
+import guru.interlis.source.SourceId;
+
 import java.nio.file.Path;
 import java.util.*;
 
@@ -29,7 +32,7 @@ public final class OutputPlanner {
                             || withoutKeys.stream().anyMatch(previous -> sameFile(previous, source)))
                         throw new CliUsageException("duplicate formatting source");
                     if (key == null) withoutKeys.add(real);
-                } catch (java.io.IOException failure) { throw loadFailure(failure); }
+                } catch (java.io.IOException failure) { throw loadFailure(failure, source); }
             }
             if (command.has("--write")) targets.addAll(sources);
             stdout = !command.has("--write") && !command.has("--check");
@@ -55,15 +58,16 @@ public final class OutputPlanner {
         try {
             return java.nio.file.Files.exists(first) && java.nio.file.Files.exists(second)
                     && java.nio.file.Files.isSameFile(first, second);
-        } catch (java.io.IOException failure) { throw loadFailure(failure); }
+        } catch (java.io.IOException failure) { throw loadFailure(failure, first); }
     }
 
-    private static guru.interlis.repository.SourceLoadException loadFailure(java.io.IOException failure) {
+    private static SourceLoadException loadFailure(java.io.IOException failure, Path source) {
         var reason = failure instanceof java.nio.file.NoSuchFileException
-                ? guru.interlis.repository.SourceLoadException.Reason.NOT_FOUND
+                ? SourceLoadException.Reason.NOT_FOUND
                 : failure instanceof java.nio.file.AccessDeniedException
-                ? guru.interlis.repository.SourceLoadException.Reason.ACCESS_DENIED
-                : guru.interlis.repository.SourceLoadException.Reason.IO_FAILURE;
-        return new guru.interlis.repository.SourceLoadException(reason, "source identity could not be inspected", failure);
+                ? SourceLoadException.Reason.ACCESS_DENIED
+                : SourceLoadException.Reason.IO_FAILURE;
+        return new SourceLoadException(reason, "source identity could not be inspected", failure,
+                new SourceId(source.toUri().toString()));
     }
 }

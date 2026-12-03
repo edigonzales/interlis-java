@@ -171,14 +171,10 @@ public final class DefaultCompilerCli implements CliApplication {
             return result(CliTermination.CANCELLED, List.of(),
                     "cancelled: " + cancelled.reason());
         } catch (SourceLoadException failure) {
-            String reason = switch (failure.reason()) {
-                case NOT_FOUND -> invocation.language == DiagnosticLanguage.DE ? "Quelle nicht gefunden" : "source not found";
-                case ACCESS_DENIED -> invocation.language == DiagnosticLanguage.DE ? "Zugriff auf die Quelle verweigert" : "access to the source was denied";
-                default -> invocation.language == DiagnosticLanguage.DE ? "Quelle konnte nicht gelesen werden" : "source could not be read";
-            };
-            String message = invocation.language == DiagnosticLanguage.DE ? "Laden fehlgeschlagen: " + reason : "Source loading failed: " + reason;
-            environment.err().println(guru.interlis.diagnostics.DiagnosticMessageFormatter.safeText(message));
-            return result(CliTermination.OPERATIONAL_FAILURE, List.of(), message);
+            var diagnostics = List.of(RepositoryDiagnostics.localSourceFailure(failure));
+            String status = "source loading failed";
+            print(invocation.command.has("--json"), environment, diagnostics, status, Map.of(), invocation);
+            return result(CliTermination.OPERATIONAL_FAILURE, diagnostics, status);
         } catch (CliUsageException usage) {
             return usage(environment, usage.getMessage());
         } catch (RuntimeException failure) {
@@ -402,12 +398,11 @@ public final class DefaultCompilerCli implements CliApplication {
             PreparedRepositoryUpdate update = null;
             boolean useDefaults = configuration.origins().get("--repository") == ConfigurationLoader.Origin.PROFILE_DEFAULT;
             var sources = parsed.repositories().stream().map(value -> repositorySource(value, environment)).toList();
-            var sourcePins = new LinkedHashMap<>(parsed.sourcePins());
             boolean pendingModels = useDefaults && workspace.capture(
                     new AnalysisRequest(workspace.currentRevision(), roots), token).resolution().pendingFetches()
                     .stream().anyMatch(request -> !request.modelName().isEmpty());
             if (!useDefaults || pendingModels || parsed.readLock().isPresent() || parsed.writeLock().isPresent()
-                    || !parsed.modelPins().isEmpty() || !sourcePins.isEmpty()) {
+                    || !parsed.modelPins().isEmpty() || !parsed.sourcePins().isEmpty()) {
                 if (parsed.writeLock().isPresent()) {
                     String target = hostPath(parsed.writeLock().orElseThrow(), environment).toUri().toString();
                     if (loaded.sources().keySet().stream().anyMatch(id -> id.value().equals(target))
@@ -429,14 +424,20 @@ public final class DefaultCompilerCli implements CliApplication {
                     } catch (java.io.IOException unavailable) { return result(CliTermination.OPERATIONAL_FAILURE, List.of(), "lock could not be read"); }
                     catch (IllegalArgumentException invalid) { throw new CliUsageException("invalid resolution lock"); }
                 }
+                var resolveOptions = new RepositoryResolveOptions(config, parsed.modelPins(), parsed.sourcePins(), lock);
                 boolean logResolution = invocation.command.has("--verbose") && !parsed.json();
                 var resolutionRenderer = new RepositoryResolutionRenderer();
                 if (pendingModels && !loaded.sources().isEmpty()) {
+                    var sourcePins = new LinkedHashMap<>(resolveOptions.sourcePins());
                     new LocalModelDiscovery(environment).addNeighbours(workspace, loaded.sources().keySet(),
-                            lock, sourcePins, directory -> {
+                            resolveOptions, sourcePins, directory -> {
                                 if (logResolution) environment.err().println(resolutionRenderer.renderLocalSearch(
                                         directory, invocation.language, invocation.ansiEnabled));
+                            }, skipped -> {
+                                if (logResolution) environment.err().println(resolutionRenderer.renderSkippedInvalidEncoding(
+                                        skipped, invocation.language, invocation.ansiEnabled));
                             }, token);
+                    resolveOptions = new RepositoryResolveOptions(config, resolveOptions.modelPins(), sourcePins, lock);
                 }
                 var cacheConfiguration = parsed.cache().map(path -> RepositoryCacheConfiguration.at(hostPath(path, environment)))
                         .orElseGet(RepositoryCacheConfiguration::disabled);
@@ -455,7 +456,7 @@ public final class DefaultCompilerCli implements CliApplication {
                 }, RepositoryNetworkOptions.proxy(configuration.command()));
                 var outcome = access.closureService()
                         .resolve(workspace, new AnalysisRequest(workspace.currentRevision(), roots),
-                                new RepositoryResolveOptions(config, parsed.modelPins(), sourcePins, lock), observation -> {
+                                resolveOptions, observation -> {
                                     if (logResolution) {
                                         resolutionRenderer.render(observation, invocation.language, invocation.ansiEnabled)
                                                 .ifPresent(environment.err()::println);

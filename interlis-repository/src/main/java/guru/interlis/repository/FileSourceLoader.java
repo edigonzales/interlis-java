@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Objects;
 
@@ -51,15 +50,16 @@ public final class FileSourceLoader implements SourceLoader {
             path = workingDirectory.resolve(path);
         }
         path = path.normalize();
+        var sourceId = new SourceId(path.toUri().toString());
         try {
             if (!Files.exists(path)) {
                 throw new SourceLoadException(SourceLoadException.Reason.NOT_FOUND,
-                        "source not found", null);
+                        "source not found", null, sourceId);
             }
             long size = Files.size(path);
             if (size > policy.maxBytes()) {
                 throw new SourceLoadException(SourceLoadException.Reason.TOO_LARGE,
-                        "source exceeds configured byte limit", null);
+                        "source exceeds configured byte limit", null, sourceId);
             }
             byte[] bytes;
             try (var input = Files.newInputStream(path); var output = new java.io.ByteArrayOutputStream()) {
@@ -69,7 +69,7 @@ public final class FileSourceLoader implements SourceLoader {
                     token.throwIfCancellationRequested();
                     if ((long) output.size() + count > policy.maxBytes()) {
                         throw new SourceLoadException(SourceLoadException.Reason.TOO_LARGE,
-                                "source exceeds configured byte limit", null);
+                                "source exceeds configured byte limit", null, sourceId);
                     }
                     output.write(block, 0, count);
                 }
@@ -85,20 +85,19 @@ public final class FileSourceLoader implements SourceLoader {
                         .decode(ByteBuffer.wrap(bytes)).toString();
             } catch (CharacterCodingException e) {
                 throw new SourceLoadException(SourceLoadException.Reason.INVALID_ENCODING,
-                        "source is not valid UTF-8", e);
+                        "source is not valid UTF-8", e, sourceId);
             }
-            Path absolute = path.toAbsolutePath().normalize();
-            return new LoadedSource(new SourceId(absolute.toUri().toString()), text,
+            return new LoadedSource(sourceId, text,
                     guru.interlis.source.Hex.encode(digest), "file");
         } catch (NoSuchFileException e) {
             throw new SourceLoadException(SourceLoadException.Reason.NOT_FOUND,
-                    "source not found", e);
+                    "source not found", e, sourceId);
         } catch (AccessDeniedException e) {
             throw new SourceLoadException(SourceLoadException.Reason.ACCESS_DENIED,
-                    "source access denied", e);
+                    "source access denied", e, sourceId);
         } catch (IOException e) {
             throw new SourceLoadException(SourceLoadException.Reason.IO_FAILURE,
-                    "source could not be read", e);
+                    "source could not be read", e, sourceId);
         }
     }
 }
