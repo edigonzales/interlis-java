@@ -165,6 +165,43 @@ class RepositoryCliContractTest {
                 remote.result().resolutionLock().orElseThrow().models().get("Dep").getFirst().source().value());
     }
 
+    @Test void unneededNeighboursDoNotSpendTheCompilationDiagnosticBudget() throws Exception {
+        writeRootImportingDep();
+        Files.writeString(directory.resolve("dep.ili"), model("1").replace("DOMAIN P", "IMPORTS Leaf; DOMAIN P"));
+        Files.writeString(directory.resolve("leaf-and-sibling.ili"), """
+                INTERLIS 2.4;
+                /* MODEL Dep AT "x" VERSION "1" = */
+                MODEL Sibling AT "x" VERSION "1" = END Sibling.
+                MODEL Leaf AT "x" VERSION "1" = END Leaf.
+                """);
+        var isolated = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "isolated.xml");
+        assertEquals(CliTermination.SUCCESS, isolated.result().termination(), isolated.stderr());
+
+        var neighbour = new StringBuilder("""
+                INTERLIS 2.4;
+                MODEL Unrelated AT "x" VERSION "1" =
+                  TOPIC T = CLASS C =
+                """);
+        for (int i = 0; i < 1_100; i++) neighbour.append("field").append(i).append(" : Unknown;\n");
+        Files.writeString(directory.resolve("unrelated.ili"), neighbour.append("END C; END T; END Unrelated."));
+
+        var withNeighbours = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "full.xml");
+        assertEquals(CliTermination.SUCCESS, withNeighbours.result().termination(), withNeighbours.stderr());
+        assertEquals(isolated.result().diagnostics(), withNeighbours.result().diagnostics());
+        assertEquals(Files.readString(directory.resolve("isolated.xml")), Files.readString(directory.resolve("full.xml")));
+        assertEquals(Set.of("Dep", "Leaf"), withNeighbours.result().resolutionLock().orElseThrow().models().keySet());
+    }
+
+    @Test void unneededNeighboursDoNotSpendTheCompilationTokenBudget() throws Exception {
+        writeRootImportingDep();
+        Files.writeString(directory.resolve("dep.ili"), model("1"));
+        Files.writeString(directory.resolve("not-a-model.ili"), "INTERLIS 2.4;\n" + " ;".repeat(500_000));
+
+        var checked = run("check", "root.ili", "--offline", "--no-cache");
+        assertEquals(CliTermination.SUCCESS, checked.result().termination(), checked.stderr());
+        assertTrue(checked.result().diagnostics().isEmpty());
+    }
+
     @Test void missingImportRemainsUnresolvedAfterSkippingInvalidUtf8() throws Exception {
         writeRootImportingDep();
         Files.write(directory.resolve("Dep.ili"), INVALID_UTF8);
