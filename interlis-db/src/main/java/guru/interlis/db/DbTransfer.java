@@ -685,7 +685,7 @@ final class DbTransfer {
                 case REFERENCE ->
                         appendReference(db, mapping, ids, column, alias, alias + "ref" + refIndex++, projections, from);
                 default -> {
-                    if (column.jsonStructure().isPresent() || (db.gpkg() && column.array().isPresent())) {
+                    if (column.jsonValue().isPresent() || (db.gpkg() && column.array().isPresent())) {
                         projections.add(db.jsonProjection(field));
                     } else if (column.array().filter(DbArray::temporal).isPresent()) {
                         projections.add("CAST(" + field + " AS text[])");
@@ -1516,8 +1516,8 @@ final class DbTransfer {
         if (column.expandedStructure().isPresent()) {
             return readExpanded(db, mapping, ids, rows, index, column.expandedStructure().orElseThrow(), ownerTid);
         }
-        if (column.jsonStructure().isPresent()) {
-            return column.jsonStructure().orElseThrow().decode(rows.getString(index), column.slot().name().declared() + " of object " + ownerTid);
+        if (column.jsonValue().isPresent()) {
+            return column.jsonValue().orElseThrow().decode(rows.getString(index), column.slot().name().declared() + " of object " + ownerTid);
         }
         if (column.array().isPresent()) {
             var array = column.array().orElseThrow();
@@ -1726,7 +1726,7 @@ final class DbTransfer {
         }
     }
 
-    private static NumberValue readBigInt(String value, String context) {
+    static NumberValue readBigInt(String value, String context) {
         if (value == null) return null;
         try {
             long integer = new BigDecimal(value).longValueExact();
@@ -2642,7 +2642,7 @@ final class DbTransfer {
                 for (var name : column.physicalNames()) {
                     names.add(quote(name));
                     values.add(column.kind().geometry() ? db.geometryParameter()
-                            : column.jsonStructure().isPresent() ? db.jsonParameter() : "?");
+                            : column.jsonValue().isPresent() ? db.jsonParameter() : "?");
                 }
                 column.positionColumn().ifPresent(position -> {
                     names.add(quote(position));
@@ -2748,8 +2748,8 @@ final class DbTransfer {
                 }
                 return bindExpanded(statement, index, expanded, value, path);
             }
-            if (column.jsonStructure().isPresent()) {
-                statement.setString(index, column.jsonStructure().orElseThrow().encode(value,
+            if (column.jsonValue().isPresent()) {
+                statement.setString(index, column.jsonValue().orElseThrow().encode(value,
                         column.slot().name().declared() + " of object " + context));
                 return index + 1;
             }

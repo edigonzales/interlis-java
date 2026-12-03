@@ -1,6 +1,5 @@
 package guru.interlis.db;
 
-import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
@@ -25,8 +24,6 @@ import guru.interlis.transfer.TransferValue.Text;
 import guru.interlis.transfer.TransferValue.Undefined;
 
 import java.io.IOException;
-import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -35,10 +32,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static guru.interlis.db.DbJsonValue.requireToken;
+
 /** Reads and writes the ili2db JSON representation of a structure value. */
 record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column> fields,
-                       Optional<CollectionKind> collection, boolean array) {
-    static final int MAX_CODE_UNITS = 16_777_216;
+                       Optional<CollectionKind> collection, boolean array) implements DbJsonValue {
     private static final String TYPE = "@type";
 
     DbJsonStructure {
@@ -80,34 +78,8 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
         return new DbJsonStructure(object.symbol(), object.name().declared().toString(), fields, collection, array);
     }
 
-    TransferValue decode(String json, String context) {
-        if (json == null) return null;
-        if (json.isEmpty() || json.length() > MAX_CODE_UNITS) throw new DbException("Invalid or oversized ili2db JSON at " + context);
-        try (var reader = new JsonReader(new StringReader(json))) {
-            reader.setStrictness(Strictness.STRICT);
-            var value = read(reader);
-            requireToken(reader, JsonToken.END_DOCUMENT);
-            return value;
-        } catch (IOException | IllegalStateException | DbException failure) {
-            throw new DbException("Invalid ili2db JSON at " + context + ": " + failure.getMessage(), failure);
-        }
-    }
-
-    String encode(TransferValue value, String context) {
-        if (value == null || value == Undefined.INSTANCE
-                || (value instanceof Repeated repeated && repeated.values().isEmpty())) return null;
-        var output = new StringWriter();
-        try (var writer = new JsonWriter(output)) {
-            writer.setStrictness(Strictness.STRICT);
-            write(writer, value);
-        } catch (IOException | IllegalStateException | DbException failure) {
-            throw new DbException("Cannot encode ili2db JSON at " + context + ": " + failure.getMessage(), failure);
-        }
-        if (output.getBuffer().length() > MAX_CODE_UNITS) throw new DbException("Oversized ili2db JSON at " + context);
-        return output.toString();
-    }
-
-    private TransferValue read(JsonReader reader) throws IOException {
+    @Override
+    public TransferValue read(JsonReader reader) throws IOException {
         if (collection.isEmpty()) return readObject(reader);
         if (!array) return new Repeated(collection.orElseThrow(), List.of(readObject(reader)));
         requireToken(reader, JsonToken.BEGIN_ARRAY);
@@ -118,7 +90,8 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
         return items.isEmpty() ? null : new Repeated(collection.orElseThrow(), items);
     }
 
-    private void write(JsonWriter writer, TransferValue value) throws IOException {
+    @Override
+    public void write(JsonWriter writer, TransferValue value) throws IOException {
         if (collection.isEmpty()) {
             writeObject(writer, value);
             return;
@@ -179,8 +152,8 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
                 case BooleanValue bool -> writer.value(bool.value());
                 case NumberValue number -> writer.value(DbTransfer.readInteger(number.lexeme(), field).exactValue());
                 case Enumeration enumeration -> writer.value(String.join(".", enumeration.path()));
-                case Structured child -> field.jsonStructure().orElseThrow(() ->
-                        new DbException("Expected scalar JSON structure member " + entry.getKey())).writeObject(writer, child);
+                case Structured child -> field.jsonValue().orElseThrow(() ->
+                        new DbException("Expected scalar JSON structure member " + entry.getKey())).write(writer, child);
                 default -> throw new DbException("Unsupported JSON structure member " + entry.getKey());
             }
         }
@@ -193,7 +166,7 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
             reader.nextNull();
             return null;
         }
-        if (field.jsonStructure().isPresent()) return field.jsonStructure().orElseThrow().readObject(reader);
+        if (field.jsonValue().isPresent()) return field.jsonValue().orElseThrow().read(reader);
         return switch (field.kind()) {
             case TEXT -> {
                 requireToken(reader, JsonToken.STRING);
@@ -215,7 +188,4 @@ record DbJsonStructure(SymbolRef structure, String typeName, Map<String, Column>
         };
     }
 
-    private static void requireToken(JsonReader reader, JsonToken expected) throws IOException {
-        if (reader.peek() != expected) throw new DbException("Expected " + expected + " at " + reader.getPath());
-    }
 }

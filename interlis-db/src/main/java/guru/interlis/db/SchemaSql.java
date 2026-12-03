@@ -751,7 +751,7 @@ final class SchemaSql {
                 };
                 return element + "[]";
             }
-            if (column.jsonStructure().isPresent()) return gpkg ? "TEXT" : "jsonb";
+            if (column.jsonValue().isPresent()) return gpkg ? "TEXT" : "jsonb";
             if (column.textExpansion().isPresent()) {
                 return column.textExpansion().orElseThrow().translations().isEmpty() && index == 1 ? text(2) : "TEXT";
             }

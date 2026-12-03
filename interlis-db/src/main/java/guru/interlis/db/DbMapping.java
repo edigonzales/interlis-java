@@ -117,7 +117,7 @@ final class DbMapping {
                   Optional<String> positionColumn, int dimensions, Optional<DomainBinding> domainBinding,
                   Optional<DbCatalogueReference> catalogueReference, Optional<DbTextExpansion> textExpansion,
                   Optional<DbWrappedGeometry> wrappedGeometry, double strokeTolerance,
-                  Optional<DbExpandedStructure> expandedStructure, Optional<DbJsonStructure> jsonStructure,
+                  Optional<DbExpandedStructure> expandedStructure, Optional<DbJsonValue> jsonValue,
                   Optional<DbArray> array, Optional<DbEnumeration> enumeration, Optional<DbEnumText> enumText) {
         Column {
             boolean role = slot instanceof RoleSlot;
@@ -145,7 +145,7 @@ final class DbMapping {
 
         Column withName(String sqlName) {
             return new Column(slot, sqlName, kind, effectiveType, target, referenceTable, epsgCode, srsId, legacyEpsgHeader,
-                    positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, strokeTolerance, expandedStructure, jsonStructure, array, enumeration, enumText);
+                    positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, strokeTolerance, expandedStructure, jsonValue, array, enumeration, enumText);
         }
 
         Column withItfCodes() {
@@ -157,42 +157,42 @@ final class DbMapping {
         Column withEnumeration(DbEnumeration binding) {
             return new Column(slot, name, kind, effectiveType, target, referenceTable, epsgCode, srsId, legacyEpsgHeader,
                     positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry,
-                    strokeTolerance, expandedStructure, jsonStructure, array, Optional.of(binding), enumText);
+                    strokeTolerance, expandedStructure, jsonValue, array, Optional.of(binding), enumText);
         }
 
         Column withEnumText(DbEnumText binding) {
             return new Column(slot, name, kind, effectiveType, target, referenceTable, epsgCode, srsId, legacyEpsgHeader,
                     positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry,
-                    strokeTolerance, expandedStructure, jsonStructure, array, enumeration, Optional.of(binding));
+                    strokeTolerance, expandedStructure, jsonValue, array, enumeration, Optional.of(binding));
         }
 
         Column withEpsg(int epsg) {
             return new Column(slot, name, kind, effectiveType, target, referenceTable, epsg, epsg, false,
-                    positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, strokeTolerance, expandedStructure, jsonStructure, array, enumeration, enumText);
+                    positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, strokeTolerance, expandedStructure, jsonValue, array, enumeration, enumText);
         }
 
         Column withSrsId(int id, boolean acceptsEpsgHeader) {
             return new Column(slot, name, kind, effectiveType, target, referenceTable, epsgCode, id, acceptsEpsgHeader,
-                    positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, strokeTolerance, expandedStructure, jsonStructure, array, enumeration, enumText);
+                    positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, strokeTolerance, expandedStructure, jsonValue, array, enumeration, enumText);
         }
 
         Column withPositionColumn(boolean gpkg) {
             String position = name + "_" + (gpkg ? SEQ_COLUMN : T_SEQ);
             checkColumnName(slot, position, false, false, gpkg);
             return new Column(slot, name, kind, effectiveType, target, referenceTable, epsgCode, srsId, legacyEpsgHeader,
-                    Optional.of(position), dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, strokeTolerance, expandedStructure, jsonStructure, array, enumeration, enumText);
+                    Optional.of(position), dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, strokeTolerance, expandedStructure, jsonValue, array, enumeration, enumText);
         }
 
         Column withReferenceTable(SymbolRef table) {
             return new Column(slot, name, kind, effectiveType, target, Optional.of(table), epsgCode, srsId,
                     legacyEpsgHeader, positionColumn, dimensions, domainBinding, catalogueReference, textExpansion,
-                    wrappedGeometry, strokeTolerance, expandedStructure, jsonStructure, array, enumeration, enumText);
+                    wrappedGeometry, strokeTolerance, expandedStructure, jsonValue, array, enumeration, enumText);
         }
 
         Column asTextReference() {
             return new Column(slot, name, Kind.REFERENCE_TEXT, effectiveType, target, Optional.empty(), epsgCode, srsId,
                     legacyEpsgHeader, positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry,
-                    strokeTolerance, expandedStructure, jsonStructure, array, enumeration, enumText);
+                    strokeTolerance, expandedStructure, jsonValue, array, enumeration, enumText);
         }
 
         Column withStrokeArcs(TransferPlan plan, boolean strokeArcs) {
@@ -205,7 +205,7 @@ final class DbMapping {
             double tolerance = digits == 0 ? 0.5 : Math.pow(10, -digits);
             if (tolerance == 0) throw unsupported("arc precision at " + slot.name().declared());
             return new Column(slot, name, kind, effectiveType, target, referenceTable, epsgCode, srsId, legacyEpsgHeader,
-                    positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, tolerance, expandedStructure, jsonStructure, array, enumeration, enumText);
+                    positionColumn, dimensions, domainBinding, catalogueReference, textExpansion, wrappedGeometry, tolerance, expandedStructure, jsonValue, array, enumeration, enumText);
         }
 
         CoordinateType vertexCoordinates(TransferPlan plan) {
@@ -226,7 +226,7 @@ final class DbMapping {
 
         boolean simpleScalar() {
             return !kind.geometry() && kind != Kind.REFERENCE && kind != Kind.REFERENCE_TEXT
-                    && textExpansion.isEmpty() && expandedStructure.isEmpty() && jsonStructure.isEmpty() && array.isEmpty();
+                    && textExpansion.isEmpty() && expandedStructure.isEmpty() && jsonValue.isEmpty() && array.isEmpty();
         }
 
         List<String> physicalNames() {
@@ -246,7 +246,7 @@ final class DbMapping {
                 return expandedStructure.orElseThrow().direct() ? AttributeTransformation.EXPANDED_ARRAY
                         : AttributeTransformation.EXPANDED_STRUCTURE;
             }
-            if (jsonStructure.isPresent()) return AttributeTransformation.JSON_STRUCTURE;
+            if (jsonValue.isPresent()) return AttributeTransformation.JSON_STRUCTURE;
             if (array.isPresent()) return AttributeTransformation.ARRAY;
             if (catalogueReference.isPresent()) return AttributeTransformation.CATALOGUE_REFERENCE;
             if (wrappedGeometry.isPresent()) return wrappedGeometry.orElseThrow().transformation();
@@ -946,7 +946,7 @@ final class DbMapping {
                             && "JSON".equals(metaText(attribute.attribute(), "ili2db.mapping"))) {
                         String field = allocator.column(name, attributeName);
                         checkColumnName(attribute, field, object.kind() == SymbolKind.STRUCTURE, discriminator, gpkg);
-                        columns.add(jsonColumn(plan, attribute, field, DbJsonStructure.describe(plan, attribute)));
+                        columns.add(jsonColumn(plan, attribute, field, DbJsonValue.describe(plan, attribute)));
                         continue;
                     }
                     if (transformations.contains(AttributeTransformation.ARRAY)
@@ -1644,7 +1644,7 @@ final class DbMapping {
                 Optional.empty(), Optional.empty(), Optional.empty(), 0, Optional.of(binding), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
     }
 
-    static Column jsonColumn(TransferPlan plan, AttributeSlot outer, String name, DbJsonStructure binding) {
+    static Column jsonColumn(TransferPlan plan, AttributeSlot outer, String name, DbJsonValue binding) {
         return new Column(outer, name, Kind.TEXT, Optional.of(DbStructureShape.type(plan, outer)),
                 Optional.empty(), Optional.empty(), 0, 0, false, Optional.empty(), 0, Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.empty(), 0, Optional.empty(), Optional.of(binding), Optional.empty(), Optional.empty(), Optional.empty());

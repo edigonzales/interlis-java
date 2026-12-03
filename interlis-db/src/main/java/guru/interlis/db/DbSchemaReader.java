@@ -338,7 +338,7 @@ final class DbSchemaReader {
                         if (!expected.equals(parent.columns().get(key(db, stored.name())))) {
                             throw new DbException("Expected " + expected + " for JSON column " + parent.name() + "." + stored.name());
                         }
-                        columns.add(DbMapping.jsonColumn(plan, attr, stored.name(), DbJsonStructure.describe(plan, attr)));
+                        columns.add(DbMapping.jsonColumn(plan, attr, stored.name(), DbJsonValue.describe(plan, attr)));
                         usedAttributeTransformations.add(path);
                         continue;
                     }

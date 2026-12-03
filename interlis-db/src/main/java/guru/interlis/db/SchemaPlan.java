@@ -418,7 +418,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
         var columns = table.columns().stream().filter(column -> column.slot().symbol().symbol().equals(target)).toList();
         if (columns.size() != 1) return null;
         var column = columns.getFirst();
-        if (column.array().isPresent() || column.jsonStructure().isPresent() || column.expandedStructure().isPresent()
+        if (column.array().isPresent() || column.jsonValue().isPresent() || column.expandedStructure().isPresent()
                 || column.textExpansion().isPresent() || column.kind().geometry() || column.kind() == DbMapping.Kind.XML) return null;
         return column.name();
     }
@@ -610,8 +610,11 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             }
             return;
         }
-        boolean enumTree = effective instanceof EnumerationType enumeration && enumeration.treeValues();
-        String typeKind = column.jsonStructure().isPresent() ? "STRUCTURE" : switch (column.kind()) {
+        var jsonCollection = column.jsonValue().filter(DbJsonCollection.class::isInstance).map(DbJsonCollection.class::cast);
+        var enumType = jsonCollection.map(DbJsonCollection::element).orElse(effective);
+        var scalarKind = jsonCollection.map(DbJsonCollection::kind).orElse(column.kind());
+        boolean enumTree = enumType instanceof EnumerationType enumeration && enumeration.treeValues();
+        String typeKind = column.jsonValue().isPresent() ? "STRUCTURE" : switch (column.kind()) {
             case TEXT -> ((TextType) effective).textKind().name();
             case BOOLEAN -> "BOOLEAN";
             case DATE -> "DATE";
@@ -635,13 +638,13 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
         boolean scalarText = column.scalarText(mapping.schemaOptions());
         if (!scalarText && typeKind != null) property(properties, table, subtype, column, "typeKind", typeKind);
         if (!expandedField && !enumTree
-                && (column.kind() == DbMapping.Kind.BOOLEAN || column.kind() == DbMapping.Kind.ENUMERATION)) {
+                && (scalarKind == DbMapping.Kind.BOOLEAN || scalarKind == DbMapping.Kind.ENUMERATION)) {
             String domain = null;
             if (declaredType(mapping, column) instanceof DomainReferenceType alias) {
                 domain = qualifiedName(mapping, symbol(mapping, new SymbolRef(mapping.plan().snapshotId(), alias.targetDomain())));
-            } else if (column.kind() == DbMapping.Kind.BOOLEAN) {
+            } else if (scalarKind == DbMapping.Kind.BOOLEAN) {
                 domain = "INTERLIS.BOOLEAN";
-            } else if (effective instanceof AlignmentType alignment) {
+            } else if (enumType instanceof AlignmentType alignment) {
                 domain = DbEnumeration.alignmentName(alignment.alignment());
             }
             if (domain != null) {

@@ -247,7 +247,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
 
     List<Object> readJson(String json, String context) {
         if (json == null) return List.of();
-        if (json.isEmpty() || json.length() > DbJsonStructure.MAX_CODE_UNITS) throw invalid("Invalid or oversized array JSON", context);
+        if (json.isEmpty() || json.length() > DbJsonValue.MAX_CODE_UNITS) throw invalid("Invalid or oversized array JSON", context);
         try (var reader = new JsonReader(new StringReader(json))) {
             reader.setStrictness(Strictness.STRICT);
             reader.beginArray();
@@ -290,7 +290,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
         } catch (IOException failure) {
             throw new DbException("Cannot encode array JSON at " + context, failure);
         }
-        if (output.getBuffer().length() > DbJsonStructure.MAX_CODE_UNITS) throw invalid("Oversized array JSON", context);
+        if (output.getBuffer().length() > DbJsonValue.MAX_CODE_UNITS) throw invalid("Oversized array JSON", context);
         return output.toString();
     }
 

@@ -190,7 +190,7 @@ final class Database implements AutoCloseable {
 
     String jsonProjection(String field) {
         String text = gpkg() ? field : "CAST(" + field + " AS text)";
-        return "CASE WHEN length(" + text + ") > " + DbJsonStructure.MAX_CODE_UNITS + " THEN '' ELSE " + text + " END";
+        return "CASE WHEN length(" + text + ") > " + DbJsonValue.MAX_CODE_UNITS + " THEN '' ELSE " + text + " END";
     }
 
     String binaryProjection(String field) {

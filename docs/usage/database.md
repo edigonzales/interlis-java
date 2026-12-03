@@ -1300,7 +1300,9 @@ PostGIS `JSONB`. Der qualifizierte INTERLIS-Typ steht in `@type`. SQL
 Struktur wird als Objekt mit `@type` übertragen. `LIST OF` und `BAG OF`
 mit einer Obergrenze über eins liegen als JSON-Arrays vor, auch bei einem
 einzigen Eintrag. Eine zusätzliche optionale Struktur liegt als inneres
-JSON-Objekt vor.
+JSON-Objekt vor. Direkte skalare XTF-2.4-Sammlungen verwenden auch bei
+Obergrenze eins ein JSON-Array. Zahlen und Boolean behalten ihren
+JSON-Typ. Textbasierte Typen und Base64-Binärwerte liegen als Strings vor.
 
 <a id="ili2db-json-exportfehler"></a>
 
