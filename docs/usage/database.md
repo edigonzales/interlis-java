@@ -1123,7 +1123,10 @@ Direkte Referenzsammlungen im selben Layout zeigen auf eine andere
 konkrete, vererbungsfreie Klasse. Bei lokalen Referenzen liegt das Ziel
 im selben Topic und Basket. Die Wertspalte speichert
 die `T_Id` des Zielobjekts. Der Import löst
-Vorwärtsreferenzen am Basketende auf. Eine fehlende oder basketfremde
+Vorwärtsreferenzen am Basketende auf. Ein Einzelwert kann auf ein
+Objekt derselben Klasse oder auf das Quellobjekt selbst zeigen. Bei
+mehrwertigen Selbstreferenzen erzeugt ili2gpkg 5.5.2 doppelte
+Spaltennamen. Eine fehlende oder basketfremde
 Zielzeile bricht den Export ab. Verweise aus verbleibenden Hilfszeilen
 schützen ihre Ziele bei `update`, `replace` und `delete`.
 

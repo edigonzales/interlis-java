@@ -1644,10 +1644,10 @@ final class DbMapping {
         var object = relation.object();
         var type = directCollectionElement(plan, collection);
         if (type instanceof StructureValueType) return Optional.empty();
-        var target = directCollectionTarget(plan, object, type);
-        var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         var upper = collection.cardinality().upper();
         boolean inline = CardinalityUpper.finite(1).equals(upper);
+        var target = directCollectionTarget(plan, object, type, inline);
+        var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         boolean external = type instanceof ReferenceType reference && reference.external();
         boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE;
         boolean supportedOwner = switch (profile) {
@@ -1693,10 +1693,11 @@ final class DbMapping {
                 ? path : Ili2dbLayout.secondaryClass(path, owner.name().declared().toString());
     }
 
-    private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type) {
+    private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type,
+                                                               boolean inline) {
         if (!(type instanceof ReferenceType reference) || !reference.restrictions().isEmpty()) return Optional.empty();
         return reference.target().map(id -> new SymbolRef(plan.snapshotId(), id)).flatMap(plan::object)
-                .filter(target -> !target.symbol().equals(owner.symbol()) && flatClass(plan, target)
+                .filter(target -> (inline || !target.symbol().equals(owner.symbol())) && flatClass(plan, target)
                         && (target.topic().equals(owner.topic())
                         || (reference.external() && inDependentTopic(plan, owner, target))))
                 .map(ObjectDescriptor::symbol);
