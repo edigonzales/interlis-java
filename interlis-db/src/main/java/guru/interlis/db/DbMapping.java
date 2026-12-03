@@ -1608,7 +1608,8 @@ final class DbMapping {
         };
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.BIGINT
                 && kind != Kind.DECIMAL && kind != Kind.DATE && kind != Kind.TIME && kind != Kind.DATETIME
-                && kind != Kind.FORMATTED && kind != Kind.REFERENCE && !(type instanceof EnumerationType))
+                && kind != Kind.FORMATTED && kind != Kind.CLASS_NAME && kind != Kind.ATTRIBUTE_PATH
+                && kind != Kind.REFERENCE && !(type instanceof EnumerationType))
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || !sqlEnableNull

@@ -37,6 +37,12 @@ second</Remarks>
       <StampValues>2024-02-29T23:59:59.123</StampValues>
       <StampValues>2000-01-01T00:00:00.001</StampValues>
       <StampValues>2024-02-29T23:59:59.123</StampValues>
+      <Classes>ScalarCollections24.Data.Target</Classes>
+      <Classes>ScalarCollections24.Data.Asset</Classes>
+      <Structures>ScalarCollections24.Data.Digits</Structures>
+      <Structures>ScalarCollections24.Data.Digits</Structures>
+      <Properties>ScalarCollections24.Data.Asset.Title</Properties>
+      <Properties>ScalarCollections24.Data.Digits.Numeral</Properties>
       <Links i:ref="fixture-b"/>
       <Links i:ref="fixture-a"/>
       <Links i:ref="fixture-b"/>
@@ -53,6 +59,9 @@ second</Remarks>
       <SingleTicket>0007</SingleTicket>
       <SingleClock>00:00:00.000</SingleClock>
       <SingleStamp>2024-02-29T10:11:12.120</SingleStamp>
+      <SingleClass>ScalarCollections24.Data.Target</SingleClass>
+      <SingleStructure>ScalarCollections24.Data.Digits</SingleStructure>
+      <SingleProperty>ScalarCollections24.Data.Asset.Title</SingleProperty>
       <SingleLink i:ref="fixture-a"/>
       <SingleRelated i:ref="fixture-c"/>
     </Asset>

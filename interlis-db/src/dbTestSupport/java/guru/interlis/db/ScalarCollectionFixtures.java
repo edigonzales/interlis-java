@@ -30,7 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class ScalarCollectionFixtures {
     static final String MODEL = "ScalarCollections24";
     static final List<String> FIELDS = List.of("Labels", "Remarks", "Flags", "Scores", "Grades",
-            "WideNumbers", "FixedNumbers", "CalendarDates", "TicketCodes", "ClockValues", "StampValues");
+            "WideNumbers", "FixedNumbers", "CalendarDates", "TicketCodes", "ClockValues", "StampValues",
+            "Classes", "Structures", "Properties");
     private static final String DIRECTORY = "scalar-collections/";
     private static final Map<String, List<String>> ORIGINAL = Map.ofEntries(
             entry("Labels", List.of("first", "é & \"text\"", "last", "last")),
@@ -43,7 +44,10 @@ final class ScalarCollectionFixtures {
             entry("CalendarDates", List.of("2024-02-29", "2000-01-01", "2023-12-31")),
             entry("TicketCodes", List.of("0042", "0012", "0012")),
             entry("ClockValues", List.of("23:59:59.999", "00:00:00.001", "12:34:56.120")),
-            entry("StampValues", List.of("2024-02-29T23:59:59.123", "2000-01-01T00:00:00.001", "2024-02-29T23:59:59.123")));
+            entry("StampValues", List.of("2024-02-29T23:59:59.123", "2000-01-01T00:00:00.001", "2024-02-29T23:59:59.123")),
+            entry("Classes", List.of(MODEL + ".Data.Target", MODEL + ".Data.Asset")),
+            entry("Structures", List.of(MODEL + ".Data.Digits", MODEL + ".Data.Digits")),
+            entry("Properties", List.of(MODEL + ".Data.Asset.Title", MODEL + ".Data.Digits.Numeral")));
     private static final Map<String, List<String>> UPDATED = Map.ofEntries(
             entry("Labels", List.of("last", "first")),
             entry("Remarks", List.of()),
@@ -55,7 +59,14 @@ final class ScalarCollectionFixtures {
             entry("CalendarDates", List.of("2023-12-31", "2024-02-29")),
             entry("TicketCodes", List.of("0008")),
             entry("ClockValues", List.of("12:34:56.120", "23:59:59.999")),
-            entry("StampValues", List.of("2000-02-29T12:30:15.125")));
+            entry("StampValues", List.of("2000-02-29T12:30:15.125")),
+            entry("Classes", List.of(MODEL + ".Data.Asset")),
+            entry("Structures", List.of()),
+            entry("Properties", List.of(MODEL + ".Data.Digits.Numeral")));
+    private static final Map<String, String> ADDITIONAL_SINGLE_VALUES = Map.of(
+            "SingleClass", MODEL + ".Data.Target",
+            "SingleStructure", MODEL + ".Data.Digits",
+            "SingleProperty", MODEL + ".Data.Asset.Title");
 
     final Path source;
     final Path input;
@@ -94,6 +105,8 @@ final class ScalarCollectionFixtures {
                 default -> assertEquals(expected, actual, field);
             }
         }
+        ADDITIONAL_SINGLE_VALUES.forEach((field, value) ->
+                assertEquals(updated ? List.of() : List.of(value), items(asset, field), field));
         assertEquals(referenceTids(prefix, "Links", updated), references(asset, "Links"));
         assertEquals(referenceTids(prefix, "Related", updated).stream().sorted().toList(),
                 references(asset, "Related").stream().sorted().toList());

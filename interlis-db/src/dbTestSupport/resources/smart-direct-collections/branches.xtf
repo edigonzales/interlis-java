@@ -18,6 +18,11 @@
         <StampValues>2024-02-29T23:59:59.123</StampValues>
         <StampValues>2000-01-01T00:00:00.001</StampValues>
         <StampValues>2024-02-29T23:59:59.123</StampValues>
+        <Classes>BranchCollections24.Data.Building</Classes>
+        <Classes>BranchCollections24.Data.Bridge</Classes>
+        <Structures>BranchCollections24.Data.Digits</Structures>
+        <Structures>BranchCollections24.Data.Digits</Structures>
+        <Properties>BranchCollections24.Data.Digits.Numeral</Properties>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">
@@ -30,6 +35,7 @@
         <TicketCodes>0080</TicketCodes>
         <ClockValues>15:37:11.001</ClockValues>
         <StampValues>2020-02-29T15:37:11.001</StampValues>
+        <Classes>BranchCollections24.Data.Bridge</Classes>
       </Bridge>
       <Bridge ili:tid="fixture-empty"/>
     </Data>

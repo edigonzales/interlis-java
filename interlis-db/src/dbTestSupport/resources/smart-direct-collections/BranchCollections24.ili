@@ -21,6 +21,9 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       TicketCodes : BAG OF Ticket;
       ClockValues : LIST OF TIMEOFDAY;
       StampValues : BAG OF DATETIME;
+      Classes : LIST OF CLASS;
+      Structures : BAG OF STRUCTURE;
+      Properties : LIST OF ATTRIBUTE;
     END Asset;
 
     CLASS Building EXTENDS Asset =

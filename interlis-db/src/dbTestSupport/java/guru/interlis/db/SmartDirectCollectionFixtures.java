@@ -69,6 +69,12 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
                         : List.of("23:59:59.999", "00:00:00.001", "12:34:56.120"),
                 updated ? List.of("2023-12-31T23:59:59.125")
                         : List.of("2000-01-01T00:00:00.001", "2024-02-29T23:59:59.123", "2024-02-29T23:59:59.123"));
+        String dataName = model + ".Data.";
+        assertEquals(updated ? List.of(dataName + "Bridge") : List.of(dataName + "Building", dataName + "Bridge"),
+                values(building, "Classes"));
+        assertEquals(updated ? List.of() : List.of(dataName + "Digits", dataName + "Digits"),
+                values(building, "Structures"));
+        assertEquals(List.of(dataName + (updated ? "Asset.Name" : "Digits.Numeral")), values(building, "Properties"));
         var bridge = assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
                 updated ? List.of() : List.of("crossing", "crossing"), List.of());
         assertNumericCollections(bridge, updated ? List.of() : List.of("9007199254740997"),
@@ -77,10 +83,12 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
                 updated ? List.of() : List.of("0080"));
         assertTimeCollections(bridge, updated ? List.of() : List.of("15:37:11.001"),
                 updated ? List.of() : List.of("2020-02-29T15:37:11.001"));
+        assertEquals(updated ? List.of() : List.of(dataName + "Bridge"), values(bridge, "Classes"));
         var empty = assertObject(basket, "empty", "Bridge", null, List.of(), List.of(), List.of());
         assertNumericCollections(empty, List.of(), List.of());
         assertDateAndFormatCollections(empty, List.of(), List.of());
         assertTimeCollections(empty, List.of(), List.of());
+        assertEquals(List.of(), values(empty, "Classes"));
     }
 
     private Element assertObject(Element basket, String tid, String type, String name, List<String> labels,

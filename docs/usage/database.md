@@ -1078,7 +1078,8 @@ liegen im regulären XTF-2.4-FULL-Layout in eigenen Hilfstabellen.
 Das Profil gilt für flache Klassen im nullable `newClass`-Schema
 mit Basket- und TID-Spalten. Es speichert `TEXT`, `MTEXT`, Boolean,
 32- und 64-Bit-Ganzzahlen, Festkommazahlen, Aufzählungen im XTF-Code,
-`DATE`, `TIMEOFDAY`, `DATETIME` und benutzerdefinierte `FORMAT`-Domänen.
+`DATE`, `TIMEOFDAY`, `DATETIME`, benutzerdefinierte `FORMAT`-Domänen
+und qualifizierte Modellnamen aus `CLASS`, `STRUCTURE` und `ATTRIBUTE`.
 Jede Hilfszeile hat eine eigene `T_Id`, den Basket und den Rückverweis
 auf die Elternzeile.
 `T_Seq` beginnt je Elternobjekt und Attribut bei null. Der Export

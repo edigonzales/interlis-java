@@ -23,6 +23,9 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       TicketCodes : BAG {0..*} OF Ticket;
       ClockValues : LIST {0..*} OF TIMEOFDAY;
       StampValues : BAG {0..*} OF DATETIME;
+      Classes : LIST OF CLASS;
+      Structures : BAG OF STRUCTURE;
+      Properties : LIST OF ATTRIBUTE;
       Links : LIST {0..*} OF REFERENCE TO Target;
       Related : BAG {0..*} OF REFERENCE TO Target;
       SingleLabel : LIST {0..1} OF TEXT*24;
@@ -35,6 +38,9 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       SingleTicket : BAG {0..1} OF Ticket;
       SingleClock : LIST {0..1} OF TIMEOFDAY;
       SingleStamp : BAG {0..1} OF DATETIME;
+      SingleClass : LIST {0..1} OF CLASS;
+      SingleStructure : BAG {0..1} OF STRUCTURE;
+      SingleProperty : LIST {0..1} OF ATTRIBUTE;
       SingleLink : LIST {0..1} OF REFERENCE TO Target;
       SingleRelated : BAG {0..1} OF REFERENCE TO Target;
     END Asset;
