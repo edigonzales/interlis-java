@@ -1653,8 +1653,8 @@ final class DbMapping {
         boolean supportedOwner = switch (profile) {
             case NEW_CLASS -> structureOwner || object.kind() == SymbolKind.CLASS
                     && (kind != Kind.REFERENCE || flatClass(plan, object));
-            case SMART1, SMART2 -> kind != Kind.REFERENCE && relation.base().isEmpty()
-                    && (structureOwner || object.kind() == SymbolKind.CLASS);
+            case SMART1, SMART2 -> relation.base().isEmpty()
+                    && (structureOwner || object.kind() == SymbolKind.CLASS && (kind != Kind.REFERENCE || !external));
         };
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.BIGINT
                 && kind != Kind.DECIMAL && kind != Kind.DATE && kind != Kind.TIME && kind != Kind.DATETIME
