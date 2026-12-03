@@ -30,6 +30,12 @@
         <NumberKeys>0012</NumberKeys>
         <TextKeys>code:0012</TextKeys>
         <TextKeys>a-b</TextKeys>
+        <HorizontalValues>Left</HorizontalValues>
+        <HorizontalValues>Right</HorizontalValues>
+        <HorizontalValues>Center</HorizontalValues>
+        <VerticalValues>Cap</VerticalValues>
+        <VerticalValues>Bottom</VerticalValues>
+        <VerticalValues>Cap</VerticalValues>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

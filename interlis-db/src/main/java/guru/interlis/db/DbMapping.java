@@ -1610,7 +1610,7 @@ final class DbMapping {
                 && kind != Kind.DECIMAL && kind != Kind.DATE && kind != Kind.TIME && kind != Kind.DATETIME
                 && kind != Kind.FORMATTED && kind != Kind.CLASS_NAME && kind != Kind.ATTRIBUTE_PATH
                 && kind != Kind.UUID && kind != Kind.OID_TEXT
-                && kind != Kind.REFERENCE && !(type instanceof EnumerationType))
+                && kind != Kind.REFERENCE && kind != Kind.ENUMERATION)
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || !sqlEnableNull

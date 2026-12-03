@@ -32,7 +32,8 @@ final class ScalarCollectionFixtures {
     static final List<String> FIELDS = List.of("Labels", "Remarks", "Flags", "Scores", "Grades",
             "WideNumbers", "FixedNumbers", "CalendarDates", "TicketCodes", "ClockValues", "StampValues",
             "Classes", "Structures", "Properties",
-            "Uuids", "NumberKeys", "TextKeys");
+            "Uuids", "NumberKeys", "TextKeys",
+            "HorizontalValues", "VerticalValues");
     private static final String DIRECTORY = "scalar-collections/";
     private static final Map<String, List<String>> ORIGINAL = Map.ofEntries(
             entry("Labels", List.of("first", "é & \"text\"", "last", "last")),
@@ -51,7 +52,9 @@ final class ScalarCollectionFixtures {
             entry("Properties", List.of(MODEL + ".Data.Asset.Title", MODEL + ".Data.Digits.Numeral")),
             entry("Uuids", List.of("550e8400-e29b-41d4-a716-446655440000", "550e8400-e29b-41d4-a716-446655440001")),
             entry("NumberKeys", List.of("0012", "0099", "0012")),
-            entry("TextKeys", List.of("code:0012", "a-b")));
+            entry("TextKeys", List.of("code:0012", "a-b")),
+            entry("HorizontalValues", List.of("Left", "Right", "Center")),
+            entry("VerticalValues", List.of("Cap", "Bottom", "Cap")));
     private static final Map<String, List<String>> UPDATED = Map.ofEntries(
             entry("Labels", List.of("last", "first")),
             entry("Remarks", List.of()),
@@ -69,14 +72,18 @@ final class ScalarCollectionFixtures {
             entry("Properties", List.of(MODEL + ".Data.Digits.Numeral")),
             entry("Uuids", List.of("550e8400-e29b-41d4-a716-446655440001")),
             entry("NumberKeys", List.of("0099")),
-            entry("TextKeys", List.of("a-b")));
+            entry("TextKeys", List.of("a-b")),
+            entry("HorizontalValues", List.of("Center", "Left")),
+            entry("VerticalValues", List.of("Half")));
     private static final Map<String, String> ADDITIONAL_SINGLE_VALUES = Map.of(
             "SingleClass", MODEL + ".Data.Target",
             "SingleStructure", MODEL + ".Data.Digits",
             "SingleProperty", MODEL + ".Data.Asset.Title",
             "SingleUuid", "550e8400-e29b-41d4-a716-446655440000",
             "SingleNumberKey", "0012",
-            "SingleTextKey", "code:0012");
+            "SingleTextKey", "code:0012",
+            "SingleHorizontal", "Right",
+            "SingleVertical", "Top");
 
     final Path source;
     final Path input;
@@ -110,7 +117,7 @@ final class ScalarCollectionFixtures {
             switch (field) {
                 case "FixedNumbers" -> assertEquals(decimals(expected).stream().sorted().toList(),
                         decimals(actual).stream().sorted().toList(), field);
-                case "Flags", "Grades", "TicketCodes", "StampValues", "NumberKeys" ->
+                case "Flags", "Grades", "TicketCodes", "StampValues", "NumberKeys", "VerticalValues" ->
                         assertEquals(expected.stream().sorted().toList(), actual.stream().sorted().toList(), field);
                 default -> assertEquals(expected, actual, field);
             }

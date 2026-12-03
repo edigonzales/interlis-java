@@ -50,6 +50,10 @@ MODEL ScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       SingleUuid : LIST {0..1} OF INTERLIS.UUIDOID;
       SingleNumberKey : BAG {0..1} OF INTERLIS.I32OID;
       SingleTextKey : LIST {0..1} OF TextKey;
+      HorizontalValues : LIST OF HALIGNMENT;
+      VerticalValues : BAG OF VALIGNMENT;
+      SingleHorizontal : LIST {0..1} OF HALIGNMENT;
+      SingleVertical : BAG {0..1} OF VALIGNMENT;
     END Asset;
   END Data;
 END ScalarCollections24.

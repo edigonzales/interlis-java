@@ -28,6 +28,8 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Uuids : LIST OF INTERLIS.UUIDOID;
       NumberKeys : BAG OF INTERLIS.I32OID;
       TextKeys : LIST OF TextKey;
+      HorizontalValues : LIST OF HALIGNMENT;
+      VerticalValues : BAG OF VALIGNMENT;
     END Asset;
 
     CLASS Building EXTENDS Asset =

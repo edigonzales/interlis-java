@@ -74,6 +74,14 @@ second</Remarks>
       <SingleUuid>550E8400-E29B-41D4-A716-446655440000</SingleUuid>
       <SingleNumberKey>0012</SingleNumberKey>
       <SingleTextKey>code:0012</SingleTextKey>
+      <HorizontalValues>Left</HorizontalValues>
+      <HorizontalValues>Right</HorizontalValues>
+      <HorizontalValues>Center</HorizontalValues>
+      <VerticalValues>Cap</VerticalValues>
+      <VerticalValues>Bottom</VerticalValues>
+      <VerticalValues>Cap</VerticalValues>
+      <SingleHorizontal>Right</SingleHorizontal>
+      <SingleVertical>Top</SingleVertical>
     </Asset>
     <Asset i:tid="fixture-removed"><Labels>removed</Labels></Asset>
     <Asset i:tid="fixture-empty"/>
