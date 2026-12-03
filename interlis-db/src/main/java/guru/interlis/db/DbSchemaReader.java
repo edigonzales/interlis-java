@@ -14,6 +14,7 @@ import guru.interlis.db.DbMapping.SecondaryGeometry;
 import guru.interlis.db.DbMapping.Table;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.AlignmentType;
+import guru.interlis.model.CollectionType;
 import guru.interlis.model.EnumerationType;
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.Modifier;
@@ -22,6 +23,7 @@ import guru.interlis.model.ReferenceType;
 import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolKind;
 import guru.interlis.model.SymbolRef;
+import guru.interlis.model.TypeRef;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRevision;
 import guru.interlis.source.SourceText;
@@ -360,7 +362,7 @@ final class DbSchemaReader {
                             throw new DbException("Inconsistent direct collection CLASSNAME/TRAFO mapping for " + path);
                         }
                         directCollections.add(bindDirectCollection(db, plan, directCollection.orElseThrow(), attrNames,
-                                names, parent.name(), table, path, settings, enumerations));
+                                layout, names, parent.name(), table, path, settings, enumerations));
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attr.symbol());
@@ -1027,9 +1029,13 @@ final class DbSchemaReader {
     private static List<SymbolId> referenceRoots(TransferPlan plan, TransferSlot slot) {
         return switch (slot) {
             case RoleSlot role -> role.role().targets().stream().flatMap(target -> target.allowedRoots().stream()).toList();
-            case AttributeSlot attribute -> DbStructureShape.type(plan, attribute) instanceof ReferenceType reference
-                    ? reference.targetRoots() : DbCatalogueReference.describe(plan, attribute)
-                    .map(binding -> binding.reference().targetRoots()).orElseGet(List::of);
+            case AttributeSlot attribute -> switch (DbStructureShape.type(plan, attribute)) {
+                case ReferenceType reference -> reference.targetRoots();
+                case CollectionType collection when plan.type(new TypeRef(plan.snapshotId(), collection.elementType()))
+                        .known().orElseThrow() instanceof ReferenceType reference -> reference.target().stream().toList();
+                default -> DbCatalogueReference.describe(plan, attribute)
+                        .map(binding -> binding.reference().targetRoots()).orElseGet(List::of);
+            };
         };
     }
 
@@ -1409,14 +1415,13 @@ final class DbSchemaReader {
         return column.withEnumeration(enumeration(enumerations, definition));
     }
 
-    private static DirectCollection bindDirectCollection(Database db, TransferPlan plan, DirectCollectionValue collection, AttributeNames names,
-                                                          Map<SymbolRef, String> tableNames, String parent, String table,
-                                                          String path, Settings settings, Map<String, DbEnumeration> enumerations)
+    private static DirectCollection bindDirectCollection(Database db, TransferPlan plan, DirectCollectionValue collection,
+                                                         AttributeNames names, DbInheritance layout, Map<SymbolRef, String> tableNames,
+                                                         String parent, String table, String path, Settings settings,
+                                                         Map<String, DbEnumeration> enumerations)
             throws SQLException {
         var column = collection.element();
-        String target = column.target().map(tableNames::get).orElse(null);
         var reverse = names.take(path, table, parent);
-        var value = names.take(path, table, target);
         var physical = readPhysicalColumns(db, table);
         var used = bindRowIdentity(db, table, physical.types(), settings);
         requireIdPrimaryKey(db, table);
@@ -1432,14 +1437,21 @@ final class DbSchemaReader {
             throw new DbException("Expected non-null basket and owner columns in " + table + " for " + path);
         }
         requireForeignKey(db, table, reverse.name(), parent, path);
-        column = bindEnumeration(plan, column.withName(value.name()), settings.enumOptions(), enumerations);
-        if (settings.enumOptions().textColumns() && (column.kind() == Kind.ENUMERATION || column.kind() == Kind.BOOLEAN)) {
-            column = column.withEnumText(DbEnumText.describe(plan, column, settings.enumOptions().beautify()));
+        var elements = column.kind() == Kind.REFERENCE
+                ? DbMapping.referenceAlternatives(layout, List.of(column), false, settings.schemaOptions()) : List.of(column);
+        var columns = new ArrayList<Column>();
+        for (var element : elements) {
+            String target = element.target().map(unused -> tableNames.get(element.targetRelation())).orElse(null);
+            var value = names.take(path, table, target);
+            var named = bindEnumeration(plan, element.withName(value.name()), settings.enumOptions(), enumerations);
+            if (settings.enumOptions().textColumns() && (named.kind() == Kind.ENUMERATION || named.kind() == Kind.BOOLEAN)) {
+                named = named.withEnumText(DbEnumText.describe(plan, named, settings.enumOptions().beautify()));
+            }
+            columns.add(bindColumn(db, catalog, tableNames, named, value, path, settings));
+            if (element.kind() == Kind.REFERENCE) requireForeignKey(db, table, value.name(), target, path);
         }
-        var element = bindColumn(db, catalog, tableNames, column, value, path, settings);
-        if (element.kind() == Kind.REFERENCE) requireForeignKey(db, table, value.name(), target, path);
         checkApplicationColumns(db, table, physical.types(), used);
-        return new DirectCollection(table, reverse.name(), element, collection.kind());
+        return new DirectCollection(table, reverse.name(), columns, collection.kind());
     }
 
     private static void checkApplicationColumns(Database db, String table, Map<String, String> physical, Set<String> used)

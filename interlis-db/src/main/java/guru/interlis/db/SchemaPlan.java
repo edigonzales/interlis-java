@@ -184,11 +184,13 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                         Ili2dbLayout.PREFIX + "foreignKey", table.name()));
             }
             for (var collection : table.directCollections()) {
-                addProperties(properties, geometries, mapping, table, collection.table(), collection.element());
-                addEnumerationForeignKey(properties, mapping, enumTables, collection.table(), collection.element());
+                for (var column : collection.columns()) {
+                    addProperties(properties, geometries, mapping, table, collection.table(), column);
+                    addEnumerationForeignKey(properties, mapping, enumTables, collection.table(), column);
+                }
                 properties.add(new ColumnProperty(collection.table(), null, collection.ownerColumn(),
                         Ili2dbLayout.PREFIX + "foreignKey", table.name()));
-                columnChecks.put(collection.table(), columnChecks(List.of(collection.element()), gpkg, schemaOptions, List.of()));
+                columnChecks.put(collection.table(), columnChecks(collection.columns(), gpkg, schemaOptions, List.of()));
             }
             var rules = constraints.get(table.object().symbol().symbol());
             if (rules != null) uniqueKeys.put(table.name(), uniqueKeys(mapping, table, rules));
@@ -457,9 +459,10 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
                 if (mapping.hasBasketColumn()) {
                     keys.add(new ForeignKey(collection.table(), Ili2dbLayout.BASKET_COLUMN, Ili2dbLayout.BASKET));
                 }
-                var element = collection.element();
-                if (element.kind() == DbMapping.Kind.REFERENCE) {
-                    keys.add(new ForeignKey(collection.table(), element.name(), mapping.table(element.targetRelation()).name()));
+                for (var element : collection.columns()) {
+                    if (element.kind() == DbMapping.Kind.REFERENCE) {
+                        keys.add(new ForeignKey(collection.table(), element.name(), mapping.table(element.targetRelation()).name()));
+                    }
                 }
             }
         }

@@ -181,12 +181,13 @@ final class DbDatasetWrite {
                         List.copyOf(targets), removedSources, token);
             }
             for (var collection : table.directCollections()) {
-                var element = collection.element();
-                if (element.kind() != DbMapping.Kind.REFERENCE) continue;
-                var targets = byRoot.get(mapping.referenceRoot(element));
-                // A surviving helper row has its own ID, independent of the owner ID.
-                if (targets != null) checkUpdateReferences(db, collection.table(), element.name(),
-                        element.slot().name().declared().toString(), false, List.copyOf(targets), Set.of(), token);
+                for (var element : collection.columns()) {
+                    if (element.kind() != DbMapping.Kind.REFERENCE) continue;
+                    var targets = byRoot.get(mapping.referenceRoot(element));
+                    // A surviving helper row has its own ID, independent of the owner ID.
+                    if (targets != null) checkUpdateReferences(db, collection.table(), element.name(),
+                            element.slot().name().declared().toString(), false, List.copyOf(targets), Set.of(), token);
+                }
             }
         }
         for (var reference : incomingReferences(db, mapping)) {
@@ -447,10 +448,11 @@ final class DbDatasetWrite {
                         arrayTarget.isPresent(), dataset, operation, true, token);
             }
             for (var collection : table.directCollections()) {
-                var element = collection.element();
-                if (element.kind() != DbMapping.Kind.REFERENCE) continue;
-                checkDatasetReference(db, collection.table(), element.name(), mapping.referenceRoot(element).name(),
-                        element.slot().name().declared().toString(), false, dataset, operation, true, token);
+                for (var element : collection.columns()) {
+                    if (element.kind() != DbMapping.Kind.REFERENCE) continue;
+                    checkDatasetReference(db, collection.table(), element.name(), mapping.referenceRoot(element).name(),
+                            element.slot().name().declared().toString(), false, dataset, operation, true, token);
+                }
             }
         }
         for (var reference : incomingReferences(db, mapping)) {

@@ -749,7 +749,9 @@ final class DbTransfer {
                 checkExternalExportReference(db, mapping, selection, table.name(), column, token);
             }
             for (var collection : table.directCollections()) {
-                checkExternalExportReference(db, mapping, selection, collection.table(), collection.element(), token);
+                for (var element : collection.columns()) {
+                    checkExternalExportReference(db, mapping, selection, collection.table(), element, token);
+                }
             }
         }
     }
@@ -1109,16 +1111,16 @@ final class DbTransfer {
                     + basketField(mapping, "obj") + " = " + basketField(mapping, "item");
             var fields = new StringJoiner(", ").add(parent).add("item." + T_SEQ).add(matchesOwner);
             var from = new StringBuilder(DbDatasetWrite.directCollectionOwnerJoin(db, owner, collection));
-            var element = collection.element();
-            if (element.kind() == DbMapping.Kind.REFERENCE) {
-                appendReference(db, mapping, ids, element, "item", "ref", fields, from);
-            } else {
+            int referenceIndex = 0;
+            for (var element : collection.columns()) {
                 String field = "item." + quote(element.name());
-                fields.add(switch (element.kind()) {
-                    case BINARY -> binaryProjection(db, mapping, element, field);
-                    case XML -> db.xmlProjection(field);
-                    default -> field;
-                });
+                switch (element.kind()) {
+                    case REFERENCE ->
+                            appendReference(db, mapping, ids, element, "item", "ref" + referenceIndex++, fields, from);
+                    case BINARY -> fields.add(binaryProjection(db, mapping, element, field));
+                    case XML -> fields.add(db.xmlProjection(field));
+                    default -> element.physicalNames().forEach(name -> fields.add("item." + quote(name)));
+                }
             }
             String sql = "SELECT " + fields + " FROM " + from + " WHERE " + filter
                     + " ORDER BY " + parent + ", item." + T_SEQ + ", item." + db.rowId();
@@ -1194,7 +1196,17 @@ final class DbTransfer {
                     };
                     if (previous != null && position == previous) throw positionProblem("Duplicate");
                     previous = position;
-                    var value = readValue(db, mapping, ids, rows, 4, element, tid);
+                    TransferValue value = null;
+                    int index = 4;
+                    for (var column : collection.columns()) {
+                        var part = readValue(db, mapping, ids, rows, index, column, tid);
+                        if (part != null) {
+                            if (value != null) throw new DbException("Multiple stored values for "
+                                    + element.slot().name().declared() + " of object " + tid);
+                            value = part;
+                        }
+                        index += projectionSize(mapping, column);
+                    }
                     if (value != null) items.add(value);
                     advance();
                 } while (available && owner == id);
@@ -1973,7 +1985,7 @@ final class DbTransfer {
             // External collections resolve against the final database, so they need no cached targets.
             var declaredTargets = mapping.tables().stream().flatMap(table -> external ? table.columns().stream()
                     : Stream.concat(table.columns().stream(),
-                            table.directCollections().stream().map(DirectCollection::element)))
+                            table.directCollections().stream().flatMap(collection -> collection.columns().stream())))
                     .filter(column -> column.kind() != DbMapping.Kind.REFERENCE_TEXT && column.external() == external)
                     .filter(column -> !external || mapping.singleCollection(column) == null)
                     .flatMap(column -> column.target().or(() -> column.array().flatMap(DbArray::target)).stream())
@@ -2262,7 +2274,9 @@ final class DbTransfer {
                     if (mapping.hasBasketColumn()) fields.add(T_BASKET);
                     fields.addAll(writeMetadataColumns(false));
                     fields.addAll(List.of(T_SEQ, quote(collection.ownerColumn())));
-                    element.physicalNames().forEach(name -> fields.add(quote(name)));
+                    for (var column : collection.columns()) {
+                        column.physicalNames().forEach(name -> fields.add(quote(name)));
+                    }
                     String sql = "INSERT INTO " + db.table(collection.table()) + " (" + String.join(", ", fields)
                             + ") VALUES (" + String.join(", ", Collections.nCopies(fields.size(), "?")) + ")";
                     statement = db.connection().prepareStatement(sql);
@@ -2276,12 +2290,15 @@ final class DbTransfer {
                     int index = bindBasketAndMetadata(statement, 2, false);
                     statement.setLong(index++, sequence++);
                     statement.setLong(index++, id);
-                    if (element.kind() == DbMapping.Kind.REFERENCE) {
-                        var source = new ReferenceColumn(collection.table(), element);
-                        Long targetId = referenceId(source, rowId, context, basket, (Reference) item, false, element.external());
-                        bindReferenceId(statement, index, targetId);
-                    } else {
-                        bindScalar(statement, index, element, item);
+                    for (var column : collection.columns()) {
+                        if (column.kind() == DbMapping.Kind.REFERENCE) {
+                            var source = new ReferenceColumn(collection.table(), column);
+                            Long targetId = referenceId(source, rowId, context, basket,
+                                    (Reference) item, false, column.external());
+                            bindReferenceId(statement, index++, targetId);
+                        } else {
+                            index = bindScalar(statement, index, column, item);
+                        }
                     }
                     statement.executeUpdate();
                 }

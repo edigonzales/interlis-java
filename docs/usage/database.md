@@ -1119,19 +1119,26 @@ mit lokalen Uhrzeiten und Millisekunden. Die Datumszeit steht auf
 GeoPackage als `DATETIME` mit `Z` und auf PostGIS als
 `timestamp without time zone`.
 
-Direkte Referenzsammlungen im selben Layout zeigen auf eine andere
-konkrete, vererbungsfreie Klasse. Bei lokalen Referenzen liegt das Ziel
+Direkte Referenzsammlungen verwenden im selben Layout eine Ziel-ID.
+Bei lokalen Referenzen liegt das Ziel
 im selben Topic und Basket. Die Wertspalte speichert
 die `T_Id` des Zielobjekts. Der Import löst
 Vorwärtsreferenzen am Basketende auf. Ein Einzelwert kann auf ein
 Objekt derselben Klasse oder auf das Quellobjekt selbst zeigen. Bei
 mehrwertigen Selbstreferenzen erzeugt ili2gpkg 5.5.2 doppelte
-Spaltennamen. Smart1 und Smart2 speichern lokale Referenzen mit genau
-einer physischen Zieltabelle in beiden Speicherformen. Im Profil
+Spaltennamen. Das gilt in Smart1 auch für verschiedene Klassen, wenn
+Eigentümer und Ziel dieselbe physische Tabelle nutzen. Dieses Layout
+wird beim Schemaaufbau abgewiesen. Smart1 und Smart2 speichern lokale
+Referenzen in beiden Speicherformen, wenn das Ziel genau eine physische
+Tabelle hat. Im Profil
 `newClass` kann eine lokale Referenzsammlung auf eine Klassenhierarchie
 zeigen. Der Fremdschlüssel verweist auf die Tabelle der deklarierten
-Zielklasse. Eine fehlende oder basketfremde Zielzeile bricht den Export ab. Verweise aus verbleibenden Hilfszeilen
-schützen ihre Ziele bei `update`, `replace` und `delete`.
+Zielklasse. Smart1 und Smart2 speichern pro physischer Zieltabelle eine
+nullable Spalte. Bei mehrwertigen Sammlungen liegen diese Spalten in
+derselben Hilfszeile. Mehrere belegte Zielspalten oder eine fehlende
+oder basketfremde Zielzeile brechen den Export ab. Verweise aus
+verbleibenden Hilfszeilen schützen ihre Ziele bei `update`, `replace` und
+`delete`.
 
 Bei `LIST OF REFERENCE TO (EXTERNAL)` und `BAG OF REFERENCE TO (EXTERNAL)`
 liegt das Ziel im selben oder einem per `DEPENDS ON` zugelassenen Topic.

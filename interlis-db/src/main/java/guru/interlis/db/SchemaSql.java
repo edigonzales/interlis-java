@@ -220,8 +220,10 @@ final class SchemaSql {
                 if (createDatasetColumn) collectionColumns.add(datasetColumn);
                 collectionColumns.add(SEQ_COLUMN + " " + dialect.idType());
                 collectionColumns.add(quote(collection.ownerColumn()) + " " + dialect.idType() + " NOT NULL");
-                addColumnDefinitions(collectionColumns, collection.element(), dialect,
-                        plan.requiredColumns().getOrDefault(collection.table(), Set.of()), plan.schemaOptions());
+                for (var column : collection.columns()) {
+                    addColumnDefinitions(collectionColumns, column, dialect,
+                            plan.requiredColumns().getOrDefault(collection.table(), Set.of()), plan.schemaOptions());
+                }
                 collectionColumns.addAll(auditColumns);
                 addColumnChecks(collectionColumns, plan.columnChecks().get(collection.table()), dialect.gpkg());
                 commands.add(dialect.create(collection.table(), String.join(", ", collectionColumns),
@@ -430,12 +432,14 @@ final class SchemaSql {
                     var element = collection.element();
                     var field = (AttributeSlot) element.slot();
                     String path = field.name().declared().toString();
-                    String target = element.target().map(symbol -> plan.mapping().table(symbol).name()).orElse(null);
                     row(classes, Ili2dbLayout.secondaryClass(path, name), collection.table());
                     row(transformations, DbMapping.directCollectionTransformation(field, table.object()),
                             Ili2dbLayout.SECONDARY_TABLE_TAG, collection.table());
                     row(attributes, path, collection.ownerColumn(), collection.table(), table.name());
-                    row(attributes, path, element.name(), collection.table(), target);
+                    for (var column : collection.columns()) {
+                        String target = column.target().map(unused -> plan.mapping().table(column.targetRelation()).name()).orElse(null);
+                        row(attributes, path, column.name(), collection.table(), target);
+                    }
                 }
             }
             for (var composition : plan.addedCompositionColumns()) {

@@ -29,6 +29,11 @@ final class PolymorphicCollectionInteropTest {
     @Test void geoPackage24() throws Exception { exchange(null, "newClass"); }
     @Test void postgis24() throws Exception { exchange(POSTGIS.container(), "newClass"); }
 
+    @Test void geoPackageSmart1() throws Exception { exchange(null, "smart1"); }
+    @Test void geoPackageSmart2() throws Exception { exchange(null, "smart2"); }
+    @Test void postgisSmart1() throws Exception { exchange(POSTGIS.container(), "smart1"); }
+    @Test void postgisSmart2() throws Exception { exchange(POSTGIS.container(), "smart2"); }
+
     private void exchange(PostgreSQLContainer postgres, String profile) throws Exception {
         var fixture = PolymorphicCollectionFixture.create(work);
         String suffix = profile.toLowerCase(Locale.ROOT);
@@ -38,8 +43,8 @@ final class PolymorphicCollectionInteropTest {
         schema(reference, baseline, work, MODEL, profile, "--createFk");
         fixture.schema(own, profile);
         try (var expected = baseline.connect(); var actual = own.connect()) {
-            DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
-                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+            DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema()).canonicalReferenceAlternatives()
+                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()).canonicalReferenceAlternatives());
             assertEquals(foreignKeyColumns(baseline, expected), foreignKeyColumns(own, actual));
         }
 

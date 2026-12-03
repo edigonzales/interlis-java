@@ -302,7 +302,13 @@ final class DbMapping {
     record SecondaryGeometry(String table, Column column) { }
 
     /** A direct collection with one independent SQL row per element. */
-    record DirectCollection(String table, String ownerColumn, Column element, CollectionKind kind) { }
+    record DirectCollection(String table, String ownerColumn, List<Column> columns, CollectionKind kind) {
+        DirectCollection {
+            columns = List.copyOf(columns);
+        }
+
+        Column element() { return columns.getFirst(); }
+    }
 
     record DirectCollectionValue(Column element, CollectionKind kind, boolean inline) { }
 
@@ -414,7 +420,7 @@ final class DbMapping {
         }
         storage = Map.copyOf(paths);
         referenceTables = this.tables.stream().flatMap(table -> Stream.concat(table.columns().stream(),
-                        table.directCollections().stream().map(DirectCollection::element)))
+                        table.directCollections().stream().flatMap(collection -> collection.columns().stream())))
                 .filter(column -> column.kind() == Kind.REFERENCE)
                 .collect(Collectors.groupingBy(column -> column.target().orElseThrow(),
                         Collectors.mapping(column -> table(column.targetRelation()), Collectors.collectingAndThen(
@@ -948,20 +954,32 @@ final class DbMapping {
                         if (reservedTable(helper, gpkg)) {
                             throw unsupported("direct collection " + attribute.name().declared() + " maps to technical table " + helper);
                         }
-                        String column = allocator.column(helper, attributeName);
-                        String ownerColumn = allocator.reverseColumn(helper, name, attributeName);
-                        checkColumnName(attribute, column, true, false, gpkg);
-                        checkColumnName(attribute, ownerColumn, true, false, gpkg);
-                        var element = collection.element().withName(column);
-                        enumOptions.checkAlignment(plan, element);
-                        if (enumOptions.itfCodes() && element.kind() == Kind.ENUMERATION) element = element.withItfCodes();
-                        if (enumOptions.textColumns() && (element.kind() == Kind.ENUMERATION || element.kind() == Kind.BOOLEAN)) {
-                            var label = DbEnumText.describe(plan, element, enumOptions.beautify());
-                            checkColumnName(attribute, label.column(), true, false, gpkg);
-                            allocator.reserveColumn(helper, label.column());
-                            element = element.withEnumText(label);
+                        var element = collection.element();
+                        List<Column> values;
+                        if (element.kind() == Kind.REFERENCE) {
+                            values = planReferences(allocator, names, inheritance, helper, false, gpkg,
+                                    element, false, schemaOptions);
+                            if (values.stream().anyMatch(value -> value.targetRelation().equals(object.symbol()))) {
+                                throw unsupported("multiple reference elements target their own physical owner table at "
+                                        + attribute.name().declared());
+                            }
+                        } else {
+                            String column = allocator.column(helper, attributeName);
+                            element = element.withName(column);
+                            enumOptions.checkAlignment(plan, element);
+                            if (enumOptions.itfCodes() && element.kind() == Kind.ENUMERATION) element = element.withItfCodes();
+                            if (enumOptions.textColumns() && (element.kind() == Kind.ENUMERATION || element.kind() == Kind.BOOLEAN)) {
+                                var label = DbEnumText.describe(plan, element, enumOptions.beautify());
+                                checkColumnName(attribute, label.column(), true, false, gpkg);
+                                allocator.reserveColumn(helper, label.column());
+                                element = element.withEnumText(label);
+                            }
+                            values = List.of(element);
                         }
-                        directCollections.add(new DirectCollection(helper, ownerColumn, element, collection.kind()));
+                        String ownerColumn = allocator.reverseColumn(helper, name, attributeName);
+                        for (var value : values) checkColumnName(attribute, value.name(), true, false, gpkg);
+                        checkColumnName(attribute, ownerColumn, true, false, gpkg);
+                        directCollections.add(new DirectCollection(helper, ownerColumn, values, collection.kind()));
                         continue;
                     }
                     var wrapped = wrappedGeometries.get(attribute.symbol());
@@ -1646,7 +1664,7 @@ final class DbMapping {
         if (type instanceof StructureValueType) return Optional.empty();
         var upper = collection.cardinality().upper();
         boolean inline = CardinalityUpper.finite(1).equals(upper);
-        var target = directCollectionTarget(plan, object, type, inline, profile);
+        var target = directCollectionTarget(plan, object, type, inline);
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         boolean external = type instanceof ReferenceType reference && reference.external();
         boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE;
@@ -1694,9 +1712,9 @@ final class DbMapping {
     }
 
     private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type,
-                                                               boolean inline, DbInheritance.Profile profile) {
+                                                               boolean inline) {
         if (!(type instanceof ReferenceType reference)) return Optional.empty();
-        boolean hierarchy = !reference.external() && profile == DbInheritance.Profile.NEW_CLASS;
+        boolean hierarchy = !reference.external();
         if (!hierarchy && !reference.restrictions().isEmpty()) return Optional.empty();
         return reference.target().map(id -> new SymbolRef(plan.snapshotId(), id)).flatMap(plan::object)
                 .filter(target -> (inline || !target.symbol().equals(owner.symbol())) && target.kind() == SymbolKind.CLASS
