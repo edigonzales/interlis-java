@@ -78,4 +78,30 @@ final class AssociationCollectionStorageTest {
             assertEquals("3", scalar(sql, "SELECT count(*) FROM " + db.table("entry")));
         }
     }
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void geometryHelperTracksEmbeddedLinkReplacement(Backend backend) throws Exception {
+        var fixture = AssociationCollectionFixture.geometries(work);
+        var db = POSTGIS.target(work.resolve("link-geometries.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, MODEL, fixture.source(), db.postgis()
+                ? new String[] {"--one-geom-per-table", "--create-geom-index"} : new String[] {"--create-geom-index"});
+        assertCliSuccess(db, "import", MODEL, "links", fixture.delivery());
+        String geometryTable = db.table("placement_surveyed");
+        String hits = db.postgis()
+                ? "SELECT count(*) FROM " + geometryTable
+                    + " WHERE surveyed && ST_MakeEnvelope(2600003,1199999,2600005,1200001,2056)"
+                : "SELECT count(*) FROM rtree_placement_surveyed_surveyed WHERE minx <= 2600004 AND maxx >= 2600004";
+        try (var sql = db.connect()) {
+            assertEquals(scalar(sql, "SELECT t_id FROM " + db.table("placement")),
+                    scalar(sql, "SELECT t_id FROM " + geometryTable + " WHERE surveyed IS NOT NULL"));
+            assertEquals("1", scalar(sql, hits));
+        }
+        var shortened = Files.writeString(work.resolve("geometry-update.xtf"), Files.readString(fixture.delivery())
+                .replaceFirst("(?s)<Surveyed>(?:(?!</Surveyed>).)*2600004\\.000.*?</Surveyed>", ""));
+        assertCliSuccess(db, "update", MODEL, "links", shortened);
+        try (var sql = db.connect()) {
+            assertEquals("0", scalar(sql, hits));
+            assertEquals("1", scalar(sql, "SELECT count(*) FROM " + geometryTable + " WHERE surveyed IS NULL"));
+        }
+    }
 }

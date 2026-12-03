@@ -74,6 +74,48 @@ final class AssociationCollectionInteropTest {
                 .map(entry -> child(entry, "Label").getTextContent()).toList());
     }
 
+    @Test void geoPackageGeometries() throws Exception { geometries(null); }
+    @Test void postgisGeometries() throws Exception { geometries(POSTGIS.container()); }
+
+    private void geometries(PostgreSQLContainer postgres) throws Exception {
+        var fixture = AssociationCollectionFixture.geometries(work);
+        var baseline = new TestDatabase(work, postgres, "link_geometries_ref");
+        var own = baseline.peer("link_geometries_native");
+        var reference = new ReferenceTool(work, baseline.postgis());
+        schema(reference, baseline, work, MODEL, "newClass",
+                baseline.postgis() ? new String[] {"--createGeomIdx", "--oneGeomPerTable"} : new String[] {"--createGeomIdx"});
+        assertSchemaWithIdentityColumns(own, MODEL, fixture.source(), baseline.postgis()
+                ? new String[] {"--create-geom-index", "--one-geom-per-table"} : new String[] {"--create-geom-index"});
+        try (var expected = baseline.connect(); var actual = own.connect()) {
+            DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
+                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+        }
+        InteropCommands.importDataset(reference, baseline, "links", fixture.delivery());
+        var nativeOutput = work.resolve("native.xtf");
+        assertCliSuccess(baseline, "export", MODEL, "links", nativeOutput);
+        assertGeometries(nativeOutput);
+        assertCliSuccess(own, "import", MODEL, "links", fixture.delivery());
+        var referenceOutput = work.resolve("reference.xtf");
+        InteropCommands.exportDataset(reference, own, "links", referenceOutput);
+        assertGeometries(referenceOutput);
+    }
+
+    private static void assertGeometries(Path output) throws Exception {
+        var data = child(readDataSection(output, 24), "Data");
+        var pairing = child(data, "Pairing");
+        var placement = child(child(child(data, "Item"), "Container"), "Placement");
+        assertPoint(pairing, "Anchor", 2600001);
+        assertPoint(pairing, "Surveyed", 2600002);
+        assertPoint(placement, "Anchor", 2600003);
+        assertPoint(placement, "Surveyed", 2600004);
+    }
+
+    private static void assertPoint(Element owner, String field, int east) {
+        var coordinate = child(child(owner, field), "coord");
+        assertEquals(east, new java.math.BigDecimal(child(coordinate, "c1").getTextContent()).intValueExact());
+        assertEquals(1200000, new java.math.BigDecimal(child(coordinate, "c2").getTextContent()).intValueExact());
+    }
+
     private void exchange(PostgreSQLContainer postgres) throws Exception {
         var fixture = AssociationCollectionFixture.create(work);
         var baseline = new TestDatabase(work, postgres, "link_collections_ref");

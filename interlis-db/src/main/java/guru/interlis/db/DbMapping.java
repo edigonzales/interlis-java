@@ -1684,8 +1684,7 @@ final class DbMapping {
         String path = field.name().declared().toString();
         if (point || curvedGeometry) {
             if (!inline) throw unsupported("direct geometry collection requires an upper bound of one at " + path);
-            if (!sqlEnableNull || (object.kind() != SymbolKind.CLASS && object.kind() != SymbolKind.STRUCTURE)
-                    || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))) {
+            if (!sqlEnableNull || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))) {
                 throw unsupported("direct geometry collection at " + path);
             }
         }

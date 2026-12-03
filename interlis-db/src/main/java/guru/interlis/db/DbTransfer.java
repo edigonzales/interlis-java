@@ -2400,6 +2400,7 @@ final class DbTransfer {
             }
             statement.executeUpdate();
             var link = new Structured(table.object().symbol(), fields);
+            writeSecondaryGeometries(table, link, id, context, false, found);
             writeDirectCollections(table, link, id, context, basket, found);
             var compositions = mapping.compositionsForObject(link.type());
             for (var composition : compositions) {
