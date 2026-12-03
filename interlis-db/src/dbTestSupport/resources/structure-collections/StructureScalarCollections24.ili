@@ -6,10 +6,18 @@ MODEL StructureScalarCollections24 (en) AT "https://example.org/interlis/db" VER
   END Marker;
 
   TOPIC Data =
+    STRUCTURE DetailedMarker EXTENDS Marker =
+      Details : BAG OF TEXT*40;
+    END DetailedMarker;
+
     STRUCTURE NoteEntry =
       Codes : BAG OF TEXT*40;
       SingleCode : LIST {0..1} OF TEXT*40;
     END NoteEntry;
+
+    STRUCTURE TaggedNote EXTENDS NoteEntry =
+      Keywords : LIST OF TEXT*40;
+    END TaggedNote;
 
     STRUCTURE SectionEntry =
       Labels : LIST OF TEXT*40;

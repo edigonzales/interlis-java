@@ -23,13 +23,17 @@ record StructureDirectCollectionFixture(Path model, Path delivery) {
         var basket = basket(readDataSection(path, 24), 24, MODEL + ".Data", "structures");
         var asset = child(basket, "Asset");
         assertEquals(List.of("original"), items(asset, "Title"));
-        var marker = child(child(asset, "MarkerValue"), "Marker");
+        var marker = child(child(asset, "MarkerValue"), "DetailedMarker");
         assertEquals(List.of("top", "end"), items(marker, "Tags"));
+        assertEquals(List.of("same", "same"), items(marker, "Details"));
         var section = child(child(asset, "Sections"), "SectionEntry");
         assertEquals(List.of("second", "first"), items(section, "Labels"));
         var notes = children(section).stream().filter(field -> field.getLocalName().equals("Notes"))
                 .flatMap(field -> children(field).stream()).toList();
         assertEquals(2, notes.size());
+        assertEquals("TaggedNote", notes.getFirst().getLocalName());
+        assertEquals("NoteEntry", notes.getLast().getLocalName());
+        assertEquals(List.of("added", "again"), items(notes.getFirst(), "Keywords"));
         assertEquals(List.of("a", "b", "b"), items(notes.getFirst(), "Codes").stream().sorted().toList());
         assertEquals(List.of("initial"), items(notes.getFirst(), "SingleCode"));
         assertEquals(List.of("c"), items(notes.getLast(), "Codes"));

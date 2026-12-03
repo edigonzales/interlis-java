@@ -44,6 +44,8 @@ final class StructureDirectCollectionStorageTest {
             String marker = " FROM " + db.table("marker_tags") + " WHERE t_seq = 0";
             String code = " FROM " + db.table("noteentry_codes") + " WHERE codes = 'c'";
             String owner = scalar(sql, "SELECT t_id" + asset);
+            assertEquals(scalar(sql, "SELECT t_id FROM " + db.table("marker")),
+                    scalar(sql, "SELECT detailedmarker_details FROM " + db.table("detailedmarker_details") + " WHERE t_seq = 0"));
             String markerRow = scalar(sql, "SELECT t_id" + marker);
             String codeRow = scalar(sql, "SELECT t_id" + code);
             var update = Files.writeString(work.resolve("update.xtf"), Files.readString(fixture.delivery())
@@ -62,8 +64,10 @@ final class StructureDirectCollectionStorageTest {
             assertEquals(owner, scalar(sql, "SELECT t_id" + asset));
             assertEquals("updated", scalar(sql, "SELECT title" + asset));
             assertEquals("changed", scalar(sql, "SELECT tags" + marker));
-            execute(sql, "UPDATE " + db.table("noteentry_codes") + " SET noteentry_codes = -1 WHERE codes = 'c'");
-            assertExportRejected(db, MODEL, "structures", output, "Inconsistent direct collection owner or basket");
+            String plainNote = scalar(sql, "SELECT noteentry_codes" + code);
+            execute(sql, "UPDATE " + db.table("taggednote_keywords") + " SET taggednote_keywords = " + plainNote);
+            assertExportRejected(db, MODEL, "structures", output,
+                    "Inconsistent direct collection owner or basket at " + MODEL + ".Data.TaggedNote.Keywords");
         }
     }
 }

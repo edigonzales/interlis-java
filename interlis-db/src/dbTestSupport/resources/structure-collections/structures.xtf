@@ -5,10 +5,16 @@
     <Data i:bid="structures">
       <Asset i:tid="asset">
         <Title>original</Title>
-        <MarkerValue><Marker><Tags>top</Tags><Tags>end</Tags></Marker></MarkerValue>
+        <MarkerValue><DetailedMarker>
+          <Tags>top</Tags><Tags>end</Tags>
+          <Details>same</Details><Details>same</Details>
+        </DetailedMarker></MarkerValue>
         <Sections><SectionEntry>
           <Labels>second</Labels><Labels>first</Labels>
-          <Notes><NoteEntry><Codes>b</Codes><Codes>a</Codes><Codes>b</Codes><SingleCode>initial</SingleCode></NoteEntry></Notes>
+          <Notes><TaggedNote>
+            <Codes>b</Codes><Codes>a</Codes><Codes>b</Codes><SingleCode>initial</SingleCode>
+            <Keywords>added</Keywords><Keywords>again</Keywords>
+          </TaggedNote></Notes>
           <Notes><NoteEntry><Codes>c</Codes></NoteEntry></Notes>
         </SectionEntry></Sections>
       </Asset>

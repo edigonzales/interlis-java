@@ -1166,6 +1166,9 @@ auch bei diesem Layout beim Import und Export aus.
 Direkte skalare Sammlungen in flachen und verschachtelten Strukturen
 gehören zur konkreten Strukturzeile. Ihr Rückverweis enthält die
 `T_Id` dieser Zeile. Dies gilt auch für Strukturen auf Modellebene.
+Bei Strukturhierarchien bestimmt das Tabellenfragment der deklarierenden
+Struktur oder die Smart-Eigentümertabelle des konkreten Strukturtyps,
+welche Hilfstabelle die geerbten Elemente enthält.
 
 In `newClass`-Klassenhierarchien gehört die Hilfstabelle zur
 deklarierenden Klassentabelle. Basis- und Unterklassensammlungen

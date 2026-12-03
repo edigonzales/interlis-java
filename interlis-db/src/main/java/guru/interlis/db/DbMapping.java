@@ -1228,6 +1228,7 @@ final class DbMapping {
             if (object.baseType().isPresent()
                     && plan.object(object.baseType().orElseThrow()).filter(base -> base.kind() == object.kind()
                     && (catalogueWrapper || base.topic().equals(object.topic())
+                    || (object.kind() == SymbolKind.STRUCTURE && base.topic().isEmpty() && base.model().equals(object.model()))
                     || (object.kind() == SymbolKind.CLASS || refinedCompositions
                         && flatScalarStructure(plan, object) && flatScalarStructure(plan, base))
                     && localTopic(plan, object, base))).isEmpty()) {
@@ -1244,6 +1245,9 @@ final class DbMapping {
                 }
                 if (object.kind() != SymbolKind.STRUCTURE || attribute.attribute().transientAttribute()) continue;
                 var type = plan.type(attribute.effectiveType()).known().orElseThrow();
+                if (type instanceof CollectionType collection && scalarKind(directCollectionElement(plan, collection)) != null) {
+                    continue;
+                }
                 if (!multilingual && (type instanceof StructureValueType || type instanceof CollectionType)) {
                     throw unsupported("composition in structure inheritance at " + attribute.name().declared());
                 }
@@ -1599,19 +1603,14 @@ final class DbMapping {
                                                                     DbEnumOptions enumOptions) {
         if (!(DbStructureShape.type(plan, field) instanceof CollectionType collection)) return Optional.empty();
         var object = relation.object();
-        var type = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
-        while (type instanceof DomainReferenceType alias) {
-            type = plan.type(new TypeRef(plan.snapshotId(), DbDomains.domain(plan, alias.targetDomain()).typeId()))
-                    .known().orElseThrow();
-        }
+        var type = directCollectionElement(plan, collection);
         if (type instanceof StructureValueType) return Optional.empty();
         var target = directCollectionTarget(plan, object, type);
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         var upper = collection.cardinality().upper();
         boolean inline = CardinalityUpper.finite(1).equals(upper);
         boolean external = type instanceof ReferenceType reference && reference.external();
-        boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE
-                && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol());
+        boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE;
         boolean supportedOwner = switch (profile) {
             case NEW_CLASS -> structureOwner || object.kind() == SymbolKind.CLASS
                     && (kind != Kind.REFERENCE || flatClass(plan, object));
@@ -1637,6 +1636,15 @@ final class DbMapping {
             element = element.asTextReference();
         }
         return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), inline));
+    }
+
+    private static TypeDescriptor directCollectionElement(TransferPlan plan, CollectionType collection) {
+        var type = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
+        while (type instanceof DomainReferenceType alias) {
+            type = plan.type(new TypeRef(plan.snapshotId(), DbDomains.domain(plan, alias.targetDomain()).typeId()))
+                    .known().orElseThrow();
+        }
+        return type;
     }
 
     static String directCollectionTransformation(AttributeSlot field, ObjectDescriptor owner) {

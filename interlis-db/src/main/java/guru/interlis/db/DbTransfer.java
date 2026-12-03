@@ -1424,8 +1424,8 @@ final class DbTransfer {
                         ALL_GEOMETRIES, actual.object().symbol());
                 for (var part : actual.rows()) {
                     if (part.subtype()) readSubtype(part, id, parentTid, values, actual.object().symbol());
+                    collections.readStructure(part, id, parentTid, actual.object().symbol(), values);
                 }
-                collections.readStructure(child, id, parentTid, actual.object().symbol(), values);
                 readNested(actual.object().symbol(), id, parentTid, depth + 1, values);
                 advance();
                 return new Structured(actual.object().symbol(), values);
