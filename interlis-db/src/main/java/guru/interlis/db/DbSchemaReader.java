@@ -387,7 +387,7 @@ final class DbSchemaReader {
                         columnCrs = settings.crs(plan.model(componentModel).orElseThrow().name().declared().last());
                         usedAttributeTransformations.add(path);
                     }
-                    var bindings = directCollection.isPresent() ? List.of(directCollection.orElseThrow().element())
+                    var bindings = directCollection.isPresent() ? directCollection.orElseThrow().columns()
                             : DbMapping.storageColumns(plan, declaration, attr, columnCrs, crsPair, wrapped,
                                     geometryComponents.contains(attr.symbol()), settings.sqlEnableNull());
                     for (var described : bindings) {

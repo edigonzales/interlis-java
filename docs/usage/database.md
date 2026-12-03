@@ -1237,7 +1237,9 @@ Geometriespalte. Linien erhalten Geraden und Kreisbögen. Flächen
 erhalten Ringe und Löcher.
 Das gilt für XY und XYZ in Klassen und Strukturen, einschliesslich
 Hierarchien in den nullable Profilen `newClass`, Smart1 und Smart2 mit
-Basket- und TID-Spalten. Der CRS folgt der Elementdomäne. Bei einer separaten
+Basket- und TID-Spalten. Der CRS folgt der Elementdomäne. Bei
+generischen Koordinatendomänen in Klassen wählt der Basket mit
+`--multi-srs` die zu seiner konkreten Domäne passende EPSG-Spalte. Bei einer separaten
 Geometrietabelle teilen Fach- und Geometriezeile ihre `T_Id` und ihren Basket.
 Bei eigenständigen und eingebetteten Assoziationen ist die Linkzeile
 Eigentümer der Geometrie. Eine Hilfstabelle für weitere Geometriespalten

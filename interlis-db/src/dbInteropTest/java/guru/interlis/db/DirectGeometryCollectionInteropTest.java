@@ -58,6 +58,31 @@ final class DirectGeometryCollectionInteropTest {
         }
     }
 
+    @Test void geoPackageGenericPoints() throws Exception { genericPoints(null); }
+    @Test void postgisGenericPoints() throws Exception { genericPoints(POSTGIS.container()); }
+
+    private void genericPoints(PostgreSQLContainer postgres) throws Exception {
+        var fixture = DirectGeometryCollectionFixtures.genericPoints(work);
+        var baseline = new TestDatabase(work, postgres, "geom_basket_ref");
+        var own = baseline.peer("geom_basket_native");
+        var reference = new ReferenceTool(work, baseline.postgis());
+        InteropCommands.schema(reference, baseline, work, fixture.model(), "newClass", "--multiSrs");
+        fixture.createSchema(own, "--multi-srs");
+        try (var expected = baseline.connect(); var actual = own.connect()) {
+            DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
+                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+        }
+        reference.run(baseline, "%ILI_FROM_DB", "--import", "--dataset", "points", "--importBid", "--importTid",
+                "--disableValidation", fixture.input().toString());
+        var nativeOutput = work.resolve("native-generic.xtf");
+        assertCliSuccess(baseline, "export", fixture.model(), "points", nativeOutput);
+        DirectGeometryCollectionFixtures.assertGenericPoints(nativeOutput);
+        assertCliSuccess(own, "import", fixture.model(), "points", fixture.input());
+        var referenceOutput = work.resolve("reference-generic.xtf");
+        exportDataset(reference, own, "points", referenceOutput, "--disableValidation");
+        DirectGeometryCollectionFixtures.assertGenericPoints(referenceOutput);
+    }
+
     private void exchange(PostgreSQLContainer postgres) throws Exception {
         var fixture = DirectGeometryCollectionFixtures.geometry(work);
         var baseline = new TestDatabase(work, postgres, "direct_geometry_reference");

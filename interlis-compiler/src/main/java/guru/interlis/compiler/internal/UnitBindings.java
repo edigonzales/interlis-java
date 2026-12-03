@@ -259,7 +259,9 @@ final class UnitBindings {
 
     private boolean genericCoordinateType(TypeId id,Set<TypeId> seen) {
         if(!seen.add(id))return false;
-        if(state.type(id) instanceof DomainReferenceType reference) {
+        var type = state.type(id);
+        if (type instanceof CollectionType collection) return genericCoordinateType(collection.elementType(), seen);
+        if(type instanceof DomainReferenceType reference) {
             var domain=state.symbol(reference.targetDomain());
             return domain instanceof DomainSymbol d && (d.generic() || genericCoordinateType(d.typeId(),seen));
         }

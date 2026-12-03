@@ -1,0 +1,6 @@
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns:g="http://www.interlis.ch/geometry/1.0" xmlns="http://www.interlis.ch/xtf/2.4/ListCrs24">
+<i:headersection><i:models><i:model>ListCrs24</i:model></i:models><i:sender>probe</i:sender></i:headersection>
+<i:datasection>
+<Data i:bid="current" i:domains="ListCrs24.Grid=ListCrs24.CurrentGrid"><Station i:tid="one"><Location><g:coord><g:c1>2600001.625</g:c1><g:c2>1200002.125</g:c2></g:coord></Location></Station></Data>
+<Data i:bid="old" i:domains="ListCrs24.Grid=ListCrs24.OldGrid"><Station i:tid="two"><Location><g:coord><g:c1>600100.125</g:c1><g:c2>200200.375</g:c2></g:coord></Location></Station></Data>
+</i:datasection></i:transfer>

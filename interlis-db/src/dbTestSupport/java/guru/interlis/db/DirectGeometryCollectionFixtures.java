@@ -41,6 +41,23 @@ record DirectGeometryCollectionFixtures(String model, Path source, Path input) {
         assertNumbers(value(car, "Spare", "coord"), "c1", "2600000.004");
     }
 
+    static DirectGeometryCollectionFixtures genericPoints(Path work) throws Exception {
+        String directory = "direct-geometry-collections/";
+        return new DirectGeometryCollectionFixtures("ListCrs24", fixture(work, directory + "ListCrs24.ili"),
+                fixture(work, directory + "generic-points.xtf"));
+    }
+
+    static void assertGenericPoints(Path transfer) throws Exception {
+        var data = readDataSection(transfer, 24);
+        assertEquals(2, children(data).size());
+        var current = basket(data, 24, "ListCrs24.Data", "current");
+        var old = basket(data, 24, "ListCrs24.Data", "old");
+        assertEquals("ListCrs24.Grid=ListCrs24.CurrentGrid", id(current, 24, "domains"));
+        assertEquals("ListCrs24.Grid=ListCrs24.OldGrid", id(old, 24, "domains"));
+        assertNumbers(value(child(current, "Station"), "Location", "coord"), "c1", "2600001.625");
+        assertNumbers(value(child(old, "Station"), "Location", "coord"), "c1", "600100.125");
+    }
+
     void createSchema(Target db, String... mappingOptions) {
         assertSchemaWithIdentityColumns(db, model, source, mappingOptions);
     }

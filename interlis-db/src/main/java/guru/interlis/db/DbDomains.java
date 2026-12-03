@@ -1,5 +1,6 @@
 package guru.interlis.db;
 
+import guru.interlis.model.CollectionType;
 import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.GeometryType;
@@ -26,6 +27,9 @@ final class DbDomains {
 
     static Optional<TopicSymbol.GenericBinding> geometryBinding(TransferPlan plan, ObjectDescriptor object, AttributeSlot attr) {
         var type = plan.type(attr.declaredType()).known().orElseThrow();
+        if (type instanceof CollectionType collection) {
+            type = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
+        }
         while (type instanceof DomainReferenceType alias) {
             var domain = domain(plan, alias.targetDomain());
             if (domain.generic()) {

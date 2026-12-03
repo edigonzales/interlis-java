@@ -310,7 +310,13 @@ final class DbMapping {
         Column element() { return columns.getFirst(); }
     }
 
-    record DirectCollectionValue(Column element, CollectionKind kind, boolean inline) { }
+    record DirectCollectionValue(List<Column> columns, CollectionKind kind, boolean inline) {
+        DirectCollectionValue {
+            columns = List.copyOf(columns);
+        }
+
+        Column element() { return columns.getFirst(); }
+    }
 
     /** The declaration that names the table and its physical parent, when the rows share an ID. */
     record Table(ObjectDescriptor object, String name, Optional<SymbolRef> baseTable, List<Column> columns, boolean hasDiscriminator,
@@ -998,7 +1004,7 @@ final class DbMapping {
                         continue;
                     }
                     var declaration = attribute.member().overridden() ? object : contributor;
-                    var bindings = directCollection.isPresent() ? List.of(directCollection.orElseThrow().element())
+                    var bindings = directCollection.isPresent() ? directCollection.orElseThrow().columns()
                             : storageColumns(plan, declaration, attribute, crs, crsPair, wrapped,
                                     geometryComponents.contains(attribute.symbol()), !sqlNotNull);
                     for (var binding : bindings) {
@@ -1664,14 +1670,7 @@ final class DbMapping {
         if (!(DbStructureShape.type(plan, field) instanceof CollectionType collection)) return Optional.empty();
         var object = relation.object();
         var declaredElement = plan.type(new TypeRef(plan.snapshotId(), collection.elementType())).known().orElseThrow();
-        var type = declaredElement;
-        while (type instanceof DomainReferenceType alias) {
-            var domain = DbDomains.domain(plan, alias.targetDomain());
-            type = plan.type(new TypeRef(plan.snapshotId(), domain.typeId())).known().orElseThrow();
-            if (domain.generic() && type instanceof CoordinateType) {
-                throw unsupported("generic point collection at " + field.name().declared());
-            }
-        }
+        var type = directCollectionElement(plan, collection);
         if (type instanceof StructureValueType) return Optional.empty();
         var upper = collection.cardinality().upper();
         boolean inline = CardinalityUpper.finite(1).equals(upper);
@@ -1706,20 +1705,35 @@ final class DbMapping {
                         && type instanceof EnumerationType enumeration && enumeration.treeValues())) {
             throw unsupported("direct collection at " + path);
         }
-        if (point) {
-            var coordinates = (CoordinateType) type;
-            var element = describePoint(plan, field, declaredElement, coordinates, defaults, Optional.empty(), Optional.empty());
-            return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), true));
+        if (point || curvedGeometry) {
+            var generic = DbDomains.geometryBinding(plan, object, field);
+            if (generic.isPresent() && object.kind() != SymbolKind.CLASS) {
+                throw unsupported("generic geometry collection at " + path);
+            }
+            var columns = geometryAlternatives(plan, field, generic,
+                    choice -> describeCollectionGeometry(plan, field, declaredElement, type, defaults, choice));
+            return Optional.of(new DirectCollectionValue(columns, collection.collectionKind(), true));
         }
-        var curve = curvedGeometry ? describeCurve(plan, (GeometryType) type, path, defaults, Optional.empty()) : null;
-        int epsg = curve == null ? 0 : curve.epsg();
-        var element = new Column(field, field.name().declared().last(), curve == null ? kind : curve.kind(),
-                Optional.of(type), target, Optional.empty(), epsg, epsg, false, Optional.empty(),
-                curve == null ? 0 : curve.dimensions(), Optional.empty());
-        if (textReference) {
-            element = element.asTextReference();
+        var element = new Column(field, field.name().declared().last(), kind, Optional.of(type), target, Optional.empty(),
+                0, 0, false, Optional.empty(), 0, Optional.empty());
+        if (textReference) element = element.asTextReference();
+        return Optional.of(new DirectCollectionValue(List.of(element), collection.collectionKind(), inline));
+    }
+
+    private static Column describeCollectionGeometry(TransferPlan plan, AttributeSlot field, TypeDescriptor declared,
+                                                     TypeDescriptor element, CrsDefaults defaults, Optional<DomainBinding> selection) {
+        var concrete = selection.map(binding -> DbDomains.domain(plan, binding.concrete().symbol()));
+        if (element instanceof GeometryType geometry) {
+            var curve = describeCurve(plan, geometry, field.name().declared().toString(), defaults, concrete);
+            return new Column(field, field.name().declared().last(), curve.kind(), Optional.of(geometry), Optional.empty(),
+                    Optional.empty(), curve.epsg(), curve.epsg(), false, Optional.empty(), curve.dimensions(), selection);
         }
-        return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), inline));
+        var coordinate = concrete.isEmpty() ? element
+                : plan.type(new TypeRef(plan.snapshotId(), concrete.orElseThrow().typeId())).known().orElseThrow();
+        if (!(coordinate instanceof CoordinateType point) || !storageDimensions(point)) {
+            throw unsupported("coordinate dimension at " + field.name().declared());
+        }
+        return describePoint(plan, field, declared, point, defaults, concrete, selection);
     }
 
     private static TypeDescriptor directCollectionElement(TransferPlan plan, CollectionType collection) {
@@ -1832,11 +1846,18 @@ final class DbMapping {
                     };
             return List.of(describeColumn(plan, object, attr, defaults, Optional.empty(), structureGeometry));
         }
+        return geometryAlternatives(plan, attr, generic, selection -> describeColumn(plan, object, attr, defaults, selection, false));
+    }
+
+    private static List<Column> geometryAlternatives(TransferPlan plan, AttributeSlot attr,
+                                                     Optional<TopicSymbol.GenericBinding> generic,
+                                                     Function<Optional<DomainBinding>, Column> describe) {
+        if (generic.isEmpty()) return List.of(describe.apply(Optional.empty()));
         var binding = generic.orElseThrow();
         var columns = new ArrayList<Column>();
         var codes = new HashSet<Integer>();
         for (var id : binding.alternatives()) {
-            var column = describeColumn(plan, object, attr, defaults, Optional.of(DbDomains.choice(plan, binding, id)), false);
+            var column = describe.apply(Optional.of(DbDomains.choice(plan, binding, id)));
             if (!codes.add(column.epsgCode())) {
                 throw unsupported("multiple concrete domains with EPSG:" + column.epsgCode() + " at " + attr.name().declared());
             }

@@ -34,4 +34,18 @@ final class GeometryOwnerCollectionStorageTest {
                     scalar(sql, "SELECT t_id FROM " + db.table("leaf_alternate") + " WHERE alternate IS NOT NULL"));
         }
     }
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void genericPointUsesOnlyActiveSrsColumn(Backend backend) throws Exception {
+        var fixture = DirectGeometryCollectionFixtures.genericPoints(work);
+        var db = POSTGIS.target(work.resolve("generic-points.gpkg"), backend);
+        fixture.createSchema(db, "--multi-srs");
+        assertCliSuccess(db, "import", fixture.model(), "points", fixture.input());
+        try (var sql = db.connect()) {
+            assertEquals("one", scalar(sql, "SELECT t_ili_tid FROM " + db.table("station") + " WHERE location_2056 IS NOT NULL"));
+            String oldGeometry = db.table(db.postgis() ? "station" : "station_location_21781");
+            assertEquals(scalar(sql, "SELECT t_id FROM " + db.table("station") + " WHERE t_ili_tid = 'two'"),
+                    scalar(sql, "SELECT t_id FROM " + oldGeometry + " WHERE location_21781 IS NOT NULL"));
+        }
+    }
 }

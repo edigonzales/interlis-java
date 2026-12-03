@@ -74,7 +74,7 @@ class NumericAbstractionContractTest {
         }
     }
     @Test void genericCoordinatesKeepTheirLegalContextAndDeferredState() {
-        var g=ok("2.4","DOMAIN G(GENERIC)=COORD NUMERIC,NUMERIC;P=COORD 0..10,0..10;CONTEXT default=G=P;TOPIC T=CLASS C=p:G;END C;END T;");
+        var g=ok("2.4","DOMAIN G(GENERIC)=COORD NUMERIC,NUMERIC;P=COORD 0..10,0..10;CONTEXT default=G=P;TOPIC T=CLASS C=p:G; samples:LIST {0..1} OF G; END C;END T;");
         var topic=g.symbols().stream().filter(TopicSymbol.class::isInstance).map(TopicSymbol.class::cast).findFirst().orElseThrow();
         assertEquals(TopicSymbol.BindingState.CONCRETE,topic.genericBindings().getFirst().state());
     }
