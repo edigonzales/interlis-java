@@ -57,6 +57,7 @@
         <ClockValues>15:37:11.001</ClockValues>
         <StampValues>2020-02-29T15:37:11.001</StampValues>
         <Classes>BranchCollections24.Data.Bridge</Classes>
+        <SingleLabel>bridge tag</SingleLabel>
       </Bridge>
       <Bridge ili:tid="fixture-empty"/>
     </Data>

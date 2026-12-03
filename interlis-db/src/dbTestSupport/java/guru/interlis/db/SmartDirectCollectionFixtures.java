@@ -46,10 +46,11 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
         var basket = basket(data, 24, model + ".Data", "fixture-" + basketName);
         assertEquals(3, children(basket).size());
         assertObject(basket, "site", "Site", "Depot", List.of("base"), List.of(), List.of());
-        assertObject(basket, "station", "Station", updated ? "Central updated" : "Central",
+        var station = assertObject(basket, "station", "Station", updated ? "Central updated" : "Central",
                 updated ? List.of("a", "b") : List.of("b", "a", "b"),
                 updated ? List.of() : List.of("central", "west", "west"),
                 updated ? List.of("old") : List.of("new", "old"));
+        assertEquals(updated ? List.of() : List.of("station tag"), values(station, "SingleAlias"));
         assertObject(basket, "shelter", "Shelter", "Park", updated ? List.of() : List.of("shelter"), List.of(), List.of());
     }
 
@@ -59,6 +60,7 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
         var building = assertObject(basket, "building", "Building", updated ? "Town Hall updated" : "Town Hall",
                 updated ? List.of("a", "b") : List.of("b", "a", "b"),
                 updated ? List.of() : List.of("hall", "west", "west"), List.of("construction"));
+        assertEquals(updated ? List.of("building tag") : List.of(), values(building, "SingleLabel"));
         assertNumericCollections(building, updated ? List.of("-9007199254740995", "9007199254740993")
                         : List.of("9007199254740993", "-9007199254740995", "9007199254740993"),
                 updated ? List.of("3.625") : List.of("-12.125", "1.125", "1.125"));
@@ -93,6 +95,7 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
                 values(building, "GradeNodes"), "GradeNodes");
         var bridge = assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
                 updated ? List.of() : List.of("crossing", "crossing"), List.of());
+        assertEquals(updated ? List.of() : List.of("bridge tag"), values(bridge, "SingleLabel"));
         assertNumericCollections(bridge, updated ? List.of() : List.of("9007199254740997"),
                 updated ? List.of() : List.of("-2.375"));
         assertDateAndFormatCollections(bridge, updated ? List.of() : List.of("2020-02-29"),
@@ -101,6 +104,7 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
                 updated ? List.of() : List.of("2020-02-29T15:37:11.001"));
         assertEquals(updated ? List.of() : List.of(dataName + "Bridge"), values(bridge, "Classes"));
         var empty = assertObject(basket, "empty", "Bridge", null, List.of(), List.of(), List.of());
+        assertEquals(List.of(), values(empty, "SingleLabel"));
         assertNumericCollections(empty, List.of(), List.of());
         assertDateAndFormatCollections(empty, List.of(), List.of());
         assertTimeCollections(empty, List.of(), List.of());

@@ -35,6 +35,7 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Binaries : LIST OF BLACKBOX BINARY;
       XmlValues : BAG OF BLACKBOX XML;
       GradeNodes : LIST OF GradeNode;
+      SingleLabel : BAG {0..1} OF TEXT*40;
     END Asset;
 
     CLASS Building EXTENDS Asset =

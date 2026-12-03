@@ -6,6 +6,7 @@ MODEL SharedCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Name : TEXT*40;
       Labels : LIST OF TEXT*40;
       Aliases : BAG OF TEXT*40;
+      SingleAlias : LIST {0..1} OF TEXT*40;
     END Site;
 
     CLASS Station EXTENDS Site =

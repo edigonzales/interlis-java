@@ -1613,7 +1613,7 @@ final class DbMapping {
         boolean supportedOwner = switch (profile) {
             case NEW_CLASS -> object.kind() == SymbolKind.CLASS
                     && (kind != Kind.REFERENCE || flatClass(plan, object));
-            case SMART1, SMART2 -> !inline && kind != Kind.REFERENCE
+            case SMART1, SMART2 -> kind != Kind.REFERENCE
                     && object.kind() == SymbolKind.CLASS && relation.base().isEmpty();
         };
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.BIGINT

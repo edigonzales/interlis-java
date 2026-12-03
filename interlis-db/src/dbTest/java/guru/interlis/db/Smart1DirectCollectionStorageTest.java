@@ -18,9 +18,11 @@ import static guru.interlis.db.DbTestSupport.assertExportRejected;
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
 import static guru.interlis.db.DbTestSupport.execute;
 import static guru.interlis.db.DbTestSupport.readDataSection;
+import static guru.interlis.db.DbTestSupport.scalar;
 import static guru.interlis.db.SmartDirectCollectionFixtures.assertRows;
 import static guru.interlis.db.SmartDirectCollectionFixtures.objectId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 final class Smart1DirectCollectionStorageTest {
     private static final PostgisTestServer POSTGIS = new PostgisTestServer();
@@ -46,6 +48,8 @@ final class Smart1DirectCollectionStorageTest {
         var output = work.resolve("shared-output.xtf");
         try (var sql = db.connect()) {
             var ids = ownerIds(db, sql);
+            String stationAlias = "SELECT singlealias FROM " + db.table("site") + " WHERE t_id = " + ids.get(1);
+            assertEquals("station tag", scalar(sql, stationAlias));
             assertRows(db, sql, "site", "fixture-station", "Labels", List.of("b", "a", "b"));
             assertRows(db, sql, "site", "fixture-station", "Aliases", List.of("central", "west", "west"));
             assertRows(db, sql, "site", "fixture-station", "Notes", List.of("new", "old"));
@@ -55,6 +59,7 @@ final class Smart1DirectCollectionStorageTest {
             assertCliSuccess(db, "update", shared.model(), "shared", shared.update());
             assertCliSuccess(db, "update", branches.model(), "branches", branches.update());
             assertEquals(ids, ownerIds(db, sql));
+            assertNull(scalar(sql, stationAlias));
             assertRows(db, sql, "site", "fixture-station", "Labels", List.of("a", "b"));
             assertRows(db, sql, "site", "fixture-station", "Aliases", List.of());
             assertRows(db, sql, "site", "fixture-station", "Notes", List.of("old"));

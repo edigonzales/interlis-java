@@ -14,6 +14,7 @@
         <Name>Central</Name>
         <Labels>b</Labels><Labels>a</Labels><Labels>b</Labels>
         <Aliases>west</Aliases><Aliases>central</Aliases><Aliases>west</Aliases>
+        <SingleAlias>station tag</SingleAlias>
         <Notes>new</Notes><Notes>old</Notes>
       </Station>
       <Shelter ili:tid="fixture-shelter">

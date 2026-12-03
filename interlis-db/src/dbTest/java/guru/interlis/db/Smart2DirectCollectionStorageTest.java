@@ -42,6 +42,10 @@ final class Smart2DirectCollectionStorageTest {
 
         try (var sql = db.connect()) {
             var ids = ownerIds(db, sql);
+            String buildingLabel = "SELECT singlelabel FROM " + db.table("building") + " WHERE t_id = " + ids.get(0);
+            String bridgeLabel = "SELECT singlelabel FROM " + db.table("bridge") + " WHERE t_id = " + ids.get(1);
+            assertNull(scalar(sql, buildingLabel));
+            assertEquals("bridge tag", scalar(sql, bridgeLabel));
             String dataset = scalar(sql, "SELECT t_id FROM " + db.table("t_ili2db_dataset") + " WHERE datasetname = 'branches'");
             String independentOwner = objectId(db, sql, "building", "independent-building");
             assertRows(db, sql, "building", "fixture-building", "Labels", List.of("b", "a", "b"));
@@ -49,6 +53,8 @@ final class Smart2DirectCollectionStorageTest {
 
             assertCliSuccess(db, "update", branches.model(), "branches", branches.update());
             assertEquals(ids, ownerIds(db, sql));
+            assertEquals("building tag", scalar(sql, buildingLabel));
+            assertNull(scalar(sql, bridgeLabel));
             assertUpdatedRows(db, sql);
 
             assertCliSuccess(db, "replace", branches.model(), "branches", branches.update());

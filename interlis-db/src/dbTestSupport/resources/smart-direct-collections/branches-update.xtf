@@ -27,6 +27,7 @@
         <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">changed</p:sample></XmlValues>
         <GradeNodes>Family.High</GradeNodes>
         <GradeNodes>Family</GradeNodes>
+        <SingleLabel>building tag</SingleLabel>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">
