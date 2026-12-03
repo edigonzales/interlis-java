@@ -1087,7 +1087,9 @@ Referenzliste. Der Import löst Vorwärtsreferenzen am Basketende auf und
 erhält Reihenfolge und Duplikate. Im GeoPackage stehen die internen
 `T_Id`-Werte als Dezimalstrings im JSON-Array, in PostGIS als `bigint[]`.
 `update`, `replace` und `delete` schützen Ziele, auf die weiterhin
-gespeicherte Arrays zeigen.
+gespeicherte Arrays zeigen. Direkte externe Referenzarrays lösen ihre
+Ziel-IDs nach Transferende eindeutig im Schema auf und verwenden
+dieselbe Löschsperre.
 [ili2db-Abbildung](https://github.com/claeis/ili2db/blob/4607cc3a1171ed8a885ed83076c197a12559b41f/src/ch/ehi/ili2db/fromili/FromIliRecordConverter.java#L766-L813)
 
 Direkte `LIST OF`- und `BAG OF`-Attribute mit Obergrenze über eins

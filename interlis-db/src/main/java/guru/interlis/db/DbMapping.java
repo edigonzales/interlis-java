@@ -953,7 +953,7 @@ final class DbMapping {
                             && "ARRAY".equals(metaText(attribute.attribute(), "ili2db.mapping"))) {
                         String field = allocator.column(name, attributeName);
                         checkColumnName(attribute, field, object.kind() == SymbolKind.STRUCTURE, discriminator, gpkg);
-                        var array = DbArray.describe(plan, inheritance, object, attribute, gpkg);
+                        var array = DbArray.describe(plan, inheritance, object, attribute, gpkg, schemaOptions);
                         if (enumOptions.numeric() && array.type() instanceof AlignmentType) {
                             throw unsupported("numeric enumeration options for alignment array at " + attribute.name().declared());
                         }
@@ -1536,7 +1536,7 @@ final class DbMapping {
         return plan.objects().stream().anyMatch(object -> object.baseType().filter(type::equals).isPresent());
     }
 
-    private static boolean inDependentTopic(TransferPlan plan, ObjectDescriptor source, ObjectDescriptor target) {
+    static boolean inDependentTopic(TransferPlan plan, ObjectDescriptor source, ObjectDescriptor target) {
         if (target.topic().isEmpty()) return false;
         var destination = target.topic().orElseThrow();
         for (var current = source.topic(); current.isPresent(); ) {

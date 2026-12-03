@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** The ili2db representation of single-field values stored together in one column. */
@@ -49,7 +50,8 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
     private static final int MAX_ELEMENTS = 1_000_000;
     private static final int MAX_DECIMAL_LENGTH = 4_096;
 
-    static DbArray describe(TransferPlan plan, DbInheritance layout, ObjectDescriptor owner, AttributeSlot outer, boolean gpkg) {
+    static DbArray describe(TransferPlan plan, DbInheritance layout, ObjectDescriptor owner, AttributeSlot outer,
+                            boolean gpkg, Set<Ili2dbLayout.SchemaOption> options) {
         String path = outer.name().declared().toString();
         var type = DbStructureShape.type(plan, outer);
         Optional<CollectionKind> collection = Optional.empty();
@@ -78,10 +80,14 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
         }
         if (type instanceof ReferenceType reference) {
             var target = reference.target().map(id -> new SymbolRef(plan.snapshotId(), id)).flatMap(plan::object).orElse(null);
-            if (reference.external() || !reference.restrictions().isEmpty() || target == null
-                    || target.kind() != SymbolKind.CLASS || !target.topic().equals(owner.topic())
-                    || target.modifiers().contains(Modifier.ABSTRACT)) {
-                throw DbMapping.unsupported("coalesced array requires a concrete local reference target at " + path);
+            boolean external = reference.external();
+            if (!reference.restrictions().isEmpty() || target == null || target.kind() != SymbolKind.CLASS
+                    || (!target.topic().equals(owner.topic()) && !(external && DbMapping.inDependentTopic(plan, owner, target)))
+                    || target.modifiers().contains(Modifier.ABSTRACT)
+                    || (external && (wrapper.isPresent()
+                        || !options.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
+                        || options.contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT)))) {
+                throw DbMapping.unsupported("coalesced array requires a supported concrete reference target at " + path);
             }
             var symbol = target.symbol();
             if (layout.relations().stream().noneMatch(relation -> relation.object().symbol().equals(symbol)
@@ -123,6 +129,8 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
         return kind == Kind.FORMATTED || kind == Kind.OID_TEXT || kind == Kind.CLASS_NAME
                 || kind == Kind.ATTRIBUTE_PATH || kind == Kind.BINARY;
     }
+
+    boolean external() { return type instanceof ReferenceType reference && reference.external(); }
 
     boolean temporal() { return temporal(kind); }
 

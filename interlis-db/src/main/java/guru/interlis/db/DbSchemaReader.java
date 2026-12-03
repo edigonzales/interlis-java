@@ -343,7 +343,7 @@ final class DbSchemaReader {
                         continue;
                     }
                     if (transformation == Ili2dbLayout.AttributeTransformation.ARRAY) {
-                        var binding = DbArray.describe(plan, layout, object, attr, db.gpkg());
+                        var binding = DbArray.describe(plan, layout, object, attr, db.gpkg(), settings.schemaOptions());
                         if (settings.enumOptions().numeric() && binding.type() instanceof AlignmentType) {
                             throw unsupported("numeric enumeration options for alignment array at " + path);
                         }

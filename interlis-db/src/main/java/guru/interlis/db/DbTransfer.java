@@ -768,15 +768,19 @@ final class DbTransfer {
     private static void checkExternalExportReference(Database db, DbMapping mapping, ExportBaskets selection,
                                                      String sourceTable, Column column, CancellationToken token)
             throws SQLException {
-        if (column.kind() != DbMapping.Kind.REFERENCE || !column.external()) return;
+        var array = column.array().filter(DbArray::external);
+        if (array.isEmpty() && (column.kind() != DbMapping.Kind.REFERENCE || !column.external())) return;
         token.throwIfCancellationRequested();
         String baskets = db.technicalTable(BASKET);
-        var root = mapping.referenceRoot(column);
+        var root = array.flatMap(DbArray::target).map(mapping::table).orElseGet(() -> mapping.referenceRoot(column));
+        String field = "obj." + quote(column.name());
+        String arrayJoin = array.isPresent() ? db.referenceArrayJoin(field) : "";
+        String targetId = array.isPresent() ? db.referenceArrayElement() : field;
         String targetTid = root.hasTidColumn() ? tidExpression(root, "ref") : "NULL";
         String sql = "SELECT DISTINCT ref." + db.rowId() + ", " + targetTid + ", dst." + T_ILI_TID
                 + " FROM " + db.table(sourceTable) + " obj JOIN export_baskets src"
-                + " ON src." + db.rowId() + " = obj." + T_BASKET + " JOIN " + db.table(root.name())
-                + " ref ON ref." + db.rowId() + " = obj." + quote(column.name()) + " JOIN " + baskets
+                + " ON src." + db.rowId() + " = obj." + T_BASKET + arrayJoin + " JOIN " + db.table(root.name())
+                + " ref ON ref." + db.rowId() + " = " + targetId + " JOIN " + baskets
                 + " dst ON dst." + db.rowId() + " = ref." + T_BASKET
                 + " WHERE dst." + db.rowId() + " NOT IN (SELECT " + db.rowId() + " FROM export_baskets)";
         String context = column.slot().name().declared().toString();
@@ -788,7 +792,9 @@ final class DbTransfer {
                     String tid = storedTid(root, identifier(rows.getString(2), "reference target TID", context));
                     var bid = mapping.version() == LanguageVersion.ILI23
                             ? storedBid(rows.getString(3)) : Optional.<String>empty();
-                    var resolved = findReference(db, mapping, column, tid, bid);
+                    var resolved = array.isPresent()
+                            ? findReference(db, mapping, root.object().symbol(), root, tid, bid, context)
+                            : findReference(db, mapping, column, tid, bid);
                     if (resolved == null || resolved.id() != rows.getLong(1)
                             || hasExportedTid(db, mapping, selection, tid, token)) {
                         throw new DbException("Cannot export external reference to " + tid
@@ -1519,7 +1525,7 @@ final class DbTransfer {
             var values = db.readArray(rows, index, array, context);
             if (array.target().isPresent()) {
                 values = readArrayReferences(db, mapping, ids, mapping.table(array.target().orElseThrow()),
-                        rows.getLong(index + 1), values, context);
+                        rows.getLong(index + 1), array.external(), values, context);
             }
             return array.assemble(values, context);
         }
@@ -1835,7 +1841,7 @@ final class DbTransfer {
     }
 
     private static List<Reference> readArrayReferences(Database db, DbMapping mapping, ExportIds ids, Table target, long basket,
-                                                       List<?> values, String context) throws SQLException {
+                                                       boolean external, List<?> values, String context) throws SQLException {
         var distinct = new HashSet<Long>();
         for (var value : values) {
             if (!(value instanceof Long id)) throw new DbException("Missing or invalid array reference ID at " + context);
@@ -1846,18 +1852,22 @@ final class DbTransfer {
         final int batchSize = 256;
         for (int offset = 0; offset < targetIds.size(); offset += batchSize) {
             int size = Math.min(batchSize, targetIds.size() - offset);
-            String sql = "SELECT " + db.rowId() + ", " + ids.tid(target, "obj") + " FROM " + db.table(target.name()) + " obj"
-                    + " WHERE " + basketField(mapping, "obj") + " = ? AND " + db.rowId() + " IN ("
+            String targetBasketScope = external ? " JOIN " + db.technicalTable(BASKET) + " basket ON basket." + db.rowId()
+                    + " = obj." + T_BASKET + " WHERE basket.topic IN " + topicNames(mapping, target)
+                    : " WHERE " + basketField(mapping, "obj") + " = ?";
+            String sql = "SELECT obj." + db.rowId() + ", " + ids.tid(target, "obj") + " FROM " + db.table(target.name()) + " obj"
+                    + targetBasketScope + " AND obj." + db.rowId() + " IN ("
                     + String.join(", ", Collections.nCopies(size, "?")) + ")";
             try (var statement = db.connection().prepareStatement(sql)) {
-                statement.setLong(1, basket);
-                for (int i = 0; i < size; i++) statement.setLong(i + 2, targetIds.get(offset + i));
+                int parameter = 1;
+                if (!external) statement.setLong(parameter++, basket);
+                for (int i = 0; i < size; i++) statement.setLong(parameter++, targetIds.get(offset + i));
                 try (var rows = statement.executeQuery()) {
                     while (rows.next()) {
                         String tid = storedTid(target, identifier(rows.getString(2), "array reference target TID", context));
                         TransferIdentity.ObjectKey key = hasWireOid(mapping, target)
                                 ? new ObjectOid(tid) : new TransferId(tid, ids.origin(tid));
-                        references.put(rows.getLong(1), new Reference(key, Optional.empty(), false, Optional.empty()));
+                        references.put(rows.getLong(1), new Reference(key, Optional.empty(), external, Optional.empty()));
                     }
                 }
             }
@@ -1865,7 +1875,9 @@ final class DbTransfer {
         var result = new ArrayList<Reference>(values.size());
         for (var id : values) {
             var reference = references.get(id);
-            if (reference == null) throw new DbException("Missing same-basket array target T_Id " + id + " at " + context);
+            if (reference == null) {
+                throw new DbException("Missing " + (external ? "external" : "same-basket") + " array target T_Id " + id + " at " + context);
+            }
             result.add(reference);
         }
         return result;
@@ -1975,6 +1987,7 @@ final class DbTransfer {
         private final List<Pending> pending = new ArrayList<>();
         private final List<PendingRole> pendingRoles = new ArrayList<>();
         private final List<PendingArray> pendingArrays = new ArrayList<>();
+        private final Map<Long, List<PendingArray>> externalArraysByBasket = new LinkedHashMap<>();
         private final Map<Long, List<Pending>> externalPendingByBasket = new LinkedHashMap<>();
         private final Map<Long, List<DbDatasetWrite.ExistingObject>> removedByBasket = new LinkedHashMap<>();
         private Map<DbDatasetWrite.ObjectKey, DbDatasetWrite.ExistingObject> existingObjects = Map.of();
@@ -2108,6 +2121,7 @@ final class DbTransfer {
                     existingObjects = DbDatasetWrite.readObjects(db, mapping, topic, basketId, token);
                     DbDatasetWrite.clearBasketPayload(db, mapping, basketId, token);
                     externalPendingByBasket.remove(basketId);
+                    externalArraysByBasket.remove(basketId);
                     return;
                 }
                 existingObjects = new HashMap<>();
@@ -2731,18 +2745,20 @@ final class DbTransfer {
                 var values = array.disassemble(value, path);
                 if (array.target().isPresent() && !values.isEmpty()) {
                     var target = mapping.table(array.target().orElseThrow());
-                    var tids = new ArrayList<String>(values.size());
+                    var references = new ArrayList<Reference>(values.size());
                     for (var item : values) {
                         token.throwIfCancellationRequested();
                         var reference = (Reference) item;
-                        if (reference.external() || reference.orderPosition().isPresent()
-                                || reference.targetBasket().filter(bid -> !bid.value().equals(basket.value())).isPresent()
+                        if (reference.external() != array.external() || reference.orderPosition().isPresent()
+                                || (!array.external() && reference.targetBasket().filter(bid -> !bid.value().equals(basket.value())).isPresent())
                                 || (reference.target() instanceof ObjectOid) != hasWireOid(mapping, target)) {
                             throw new DbException("Unsupported array reference at " + path);
                         }
-                        tids.add(storedTid(target, reference.target().value()));
+                        references.add(reference);
                     }
-                    pendingArrays.add(new PendingArray(new ReferenceColumn(table.name(), column), id, path, tids));
+                    var patches = array.external() ? externalArraysByBasket.computeIfAbsent(basketId, ignored -> new ArrayList<>())
+                            : pendingArrays;
+                    patches.add(new PendingArray(new ReferenceColumn(table.name(), column), id, path, references));
                     db.bindArray(statement, index, array, List.of(), path);
                 } else {
                     db.bindArray(statement, index, array, values, path);
@@ -2888,7 +2904,7 @@ final class DbTransfer {
             pending.clear();
             patchAlternativeRoles();
             pendingRoles.clear();
-            patchArrayReferences();
+            patchArrayReferences(pendingArrays);
             pendingArrays.clear();
             objects.clear();
             if (updating) {
@@ -2926,6 +2942,7 @@ final class DbTransfer {
             for (var references : externalPendingByBasket.values()) {
                 patchReferences(references, externalObjects);
             }
+            for (var arrays : externalArraysByBasket.values()) patchArrayReferences(arrays);
         }
 
         private void patchReferences(List<Pending> references, Map<String, StoredObject> targets) throws SQLException {
@@ -2979,16 +2996,21 @@ final class DbTransfer {
             if (statement.executeUpdate() != 1) throw new DbException("Could not patch reference on object " + objectTid);
         }
 
-        private void patchArrayReferences() throws SQLException {
-            for (var patch : pendingArrays) {
+        private void patchArrayReferences(List<PendingArray> pending) throws SQLException {
+            for (var patch : pending) {
                 var array = patch.column().column().array().orElseThrow();
                 var targetType = array.target().orElseThrow();
-                var ids = new ArrayList<Object>(patch.targetTids().size());
-                for (var tid : patch.targetTids()) {
+                var targetTable = mapping.table(targetType);
+                var ids = new ArrayList<Object>(patch.references().size());
+                for (var reference : patch.references()) {
                     token.throwIfCancellationRequested();
-                    var target = objects.get(tid);
+                    String tid = storedTid(targetTable, reference.target().value());
+                    var target = array.external()
+                            ? findReference(db, mapping, targetType, targetTable, tid, reference.targetBasket().map(BasketId::value), patch.path())
+                            : objects.get(tid);
                     if (target == null || !targetType.equals(target.type())) {
-                        throw new DbException("Cannot encode array reference to " + tid + " in this basket at " + patch.path());
+                        String scope = array.external() ? "the schema" : "this basket";
+                        throw new DbException("Cannot encode array reference to " + tid + " in " + scope + " at " + patch.path());
                     }
                     ids.add(target.id());
                 }
@@ -3043,7 +3065,7 @@ final class DbTransfer {
 
     private record PendingRole(Table table, RoleSlot role, long objectId, String objectTid, Reference reference) { }
 
-    private record PendingArray(ReferenceColumn column, long objectId, String path, List<String> targetTids) { }
+    private record PendingArray(ReferenceColumn column, long objectId, String path, List<Reference> references) { }
 
     private record Pending(ReferenceColumn source, long objectId, String objectTid, String targetTid,
                            Optional<BasketId> targetBasket, boolean resolveFromFinalDatabase) {
