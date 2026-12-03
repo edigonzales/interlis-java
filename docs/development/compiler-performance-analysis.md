@@ -110,3 +110,520 @@ Der erneute fokussierte Review bestätigte die dritte Reihe sowie die
 B4-, B4v- und B5-Werte, die ARP-Markierung und die Lastgrenze. Die
 vollständigen Reviewprotokolle liegen lokal unter
 `build/compiler-performance-analysis/review-baseline*.jsonl`.
+
+## Messgrenzen der Detailanalyse
+
+Zeitfenster mit temporären Marken verwenden `System.nanoTime()` und
+den CPU-/Allokationszähler des Main-Threads aus `ThreadMXBean`. Die
+Zeitmarken schreiben erst beim Prozessende. Die zweite ili2c-Kopie
+überschreibt ausschliesslich die für die Marken neu kompilierte Klasse
+`ch.interlis.ili2c.Main` auf dem Classpath vor dem Referenz-JAR. Die
+Parser und das Metamodell bleiben aus dem Referenz-JAR. Diese Serie und
+die JVM-Diagnoseserie dienen der Zuschreibung. Die ursprünglichen
+Wall-Clock-Zahlen stammen aus den uninstrumentierten Distributionen.
+Wall-Clock beinhaltet Wartezeit und Planung durch das Betriebssystem.
+Parallele JIT-Compiler und GC-Threads tragen zur Prozess-CPU bei. Ihre
+Zeiten oder inklusive Stackstichproben lassen sich nicht auf die
+Main-Thread-Wall-Clock addieren.
+
+Für die Phasentabelle werden verschachtelte Fenster pro Lauf abgezogen.
+Die Tabelle enthält die gerundeten Mediane dieser Fenster. Eine
+Restsumme aus gerundeten Tabellenmedianen hat wegen der unterschiedlichen
+Reihenpositionen nur Näherungswert. Bei B3 ergeben die gerundeten
+Teilmediane 319 ms gegenüber 324 ms Prozessmedian. Die 5 ms sind
+eine Differenz der Aggregation. Bei B5 summieren sich die in der
+Parse-Tabelle gezeigten Teilmediane auf 163,8 ms. Die arithmetische
+Differenz zum Gesamtmedian von 173,5 ms beträgt 9,7 ms. Der separat
+ermittelte Median der tatsächlichen Restzeiten beträgt 7,7 ms.
+Es handelt sich um zwei unterschiedlich gebildete Kennzahlen.
+
+## Prozessstart und CLI
+
+Die B1-Startgegenprobe rotiert fünf frische Prozesse mit je drei
+vorbereitenden und zehn gemessenen Läufen. Die beiden direkten
+interlis-compiler-Starts verwenden die identischen sieben JARs in
+Launcherreihenfolge, dieselbe Main-Klasse und dieselben CLI-Argumente.
+
+| B1-Start | Median [Min, Max, p90] ms | CPU ms |
+|---|---:|---:|
+| Installierter Launcher | 251 [245, 296, 263] | 500 |
+| Direkter Modulstart | 245 [238, 293, 267] | 505 |
+| Direkter Classpath-Start | 231 [227, 241, 236] | 440 |
+| ili2c, `-jar` | 116 [113, 118, 117] | 200 |
+| Leere `main`-Methode | 26 [26, 28, 26] | 20 |
+
+In dieser Reihe liegen rund 5 ms zwischen Skript und direktem
+Modulstart und rund 14 ms zwischen direktem Modul- und Classpath-Start.
+Der gesamte Abstand zwischen installiertem Start und ili2c beträgt
+rund 134 ms. Direkt auf dem Classpath bleiben rund 115 ms davon.
+Die Modulinitialisierung im JVM-Log ist ein anderes Fenster. Sie
+beinhaltet bei B1 rund 44 ms von 58 ms `Create VM` gegenüber knapp
+2 von 15 ms bei ili2c. Die Differenz von 43 ms zwischen den JVM-Fenstern ist grösser
+als der gemessene Effekt des Launcherwechsels. Auch die
+engeren direkten Startvergleiche sind an diese Distribution, dieses
+JDK und diese Maschine gebunden.
+
+| Fall | Create VM neu / ili2c ms | Klassenladeereignisse | Initialisierungsereignisse | Young-GCs |
+|---|---:|---:|---:|---:|
+| B1 | 58 / 15 | 2510 / 1369 | 1973 / 1068 | 0 / 0 |
+| B3 | 55 / 15 | 3044 / 1581 | 2422 / 1228 | 0 / 0 |
+| B5 | 55 / 15 | 3663 / 1608 | 3085 / 1279 | 1 / 1 |
+
+Für B1 stammen rund 288 Ladeereignisse aus dem Compiler-JAR, 146 aus
+dem Modell-JAR und 130 aus der ANTLR-Laufzeit. Hinzu kommen JDK-Klassen
+und zur Laufzeit erzeugte Klassen, unter anderem für Lambda-Ausdrücke
+von `GraphBuilder` und `SemanticGraph`. Die Zahlen bezeichnen
+Logereignisse. `class+init` erfasst auch Klassen ohne Initialisierer
+und liefert keine Dauer pro Klasse. Die explizite Initialisierung des
+Diagnosekatalogs dauerte rund 1,6 ms und allokierte 0,21 MiB auf dem
+Main-Thread. Der Katalog ist Java-Code. Klasseninitialisierung,
+Meldungsformatierung und das Lesen der Versionsressource bei
+`--verbose` sind verschiedene Pfade.
+
+Die erste Konstruktion des erzeugten ANTLR-Parsers ist in B1 ein
+Zeitfenster von rund 16 ms und 4,2 MiB Main-Thread-Allokation. Es
+enthält das Laden des Parsers und die statische Initialisierung des
+generierten ATN. Die Regelausführung im Parser für das kleine Modell
+beansprucht danach rund 1 ms einschliesslich der Restarbeiten im
+Parserfenster. Beim Lexer enthält das Setup von rund 12 ms unter
+anderem Offsetmap, CharStream, Lexerklassen und ATN-Initialisierung.
+Das anschliessende Lexen einschliesslich Header und Tokenstream
+benötigt rund 4 ms. Diese Zeitmarken messen die genannten
+Aufrufgrenzen. Die exklusive Dauer einzelner Initialisierer bleibt
+offen.
+
+`Main` erzeugt den CLI-Host samt Streams und Compilerdiensten.
+`DefaultCompilerCli.run` baut Kontext und Lifecycle auf, verarbeitet
+Argumente und entscheidet die Ausgabeoptionen. Diese Arbeit samt
+`ConfigurationLoader` und `OutputPlanner` dauert bei B1 rund 27 ms
+gegenüber 15 ms für CLI und Konfigurationsaufbau bis `runCompiler`
+bei ili2c. Hinzu kommen beim modernen Host 5 ms für die explizite
+Dateiaufnahme und 30 ms für Engine und initialen Workspace. Das
+Workspace-Fenster umfasst auch Konfiguration, Anwendung des
+Initialbatches und die Verknüpfung der Wurzeln. Es ist keine
+Einzelmessung der Workspace-Konstruktion. B1 erzeugt keine HTTP-
+Repositorydienste im Beschaffungspfad. Der Katalog, Lexer und Parser
+sind teils erst im anschliessenden Capture fällig.
+
+### Direkte Java-API
+
+Das externe Messprogramm verwendet die identischen Quelldateien der Benchmark-Closure. Es bereitet
+die modernen Importbindungen in einem separaten JVM-Prozess mit dem
+vorhandenen Workspace vor und übergibt in jedem gemessenen Prozess den
+fertig aufgelösten `SourceSet` ohne Syntax- oder Analysereuse. Es lädt
+die unveränderten Texte vor dem inneren Zeitfenster und kompiliert
+über `CompilerEngine.compile` mit dem Gate. Die ili2c-Probe ruft
+`Ili2c.runCompiler` ohne erneute Modellsuche und ohne Ausgabeformat
+auf. Ili2c liest die exakt gleichen Dateien während des
+Compileraufrufs. B1 umfasst eine, B3 drei und B5 fünf Quelldateien.
+Die moderne innerliegende Zeit schliesst `SourceText` samt
+Initialisierung des Quellfingerprints aus. Der moderne B5-Aufruf
+prüft die sieben Namensraumdiagnosen und den
+Rejection-Status. Ili2c liefert ein Metamodell mit der ARP-Wurzel.
+Die inhaltliche Differenz des ARP-Ergebnisses gilt auch hier.
+
+| Fall | Frischer API-Prozess neu / ili2c ms | Innerer erster Compile neu / ili2c ms | #2–10 aus drei frischen JVMs ms | Letzte 20 neu / ili2c ms |
+|---|---:|---:|---:|---:|
+| B1 | 217 / 119 | 151 / 82 | 2,1–2,3 / 0,5–1,3 | 0,49–0,54 / 0,28–0,29 |
+| B3 | 227 / 120 | 160 / 84 | 2,8–3,1 / 1,0–1,2 | 0,77–0,79 / 0,42–0,45 |
+| B5 | 475 / 152 | 392 / 115 | 37,5–40,3 / 11,1–11,6 | 19,8–20,5 / 4,9–5,4 |
+
+Für die Wiederholung gab es drei JVMs pro Fall und Compiler. Jede
+führte 100 Aufrufe aus, bei B5 40. Dargestellt sind die Bereiche der
+JVM-Mediane. Verwendet wurde pro JVM derselbe aufgelöste Input mit
+jeweils neuer fachlicher Analyse. Der Rückgang nach dem ersten
+Aufruf umfasst statische Initialisierung, Initialisierung von
+ANTLR-Entscheidungsautomaten, JVM-Aufwärmung und JIT. Die weitere
+Abnahme zwischen den frühen und späten Wiederholungen belegt
+fortgesetzte Aufwärmung. Der Versuchsaufbau trennt diese Einflüsse
+untereinander nicht vollständig. Bei B5 bleibt der warme Abstand
+zwischen rund 20 ms und 5 ms. Einmalige Initialisierung ist daher
+eine unvollständige Erklärung. Die warmen Wiederholungen
+wurden als ganzer Compileaufruf gemessen. Ihre verbleibende
+Differenz ist keiner einzelnen Compilerphase zugeordnet.
+
+Im direkten Classpath-Vergleich von B1 liegen zwischen der vollen CLI
+und dem direkten neuen API-Prozess rund 14 ms. Dieser Nettowert
+bilanziert entfallene Hostarbeit und die in die API verschobene
+Syntax- und Quellenarbeit. Die 30 ms Workspace-Initialisierung und
+die Parserkosten darf man deshalb nicht vom Nettoeffekt abziehen oder
+ihm zuschlagen. In B3 und B5 entfallen zusätzlich Beschaffung, Cache,
+Index und Lock. Die Phasenmarken erlauben die engere Zuordnung.
+
+## Quantitative Zuordnung
+
+Die Zellen zeigen interlis-compiler / ili2c in ms. Auflösung und die
+Zeit ausserhalb der Main-Marken sind Mediane von Differenzen, die
+pro Prozess gebildet wurden. B5 vergleicht unterschiedliche
+fachliche Ausgänge. Sein Prozessabstand erlaubt keine Aussage
+über den Aufwand identischer Sprachprüfungen. Ein leeres Feld
+bedeutet, dass die Referenz diese Grenze nicht separat misst. Der
+ili2c-Parser enthält die Aktionen für Typen, Namen und direkte
+Metamodellerzeugung. Das Metamodell-Setup vor den Datei- und
+Parserfenstern wird separat ausgewiesen. Ein direkter Vergleich der
+Parserzeile mit ili2c wäre deshalb irreführend.
+
+| Zeitfenster | B1 | B3 | B5 \* | Methode |
+|---|---:|---:|---:|---|
+| Vor und nach den erfassten Fenstern | 82 / 53 | 82 / 53 | 88 / 56 | Prozesszeit abzüglich erfasster Main-Fenster, inklusive JVM-Start |
+| CLI und Konfiguration | 27 / 15 | 25 / 15 | 27 / 16 | Bis zum Konfigurationsende bzw. bis `runCompiler` |
+| Wurzeldatei, Engine und Workspace | 35 / | 34 / | 37 / | Hostdatei und Workspacesetup |
+| Modellauflösung und Beschaffung | 13 / 12 | 74 / 29 | 272 / 136 | Capture und Repositoryhost nach Abzug des vollständigen Parsens |
+| Lexer und Setup | 16 / | 16 / | 31 / | Stream, Offsetmap, Lexer, Header und Tokens |
+| Parser, bei ili2c mit eingebetteter Semantik | 17 / 14 | 17 / 14 | 84 / 56 | Parseraufbau und Hauptregel |
+| Eigene Syntaxrepräsentation | 5 / | 6 / | 48 / | Knotenaufbau, Metadaten, Tokens, Trivia und Snapshot |
+| Metamodell und Builtins in ili2c | / 38 | / 37 | / 45 | `TransferDescription` und Runtime-Parameter bis Dateischleife |
+| Deklarationen, Closure und Binder | 44 / | 43 / | 161 / | Deklarationsindex, Bindevorbereitung und Graph |
+| Quellprüfung, Syntax-Reuse und Laufidentität | 4 / | 4 / | 4 / | Engine-Verifikation, SyntaxBatch-Treffer, Compilerfingerprint |
+| Analyse, Gate und Ausgabe | 8 / 0,2 | 7 / 0,2 | 13 / 0,3 | Analyseaufbereitung, Gate, Darstellung, Flush bzw. ili2c-Abschluss |
+| Übriges in Main und Parserfenstern | 12 / 1 | 11 / 1 | 17 / 2 | Rest in Main und Parse sowie übrige ili2c-Dateiarbeit |
+| Prozessmedian der Phasenserie | 265 / 132 | 324 / 153 | 794 / 310 | Instrumentierte Compilerprozesse |
+| Abstand in der uninstrumentierten Baseline | +150 | +181 | +481 | Eigene komplette Vergleichsreihe |
+
+Der verbleibende Anteil ausserhalb der Marken ist für B1 etwa
+82 / 53 ms. Die separat protokollierte `Create VM`-Zeit von 58 / 15 ms
+liegt innerhalb eines solchen Fensters, wurde aber in anderen
+Prozessen erhoben. Subtraktionen zwischen den Serien ergeben
+keine verlässliche exklusive Zeit für Klasseninitialisierung oder
+Shutdown. Insbesondere verschieben die Messmarken durch ihre eigene
+Initialisierung Zeit vor die erste Marke. Die separat kalibrierte
+interlis-compiler-Phasenreihe liegt bei B1, B3 und B5 rund 11, 7
+und 43 ms über der jeweils uninstrumentierten Kontrollspur.
+
+B1 hat bereits genau einen Parse und keine Modellbeschaffung.
+Sein Abstand bleibt bei direkter API sichtbar. Fixkosten sind
+Java- und Modulstart, erste Initialisierung von Compilerteilen,
+das CLI-/Workspacesetup und Lexer-/Parseraufbau. B3 erhöht beim
+modernen Compiler hauptsächlich die Hostarbeit. B5 kombiniert
+rund 136 ms zusätzliche Modellauflösung gegenüber ili2c mit deutlich
+mehr Parser-, Syntax- und Bindearbeit. Die Start- und API-Gegenproben zeigen, dass ein Abstand auch in
+den jeweiligen Varianten bestehen bleibt. Die Granularität der
+Referenz und die sieben abweichenden ARP-Diagnosen begrenzen die
+exklusive Zuschreibung an eine einzelne semantische Regel.
+
+### Lexer, Parse Tree und eigene Syntax
+
+`AntlrSyntaxService` erstellt pro Quelle einen `AntlrOffsetMap` und
+einen `CharStream`. `detectHeader` bezieht die ersten sichtbaren
+Tokens und `fill` liest den Rest vor der Parser-Hauptregel.
+`SyntaxTreeBuilder` wandelt den Parse Tree in revisionsgebundene
+Deklarationen, Typen und Ausdrücke um. Die Bytes und Zeichenpositionen
+der Lexer-Eingabe sind von den UTF-16-Quellbereichen des öffentlichen
+Modells zu unterscheiden. Fehler- und Budgetpfade benutzen dieselben
+genauen Quellbereiche. `SyntaxBatch` prüft Herkunft, Quellgleichheit,
+Parseprofil, Nutzungsangaben und Coverage und belastet auch
+wiederverwendete Syntax mit ihrem Token- und Knotenbedarf.
+
+| Main-Thread-Phase | B1 ms / MiB | B5 ms / MiB |
+|---|---:|---:|
+| Lexer-Setup, Offsetmap und Stream | 12,4 / 2,36 | 16,3 / 2,52 |
+| Header und Lexen | 3,6 / 0,51 | 15,0 / 4,66 |
+| Parser mit Parse Tree | 16,9 / 4,35 | 84,1 / 25,97 |
+| `SyntaxTreeBuilder` | 3,8 / 0,78 | 38,0 / 5,68 |
+| `SourceAnnotations.read` | 0,4 / 0,10 | 4,2 / 0,61 |
+| Token- und Triviapublikation | 0,5 / 0,11 | 4,5 / 1,57 |
+| Syntaxfingerprint | 0,5 / 0,05 | 0,8 / 0,06 |
+| Snapshot-Konstruktion | 0,1 / 0,02 | 0,9 / 0,15 |
+| Vollständiges Parsefenster | 41,8 / 8,96 | 173,5 / 42,20 |
+
+B1 erzeugt 14 ANTLR-Tokens einschliesslich EOF, 14 publizierte
+Tokens, zwei eigene Knoten und elf Triviaspannen. B5 erzeugt
+über fünf Dateien 3 232 Tokens, 816 eigene Knoten, 1 851
+Triviaspannen und 30 Metadatenpositionen. Die Parse-Tree-
+Allokationen sind mit der ANTLR-Regelausführung im Parserfenster
+enthalten. `DiagnosticCollector`, Profilprüfung, Versionsdiagnosen,
+Coverage und einige Übergänge liegen zum Teil in der Setup-Zeile
+und zum Teil im gemessenen Parse-Rest. Aus diesem Rest sind die
+einzelnen Kosten für gültige Eingaben nicht zuverlässig isoliert.
+
+`STRICT` erzeugt dieselben öffentlichen Syntaxdaten wie `EDITOR`.
+Token- und Triviasichten sind Vertragsdaten in `SyntaxSnapshot`.
+LSP verwendet sie unter anderem für semantische Hervorhebung und
+Folding. Der Formatter prüft Token- und Metadatentreue. Der
+Compiler selbst verwendet Tokens für Namensbereiche und
+Budgetbelastung. Metadaten fliessen in Deklarationen,
+Dokumentation und Optionen des gebundenen Modells ein. Die
+vollständige `trivia()`-Liste wird im B1-/B5-Check von keiner
+fachlichen Prüfung gelesen. Sie bleibt ein öffentlicher
+Snapshotbestandteil. Die eigene Syntax ist für den nachgelagerten
+Binder nötig. Innerhalb der Repräsentation sind doppelte
+Tokenmaterialisierung und wiederholte Offsets über einzelne
+Durchläufe Kandidaten für einen gezielten Beleg. Ein Wechsel des
+Syntaxvertrags ist für den kleinen gemessenen Triviaanteil
+schwer zu rechtfertigen.
+
+Ili2c 5.6.8 verwendet einen ANTLR-2-Tokenstrom. Der Lexer und
+`TokenStreamHiddenTokenFilter` erhalten insbesondere
+Dokumentations- und Metawerte. Grammatikaktionen erzeugen und prüfen
+direkt Klassen, Attribute und weitere Metamodellobjekte.
+Beispiele sind `interlisDescription`, `modelDef` und `classDef`.
+Es gibt hier keinen zweiten Traversal in eine revisionsgebundene
+Syntaxrepräsentation. Lexer, Parser und Semantik wurden bei ili2c
+nur gemeinsam gemessen. [ANTLR-2-Grammatik von ili2c 5.6.8](https://github.com/claeis/ili2c/blob/e6f7ab6dd5cdba29afc9b24866ecb98c057d82b2/ili2c-core/src/main/antlr/ch/interlis/ili2c/parser/interlis23.g)
+
+### Semantik und Infrastruktur
+
+Die CLI parst in B1, B3 und B5 genau 1, 3 bzw. 5 Dateien. In der
+CLI-Instrumentierung wurden 1, 7 und 11 Syntax-Reuse-Treffer
+beobachtet, einschliesslich der Zwischen-Captures. Der Engine-Parseabschnitt
+mit Wiederverwendung kostet jeweils weniger als 0,5 ms. Der
+vollständige Parser ist in diesem Abschnitt nie aufgerufen.
+`CompilationRun` verifiziert `SourceSet`, importiert Diagnosen,
+indiziert Deklarationen und baut `ModelIndex`, Wurzeln und gebundene
+Import-Closure. Der Resolver verwendet vorher bereits einen
+`SourceInventory`. Die beiden Indizes halten verschiedene Daten und
+die Bindung muss ihr Eingabeversprechen an der tatsächlichen Syntax
+prüfen. Eine blinde Übernahme des Resolver-Fingerprints wäre fachlich
+falsch.
+
+Bei B5 entfallen etwa 35 ms auf Deklarationsindex und Closure,
+28 ms auf den Aufbau der Binder, 60 ms auf Deklarations-, Namens-
+und Typbindung, 22 ms auf nachgelagerte fachliche Prüfungen und
+12 ms auf Builtin-Abschluss und Graph-Freeze. Die letzten drei
+Abschnitte liegen innerhalb von `GraphBuilder.build` und allokieren
+zusammen rund 18 MiB. Der Deklarationsindex allokiert weitere
+4,2 MiB, die Bindevorbereitung mit Syntax-Coverage 6,4 MiB.
+`SemanticGraph` baut ID- und Namensindizes, prüft Konsistenz und
+friert Reihenfolgen ein. Der Snapshotbau einschliesslich Diagnostik
+und Coverage liegt bei B5 bei rund 4 ms. Das Gate veröffentlicht
+kein Schema für ARP. In B1 und B3 enthält das Gatefenster (je
+rund 4 ms) die Schemaerzeugung für eine gültige Closure.
+
+Bei einer leeren früheren Analyse verzichtet `DeclarationIndexer`
+auf die Vorbereitung alter Anker. `reuseUnambiguous` zählt dennoch
+Anker, prüft Besitzerketten und schreibt Deklarationen samt vier
+Indizes nochmals, obwohl sich keine ID ändert. Beim Einfrieren
+gibt es weitere Kopien privat aufgebauter Maps
+(`IndexedDeclarations`, `SemanticGraph`). Die beobachteten
+Kopien müssen vom unveränderlichen öffentlichen Snapshot
+unterschieden werden. Die CLI ruft `acceptAnalysis` für den
+Einmallauf nie auf und baut keine akzeptierte Analysehistorie.
+Die lokale Workspace-Lebensdauer erlaubt noch keine Aussage
+darüber, welche Indizes ohne Vertragsfolgen entfallen können.
+
+### Repository, Cache und Fingerprints
+
+B3 verwendet zwei Workspace-Captures und drei Iterationen im
+Repositorylauf. Fünf Inventar-/Resolverdurchläufe insgesamt halten
+die wechselnden Quellenstände fest. Die zwei Capture-Resolverfenster
+beanspruchen zusammen rund 12 ms. Die drei enger gemessenen
+`SourceInventory`- und Resolverfenster im Repository summieren sich
+auf rund 3 ms. Bei B5 sind es zwei Captures und fünf
+Repository-Iterationen mit rund 10 bzw. 4 ms. Das wiederholte
+Resolver-Scannen ist für diese Fälle klein gegenüber dem
+Laden und Auswerten des Repositorys.
+
+| Gemessene Bestandteile | B3 Aufrufe / ms | B5 Aufrufe / ms |
+|---|---:|---:|
+| Cachebelege lesen und interpretieren | 3 / 16,4 | 7 / 21,3 |
+| Modellindex-XML samt Metadatenobjekten | 1 / 2,6 | 2 / 102,6 |
+| Laufweiten Lock und Provenienz aufbauen | 1 / 4,6 | 1 / 6,7 |
+| SHA-256 über Bytefolgen in `ContentDigest.sha256` | 15 / 1,7 | 33 / 60,6 |
+| MD5 über Modellbytes | 4 / 6,9 | 8 / 10,5 |
+| Striktes UTF-8-Dekodieren im HTTP-Loader | 3 / 0,1 | 7 / 11,8 |
+| UTF-8-Rekodieren in `VerifiedLoader` | 3 / <0,1 | 7 / 5,7 |
+| UTF-16BE-Quellhash bei `SourceText`-Erstellung | 5 / 0,4 | 9 / 4,5 |
+
+Die Tabelle zeigt verschachtelte Wegpunkte. Die Werte gehören
+teilweise zum gleichen Repository-Suchfenster und teilweise zu
+Quellenaufnahme oder Anwendung des Workspace-Updates. Sie ergeben
+keine weitere Summenzeile. In B5 sind die Indexdateien 55 800
+und 1 724 281 Byte gross. `RepositoryIndexReader` materialisiert
+DOM und Metadatenliste. `RepositorySearch.index` memoisiert die
+ausgelesenen Indexe bereits im laufenden Auflösungsvorgang.
+Ili2c liest Indexeinträge mit seinem XTF-Reader in
+`RepositoryAccess`. Die 136 ms der Referenzauflösung umfassen
+auch Scans, Auswahl, Cache und Logausgaben. Die isolierte
+Zeit des Referenz-Indexlesers bleibt offen.
+[RepositoryAccess von ili2c 5.6.8](https://github.com/claeis/ili2c/blob/e6f7ab6dd5cdba29afc9b24866ecb98c057d82b2/src/main/java/ch/interlis/ilirepository/impl/RepositoryAccess.java)
+
+Der warme HTTP-Pfad liest den Receipt, prüft den Inhalt beim
+Erzeugen von `VerifiedContent`, kopiert den Bytepuffer beim
+Erzeugen und beim Zugriff und prüft im Loader optional MD5.
+`HttpSourceLoader.decode` berechnet aus den Originalbytes wieder
+den SHA für `LoadedSource`. `VerifiedLoader` rekodiert den Text,
+berechnet erneut SHA und überprüft den übergebenen Digest sowie
+bei Bedarf die Pins. Für die beiden B3-Modellobjekte erfolgt
+darauf nochmals dieselbe MD5-Prüfung. B5 summiert in den 33
+beobachteten `ContentDigest`-Aufrufen etwa 7,2 MB Hashinput.
+Defensive Kopien und `LoadedSource` gehören zur gemessenen
+Cache-/Loaderarbeit. Der genaue Wall-Clock-Anteil jeder
+Kopie wurde nicht isoliert.
+
+`SourceText.contentFingerprint()` gibt einen im Konstruktor
+berechneten Wert zurück. Die vielen Aufrufer des Getters
+berechnen keinen neuen Textdigest. Im B5-Pfad entstehen
+aber vier zusätzliche `SourceText`-Objekte, wenn die für die
+Beschaffung bereits erzeugten vier Texte als Updates in den
+Workspace übernommen werden. Textfingerprints, Hashes über
+Originalbytes, Syntaxidentität, Compilerrequest und Lock
+haben unterschiedliche Verträge. Die Validierung der
+Originalbytes und der Herkunftsbindung bleibt notwendig.
+Bei B7 kamen gegenüber B3 rund 100 ms Hostauflösungsarbeit
+hinzu. Das kalte Gegenstück fordert Index und beide Modelle
+am Loopback-Server an. Bei warmen Cachetreffern wurde kein
+Request beobachtet. Das Experiment misst keine WAN-Latenz.
+
+## Gegenproben und Profilbefunde
+
+| Gegenprobe | Baseline → Versuch, Median ms | Aussage |
+|---|---|---|
+| Installierter Modulstart → gleicher CLI-Start auf dem Classpath | B1 254 → 234, B3 312 → 295, B5 753 → 755 | Rund 17–20 ms netto in B1/B3. B5 zeigt keinen isolierten Vorteil. |
+| Publizierte Trivialiste in voller Dokument-Parse leer | B1 262 → 262, B5 801 → 811 | Kein nachweisbarer Gewinn. Die Gegenprobe verletzt den öffentlichen Syntaxvertrag. |
+| Rekodierten SHA in `VerifiedLoader` aus dem Loaderergebnis übernehmen | B3 324 → 321, B5 819 → 804 | Etwa 3 bzw. 14 ms Medianabstand. Die Bereiche überlappen und der Versuch entfernt eine vertraglich relevante Gegenprüfung des übergebenen Inhalts. |
+| Reconciliation ohne alte Anker überspringen | B1 263 → 262, B5 820 → 814 | Nachweis der entfernten Arbeit im Code. Der Prozessgewinn ist im gemessenen Bereich klein und bei B5 streuungsanfällig. |
+
+Jede Zeile verwendet ihre eigene wechselnde Reihe mit drei
+vorbereitenden und zehn gemessenen Prozessen. Der Gegenversuch
+änderte jeweils einen Faktor. Der Classpath-Start liefert dieselben
+Benchmark-Exits, ARP-Diagnosen und denselben B3-Lock. Für B1 stimmen
+`capabilities`, `format` und `diagram` auch als Prozessausgabe
+überein. Die Produktmoduldeskriptoren deklarieren für diese
+Closure keine eigenen `uses`- oder `provides`-Dienste und die
+sieben JARs enthalten keine `META-INF/services`-Einträge. Der
+Repository-Pfad verwendet JDK-XML-Factories. Auf dem Classpath
+ändern sich Kapselung und Modul-Layer. Die Proben decken die
+genannten CLI-Fähigkeiten ab.
+
+Die Trivia-Gegenprobe unterdrückt nur die publizierte Liste.
+Versteckte Tokens, Token-Erzeugung und Metadatenanalyse bleiben
+aktiv. Selbst das ganze gemeinsame Fenster für publizierte
+Tokens und Trivia beträgt in B5 rund 4,5 ms. Die SHA-Gegenprobe
+lässt die UTF-8-Rekodierung stehen. Der B3-Medianabstand liegt
+über der Zeit für sämtliche dort gemessenen Byte-SHAs und eignet
+sich damit nicht zur Quantifizierung der Einsparung. In B5
+überlappen die SHA-Gegenproben stark. Für die Deklarationsprobe
+liefert der frische CLI-Workspace `lastAnalysis` leer. Die
+CLI führt keinen Aufruf von `acceptAnalysis` aus. Damit ist
+`previous` in `DeclarationIndexer` leer und die Variante
+benutzt bei B5 den direkten Konstruktor.
+
+In der gleichzeitigen B1-Startdiagnose fällt `Create VM` beim
+Classpath-Experiment von 56 auf 16 ms (ili2c 15 ms). Die 40 ms aus
+diesem Logfenster schlagen nur teilweise auf den schnelleren
+Gesamtstart durch. Die Kombination aus Classpath- und API-Gegenprobe
+widerlegt die Annahme, dass der Launcher den grössten Teil des
+B1-Abstands verursacht. Die Trivia-Gegenprobe widerspricht einer
+grossen CLI-Ersparnis durch Auslassen der publizierten
+Trivialiste. Der
+Syntax-Reuse-Zähler schliesst erneutes vollständiges Parsen in
+der Engine als Erklärung aus. B3 weist trotz fast leerer
+Hashinputs und null HTTP-Transfers einen klaren Mehrbedarf auf.
+
+JFR ordnet die Zusatzarbeit in B1 unter anderem
+`ATNDeserializer`, `GraphBuilder`, `DeclarationIndexer`
+sowie Source- und Identitätscode zu. Die drei B1-Aufzeichnungen
+enthalten je Compiler insgesamt nur 38 bzw. 29
+Execution-Samples über alle Threads. Seltene Klassen oder
+Methoden lassen sich daraus kaum nach Rang ordnen. Bei B5 zeigen
+die Stacks auch Parserprediction und das XML-/SHA-Umfeld.
+Im selben JFR-Lauf summieren sich die Dauern der
+`jdk.Compilation`-Ereignisse je Prozess auf rund 252 / 96 ms
+in B1 bzw. 1 804 / 735 ms in B5 im Median. Die Summen enthalten
+parallele Compilerthreads und die JFR-Initialisierung.
+Sie erklären zusätzliche CPU-Arbeit, ergeben aber keine
+additiven Millisekunden für die Prozess-Wall-Clock.
+
+Die Main-Thread-Zähler erfassen innerhalb der instrumentierten
+modernen CLI-Fenster rund 33, 41 und 133 MiB für B1, B3 und B5.
+Die vergleichbaren ili2c-Hauptfenster ergeben rund 8, 9 und
+55 MiB. Das sind Allokationen innerhalb der Zeitfenster.
+RSS misst gleichzeitig belegten Speicher des ganzen Prozesses.
+Die JFR-Allokationsstichproben gewichten Hotspots und umfassen
+auch instrumentierungsbedingte Arbeit. In den separaten JVM-Logs
+kommt B1/B3 ohne Young-GC aus. B5 enthält je Compiler einen.
+Unter JFR fallen in B5 rund 3 ms GC an. Der GC erklärt
+damit keinen nennenswerten Teil der beobachteten Lücke.
+
+Die übrigen JVM-Logreihen ergänzen die drei Hauptfälle aus der
+Starttabelle. Die Werte stammen aus je drei separaten Prozessen.
+
+| Fall | Create VM neu / ili2c ms | Klassenladeereignisse | Initialisierungsereignisse | Young-GCs |
+|---|---:|---:|---:|---:|
+| B2 | 56 / 15 | 2783 / 1371 | 2215 / 1070 | 0 / 0 |
+| B4 | 61 / 15 | 3674 / 1607 | 3100 / 1279 | 3 / 1 |
+| B4v | 55 / 16 | 3711 / 1605 | 3136 / 1279 | 3 / 1 |
+| B6 | 60 / 16 | 2783 / 1373 | 2215 / 1073 | 1 / 1 |
+| B7 | 58 / 15 | 4098 / 1766 | 3345 / 1373 | 1 / 0 |
+| pin | 56 | 3048 | 2426 | 0 |
+| offline | 58 | 3043 | 2421 | 0 |
+| replay | 57 | 3030 | 2409 | 0 |
+
+### Befehle und lokale Messartefakte
+
+Unter `build/compiler-performance-analysis/` liegen die
+einzelnen `runs.jsonl`, Prozesslogs und Zusammenfassungen.
+Die lokalen Skripte verwenden die Baseline-Kopie des bestehenden
+Benchmarks und dessen `run()` für neue Prozesse und Ausgabeumleitungen.
+Sie sind ausserhalb des Produkts und des Git-Index gehalten.
+`ili2c-source/` enthält die gepinnte Referenzquelle. Sie lässt
+sich mit diesem Aufruf laden.
+
+```sh
+study=build/compiler-performance-analysis
+curl -fLsS https://codeload.github.com/claeis/ili2c/tar.gz/e6f7ab6dd5cdba29afc9b24866ecb98c057d82b2 \
+  -o "$study/ili2c-source.tar.gz"
+mkdir "$study/ili2c-source"
+tar -xzf "$study/ili2c-source.tar.gz" -C "$study/ili2c-source" --strip-components=1
+```
+
+Mit neuem Ausgabeverzeichnis je Reihe. `run-matrix.sh` hängt
+die Optionen für JDK, Cache, Referenz, Baseline und ARP an.
+Für die Start-/Classpath-Reihen und die Detailprofile sind
+die Kommandozeilen als `actualCommand` gespeichert. JVM-Optionen
+aus der Umgebung stehen zusätzlich im jeweiligen Prozesslog.
+
+```sh
+PROBE_MODE=startup sh "$study/run-matrix.sh" startup --cases B1 B3 B5 --runs 3
+PROBE_MODE=jfr sh "$study/run-matrix.sh" jfr --cases B1 B3 B5 --runs 3
+PROBE_MODE=classpath sh "$study/run-matrix.sh" classpath --cases B1 B3 B5 \
+  --current "$study/baseline-dist/bin/interlis-compiler"
+```
+
+Die Logserie verwendet `-Xlog:startuptime,class+load,class+init,gc*`.
+Die JFR-Serie verwendet `settings=profile`, 2 ms
+Execution-Sample-Periode, `ObjectAllocationSample` mit einem
+Limit von 1 000/s und `jdk.Compilation` mit 0 ms Schwelle.
+`startup-other/` und `jfr-other/` liefern die anderen Fälle.
+`read-jfr.py` verwendet `jfr print --json` auf den Originalprofilen.
+Die Auswertung liegt in `jfr-summary.txt` und `startup-summary.txt`.
+`direct-api/` enthält auch die eingefrorenen Input- und Importlisten.
+Die verworfene API-Vorprobe ohne vorbereitete Importbindungen
+endet bei B3 mit `MISSING_INPUT`. Ihre Teilreihe fliesst in keine
+Vergleichszahl ein.
+
+Für Phasenmarken kann man einen separaten Worktree am Ausgangscommit
+anlegen, `instrument.py` auf diesen Pfad anwenden und
+`legacy-instrument.py` mit dem Absolutpfad des Messordners
+aufrufen. `PhaseProbe.java` enthält den Messcode.
+`build-probes.sh` baut die Referenzprobe, API-Proben und den
+markierten Compiler. `PROBE_MODE=phases` zusammen mit
+`--current "$study/phases-dist/bin/interlis-compiler"` misst die
+Phasen. `phase-ledger.py` bildet die disjunkten Fenster.
+`run-direct.py` liefert die frischen und wiederholten API-Aufrufe.
+`build-counterfactuals.py` enthält die drei isolierten Änderungen
+für die weiteren Gegenproben. Die jeweiligen Matrixbefehle und
+die Zuordnung der Varianten stehen in `run-extra.sh`.
+
+```sh
+git worktree add --detach "$PWD/$study/instrument-worktree" 550a7bd02a96b908ad738fcb39b9cd68fe53c7ff
+python3 "$study/instrument.py" "$PWD/$study/instrument-worktree"
+python3 "$study/legacy-instrument.py" "$PWD/$study"
+sh "$study/build-probes.sh"
+PROBE_MODE=phases sh "$study/run-matrix.sh" phases --cases B1 B3 B5 B7 \
+  --current "$study/phases-dist/bin/interlis-compiler"
+python3 "$study/run-direct.py"
+```
+
+### Unabhängiges Ursachenreview
+
+OpenCode 2.0.28 mit `deepseek/deepseek-flash` prüfte den
+Phasenledger, die API- und Prozessgegenproben sowie die Originalpfade
+in `DeclarationIndexer` und `VerifiedLoader`. Das Review bestätigte
+die doppelten Durchläufe im Code und verlangte getrennte Angaben für
+Teilmediane, Gegenproben und ARP-Status. Die Korrektur benennt jetzt
+die Aggregationsdifferenz, die leere Altzuordnung der
+Deklarationsprobe, den engen Trivia-Eingriff und den begrenzten
+SHA-Nachweis. Der fokussierte Gegencheck verifizierte die
+arithmetischen Werte. Die Protokolle liegen unter
+`build/compiler-performance-analysis/review-analysis*.jsonl`.
