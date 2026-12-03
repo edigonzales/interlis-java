@@ -1235,8 +1235,9 @@ Optionale direkte `LIST`- und `BAG`-Werte mit Elementtyp
 `AREA`, `MULTISURFACE` oder `MULTIAREA` verwenden die reguläre
 Geometriespalte. Linien erhalten Geraden und Kreisbögen. Flächen
 erhalten Ringe und Löcher.
-Das gilt für XY und XYZ im nullable `newClass`-Profil mit Basket-
-und TID-Spalten. Der CRS folgt der Elementdomäne. Bei einer separaten
+Das gilt für XY und XYZ in Klassen und Strukturen, einschliesslich
+Hierarchien in den nullable Profilen `newClass`, Smart1 und Smart2 mit
+Basket- und TID-Spalten. Der CRS folgt der Elementdomäne. Bei einer separaten
 Geometrietabelle teilen Fach- und Geometriezeile ihre `T_Id` und ihren Basket.
 Die direkte Variante mit Obergrenze über eins wird abgewiesen. ili2db 5.5.2
 verwendet auch dort nur eine Geometriespalte und importiert nur das erste

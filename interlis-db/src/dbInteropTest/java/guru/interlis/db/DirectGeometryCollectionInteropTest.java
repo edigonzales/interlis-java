@@ -6,6 +6,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
 import static guru.interlis.db.InteropCommands.exportDataset;
@@ -23,6 +26,37 @@ final class DirectGeometryCollectionInteropTest {
 
     @Test void geoPackage24() throws Exception { exchange(null); }
     @Test void postgis24() throws Exception { exchange(POSTGIS.container()); }
+
+    @Test void geoPackageHierarchy() throws Exception { hierarchy(null); }
+    @Test void postgisHierarchy() throws Exception { hierarchy(POSTGIS.container()); }
+
+    private void hierarchy(PostgreSQLContainer postgres) throws Exception {
+        var fixture = DirectGeometryCollectionFixtures.hierarchy(work);
+        var reference = new ReferenceTool(work, postgres != null);
+        for (String profile : List.of("newClass", "smart1", "smart2")) {
+            String suffix = profile.toLowerCase(Locale.ROOT);
+            var baseline = new TestDatabase(work, postgres, "geom_hierarchy_ref_" + suffix);
+            var own = baseline.peer("geom_hierarchy_native_" + suffix);
+            InteropCommands.schema(reference, baseline, work, fixture.model(), profile,
+                    baseline.postgis() ? new String[] {"--createFk", "--oneGeomPerTable"} : new String[] {"--createFk"});
+            var options = new ArrayList<>(List.of("--create-fk"));
+            if (baseline.postgis()) options.add("--one-geom-per-table");
+            if (!profile.equals("newClass")) options.addAll(List.of("--inheritance", profile));
+            fixture.createSchema(own, options.toArray(String[]::new));
+            try (var expected = baseline.connect(); var actual = own.connect()) {
+                DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
+                        .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+            }
+            importDataset(reference, baseline, "hierarchy", fixture.input());
+            var nativeOutput = work.resolve(profile + "-native-hierarchy.xtf");
+            assertCliSuccess(baseline, "export", fixture.model(), "hierarchy", nativeOutput);
+            DirectGeometryCollectionFixtures.assertHierarchyTransfer(nativeOutput);
+            assertCliSuccess(own, "import", fixture.model(), "hierarchy", fixture.input());
+            var referenceOutput = work.resolve(profile + "-reference-hierarchy.xtf");
+            exportDataset(reference, own, "hierarchy", referenceOutput);
+            DirectGeometryCollectionFixtures.assertHierarchyTransfer(referenceOutput);
+        }
+    }
 
     private void exchange(PostgreSQLContainer postgres) throws Exception {
         var fixture = DirectGeometryCollectionFixtures.geometry(work);

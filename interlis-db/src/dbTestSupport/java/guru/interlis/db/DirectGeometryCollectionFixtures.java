@@ -25,6 +25,22 @@ record DirectGeometryCollectionFixtures(String model, Path source, Path input) {
                 fixture(work, directory + "geometries.xtf"));
     }
 
+    static DirectGeometryCollectionFixtures hierarchy(Path work) throws Exception {
+        String model = "GeometryOwner24";
+        String directory = "direct-geometry-collections/";
+        return new DirectGeometryCollectionFixtures(model, fixture(work, directory + model + ".ili"),
+                fixture(work, directory + "hierarchy-geometries.xtf"));
+    }
+
+    static void assertHierarchyTransfer(Path transfer) throws Exception {
+        var car = child(child(readDataSection(transfer, 24), "Data"), "Car");
+        var leaf = child(child(child(child(car, "Payload"), "Wrapper"), "Leaves"), "ExtraLeaf");
+        assertNumbers(value(car, "Home", "coord"), "c1", "2600000.001");
+        assertNumbers(value(leaf, "Marks", "coord"), "c1", "2600000.002");
+        assertNumbers(value(leaf, "Alternate", "coord"), "c1", "2600000.003");
+        assertNumbers(value(car, "Spare", "coord"), "c1", "2600000.004");
+    }
+
     void createSchema(Target db, String... mappingOptions) {
         assertSchemaWithIdentityColumns(db, model, source, mappingOptions);
     }

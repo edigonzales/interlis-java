@@ -1,0 +1,11 @@
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/GeometryOwner24" xmlns:geom="http://www.interlis.ch/geometry/1.0">
+<i:headersection><i:models><i:model>GeometryOwner24</i:model></i:models><i:sender>probe</i:sender></i:headersection>
+<i:datasection><Data i:bid="b1">
+<Car i:tid="car"><Home><geom:coord><geom:c1>2600000.001</geom:c1><geom:c2>1200000.001</geom:c2></geom:coord></Home>
+<Payload><Wrapper><Leaves><ExtraLeaf>
+<Destinations i:ref="b"/><Destinations i:ref="a"/><Destinations i:ref="b"/><LastTarget i:ref="b"/>
+<Marks><geom:coord><geom:c1>2600000.002</geom:c1><geom:c2>1200000.002</geom:c2></geom:coord></Marks>
+<Alternate><geom:coord><geom:c1>2600000.003</geom:c1><geom:c2>1200000.003</geom:c2></geom:coord></Alternate>
+</ExtraLeaf></Leaves></Wrapper></Payload>
+<Spare><geom:coord><geom:c1>2600000.004</geom:c1><geom:c2>1200000.004</geom:c2></geom:coord></Spare></Car>
+<Target i:tid="a"/><Target i:tid="b"/></Data></i:datasection></i:transfer>

@@ -1267,7 +1267,8 @@ final class DbMapping {
                 var type = plan.type(attribute.effectiveType()).known().orElseThrow();
                 if (type instanceof CollectionType collection) {
                     var element = directCollectionElement(plan, collection);
-                    if (scalarKind(element) != null || element instanceof ReferenceType) continue;
+                    if (scalarKind(element) != null || element instanceof ReferenceType
+                            || element instanceof CoordinateType || element instanceof GeometryType) continue;
                 }
                 if (!multilingual && (type instanceof StructureValueType || type instanceof CollectionType)) {
                     throw unsupported("composition in structure inheritance at " + attribute.name().declared());
@@ -1683,7 +1684,7 @@ final class DbMapping {
         String path = field.name().declared().toString();
         if (point || curvedGeometry) {
             if (!inline) throw unsupported("direct geometry collection requires an upper bound of one at " + path);
-            if (profile != DbInheritance.Profile.NEW_CLASS || !sqlEnableNull || !flatClass(plan, object)
+            if (!sqlEnableNull || (object.kind() != SymbolKind.CLASS && object.kind() != SymbolKind.STRUCTURE)
                     || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))) {
                 throw unsupported("direct geometry collection at " + path);
             }

@@ -1,0 +1,27 @@
+INTERLIS 2.4;
+MODEL GeometryOwner24 (en) AT "https://example.org" VERSION "1" =
+  DOMAIN
+    !!@CRS=EPSG:2056
+    Grid = COORD 2460000.000 .. 2870000.000, 1045000.000 .. 1310000.000;
+  TOPIC Data =
+    CLASS Target = END Target;
+    STRUCTURE Leaf =
+      Destinations : LIST OF REFERENCE TO Target;
+      LastTarget : BAG {0..1} OF REFERENCE TO Target;
+      Marks : LIST {0..1} OF Grid;
+    END Leaf;
+    STRUCTURE ExtraLeaf EXTENDS Leaf =
+      Alternate : BAG {0..1} OF Grid;
+    END ExtraLeaf;
+    STRUCTURE Wrapper =
+      Leaves : LIST OF Leaf;
+    END Wrapper;
+    CLASS Vehicle =
+      Home : LIST {0..1} OF Grid;
+      Payload : Wrapper;
+    END Vehicle;
+    CLASS Car EXTENDS Vehicle =
+      Spare : BAG {0..1} OF Grid;
+    END Car;
+  END Data;
+END GeometryOwner24.
