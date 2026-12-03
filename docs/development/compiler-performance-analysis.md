@@ -6,6 +6,14 @@ aus [`e6f7ab6`](https://github.com/claeis/ili2c/commit/e6f7ab6dd5cdba29afc9b2486
 Die SHA-256 des Referenz-JARs lautet
 `db7ae9eaef3dda2d6b6a2dcbb33144d58f8cfd5989beee8fe1e55d8f1b0b9f42`.
 
+
+B1 bleibt bereits mit einer einzigen Quelle deutlich langsamer.
+Der reine Wechsel vom Modulpfad auf den Classpath erklärt nur einen
+kleinen Teil des Abstands. Bei ARP fallen zusätzlich der warme
+Repository-Pfad, Parser und eigene Syntaxrepräsentation sowie die
+nachgelagerte Bindung ins Gewicht. Der Bericht weist gemessene
+Zeitfenster und die Grenzen des Vergleichs mit ili2c einzeln aus.
+
 ## Baseline
 
 Gemessen am 3. Dezember 2026 auf einem MacBook Air M1 mit acht Kernen,
@@ -25,15 +33,15 @@ innerhalb von drei vorbereitenden und zehn gemessenen Prozessen pro
 Compiler. Ausgaben gehen in Dateien. Die Wall-Clock misst den ganzen
 Aufruf via Python. `/usr/bin/time -l -p` liefert User- und Systemzeit
 sowie Peak-RSS. Die ganze Prozesszeit umfasst JVM-Start, Klassenarbeit,
-CLI und Compilerarbeit. Der lokale HTTP-Server kontrolliert Requests. Die beiden Cacheformate
-enthalten hashgeprüfte gleiche Eingaben. B7 leert den jeweiligen
-Compiler-Cache, während der Betriebssystem-Dateicache regulär weiterläuft. Gemessene
-warme Läufe hatten keine Requests. B7 beschaffte Index und beide Modelle.
+CLI und Compilerarbeit. Der lokale HTTP-Server kontrolliert Requests.
+Die beiden Cacheformate enthalten hashgeprüfte gleiche Eingaben. B7
+leert den Compiler-Cache. Der Betriebssystem-Dateicache läuft regulär
+weiter. Gemessene warme Läufe hatten keine Requests. B7 beschaffte Index und beide Modelle.
 Der Prio-1-Stand liefert in B4, B4v und B5 Exit 1 und jeweils die
 gleichen sieben `ILI-SEM-0010`-Namensraumdiagnosen. Ili2c akzeptiert
 die Closure mit Exit 0. Das Sternchen markiert diese Fälle. Der Faktor
-vergleicht hier zwei unterschiedliche fachliche Ausgänge. B1–B3 und B6–B7 liefern
-beidseits Exit 0. Modellpin, Offline und Lock-Replay liefern Exit 0.
+vergleicht hier zwei unterschiedliche fachliche Ausgänge. B1–B3 und
+B6–B7 liefern beidseits Exit 0. Modellpin, Offline und Lock-Replay liefern Exit 0.
 
 Zeit in ms als Median [Minimum, Maximum, p90 nach Nearest Rank]. CPU ist der
 Median aus User plus System. RSS ist das höchste Peak-RSS in MiB.
@@ -115,7 +123,8 @@ vollständigen Reviewprotokolle liegen lokal unter
 
 Zeitfenster mit temporären Marken verwenden `System.nanoTime()` und
 den CPU-/Allokationszähler des Main-Threads aus `ThreadMXBean`. Die
-Zeitmarken schreiben erst beim Prozessende. Die zweite ili2c-Kopie
+Zeitmarken schreiben erst beim Prozessende. Die markierte Distribution
+benötigt zusätzlich die JDK-Managementmodule für die Zähler. Die zweite ili2c-Kopie
 überschreibt ausschliesslich die für die Marken neu kompilierte Klasse
 `ch.interlis.ili2c.Main` auf dem Classpath vor dem Referenz-JAR. Die
 Parser und das Metamodell bleiben aus dem Referenz-JAR. Diese Serie und
@@ -460,7 +469,11 @@ Originalbytes, Syntaxidentität, Compilerrequest und Lock
 haben unterschiedliche Verträge. Die Validierung der
 Originalbytes und der Herkunftsbindung bleibt notwendig.
 Bei B7 kamen gegenüber B3 rund 100 ms Hostauflösungsarbeit
-hinzu. Das kalte Gegenstück fordert Index und beide Modelle
+hinzu. Das Suchfenster kostete in B7 etwa 130 ms Wall-Clock
+und 107 ms Main-Thread-CPU gegenüber 22 ms für beide Grössen in
+B3. Die Differenz zwischen Wall-Clock und Main-Thread-CPU umfasst
+Warten und Scheduling. Sie ist keine isolierte Netzlatenz.
+Das kalte Gegenstück fordert Index und beide Modelle
 am Loopback-Server an. Bei warmen Cachetreffern wurde kein
 Request beobachtet. Das Experiment misst keine WAN-Latenz.
 
@@ -627,3 +640,266 @@ Deklarationsprobe, den engen Trivia-Eingriff und den begrenzten
 SHA-Nachweis. Der fokussierte Gegencheck verifizierte die
 arithmetischen Werte. Die Protokolle liegen unter
 `build/compiler-performance-analysis/review-analysis*.jsonl`.
+
+## Priorisierte Folgeaufträge
+
+Die Effekte betreffen teilweise dieselbe Arbeit. Eine Gesamtersparnis
+lässt sich aus den Gegenproben nicht addieren.
+
+### 1. Doppelte Byteprüfung beim Repositorytreffer beseitigen
+
+- **Ursache und Nachweis.** Die eingebauten HTTP-/Cache-Loader und
+  `RepositoryClosureService.VerifiedLoader` prüfen für B3 dasselbe
+  MD5 zweimal. Sie prüfen dieselben Bytes mehrfach gegen SHA-256.
+  Der 1,7-MB-Index macht die Kopie, Rekodierung und erneuten Hash in
+  B5 sichtbar. Beim Auslassen eines SHA-Durchlaufs im Host sank der
+  B5-Prozessmedian in der Gegenprobe um rund 14 ms. Die stark
+  überlappenden Reihen liefern keinen robusten Produktgewinn. Die
+  Gegenprobe unterschreitet den Vertrauensvertrag externer Loader.
+- **Einfachste Bereinigung.** Den vorhandenen verifizierten
+  Inhalt auf dem eingebauten Hostpfad bis zur Nutzung erhalten.
+  SHA- und MD5-Prüfungen einmal pro überprüfter Bytefolge und
+  Algorithmus verwenden. Externe Loader-Ergebnisse weiterhin
+  gegen ihre eigene Bytefolge und angeforderte Identität prüfen.
+  Produktrisiko liegt bei Redirects, Cacheherkunft, Pins und
+  Lock-Replay sowie bei der Abgrenzung der öffentlichen Loader-API.
+  Erfolgreich ist eine Reduktion doppelter Arbeit bei gleicher
+  Komplexität oder kleinerem Codeumfang.
+- **Nutzen und Abnahme.** In B3 ist der Gewinn voraussichtlich
+  einstellig in ms. In B5 ist ein niedriger zweistelliger
+  Millisekundenbetrag plausibel. Das ist eine Prognose.
+  Im profilierten B5-Hostpfad mindestens einen
+  Originalbyte-SHA-Durchlauf pro bereits verifiziertem Index
+  einsparen und im A/B-Vergleich mindestens 10 ms B5-Mediangewinn
+  reproduzieren. Digestfehler, erzwungene Neuladung, Offline,
+  Umleitung und Lock müssen ihre bisherigen Ergebnisse liefern.
+
+### 2. Den XML-Modellindex mit weniger Zwischenarbeit lesen
+
+- **Ursache und Nachweis.** `RepositoryIndexReader.read` baut
+  ein DOM und besucht danach alle Elemente. Die beiden ARP-Indexläufe
+  beanspruchen rund 103 ms und 18 MiB auf dem Main-Thread. Das
+  Ergebnis wird bereits innerhalb `RepositorySearch` wiederverwendet.
+- **Einfachste Bereinigung.** Zuerst den bestehenden DOM-Durchlauf
+  auf notwendige Elemente begrenzen und Zwischenarbeit im Loader
+  berücksichtigen. Ein einziges XML-Leseverfahren behalten. Falls
+  der verbleibende Anteil im DOM-Bau liegt, den vorhandenen
+  Streaming-Parser der JDK-Laufzeit gegen dieselben Vertragsfixtures
+  prüfen. Risiken sind Namespaces, vollständige Fehlererkennung,
+  sichere XML-Einstellungen, Versionen und die Reihenfolge.
+  Eine Umstellung ist nur bei neutraler oder geringerer
+  Codekomplexität gerechtfertigt.
+- **Nutzen und Abnahme.** Ein Teil der rund 103 ms ist notwendige
+  Verarbeitung. Eine produktive Ersparnis wurde noch nicht gemessen.
+  Ziel der Folgearbeit sind mindestens 20 ms weniger im
+  B5-Indexfenster und ein reproduzierbarer Vorteil in der
+  uninstrumentierten B5-Reihe bei gleichen ausgewählten Modellen,
+  Diagnosen und Locks. B3 bleibt als kleiner Kontrollindex dabei.
+
+### 3. Deklarationen ohne geänderte IDs nur einmal aufbauen
+
+- **Ursache und Nachweis.** `DeclarationIndexer.reuseUnambiguous`
+  erzeugt bei leerer Altzuordnung dieselben Deklarationen und
+  Schlüssel nochmals. Der B5-Gegenversuch verschob den Median um
+  rund 6 ms und zeigte breite Überlappung.
+- **Einfachste Bereinigung.** Die bereits aufgebauten Indizes
+  unmittelbar in `IndexedDeclarations` einfrieren, wenn sich
+  keine ID ändert. Die Veröffentlichung behält ihre defensiven
+  Kopien und die Identitätsstabilisierung wird nur bei tatsächlichen
+  Zuordnungen ausgeführt. Die Arbeit kann Code und Kopien reduzieren.
+  Kritisch sind Identitäten und Besitzerketten bei ambigen Ankern,
+  Reihenfolge sowie frische gegen wiederverwendete Snapshots.
+- **Nutzen und Abnahme.** Ein einstelliger bis niedriger
+  zweistelliger Millisekundenbetrag in B5 ist eine plausible
+  Grössenordnung mit schwachem Prozesssignal. Einen Durchlauf
+  samt Neubau der Deklarationen einsparen, die Allokation in der
+  B5-Deklarationsphase um mindestens 10 Prozent reduzieren und
+  einen gleichwertigen Graphen samt Quellbereichen, IDs und
+  Diagnosezuordnung nachweisen. B1 und B5 dürfen im regulären
+  Prozessvergleich keine Regression zeigen.
+
+### Abstand zum langfristigen Ziel
+
+Der Faktor 1,10 verlangt gegenüber der reproduzierten Baseline
+noch ungefähr 138 ms in B1, 168 ms in B3 und 452 ms in B5.
+In der Messreihe bleibt B1 schon nach dem experimentellen
+Classpath-Wechsel über 230 ms. B5 liegt selbst im frischen
+direkten API-Prozess ohne Repository-Host bei rund 475 ms.
+Die gemessenen Bereinigungspotenziale reichen für die
+1,10-Grenze daher nicht aus. Mit den gegebenen Verträgen wäre sie
+erst nach erheblichen Einsparungen in der wiederkehrenden
+Parser-/Binderarbeit und im einmaligen Java-/Compilersetup
+plausibel. Die Untersuchung belegt keinen solchen Pfad und setzt
+keine Untergrenze für eine spätere Implementierung.
+
+## Abschliessende Prüfung
+
+Die JVM-Prüfung lief mit Java 25 und dem Gradle-Wrapper. Der
+CLI-Testtask lief erneut. Gradle bestätigte die gültigen Reports
+der übrigen vier Testtasks als `UP-TO-DATE`. Die XML-Reports
+enthalten insgesamt 1 306 bestandene Tests ohne Fehler oder
+übersprungene Fälle.
+
+| Gradle-Aufgabe | Bestandene Tests |
+|---|---:|
+| `:interlis-compiler:test` | 899 |
+| `:interlis-workspace:test` | 31 |
+| `:interlis-repository:test` | 117 |
+| `:interlis-compiler-cli:test` | 159 |
+| `:interlis-lsp:test` | 100 |
+
+```sh
+./gradlew :interlis-compiler:test :interlis-workspace:test :interlis-repository:test \
+  :interlis-compiler-cli:test :interlis-lsp:test
+```
+
+Die Abschlussreihe vergleicht die archivierte Ausgangsdistribution,
+den neu erzeugten Stand nach dem Ursachencommit und ili2c innerhalb
+derselben rotierenden Reihe. Sie verwendet den vorhandenen
+Benchmark mit derselben ARP-Erwartung wie die Baseline.
+
+```sh
+./gradlew :interlis-compiler-cli:installDist
+cp -R interlis-compiler-cli/build/install/interlis-compiler "$study/final-dist"
+sh "$study/run-matrix.sh" final --current "$study/final-dist/bin/interlis-compiler"
+python3 "$study/compare-dist.py" baseline-dist final-dist
+python3 "$study/functional-proof.py" final
+```
+
+Zeit in ms als Median [Minimum, Maximum, p90]. Die erste
+Baseline-Spalte stammt aus `baseline-quiet/`. Die zweite ist
+dieselbe archivierte Distribution in der Abschlussreihe.
+Die Spalte CPU/RSS enthält ms beziehungsweise MiB.
+
+| Fall | Historisch (ms) | Baseline zeitgleich | Final | Final/historisch | Final/zeitgleich | CPU/RSS final | Paare langsamer |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| B1 | 267.7 [255.0, 293.0, 289.2] | 250.9 [244.5, 266.8, 256.4] | 255.2 [243.9, 272.1, 259.1] | 0.953 | 1.017 | 500 / 102.2 | 6/10 |
+| B2 | 300.8 [291.2, 697.2, 310.9] | 285.0 [283.0, 323.1, 305.5] | 286.4 [284.8, 327.9, 321.1] | 0.952 | 1.005 | 570 / 111.6 | 7/10 |
+| B3 | 316.1 [308.0, 333.0, 325.4] | 305.7 [301.2, 333.5, 310.7] | 303.2 [300.5, 320.8, 309.8] | 0.959 | 0.992 | 610 / 113.8 | 6/10 |
+| B4 | 863.8 [847.2, 991.7, 918.5] | 840.9 [832.2, 866.0, 860.6] | 850.2 [823.6, 914.2, 891.4] | 0.984 | 1.011 | 2745 / 298.9 | 8/10 |
+| B4v | 869.7 [842.7, 1361.3, 1103.8] | 874.4 [846.9, 931.5, 921.5] | 877.8 [836.8, 928.7, 884.3] | 1.009 | 1.004 | 2815 / 303.9 | 5/10 |
+| B5 | 773.6 [724.5, 867.0, 825.0] | 762.8 [727.1, 812.5, 789.2] | 751.3 [721.1, 848.2, 789.1] | 0.971 | 0.985 | 2410 / 217.3 | 6/10 |
+| B6 | 375.1 [361.9, 407.8, 395.3] | 363.0 [349.1, 389.9, 379.0] | 358.8 [348.1, 391.9, 385.2] | 0.957 | 0.988 | 895 / 136.2 | 7/10 |
+| B7 | 420.4 [411.1, 450.5, 436.4] | 413.6 [404.0, 424.8, 418.4] | 411.9 [406.3, 459.0, 424.6] | 0.980 | 0.996 | 920 / 149.6 | 4/10 |
+| pin | 312.0 [305.6, 337.8, 325.0] | 304.4 [302.1, 343.9, 309.3] | 306.3 [301.2, 320.8, 314.5] | 0.982 | 1.006 | 615 / 114.4 | 6/10 |
+| offline | 315.3 [304.1, 358.3, 335.6] | 303.4 [300.8, 312.4, 305.7] | 306.9 [301.7, 346.2, 317.0] | 0.973 | 1.012 | 625 / 114.1 | 8/10 |
+| replay | 307.9 [304.9, 318.6, 315.6] | 306.6 [300.5, 343.7, 315.9] | 304.7 [299.1, 335.7, 314.1] | 0.989 | 0.994 | 610 / 113.3 | 4/10 |
+
+Der integrale Vergleich umfasst 390 Aufrufe. Die vollständigen
+warm gemessenen Fälle blieben ohne HTTP-Requests, die kalten
+B7-Prozesse fragten den Index und beide Modelle ab. Beide
+interlis-compiler-Distributionen lieferten in B4, B4v und B5
+unverändert die sieben `ILI-SEM-0010`-Diagnosen mit Exit 1.
+Alle anderen ausgewählten Fälle lieferten Exit 0.
+Der in Prio 1 beobachtete Abstand zu ili2c bleibt in B4, B4v und
+B6 in dieser Prozessmessung erhalten. Die zeitgleich gemessenen
+Final- und ili2c-Mediane liegen bei 850 / 1 014 ms, 878 / 1 015 ms
+und 359 / 856 ms.
+
+Das abschliessende Distributions-Diff verglich alle Dateien und
+JAR-Einträge. Die beiden Launcher, alle Laufzeitabhängigkeiten,
+Klassen und sonstigen Ressourcen sind bytegleich. Einzig
+`guru/interlis/cli/build-revision.txt` im CLI-JAR wechselt
+von `550a7bd0` auf `b5688305`. Dieser Wert ist sichtbare
+Versionsmetadaten mit gleicher Länge. Der Produktcode,
+die Laufzeitoptionen und die Buildkonfiguration sind identisch.
+`final-dist.sha256`, `distribution-diff.txt`, `final-functional.txt`
+und `final-tests.log` dokumentieren die Prüfungen.
+
+Die Wiederholung umfasst alle Fälle, die in der Abschlussreihe
+über der historischen oder gleichzeitig gefahrenen Baseline
+liegen. B3 bereitet den warmen HTTP-Cache vor. Die Compilerrollen
+sind vertauscht, damit sich derselbe Versuchsstand auch in
+der jeweils anderen Position und mit dem anderen Cacheverzeichnis
+bewerten lässt.
+
+| Fall | Baseline wiederholt ms | Final wiederholt ms | Final/Baseline | Paare langsamer |
+|---|---:|---:|---:|---:|
+| B1 | 249.7 [245.3, 253.6, 252.8] | 251.1 [244.8, 305.3, 258.0] | 1.006 | 5/10 |
+| B2 | 289.1 [284.7, 299.0, 293.0] | 288.0 [285.2, 294.6, 293.0] | 0.996 | 4/10 |
+| B3 | 304.9 [302.1, 321.5, 311.4] | 309.2 [301.7, 362.0, 356.9] | 1.014 | 7/10 |
+| B4 | 934.9 [871.8, 1044.5, 952.6] | 918.1 [874.5, 977.1, 951.2] | 0.982 | 4/10 |
+| B4v | 966.1 [938.3, 986.4, 976.2] | 970.9 [935.1, 1066.3, 1015.8] | 1.005 | 7/10 |
+| pin | 316.1 [310.8, 387.0, 364.2] | 312.1 [310.5, 338.1, 335.2] | 0.987 | 2/10 |
+| offline | 303.4 [299.2, 391.7, 315.0] | 306.5 [301.9, 368.1, 308.7] | 1.010 | 6/10 |
+
+Der Medianabstand wechselt bei B2, B3, B4 und Modellpin das
+Vorzeichen gegenüber der zeitgleichen Baseline der Abschlussreihe.
+Bei B4v liegen in der Wiederholung beide Distributionen rund
+100 ms über ihrer historischen Vergleichsgrösse. Auch ili2c
+steigt gegenüber der Abschlussreihe von 1 015 auf 1 077 ms.
+Die Lastproben erfassen Desktop- und Systemarbeit. Der
+Versionsvergleich innerhalb derselben Reihe hat deshalb Vorrang
+für die Zuschreibung an das Produkt.
+
+B1, B4v und Offline liegen in beiden zeitgleichen Vergleichen
+mit ihrem Finalmedian leicht über 1,00. Die Messbereiche
+überlappen. Eine weitere Reihe mit 20 gemessenen und drei
+vorbereitenden Läufen prüft diese Fälle erneut. B3 bleibt für
+die Erwärmung des Offline-Caches in der Fallauswahl.
+
+```sh
+sh "$study/run-matrix.sh" final-repeat --baseline "$study/final-dist/bin/interlis-compiler" \
+  --current "$study/baseline-dist/bin/interlis-compiler" --cases B1 B2 B3 B4 B4v pin offline
+sh "$study/run-matrix.sh" final-confirm --current "$study/final-dist/bin/interlis-compiler" \
+  --cases B1 B3 B4v offline --runs 20
+```
+
+| Fall | Historisch (ms) | Baseline zeitgleich | Final | Final/historisch | Final/zeitgleich | CPU/RSS final | Paare langsamer |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| B1 | 267.7 [255.0, 293.0, 289.2] | 248.7 [244.3, 273.1, 264.2] | 247.4 [244.4, 254.9, 251.8] | 0.924 | 0.995 | 500 / 104.5 | 10/20 |
+| B3 | 316.1 [308.0, 333.0, 325.4] | 306.4 [300.5, 348.2, 310.1] | 305.9 [301.4, 328.4, 323.3] | 0.968 | 0.999 | 620 / 114.2 | 12/20 |
+| B4v | 869.7 [842.7, 1361.3, 1103.8] | 920.1 [834.7, 3711.2, 1115.1] | 895.9 [837.8, 2885.1, 967.3] | 1.030 | 0.974 | 2865 / 303.6 | 10/20 |
+| offline | 315.3 [304.1, 358.3, 335.6] | 320.8 [304.0, 362.3, 350.5] | 319.2 [305.3, 396.1, 360.4] | 1.012 | 0.995 | 640 / 115.6 | 9/20 |
+
+Im 20er-Vergleich liegen alle vier Finalmediane unter der
+zeitgleichen Baseline. Über die drei Abschlussreihen waren
+21/40 B1-Paare, 22/40 B4v-Paare und 23/40 Offline-Paare
+langsamer. Die Mediane der gepaarten Differenzen waren
++0,1, +3,1 und +0,6 ms. Diese Paare enthalten Streuung und
+liefern keine formale Äquivalenzgrenze. Alle Einzelwerte
+bleiben in der Auswertung, einschliesslich der deutlichen
+B4v-Ausreisser in der 20er-Reihe.
+
+Der Sollwert 1,00 wurde gegenüber der historischen Baseline
+in einzelnen Reihen überschritten. In der 20er-Reihe trifft
+das auf B4v und Offline zu. Dort wurde auch die gleichzeitig
+nachgemessene Ausgangsdistribution langsamer als in der
+historischen Reihe. Final blieb in derselben Reihe unter
+der Ausgangsdistribution. Die Einzelvergleiche, Vorzeichenwechsel
+und identischen Produktdateien ergeben **keine reproduzierbare
+Performanceverschlechterung**. Die Desktop-Last begrenzt die
+Auflösung für kleine Effekte. Das langfristige Ziel gegenüber
+ili2c bleibt offen.
+
+Die Repositoryhygiene prüfte die Links der 43 versionierten
+Dokumente. Das Ergebnis steht in `documentation-check.txt`.
+Die Rohdaten liegen unter `final/`, `final-repeat/` und
+`final-confirm/`. `functional-all.txt` dokumentiert die
+unveränderten fachlichen Ergebnisse aller drei Reihen.
+Die temporär veränderten Compilerstände sind entfernt.
+Die Messprogramme, Quelldiffs und Profile bleiben im lokalen
+Messordner für die Reproduktion verfügbar.
+
+### Unabhängiges Abschlussreview
+
+OpenCode 2.0.28 mit `deepseek/deepseek-flash` prüfte die elf
+Abschlussfälle, die Wiederholungsreihen, die Distributionsgleichheit,
+die Gradle-Ergebnisse und die drei Folgeaufträge. Das Review
+rechnete die B4v-Verhältnisse sowie die gepaarten Differenzen nach.
+Es verlangte die explizite Bezugsgrösse ili2c bei B4, B4v und B6
+und eine präzisere Angabe der B5-SHA-Gegenprobe. Der Gegencheck
+bestätigte diese Korrekturen, die nachvollziehbaren Belege und
+die begrenzte Aussage zur Performanceabsicherung. Die Protokolle
+liegen unter `build/compiler-performance-analysis/review-final*.jsonl`.
+
+## Commits
+
+| Commit | Inhalt |
+|---|---|
+| `e93c3ee6` | Ausgangsstand, vollständige Baseline und Methodenreview |
+| `b5688305` | Prozess-, Phasen- und API-Messungen, Gegenproben und Ursachenreview |
+| Abschlusscommit | Folgeaufträge, Performanceabsicherung, Abschlussreview und Verlinkung |
+
+Der Arbeitsbranch ist `codex/compiler-performance-analysis`.
+Die Veröffentlichung bleibt ausserhalb dieses Auftrags.

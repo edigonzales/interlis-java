@@ -5,6 +5,9 @@ B1, B2, B3, B5 und B7 liegen weiterhin über dem Faktor 1,10.
 Der volle ARP-Lauf erreicht die fachliche Prüfung mit fünf vollständigen
 Parses und liefert dieselben sieben Diagnosen wie der isolierte Lauf.
 
+Die [Performanceanalyse des Compilerpfads](compiler-performance-analysis.md)
+schlüsselt den verbleibenden Laufzeitabstand nach Prio 1 auf.
+
 ## Referenzen und Wiederholung
 
 Die Baseline ist `228f0b49e7fc861a4e629309b5c1c447e45112e8` von
