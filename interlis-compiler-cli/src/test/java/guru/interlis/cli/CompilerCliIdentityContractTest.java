@@ -52,6 +52,12 @@ class CompilerCliIdentityContractTest {
         assertTrue(result.out.contains("interlis-compiler")); assertTrue(result.err.isEmpty());
         assertFalse(result.out.contains("ili2c")); assertNoCompiler(result.events);
         if (List.of("help", "-h", "--help").contains(arg)) {
+            var modelCheckEntries = result.out.lines()
+                    .map(String::stripLeading)
+                    .filter(line -> line.matches("(check|compile)\\b.*"))
+                    .toList();
+            assertEquals(List.of("check, compile  Resolve imports and check INTERLIS models for syntax and semantic errors."),
+                    modelCheckEntries);
             assertTrue(result.out.contains("Diagram output (diagram)"));
             assertTrue(result.out.contains("--format mermaid|plantuml|json"));
             assertTrue(result.out.contains("interlis-compiler diagram --format json"));

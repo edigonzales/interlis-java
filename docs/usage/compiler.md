@@ -37,6 +37,7 @@ keine weiteren Modelldateien.
 
 Bei Erfolg zeigt das Terminal keine Meldung. Die Standardausgabe (stdout)
 und die Fehlerausgabe (stderr) bleiben leer. Der Exitcode ist `0`.
+Der Befehl `compile` ist gleichwertig zu `check`.
 
 ## 2. Ein Modell mit Importen prüfen
 
@@ -250,7 +251,6 @@ Der Aufruf endet mit Exitcode `0`. stdout und stderr bleiben leer.
 
 | Befehl | Wann er hilft |
 |---|---|
-| `compile` | Wenn ein gültiges Schema Voraussetzung für die weitere Verarbeitung ist. Wie `check` prüft der Befehl das Modell und seine Importe. |
 | `analyze` | Wenn du den Analysestand brauchst. Bei Modellfehlern kann der Compiler dabei auch Teilergebnisse liefern. |
 | `format` | Wenn du den Quelltext einheitlich einrücken und umbrechen willst. `format --check` meldet Formatierungsbedarf, `format --write` schreibt das Ergebnis zurück. |
 | `version` | Wenn du die Version deiner Installation prüfen oder in einem Fehlerbericht angeben willst. |

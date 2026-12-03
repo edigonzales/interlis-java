@@ -15,9 +15,12 @@ interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler chec
 
 ## Befehle, Ein- und Ausgaben
 
-`check` und `compile` prüfen die angeforderte Closure. Mit `--root` bleiben
-zusätzliche lokale Dateien als mögliche Eingaben verfügbar. `analyze`
-liefert den Analysestand und kann bei fachlichen Fehlern eine partielle
+Die gleichwertigen Befehle `check` und `compile` lösen Importe auf und prüfen
+die angeforderten und importierten INTERLIS-Modelle auf Syntax- und
+Semantikfehler. Mit `--root` bleiben zusätzliche lokale Dateien als mögliche
+Eingaben verfügbar.
+
+`analyze` liefert den Analysestand und kann bei fachlichen Fehlern eine partielle
 Sicht mit Diagnosen ausgeben. `diagram` unterstützt `--format mermaid`
 (Standard), `--format plantuml` und `--format json`. Mermaid stellt geeignete
 binäre Assoziationen als Kanten mit Rollen und Kardinalitäten an beiden Enden

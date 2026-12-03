@@ -225,14 +225,13 @@ public final class DefaultCompilerCli implements CliApplication {
                        interlis-compiler <command> [options] [--] [files...]  (model commands)
 
                 Commands
-                  check         Validate models and their imports.
-                  compile       Compile models and require a valid schema.
-                  analyze       Report analysis, including partial results on model errors.
-                  diagram       Generate a class diagram.
-                  format        Format or check local model files.
-                  version       Show version information.
-                  capabilities  List supported features as JSON.
-                  help          Show this help.
+                  check, compile  Resolve imports and check INTERLIS models for syntax and semantic errors.
+                  analyze         Report analysis, including partial results on model errors.
+                  diagram         Generate a class diagram.
+                  format          Format or check local model files.
+                  version         Show version information.
+                  capabilities    List supported features as JSON.
+                  help            Show this help.
 
                 Examples
                   interlis-compiler check model.ili
