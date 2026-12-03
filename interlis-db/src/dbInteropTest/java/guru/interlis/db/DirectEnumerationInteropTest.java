@@ -67,6 +67,14 @@ final class DirectEnumerationInteropTest {
         exchange(POSTGIS.container(), "--create-enum-tabs-with-id", "--createEnumTabsWithId");
     }
 
+    @Test void geoPackageDisplayLabels() throws Exception {
+        exchange(null, "--create-enum-txt-col", "--createEnumTxtCol");
+    }
+
+    @Test void postgisDisplayLabels() throws Exception {
+        exchange(POSTGIS.container(), "--create-enum-txt-col", "--createEnumTxtCol");
+    }
+
     private void exchange(PostgreSQLContainer postgres, String nativeOption, String referenceOption) throws Exception {
         var model = fixture(work, "enum-collections/" + MODEL + ".ili");
         var input = fixture(work, "enum-collections/values.xtf");

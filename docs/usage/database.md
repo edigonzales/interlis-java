@@ -1100,7 +1100,9 @@ und Export aus.
 Alignment-Elemente als ITF-Codes. `--create-single-enum-tab` und
 `--create-enum-tabs` ergänzen die Lookup-Zeilen für Sammlungselemente.
 `--create-enum-tabs-with-id` bindet Fach- und Hilfsspalten an die
-gespeicherten Lookup-IDs. `ALL OF` verwendet XTF-Codes.
+gespeicherten Lookup-IDs. `--create-enum-txt-col` ergänzt das Label
+in derselben Zeile. Bei `ALL OF` scheitert ili2db 5.5.2 mit ITF-Codes
+oder Anzeigetexten.
 
 64-Bit-Ganzzahlen bleiben auf beiden Backends exakt. Festkommawerte
 verwenden `numeric(p,s)` in PostGIS und `DOUBLE` mit Binary64-Genauigkeit in

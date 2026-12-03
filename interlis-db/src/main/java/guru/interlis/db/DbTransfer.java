@@ -2230,7 +2230,8 @@ final class DbTransfer {
                 if (statement == null) {
                     var fields = new ArrayList<>(List.of(db.rowId(), T_BASKET));
                     fields.addAll(writeMetadataColumns(false));
-                    fields.addAll(List.of(T_SEQ, quote(collection.ownerColumn()), quote(element.name())));
+                    fields.addAll(List.of(T_SEQ, quote(collection.ownerColumn())));
+                    element.physicalNames().forEach(name -> fields.add(quote(name)));
                     String sql = "INSERT INTO " + db.table(collection.table()) + " (" + String.join(", ", fields)
                             + ") VALUES (" + String.join(", ", Collections.nCopies(fields.size(), "?")) + ")";
                     statement = db.connection().prepareStatement(sql);

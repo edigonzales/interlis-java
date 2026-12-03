@@ -955,6 +955,12 @@ final class DbMapping {
                         var element = collection.element().withName(column);
                         enumOptions.checkAlignment(plan, element);
                         if (enumOptions.itfCodes() && element.kind() == Kind.ENUMERATION) element = element.withItfCodes();
+                        if (enumOptions.textColumns() && (element.kind() == Kind.ENUMERATION || element.kind() == Kind.BOOLEAN)) {
+                            var label = DbEnumText.describe(plan, element, enumOptions.beautify());
+                            checkColumnName(attribute, label.column(), true, false, gpkg);
+                            allocator.reserveColumn(helper, label.column());
+                            element = element.withEnumText(label);
+                        }
                         directCollections.add(new DirectCollection(helper, ownerColumn, element, collection.kind()));
                         continue;
                     }
@@ -1619,8 +1625,8 @@ final class DbMapping {
                 || !supportedOwner || !sqlEnableNull
                 || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
                 || schemaOptions.contains(Ili2dbLayout.SchemaOption.SCALAR_TEXT)
-                || (enumOptions.itfCodes() && type instanceof EnumerationType enumeration && enumeration.treeValues())
-                || ((kind == Kind.ENUMERATION || kind == Kind.BOOLEAN) && enumOptions.textColumns())) {
+                || ((enumOptions.itfCodes() || enumOptions.textColumns())
+                        && type instanceof EnumerationType enumeration && enumeration.treeValues())) {
             throw unsupported("direct collection at " + field.name().declared());
         }
         var element = new Column(field, field.name().declared().last(), kind, Optional.of(type),

@@ -1431,6 +1431,9 @@ final class DbSchemaReader {
         }
         requireForeignKey(db, table, reverse.name(), parent, path);
         column = bindEnumeration(plan, column.withName(value.name()), settings.enumOptions(), enumerations);
+        if (settings.enumOptions().textColumns() && (column.kind() == Kind.ENUMERATION || column.kind() == Kind.BOOLEAN)) {
+            column = column.withEnumText(DbEnumText.describe(plan, column, settings.enumOptions().beautify()));
+        }
         var element = bindColumn(db, catalog, tableNames, column, value, path, settings);
         if (element.kind() == Kind.REFERENCE) requireForeignKey(db, table, value.name(), target, path);
         checkApplicationColumns(db, table, physical.types(), used);

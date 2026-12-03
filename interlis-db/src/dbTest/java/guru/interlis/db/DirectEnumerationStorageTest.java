@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
@@ -73,6 +74,27 @@ final class DirectEnumerationStorageTest {
                     + "f.t_ili_tid='values'"));
             assertEquals("Right", scalar(sql, query.formatted(db.table("asset_alignments"), db.table("halignment"),
                     "alignments") + "f.t_seq=0"));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void updatesTheLabelsOfCollectionElements(Backend backend) throws Exception {
+        var db = POSTGIS.target(work.resolve("enum-labels.gpkg"), backend);
+        var model = fixture(work, "enum-collections/" + MODEL + ".ili");
+        assertSchemaWithIdentityColumns(db, MODEL, model, "--create-enum-txt-col");
+        var input = fixture(work, "enum-collections/values.xtf");
+        assertCliSuccess(db, "import", MODEL, "original", input);
+        try (var sql = db.connect()) {
+            String grade = "SELECT grades_txt FROM " + db.table("asset_grades") + " WHERE t_seq=0";
+            assertEquals("High grade", scalar(sql, grade));
+            assertEquals("Right", scalar(sql, "SELECT alignments_txt FROM " + db.table("asset_alignments") + " WHERE t_seq=0"));
+            assertEquals("true", scalar(sql, "SELECT singleflag_txt FROM " + db.table("asset") + " WHERE t_ili_tid='values'"));
+
+            var update = Files.writeString(work.resolve("update.xtf"),
+                    Files.readString(input).replace("<Grades>Family.High</Grades>", "<Grades>Family.Higher</Grades>"));
+            assertCliSuccess(db, "update", MODEL, "original", update);
+            assertEquals("Family.Higher", scalar(sql, grade));
         }
     }
 }
