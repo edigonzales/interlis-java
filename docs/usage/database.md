@@ -1303,6 +1303,10 @@ einzigen Eintrag. Eine zusätzliche optionale Struktur liegt als inneres
 JSON-Objekt vor. Direkte skalare XTF-2.4-Sammlungen verwenden auch bei
 Obergrenze eins ein JSON-Array. Zahlen und Boolean behalten ihren
 JSON-Typ. Textbasierte Typen und Base64-Binärwerte liegen als Strings vor.
+Direkte Referenzsammlungen enthalten JSON-Objekte mit `@type=REF` und
+`@ref`. Die Datenbank speichert dabei die fachlichen Kennungen.
+Mit `--sql-ext-ref-cols` funktioniert der Werkzeugwechsel auch ohne
+Daten in der externen Zieltabelle.
 
 <a id="ili2db-json-exportfehler"></a>
 

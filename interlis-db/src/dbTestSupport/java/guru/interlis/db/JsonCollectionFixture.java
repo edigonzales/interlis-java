@@ -46,6 +46,28 @@ record JsonCollectionFixture(String model, Path source, Path input) {
                 """);
     }
 
+    static JsonCollectionFixture references(Path work) throws IOException {
+        return create(work, "JsonReferenceCollections24", """
+                CLASS LocalTarget = END LocalTarget;
+                CLASS Catalogue =
+                  OID AS INTERLIS.UUIDOID;
+                END Catalogue;
+                CLASS Asset =
+                  !!@ili2db.mapping=JSON
+                  Links : LIST OF REFERENCE TO LocalTarget;
+                  !!@ili2db.mapping=JSON
+                  Related : BAG OF REFERENCE TO (EXTERNAL) Catalogue;
+                END Asset;
+                """, """
+                <Asset i:tid="values">
+                  <Links i:ref="b"/><Links i:ref="a"/><Links i:ref="b"/>
+                  <Related i:ref="%s"/><Related i:ref="%s"/>
+                </Asset>
+                <Asset i:tid="empty"/>
+                <LocalTarget i:tid="a"/><LocalTarget i:tid="b"/>
+                """.formatted(ExternalArrayFixture.FIRST, ExternalArrayFixture.FIRST));
+    }
+
     private static JsonCollectionFixture create(Path work, String model, String definitions, String objects)
             throws IOException {
         var source = Files.writeString(work.resolve(model + ".ili"), """

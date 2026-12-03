@@ -23,7 +23,7 @@ sealed interface DbJsonValue permits DbJsonStructure, DbJsonCollection {
     static DbJsonValue describe(TransferPlan plan, AttributeSlot field) {
         if (DbStructureShape.type(plan, field) instanceof CollectionType collection) {
             var element = DbMapping.directCollectionElement(plan, collection);
-            if (!(element instanceof StructureValueType)) return DbJsonCollection.describe(field, collection, element);
+            if (!(element instanceof StructureValueType)) return DbJsonCollection.describe(plan, field, collection, element);
         }
         return DbJsonStructure.describe(plan, field);
     }

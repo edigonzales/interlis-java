@@ -42,4 +42,22 @@ final class JsonCollectionStorageTest {
         }
         assertExportRejected(db, fixture.model(), "json", output, fixture.model() + ".Data.Asset.Amount");
     }
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void jsonReferencesKeepWireKeysAndRejectDamagedObjects(Backend backend) throws Exception {
+        var fixture = JsonCollectionFixture.references(work);
+        var db = POSTGIS.target(work.resolve("json-references.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, fixture.model(), fixture.source(), "--coalesce-json", "--sql-ext-ref-cols");
+        assertCliSuccess(db, "import", fixture.model(), "json", fixture.input());
+        var output = work.resolve("references.xtf");
+        assertCliSuccess(db, "export", fixture.model(), "json", output);
+        try (var sql = db.connect()) {
+            String target = db.postgis() ? "related #>> '{0,@ref}'" : "json_extract(related, '$[0].@ref')";
+            assertEquals(ExternalArrayFixture.FIRST, scalar(sql, "SELECT " + target + " FROM " + db.table("asset")
+                    + " WHERE t_ili_tid = 'values'"));
+            execute(sql, "UPDATE " + db.table("asset")
+                    + " SET links = '[{\"@type\":\"REF\"}]' WHERE t_ili_tid = 'values'");
+        }
+        assertExportRejected(db, fixture.model(), "json", output, "Invalid JSON reference");
+    }
 }
