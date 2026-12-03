@@ -1691,8 +1691,7 @@ final class DbMapping {
                 && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
                 && roleSlots(object).size() == 2;
         boolean supportedOwner = switch (profile) {
-            case NEW_CLASS -> linkOwner || structureOwner || object.kind() == SymbolKind.CLASS
-                    && (kind != Kind.REFERENCE || flatClass(plan, object));
+            case NEW_CLASS -> linkOwner || structureOwner || object.kind() == SymbolKind.CLASS;
             case SMART1, SMART2 -> relation.base().isEmpty()
                     && (structureOwner || object.kind() == SymbolKind.CLASS && (kind != Kind.REFERENCE || !external));
         };

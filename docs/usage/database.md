@@ -1204,8 +1204,9 @@ Struktursammlungen auf eigenständigen und eingebetteten Links verwenden
 die Link-ID auch als Rückverweis in der Strukturtabelle. Dieses Layout
 ist mit XTF 2.3 und 2.4 geprüft.
 
-In `newClass`-Klassenhierarchien gehört die Hilfstabelle zur
-deklarierenden Klassentabelle. Basis- und Unterklassensammlungen
+In `newClass`-Klassenhierarchien gehört die Hilfstabelle für skalare
+und lokale Referenzsammlungen zur deklarierenden Klassentabelle.
+Basis- und Unterklassensammlungen
 verwenden dieselbe Objekt-ID wie das zugehörige Klassenfragment.
 
 Im nullable `newClass`- und Smart1-Profil können abgeleitete Topics
