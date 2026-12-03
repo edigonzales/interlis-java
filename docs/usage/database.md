@@ -1149,7 +1149,9 @@ Die Fremdschlüssel der Hilfstabellen betreffen Eigentümer und Basket.
 
 Ohne gespeicherte Transfer-TIDs verwendet der Export die erzeugten
 Kennungen auch für die Ziele lokaler Referenzsammlungen. Stabile
-Objekt-OIDs bleiben bei einem Update erhalten.
+Objekt-OIDs bleiben bei einem Update erhalten. Ohne Basket-Spalte folgt
+die Sammlung der Eigentümerzeile in den erzeugten Topic-Basket.
+Die Hilfstabelle enthält dann keinen eigenen Basket-Schlüssel.
 
 Bei `update` baut `interlis-db` die Sammlung im betroffenen Basket
 neu auf und behält die `T_Id` überlebender Elternobjekte. `replace`

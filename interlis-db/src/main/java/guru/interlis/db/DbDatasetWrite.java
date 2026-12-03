@@ -142,7 +142,7 @@ final class DbDatasetWrite {
     static void clearBasketPayload(Database db, DbMapping mapping, long basket,
                                    CancellationToken token) throws SQLException {
         for (var table : mapping.tables().reversed()) {
-            checkDirectCollectionOwners(db, table, "= ?", basket, token);
+            checkDirectCollectionOwners(db, mapping, table, "= ?", basket, token);
             for (var collection : table.directCollections()) {
                 token.throwIfCancellationRequested();
                 delete(db, "DELETE FROM " + db.table(collection.table()) + " WHERE " + T_BASKET + " = ?", basket);
@@ -339,7 +339,7 @@ final class DbDatasetWrite {
         checkDatasetGeometryFragments(db, mapping, dataset, token);
         String basketPredicate = "IN (SELECT " + db.rowId() + " FROM " + baskets + " WHERE dataset = ?)";
         for (var table : mapping.tables()) {
-            checkDirectCollectionOwners(db, table, basketPredicate, dataset, token);
+            checkDirectCollectionOwners(db, mapping, table, basketPredicate, dataset, token);
         }
         for (var table : mapping.storageTables().reversed()) {
             token.throwIfCancellationRequested();
@@ -364,16 +364,20 @@ final class DbDatasetWrite {
                 + collection.element().slot().name().declared());
     }
 
-    static void checkDirectCollectionOwners(Database db, Table owner, String basketPredicate,
+    static void checkDirectCollectionOwners(Database db, DbMapping mapping, Table owner, String basketPredicate,
                                             long selectionId, CancellationToken token) throws SQLException {
+        boolean basketed = mapping.hasBasketColumn();
         for (var collection : owner.directCollections()) {
             token.throwIfCancellationRequested();
-            String sql = "SELECT 1 FROM " + directCollectionOwnerJoin(db, owner, collection)
-                    + " WHERE (item.t_basket " + basketPredicate + " OR obj.t_basket " + basketPredicate
-                    + ") AND (obj.t_basket IS NULL OR obj.t_basket <> item.t_basket) LIMIT 1";
+            String filter = basketed ? "(item.t_basket " + basketPredicate + " OR obj.t_basket " + basketPredicate
+                    + ") AND (obj.t_basket IS NULL OR obj.t_basket <> item.t_basket)"
+                    : "obj." + db.rowId() + " IS NULL";
+            String sql = "SELECT 1 FROM " + directCollectionOwnerJoin(db, owner, collection) + " WHERE " + filter + " LIMIT 1";
             try (var statement = db.connection().prepareStatement(sql)) {
-                statement.setLong(1, selectionId);
-                statement.setLong(2, selectionId);
+                if (basketed) {
+                    statement.setLong(1, selectionId);
+                    statement.setLong(2, selectionId);
+                }
                 try (var rows = statement.executeQuery()) {
                     if (rows.next()) throw inconsistentDirectCollectionOwner(collection);
                 }

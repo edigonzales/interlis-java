@@ -1426,7 +1426,9 @@ final class DbSchemaReader {
         var catalog = new CatalogTable(table, physical.types(), physical.notNull(), used);
         useColumn(db, catalog, reverse, path);
         requireColumns(db, table, physical.types(), Map.of(reverse.name(), Kind.REFERENCE));
-        if (!physical.notNull().contains(T_BASKET) || !physical.notNull().contains(key(db, reverse.name()))) {
+        if (!physical.notNull().contains(key(db, reverse.name()))
+                || (settings.schemaOptions().contains(Ili2dbLayout.SchemaOption.BASKET_COLUMN)
+                && !physical.notNull().contains(T_BASKET))) {
             throw new DbException("Expected non-null basket and owner columns in " + table + " for " + path);
         }
         requireForeignKey(db, table, reverse.name(), parent, path);

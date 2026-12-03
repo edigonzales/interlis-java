@@ -5,6 +5,7 @@ import org.w3c.dom.Element;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
@@ -48,8 +49,11 @@ record CollectionIdentityFixture(String model, Path source, Path delivery) {
                 """.formatted(first, second)));
     }
 
-    void schema(Target db, boolean basket) {
-        assertCliSuccess(db, "schemaimport", model, null, source, "--create-fk", basket ? "--create-basket-col" : "--create-tid-col");
+    void schema(Target db, boolean basket, boolean tid) {
+        var options = new ArrayList<>(List.of("--create-fk"));
+        if (basket) options.add("--create-basket-col");
+        if (tid) options.add("--create-tid-col");
+        assertCliSuccess(db, "schemaimport", model, null, source, options.toArray(String[]::new));
     }
 
     void assertTransfer(Path path, boolean generatedTids, List<String> notes) throws Exception {

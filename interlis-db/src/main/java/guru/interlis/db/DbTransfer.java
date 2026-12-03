@@ -342,7 +342,7 @@ final class DbTransfer {
         var projection = topic.projected() ? new DbBaseProjection(mapping, topic.output()) : null;
         for (var table : mapping.tables()) {
             if (table.object().kind() == SymbolKind.STRUCTURE) {
-                DbDatasetWrite.checkDirectCollectionOwners(db, table, "= ?", basketId, token);
+                DbDatasetWrite.checkDirectCollectionOwners(db, mapping, table, "= ?", basketId, token);
                 if (table.hasDiscriminator()) checkStructureHierarchy(db, mapping, ids, table, basketId, token);
             }
             if (table.subtype() || table.object().topic().filter(declared -> mapping.includesTopic(topic.rowTopic(), declared)).isEmpty()) {
@@ -1095,7 +1095,8 @@ final class DbTransfer {
         void open(Table owner, long basketId) throws SQLException {
             for (var collection : owner.directCollections()) {
                 token.throwIfCancellationRequested();
-                var statement = prepare(owner, collection, "item.t_basket = ? OR obj.t_basket = ?");
+                var statement = prepare(owner, collection,
+                        basketField(mapping, "item") + " = ? OR " + basketField(mapping, "obj") + " = ?");
                 statement.setLong(1, basketId);
                 statement.setLong(2, basketId);
                 cursors.add(new Cursor(collection, statement.executeQuery()));
@@ -1104,7 +1105,9 @@ final class DbTransfer {
 
         private PreparedStatement prepare(Table owner, DirectCollection collection, String filter) throws SQLException {
             String parent = "item." + quote(collection.ownerColumn());
-            var fields = new StringJoiner(", ").add(parent).add("item." + T_SEQ).add("obj.t_basket = item.t_basket");
+            String matchesOwner = "obj." + db.rowId() + " IS NOT NULL AND "
+                    + basketField(mapping, "obj") + " = " + basketField(mapping, "item");
+            var fields = new StringJoiner(", ").add(parent).add("item." + T_SEQ).add(matchesOwner);
             var from = new StringBuilder(DbDatasetWrite.directCollectionOwnerJoin(db, owner, collection));
             var element = collection.element();
             if (element.kind() == DbMapping.Kind.REFERENCE) {
@@ -2255,7 +2258,8 @@ final class DbTransfer {
                 }
                 var statement = inserts.get(collection.table());
                 if (statement == null) {
-                    var fields = new ArrayList<>(List.of(db.rowId(), T_BASKET));
+                    var fields = new ArrayList<>(List.of(db.rowId()));
+                    if (mapping.hasBasketColumn()) fields.add(T_BASKET);
                     fields.addAll(writeMetadataColumns(false));
                     fields.addAll(List.of(T_SEQ, quote(collection.ownerColumn())));
                     element.physicalNames().forEach(name -> fields.add(quote(name)));
