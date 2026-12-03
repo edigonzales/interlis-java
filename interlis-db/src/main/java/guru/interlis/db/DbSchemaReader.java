@@ -358,7 +358,7 @@ final class DbSchemaReader {
                         if (binding.target().isPresent()) {
                             String target = names.get(binding.target().orElseThrow());
                             requireTarget(db, target, stored, path);
-                            requireForeignKey(db, parent.name(), stored.name(), target, path);
+                            if (binding.idTarget().isPresent()) requireForeignKey(db, parent.name(), stored.name(), target, path);
                         } else if (stored.target() != null) {
                             throw new DbException("Unexpected ATTRNAME.target for " + path);
                         }

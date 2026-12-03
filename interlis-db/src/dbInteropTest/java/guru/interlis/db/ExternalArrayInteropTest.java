@@ -30,26 +30,33 @@ final class ExternalArrayInteropTest {
 
     @AfterAll static void stopPostgis() { POSTGIS.close(); }
 
-    @Test void geoPackageNumeric() throws Exception { exchange(null); }
-    @Test void postgisNumeric() throws Exception { exchange(POSTGIS.container()); }
+    @Test void geoPackageNumeric() throws Exception { exchange(null, false); }
+    @Test void postgisNumeric() throws Exception { exchange(POSTGIS.container(), false); }
 
-    private void exchange(PostgreSQLContainer postgres) throws Exception {
+    @Test void geoPackageText() throws Exception { exchange(null, true); }
+    @Test void postgisText() throws Exception { exchange(POSTGIS.container(), true); }
+
+    private void exchange(PostgreSQLContainer postgres, boolean text) throws Exception {
         var fixture = ExternalArrayFixture.create(work);
-        var baseline = new TestDatabase(work, postgres, "extern_array_ref");
-        var own = baseline.peer("extern_array_own");
+        String suffix = text ? "_text" : "_numeric";
+        var baseline = new TestDatabase(work, postgres, "extern_array_ref" + suffix);
+        var own = baseline.peer("extern_array_own" + suffix);
         var reference = new ReferenceTool(work, baseline.postgis());
         ExternalTextCollectionFixture.prepareUuidExtension(baseline);
-        schema(reference, baseline, work, MODEL, "newClass", "--coalesceArray");
-        assertSchemaWithIdentityColumns(own, MODEL, fixture.source(), "--coalesce-array");
+        schema(reference, baseline, work, MODEL, "newClass",
+                text ? new String[] {"--coalesceArray", "--sqlExtRefCols"} : new String[] {"--coalesceArray"});
+        assertSchemaWithIdentityColumns(own, MODEL, fixture.source(),
+                text ? new String[] {"--coalesce-array", "--sql-ext-ref-cols"} : new String[] {"--coalesce-array"});
         try (var expected = baseline.connect(); var actual = own.connect()) {
             DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
                     .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
         }
-        importDataset(reference, baseline, "sources", fixture.combined());
+        var input = text ? fixture.owner() : fixture.combined();
+        importDataset(reference, baseline, "sources", input);
         var nativeOutput = work.resolve("native.xtf");
         assertCliSuccess(baseline, "export", MODEL, "sources", nativeOutput);
         assertReferences(nativeOutput);
-        assertCliSuccess(own, "import", MODEL, "sources", fixture.combined());
+        assertCliSuccess(own, "import", MODEL, "sources", input);
         var referenceOutput = work.resolve("reference.xtf");
         exportDataset(reference, own, "sources", referenceOutput);
         assertReferences(referenceOutput);

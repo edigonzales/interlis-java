@@ -692,7 +692,7 @@ final class DbTransfer {
                     } else {
                         column.physicalNames().forEach(name -> projections.add(alias + "." + quote(name)));
                     }
-                    if (column.array().flatMap(DbArray::target).isPresent()) projections.add(basketField(mapping, alias));
+                    if (column.array().flatMap(DbArray::idTarget).isPresent()) projections.add(basketField(mapping, alias));
                 }
             }
         }
@@ -768,11 +768,11 @@ final class DbTransfer {
     private static void checkExternalExportReference(Database db, DbMapping mapping, ExportBaskets selection,
                                                      String sourceTable, Column column, CancellationToken token)
             throws SQLException {
-        var array = column.array().filter(DbArray::external);
+        var array = column.array().filter(binding -> binding.external() && binding.idTarget().isPresent());
         if (array.isEmpty() && (column.kind() != DbMapping.Kind.REFERENCE || !column.external())) return;
         token.throwIfCancellationRequested();
         String baskets = db.technicalTable(BASKET);
-        var root = array.flatMap(DbArray::target).map(mapping::table).orElseGet(() -> mapping.referenceRoot(column));
+        var root = array.flatMap(DbArray::idTarget).map(mapping::table).orElseGet(() -> mapping.referenceRoot(column));
         String field = "obj." + quote(column.name());
         String arrayJoin = array.isPresent() ? db.referenceArrayJoin(field) : "";
         String targetId = array.isPresent() ? db.referenceArrayElement() : field;
@@ -910,7 +910,7 @@ final class DbTransfer {
     }
 
     private static int projectionSize(DbMapping mapping, Column column) {
-        if (column.array().flatMap(DbArray::target).isPresent()) return 2;
+        if (column.array().flatMap(DbArray::idTarget).isPresent()) return 2;
         var expanded = column.expandedStructure().filter(DbExpandedStructure::direct);
         if (expanded.isPresent()) {
             return expanded.orElseThrow().groups().stream().flatMap(group -> group.fields().stream())
@@ -1523,9 +1523,16 @@ final class DbTransfer {
             var array = column.array().orElseThrow();
             String context = column.slot().name().declared() + " of object " + ownerTid;
             var values = db.readArray(rows, index, array, context);
-            if (array.target().isPresent()) {
+            if (array.idTarget().isPresent()) {
                 values = readArrayReferences(db, mapping, ids, mapping.table(array.target().orElseThrow()),
                         rows.getLong(index + 1), array.external(), values, context);
+            } else if (array.kind() == DbMapping.Kind.REFERENCE_TEXT) {
+                var references = new ArrayList<Reference>(values.size());
+                for (var value : values) {
+                    if (!(value instanceof String tid)) throw new DbException("Invalid text reference in array at " + context);
+                    references.add(readExternalTextReference(mapping, array.target().orElseThrow(), tid));
+                }
+                values = references;
             }
             return array.assemble(values, context);
         }
@@ -1546,9 +1553,7 @@ final class DbTransfer {
             case REFERENCE_TEXT -> {
                 String tid = rows.getString(index);
                 if (tid == null) yield null;
-                TransferIdentity.ObjectKey key = externalTextOid(mapping, column, tid)
-                        ? new ObjectOid(tid) : new TransferId(tid, IdOrigin.SOURCE);
-                yield new Reference(key, Optional.empty(), true, Optional.empty());
+                yield readExternalTextReference(mapping, column.target().orElseThrow(), tid);
             }
             case REFERENCE -> {
                 String path = column.slot().name().declared().toString();
@@ -1893,11 +1898,26 @@ final class DbTransfer {
         return mapping.version() == LanguageVersion.ILI24 && root.oidDomain().isPresent();
     }
 
-    private static boolean externalTextOid(DbMapping mapping, Column column, String tid) {
+    private static Reference readExternalTextReference(DbMapping mapping, SymbolRef target, String tid) {
+        TransferIdentity.ObjectKey key = externalTextOid(mapping, target, tid)
+                ? new ObjectOid(tid) : new TransferId(tid, IdOrigin.SOURCE);
+        return new Reference(key, Optional.empty(), true, Optional.empty());
+    }
+
+    private static String writeExternalTextReference(DbMapping mapping, SymbolRef target, Reference reference, String context) {
+        String tid = reference.target().value();
+        if (!reference.external() || reference.orderPosition().isPresent()
+                || (reference.target() instanceof ObjectOid) != externalTextOid(mapping, target, tid)) {
+            throw new DbException("Unsupported external text reference at " + context);
+        }
+        return tid;
+    }
+
+    private static boolean externalTextOid(DbMapping mapping, SymbolRef target, String tid) {
         // XTF 2.3 distinguishes an OID by its wire spelling. XTF 2.4 uses the model.
         return mapping.version() == LanguageVersion.ILI23 ? tid.indexOf(':') >= 0
                 : DbMapping.oidDomain(mapping.plan(),
-                        mapping.plan().object(column.target().orElseThrow()).orElseThrow()).isPresent();
+                        mapping.plan().object(target).orElseThrow()).isPresent();
     }
 
     private static Optional<String> storedBid(String value) {
@@ -2032,7 +2052,7 @@ final class DbTransfer {
                             table.directCollections().stream().flatMap(collection -> collection.columns().stream())))
                     .filter(column -> column.kind() != DbMapping.Kind.REFERENCE_TEXT && column.external() == external)
                     .filter(column -> !external || mapping.singleCollection(column) == null)
-                    .flatMap(column -> column.target().or(() -> column.array().flatMap(DbArray::target)).stream())
+                    .flatMap(column -> column.target().or(() -> column.array().flatMap(DbArray::idTarget)).stream())
                     .collect(Collectors.toSet());
             return mapping.objectStorage().stream().filter(storage -> storage.object().transferable())
                     .map(storage -> storage.object().symbol())
@@ -2690,14 +2710,8 @@ final class DbTransfer {
                 case DATE -> db.bindDate(statement, index, (Text) value, column.slot().name().declared().toString());
                 case TIME -> db.bindTime(statement, index, (Text) value, column.slot().name().declared().toString());
                 case DATETIME -> db.bindTimestamp(statement, index, (Text) value, column.slot().name().declared().toString());
-                case REFERENCE_TEXT -> {
-                    var reference = (Reference) value;
-                    if (!reference.external() || reference.orderPosition().isPresent()
-                            || (reference.target() instanceof ObjectOid) != externalTextOid(mapping, column, reference.target().value())) {
-                        throw new DbException("Unsupported external text reference at " + column.slot().name().declared());
-                    }
-                    statement.setString(index, reference.target().value());
-                }
+                case REFERENCE_TEXT -> statement.setString(index, writeExternalTextReference(mapping,
+                        column.target().orElseThrow(), (Reference) value, column.slot().name().declared().toString()));
                 case POINT, POLYLINE, SURFACE, MULTIPOINT, MULTICURVE, MULTISURFACE, REFERENCE ->
                         throw new DbException("Unsupported value for " + column.slot().name().declared());
             }
@@ -2743,7 +2757,7 @@ final class DbTransfer {
                 var array = column.array().orElseThrow();
                 String path = column.slot().name().declared() + " of object " + context;
                 var values = array.disassemble(value, path);
-                if (array.target().isPresent() && !values.isEmpty()) {
+                if (array.idTarget().isPresent() && !values.isEmpty()) {
                     var target = mapping.table(array.target().orElseThrow());
                     var references = new ArrayList<Reference>(values.size());
                     for (var item : values) {
@@ -2760,6 +2774,13 @@ final class DbTransfer {
                             : pendingArrays;
                     patches.add(new PendingArray(new ReferenceColumn(table.name(), column), id, path, references));
                     db.bindArray(statement, index, array, List.of(), path);
+                } else if (array.kind() == DbMapping.Kind.REFERENCE_TEXT) {
+                    var texts = new ArrayList<Object>(values.size());
+                    for (var item : values) {
+                        token.throwIfCancellationRequested();
+                        texts.add(writeExternalTextReference(mapping, array.target().orElseThrow(), (Reference) item, path));
+                    }
+                    db.bindArray(statement, index, array, texts, path);
                 } else {
                     db.bindArray(statement, index, array, values, path);
                 }

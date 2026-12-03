@@ -1089,7 +1089,9 @@ erhält Reihenfolge und Duplikate. Im GeoPackage stehen die internen
 `update`, `replace` und `delete` schützen Ziele, auf die weiterhin
 gespeicherte Arrays zeigen. Direkte externe Referenzarrays lösen ihre
 Ziel-IDs nach Transferende eindeutig im Schema auf und verwenden
-dieselbe Löschsperre.
+dieselbe Löschsperre. Mit `--sql-ext-ref-cols` speichern GeoPackage
+und PostGIS die fachlichen Kennungen als JSON-Strings beziehungsweise
+`varchar[]`. Diese Variante funktioniert auch bei leerer Zieltabelle.
 [ili2db-Abbildung](https://github.com/claeis/ili2db/blob/4607cc3a1171ed8a885ed83076c197a12559b41f/src/ch/ehi/ili2db/fromili/FromIliRecordConverter.java#L766-L813)
 
 Direkte `LIST OF`- und `BAG OF`-Attribute mit Obergrenze über eins

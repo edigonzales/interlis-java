@@ -45,4 +45,17 @@ final class ExternalArrayStorageTest {
         assertCliSuccess(db, "delete", MODEL, "array", null);
         assertCliSuccess(db, "delete", MODEL, "catalogue", null);
     }
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void textArrayKeepsOidWithoutCatalogueRows(Backend backend) throws Exception {
+        var fixture = ExternalArrayFixture.create(work);
+        var db = POSTGIS.target(work.resolve("external-text-arrays.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, MODEL, fixture.source(), "--coalesce-array", "--sql-ext-ref-cols");
+        assertCliSuccess(db, "import", MODEL, "array", fixture.owner());
+        try (var sql = db.connect()) {
+            String first = db.postgis() ? "related[1]" : "json_extract(related, '$[0]')";
+            assertEquals(FIRST, scalar(sql, "SELECT " + first + " FROM " + db.table("asset") + " WHERE t_ili_tid = 'source'"));
+            assertEquals("0", scalar(sql, "SELECT count(*) FROM " + db.table("target")));
+        }
+    }
 }

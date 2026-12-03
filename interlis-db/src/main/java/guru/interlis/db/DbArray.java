@@ -85,8 +85,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
                     || (!target.topic().equals(owner.topic()) && !(external && DbMapping.inDependentTopic(plan, owner, target)))
                     || target.modifiers().contains(Modifier.ABSTRACT)
                     || (external && (wrapper.isPresent()
-                        || !options.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))
-                        || options.contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT)))) {
+                        || !options.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))))) {
                 throw DbMapping.unsupported("coalesced array requires a supported concrete reference target at " + path);
             }
             var symbol = target.symbol();
@@ -94,7 +93,9 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
                     && relation.base().isEmpty() && !relation.discriminator())) {
                 throw DbMapping.unsupported("coalesced array requires a single target table at " + path);
             }
-            return new DbArray(collection, wrapper, Kind.REFERENCE, type, Optional.of(symbol), Optional.empty());
+            var kind = external && options.contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT)
+                    ? Kind.REFERENCE_TEXT : Kind.REFERENCE;
+            return new DbArray(collection, wrapper, kind, type, Optional.of(symbol), Optional.empty());
         }
         var kind = DbMapping.scalarKind(type);
         if (kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.DECIMAL
@@ -130,6 +131,8 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
                 || kind == Kind.ATTRIBUTE_PATH || kind == Kind.BINARY;
     }
 
+    Optional<SymbolRef> idTarget() { return kind == Kind.REFERENCE ? target : Optional.empty(); }
+
     boolean external() { return type instanceof ReferenceType reference && reference.external(); }
 
     boolean temporal() { return temporal(kind); }
@@ -150,6 +153,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
             case DATETIME -> "timestamp";
             case UUID -> "uuid";
             case REFERENCE -> "int8";
+            case REFERENCE_TEXT -> "varchar";
             default -> throw new IllegalStateException("Unsupported PostgreSQL array element " + kind);
         };
     }
@@ -219,7 +223,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
             case Integer number when kind == Kind.INTEGER -> new NumberValue(number.toString(), BigDecimal.valueOf(number));
             case Long number when kind == Kind.BIGINT -> new NumberValue(number.toString(), BigDecimal.valueOf(number));
             case BigDecimal number when kind == Kind.DECIMAL -> new NumberValue(number.toString(), number);
-            case Reference reference when kind == Kind.REFERENCE -> reference;
+            case Reference reference when kind == Kind.REFERENCE || kind == Kind.REFERENCE_TEXT -> reference;
             default -> throw unexpectedElement(context);
         };
     }
@@ -236,7 +240,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
             case NumberValue number when kind == Kind.DECIMAL -> number.exactValue();
             case NumberValue number when kind == Kind.BIGINT -> DbTransfer.bigIntValue(number, context);
             case TransferValue scalar when geoPackageText(kind) -> DbScalarText.write(scalar);
-            case Reference reference when kind == Kind.REFERENCE -> reference;
+            case Reference reference when kind == Kind.REFERENCE || kind == Kind.REFERENCE_TEXT -> reference;
             default -> throw unexpectedElement(context);
         };
     }
@@ -292,7 +296,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
 
     private Object readJsonElement(JsonReader reader, String context) throws IOException {
         var expected = switch (kind) {
-            case TEXT, REFERENCE, DATE, TIME, DATETIME, UUID, FORMATTED, OID_TEXT, CLASS_NAME, ATTRIBUTE_PATH, BINARY -> JsonToken.STRING;
+            case TEXT, REFERENCE, REFERENCE_TEXT, DATE, TIME, DATETIME, UUID, FORMATTED, OID_TEXT, CLASS_NAME, ATTRIBUTE_PATH, BINARY -> JsonToken.STRING;
             case ENUMERATION -> enumeration.isPresent() ? JsonToken.NUMBER : JsonToken.STRING;
             case BOOLEAN -> JsonToken.BOOLEAN;
             case INTEGER, BIGINT, DECIMAL -> JsonToken.NUMBER;
@@ -300,7 +304,7 @@ record DbArray(Optional<CollectionKind> collection, Optional<Wrapper> wrapper, K
         };
         if (reader.peek() != expected) throw unexpectedElement(context);
         return switch (kind) {
-            case TEXT, DATE, TIME, DATETIME, UUID, FORMATTED, OID_TEXT, CLASS_NAME, ATTRIBUTE_PATH, BINARY -> reader.nextString();
+            case TEXT, REFERENCE_TEXT, DATE, TIME, DATETIME, UUID, FORMATTED, OID_TEXT, CLASS_NAME, ATTRIBUTE_PATH, BINARY -> reader.nextString();
             case ENUMERATION -> {
                 String code = reader.nextString();
                 yield enumeration.isPresent() ? numericElement(code, context) : code;

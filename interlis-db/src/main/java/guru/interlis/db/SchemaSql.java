@@ -746,6 +746,7 @@ final class SchemaSql {
                     case DATETIME -> "TIMESTAMP";
                     case UUID -> "UUID";
                     case REFERENCE -> "BIGINT";
+                    case REFERENCE_TEXT -> text(255);
                     default -> throw new IllegalStateException("Unsupported SQL array element " + array.kind());
                 };
                 return element + "[]";
