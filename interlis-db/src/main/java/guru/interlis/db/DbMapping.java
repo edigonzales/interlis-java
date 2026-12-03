@@ -1265,8 +1265,9 @@ final class DbMapping {
                 }
                 if (object.kind() != SymbolKind.STRUCTURE || attribute.attribute().transientAttribute()) continue;
                 var type = plan.type(attribute.effectiveType()).known().orElseThrow();
-                if (type instanceof CollectionType collection && scalarKind(directCollectionElement(plan, collection)) != null) {
-                    continue;
+                if (type instanceof CollectionType collection) {
+                    var element = directCollectionElement(plan, collection);
+                    if (scalarKind(element) != null || element instanceof ReferenceType) continue;
                 }
                 if (!multilingual && (type instanceof StructureValueType || type instanceof CollectionType)) {
                     throw unsupported("composition in structure inheritance at " + attribute.name().declared());
@@ -1686,7 +1687,7 @@ final class DbMapping {
             }
         }
         boolean external = type instanceof ReferenceType reference && reference.external();
-        boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE;
+        boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && !external;
         boolean linkOwner = sqlEnableNull && !external && object.kind() == SymbolKind.ASSOCIATION
                 && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
                 && roleSlots(object).size() == 2;

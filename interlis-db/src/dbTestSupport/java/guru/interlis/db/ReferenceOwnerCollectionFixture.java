@@ -24,6 +24,35 @@ record ReferenceOwnerCollectionFixture(String model, Path source, Path delivery)
                 """);
     }
 
+    static ReferenceOwnerCollectionFixture structures(Path work) throws IOException {
+        return create(work, "StructureOwner24", """
+                CLASS Target = END Target;
+                STRUCTURE Details =
+                  LocalTargets : LIST OF REFERENCE TO Target;
+                  FirstTarget : BAG {0..1} OF REFERENCE TO Target;
+                END Details;
+                STRUCTURE SpecialDetails EXTENDS Details =
+                  Label : TEXT*20;
+                END SpecialDetails;
+                STRUCTURE Wrapped =
+                  Child : Details;
+                END Wrapped;
+                CLASS Source =
+                  Info : LIST OF Wrapped;
+                END Source;
+                """, """
+                <Source i:tid="s">
+                  <Info><Wrapped><Child><SpecialDetails>
+                    <LocalTargets i:ref="t2"/><LocalTargets i:ref="t1"/><FirstTarget i:ref="t1"/><Label>special</Label>
+                  </SpecialDetails></Child></Wrapped></Info>
+                  <Info><Wrapped><Child><Details>
+                    <LocalTargets i:ref="t1"/><LocalTargets i:ref="t1"/>
+                  </Details></Child></Wrapped></Info>
+                </Source>
+                <Target i:tid="t1"/><Target i:tid="t2"/>
+                """);
+    }
+
     private static ReferenceOwnerCollectionFixture create(Path work, String model, String definitions, String objects)
             throws IOException {
         var source = Files.writeString(work.resolve(model + ".ili"), """

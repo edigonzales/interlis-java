@@ -42,4 +42,25 @@ final class ReferenceOwnerCollectionStorageTest {
             assertEquals("2", scalar(sql, "SELECT count(*) FROM " + db.table("leaf_owntargets")));
         }
     }
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void nestedReferenceHelpersUseIndividualStructureIds(Backend backend) throws Exception {
+        var fixture = ReferenceOwnerCollectionFixture.structures(work);
+        var db = POSTGIS.target(work.resolve("structure-references.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, fixture.model(), fixture.source(), "--create-fk");
+        var invalid = Files.writeString(work.resolve("invalid.xtf"), Files.readString(fixture.delivery())
+                .replace("<LocalTargets i:ref=\"t2\"/>", "<LocalTargets i:ref=\"missing\"/>"));
+        assertCliFailure(db, "import", fixture.model(), "owner", invalid, "missing");
+        try (var sql = db.connect()) {
+            assertEquals("0", scalar(sql, "SELECT count(*) FROM " + db.table("details_localtargets")));
+            assertEquals("0", scalar(sql, "SELECT count(*) FROM " + db.table("details")));
+            assertEquals("0", scalar(sql, "SELECT count(*) FROM " + db.table("asource")));
+        }
+        assertCliSuccess(db, "import", fixture.model(), "owner", fixture.delivery());
+        try (var sql = db.connect()) {
+            var helpers = db.table("details_localtargets");
+            assertEquals("2", scalar(sql, "SELECT count(DISTINCT details_localtargets) FROM " + helpers));
+            assertEquals("4", scalar(sql, "SELECT count(*) FROM " + helpers));
+        }
+    }
 }

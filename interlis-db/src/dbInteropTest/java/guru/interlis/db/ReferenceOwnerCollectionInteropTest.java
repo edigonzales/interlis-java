@@ -9,6 +9,7 @@ import org.w3c.dom.Element;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.ArrayList;
 
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
@@ -29,15 +30,16 @@ final class ReferenceOwnerCollectionInteropTest {
 
     @AfterAll static void stopPostgis() { POSTGIS.close(); }
 
-    @Test void geoPackageHierarchy() throws Exception { hierarchy(null); }
-    @Test void postgisHierarchy() throws Exception { hierarchy(POSTGIS.container()); }
+    @Test void geoPackageHierarchy() throws Exception { exchange(null, ReferenceOwnerCollectionFixture.hierarchy(work)); }
+    @Test void postgisHierarchy() throws Exception { exchange(POSTGIS.container(), ReferenceOwnerCollectionFixture.hierarchy(work)); }
+    @Test void geoPackageStructures() throws Exception { exchange(null, ReferenceOwnerCollectionFixture.structures(work)); }
+    @Test void postgisStructures() throws Exception { exchange(POSTGIS.container(), ReferenceOwnerCollectionFixture.structures(work)); }
 
-    private void hierarchy(PostgreSQLContainer postgres) throws Exception {
-        var fixture = ReferenceOwnerCollectionFixture.hierarchy(work);
+    private void exchange(PostgreSQLContainer postgres, ReferenceOwnerCollectionFixture fixture) throws Exception {
         var reference = new ReferenceTool(work, postgres != null);
         for (String profile : List.of("newClass", "smart1", "smart2")) {
-            var baseline = new TestDatabase(work, postgres, "reference_owner_ref_" + profile.toLowerCase(Locale.ROOT));
-            var own = baseline.peer("reference_owner_own_" + profile.toLowerCase(Locale.ROOT));
+            var baseline = new TestDatabase(work, postgres, fixture.model().toLowerCase(Locale.ROOT) + "_ref_" + profile.toLowerCase(Locale.ROOT));
+            var own = baseline.peer(fixture.model().toLowerCase(Locale.ROOT) + "_own_" + profile.toLowerCase(Locale.ROOT));
             schema(reference, baseline, work, fixture.model(), profile, "--createFk");
             String[] options = profile.equals("newClass") ? new String[] {"--create-fk"}
                     : new String[] {"--create-fk", "--inheritance", profile};
@@ -50,16 +52,33 @@ final class ReferenceOwnerCollectionInteropTest {
             importDataset(reference, baseline, "owner", fixture.delivery());
             var nativeOutput = work.resolve(profile + "-native.xtf");
             assertCliSuccess(baseline, "export", fixture.model(), "owner", nativeOutput);
-            assertHierarchy(nativeOutput);
+            assertDelivery(nativeOutput);
             assertCliSuccess(own, "import", fixture.model(), "owner", fixture.delivery());
             var referenceOutput = work.resolve(profile + "-reference.xtf");
             exportDataset(reference, own, "owner", referenceOutput);
-            assertHierarchy(referenceOutput);
+            assertDelivery(referenceOutput);
         }
     }
 
-    private static void assertHierarchy(Path output) throws Exception {
-        var leaf = child(child(readDataSection(output, 24), "Data"), "Leaf");
+    private static void assertDelivery(Path output) throws Exception {
+        var basket = child(readDataSection(output, 24), "Data");
+        var source = child(basket, "Source");
+        if (source != null) {
+            var details = new ArrayList<Element>();
+            for (var info : children(source)) {
+                for (var wrapped : children(info)) {
+                    details.add(children(child(wrapped, "Child")).getFirst());
+                }
+            }
+            assertEquals(2, details.size());
+            assertEquals("SpecialDetails", details.getFirst().getLocalName());
+            assertEquals(List.of("t2", "t1"), references(details.getFirst(), "LocalTargets"));
+            assertEquals(List.of("t1"), references(details.getFirst(), "FirstTarget"));
+            assertEquals(List.of("t1", "t1"), references(details.getLast(), "LocalTargets"));
+            assertEquals(List.of(), references(details.getLast(), "FirstTarget"));
+            return;
+        }
+        var leaf = child(basket, "Leaf");
         assertEquals("s", id(leaf, 24, "tid"));
         assertEquals(List.of("t2", "t1", "t2"), references(leaf, "LocalTargets"));
         assertEquals(List.of("t1"), references(leaf, "FirstTarget"));

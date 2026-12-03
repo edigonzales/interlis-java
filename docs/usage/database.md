@@ -1184,7 +1184,8 @@ Elemente wegen der einzelnen SQL-Spalte zurück. Beide Werkzeuge aktualisieren
 die Spalte. `interlis-db` erhält leeren Text. ili2db 5.5.2 lässt ihn
 auch bei diesem Layout beim Import und Export aus.
 
-Direkte skalare Sammlungen in flachen und verschachtelten Strukturen
+Direkte Sammlungen mit skalaren Werten und lokalen Referenzen
+in flachen und verschachtelten Strukturen
 gehören zur konkreten Strukturzeile. Ihr Rückverweis enthält die
 `T_Id` dieser Zeile. Dies gilt auch für Strukturen auf Modellebene.
 Bei Strukturhierarchien bestimmt das Tabellenfragment der deklarierenden
