@@ -32,6 +32,48 @@ final class AssociationCollectionInteropTest {
     @Test void geoPackage24() throws Exception { exchange(null); }
     @Test void postgis24() throws Exception { exchange(POSTGIS.container()); }
 
+    @Test void geoPackageStructures23() throws Exception { exchangeStructures(null, 23); }
+    @Test void geoPackageStructures24() throws Exception { exchangeStructures(null, 24); }
+    @Test void postgisStructures23() throws Exception { exchangeStructures(POSTGIS.container(), 23); }
+    @Test void postgisStructures24() throws Exception { exchangeStructures(POSTGIS.container(), 24); }
+
+    private void exchangeStructures(PostgreSQLContainer postgres, int version) throws Exception {
+        var fixture = AssociationStructureFixture.create(work, version);
+        var baseline = new TestDatabase(work, postgres, "association_structures_ref_" + version);
+        var own = baseline.peer("association_structures_native_" + version);
+        var reference = new ReferenceTool(work, baseline.postgis());
+        schema(reference, baseline, work, fixture.model(), "newClass", "--createFk");
+        assertSchemaWithIdentityColumns(own, fixture.model(), fixture.source(), "--create-fk");
+        try (var expected = baseline.connect(); var actual = own.connect()) {
+            DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema())
+                    .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
+            assertEquals(foreignKeyColumns(baseline, expected), foreignKeyColumns(own, actual));
+        }
+
+        InteropCommands.importDataset(reference, baseline, "links", fixture.delivery());
+        var nativeOutput = work.resolve("native.xtf");
+        assertCliSuccess(baseline, "export", fixture.model(), "links", nativeOutput);
+        assertStructureValues(nativeOutput, fixture.model(), version);
+
+        assertCliSuccess(own, "import", fixture.model(), "links", fixture.delivery());
+        var referenceOutput = work.resolve("reference.xtf");
+        InteropCommands.exportDataset(reference, own, "links", referenceOutput);
+        assertStructureValues(referenceOutput, fixture.model(), version);
+    }
+
+    private static void assertStructureValues(Path file, String model, int version) throws Exception {
+        var prefix = version == 23 ? model + ".Data." : "";
+        var basket = child(readDataSection(file, version), version == 23 ? model + ".Data" : "Data");
+        var pairing = child(basket, prefix + "Pairing");
+        assertEquals(List.of("second", "first"), children(pairing).stream().filter(field -> field.getLocalName().equals("Tags"))
+                .flatMap(field -> children(field).stream())
+                .map(entry -> child(entry, "Label").getTextContent()).toList());
+        var placement = child(child(child(basket, prefix + "Item"), "Container"), prefix + "Placement");
+        assertEquals(List.of("twice", "twice"), children(placement).stream().filter(field -> field.getLocalName().equals("Notes"))
+                .flatMap(field -> children(field).stream())
+                .map(entry -> child(entry, "Label").getTextContent()).toList());
+    }
+
     private void exchange(PostgreSQLContainer postgres) throws Exception {
         var fixture = AssociationCollectionFixture.create(work);
         var baseline = new TestDatabase(work, postgres, "link_collections_ref");

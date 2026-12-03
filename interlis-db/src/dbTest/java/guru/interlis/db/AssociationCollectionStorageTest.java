@@ -56,4 +56,26 @@ final class AssociationCollectionStorageTest {
             assertEquals("3", scalar(sql, "SELECT count(*) FROM " + db.table("pairing_items")));
         }
     }
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void structuresUseLinkRowsAndAreReplacedOnUpdate(Backend backend) throws Exception {
+        var fixture = AssociationStructureFixture.create(work, 24);
+        var db = POSTGIS.target(work.resolve("association-structures.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, fixture.model(), fixture.source(), "--create-fk");
+        assertCliSuccess(db, "import", fixture.model(), "links", fixture.delivery());
+        try (var sql = db.connect()) {
+            var entries = db.table("entry");
+            assertEquals("first", scalar(sql, "SELECT e.label FROM " + entries + " e JOIN "
+                    + db.table("pairing") + " l ON l.t_id = e.pairing_tags WHERE e.t_seq = 1"));
+            assertEquals("2", scalar(sql, "SELECT count(*) FROM " + entries + " e JOIN "
+                    + db.table("placement") + " l ON l.t_id = e.placement_notes WHERE e.label = 'twice'"));
+        }
+
+        var updated = Files.writeString(work.resolve("shortened.xtf"), Files.readString(fixture.delivery())
+                .replace("<Entry><Label>first</Label></Entry>", ""));
+        assertCliSuccess(db, "update", fixture.model(), "links", updated);
+        try (var sql = db.connect()) {
+            assertEquals("3", scalar(sql, "SELECT count(*) FROM " + db.table("entry")));
+        }
+    }
 }

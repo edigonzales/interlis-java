@@ -1784,7 +1784,8 @@ final class DbMapping {
             return Optional.empty();
         }
         String feature = "attribute " + path + " (" + type.kind() + ")";
-        if (parent.kind() != SymbolKind.CLASS && parent.kind() != SymbolKind.STRUCTURE) {
+        if (parent.kind() != SymbolKind.CLASS && parent.kind() != SymbolKind.STRUCTURE
+                && !(parent.kind() == SymbolKind.ASSOCIATION && type instanceof CollectionType)) {
             throw unsupported(feature);
         }
         Optional<CollectionKind> collectionKind = Optional.empty();
