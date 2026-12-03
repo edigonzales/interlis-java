@@ -295,7 +295,7 @@ final class DbSchemaReader {
                                 .orElseThrow(() -> unsupported("text expansion at " + path));
                         var mapping = attrNames.take(path, parent.name(), null);
                         var column = DbMapping.textColumn(attr, mapping.name(), binding);
-                        columns.add(bindColumn(db, parent, names, column, mapping, path, settings));
+                        columns.add(bindColumn(db, parent, names, layout, column, mapping, path, settings));
                         usedAttributeTransformations.add(path);
                         continue;
                     }
@@ -414,7 +414,7 @@ final class DbSchemaReader {
                             }
                             secondary.add(bindSecondaryGeometry(db, column, mapping, parent.name(), table, path, settings));
                         } else {
-                            columns.add(bindColumn(db, parent, names, column, mapping, path, settings));
+                            columns.add(bindColumn(db, parent, names, layout, column, mapping, path, settings));
                         }
                     }
                 }
@@ -1347,12 +1347,12 @@ final class DbSchemaReader {
     }
 
     private static Column bindColumn(Database db, CatalogTable table,
-                                     Map<SymbolRef, String> tables, Column column, AttributeName mapping,
+                                     Map<SymbolRef, String> tables, DbInheritance layout, Column column, AttributeName mapping,
                                      String path, Settings settings)
             throws SQLException {
         useColumn(db, table, mapping, path);
         if (column.target().isPresent()) {
-            requireTarget(db, tables.get(column.targetRelation()), mapping, path);
+            requireTarget(db, referenceTargetName(tables, layout, column), mapping, path);
         } else if (mapping.target() != null) {
             throw new DbException("Unexpected ATTRNAME.target for " + path);
         }
@@ -1441,13 +1441,13 @@ final class DbSchemaReader {
                 ? DbMapping.referenceAlternatives(layout, List.of(column), false, settings.schemaOptions()) : List.of(column);
         var columns = new ArrayList<Column>();
         for (var element : elements) {
-            String target = element.target().map(unused -> tableNames.get(element.targetRelation())).orElse(null);
+            String target = referenceTargetName(tableNames, layout, element);
             var value = names.take(path, table, target);
             var named = bindEnumeration(plan, element.withName(value.name()), settings.enumOptions(), enumerations);
             if (settings.enumOptions().textColumns() && (named.kind() == Kind.ENUMERATION || named.kind() == Kind.BOOLEAN)) {
                 named = named.withEnumText(DbEnumText.describe(plan, named, settings.enumOptions().beautify()));
             }
-            columns.add(bindColumn(db, catalog, tableNames, named, value, path, settings));
+            columns.add(bindColumn(db, catalog, tableNames, layout, named, value, path, settings));
             if (element.kind() == Kind.REFERENCE) requireForeignKey(db, table, value.name(), target, path);
         }
         checkApplicationColumns(db, table, physical.types(), used);
@@ -1552,9 +1552,9 @@ final class DbSchemaReader {
         var columns = new ArrayList<Column>();
         for (var reference : DbMapping.referenceAlternatives(layout, references, ordered, settings.schemaOptions())) {
             String path = reference.slot().name().declared().toString();
-            String targetName = tableNames.get(reference.targetRelation());
+            String targetName = referenceTargetName(tableNames, layout, reference);
             var binding = names.take(path, table.name(), targetName);
-            var column = bindColumn(db, table, tableNames, reference.withName(binding.name()), binding, path, settings);
+            var column = bindColumn(db, table, tableNames, layout, reference.withName(binding.name()), binding, path, settings);
             if (column.kind() == Kind.REFERENCE && (settings.inheritance() == DbInheritance.Profile.SMART2
                     || reference.catalogueReference().isPresent() || references.size() > 1)) {
                 requireForeignKey(db, table.name(), binding.name(), targetName, path);
@@ -1601,6 +1601,11 @@ final class DbSchemaReader {
         }
         throw new DbException("Expected distinct nullable ID column " + table.name() + "." + position
                 + " for role position at " + role.slot().name().declared());
+    }
+
+    private static String referenceTargetName(Map<SymbolRef, String> tables, DbInheritance layout, Column column) {
+        return column.target().map(target -> column.kind() == Kind.REFERENCE_TEXT
+                ? layout.declaredName(target) : tables.get(column.targetRelation())).orElse(null);
     }
 
     private static void requireTarget(Database db, String expected, AttributeName mapping, String path) {

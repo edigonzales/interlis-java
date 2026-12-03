@@ -1865,7 +1865,8 @@ final class DbTransfer {
     private static boolean externalTextOid(DbMapping mapping, Column column, String tid) {
         // XTF 2.3 distinguishes an OID by its wire spelling. XTF 2.4 uses the model.
         return mapping.version() == LanguageVersion.ILI23 ? tid.indexOf(':') >= 0
-                : hasWireOid(mapping, mapping.referenceRoot(column));
+                : DbMapping.oidDomain(mapping.plan(),
+                        mapping.plan().object(column.target().orElseThrow()).orElseThrow()).isPresent();
     }
 
     private static Optional<String> storedBid(String value) {

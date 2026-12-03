@@ -48,4 +48,19 @@ final class ExternalHierarchyCollectionStorageTest {
             assertEquals("2", scalar(sql, "SELECT count(*) FROM " + db.table("t_ili2db_dataset")));
         }
     }
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void externalReferenceTextDoesNotRequirePhysicalTargetTable(Backend backend) throws Exception {
+        var fixture = ExternalHierarchyCollectionFixture.create(work);
+        var db = POSTGIS.target(work.resolve("external-hierarchy-text.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, MODEL, fixture.source(), "--inheritance", "smart2", "--create-fk", "--sql-ext-ref-cols");
+        assertCliSuccess(db, "import", MODEL, "owner", fixture.owner());
+        try (var sql = db.connect()) {
+            assertEquals("t2", scalar(sql, "SELECT remotetargets FROM " + db.table("detail_remotetargets")
+                    + " WHERE t_seq = 0"));
+            assertEquals("target", scalar(sql, "SELECT target FROM " + db.table("t_ili2db_attrname")
+                    + " WHERE colowner = 'detail_remotetargets' AND sqlname = 'remotetargets'"));
+            assertEquals("0", scalar(sql, "SELECT count(*) FROM " + db.table("catone")));
+        }
+    }
 }

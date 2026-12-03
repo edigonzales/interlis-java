@@ -402,9 +402,7 @@ final class SchemaSql {
                 if (displayName != null) row(tableProps, table.name(), PREFIX + "dispName", displayName);
                 for (var column : table.columns()) {
                     token.throwIfCancellationRequested();
-                    String target = column.target().map(ignored -> column.targetRelation())
-                            .or(() -> column.array().flatMap(DbArray::target))
-                            .map(relation -> plan.mapping().table(relation).name()).orElse(null);
+                    String target = attributeTarget(plan.mapping(), column);
                     String path = Ili2dbLayout.geometryAttribute(column.slot().name().declared().toString(), column.epsgCode(), plan.multiSrs());
                     if (column.expandedStructure().isPresent()) {
                         writeExpandedAttributes(attributes, table.name(), column.expandedStructure().orElseThrow());
@@ -437,7 +435,7 @@ final class SchemaSql {
                             Ili2dbLayout.SECONDARY_TABLE_TAG, collection.table());
                     row(attributes, path, collection.ownerColumn(), collection.table(), table.name());
                     for (var column : collection.columns()) {
-                        String target = column.target().map(unused -> plan.mapping().table(column.targetRelation()).name()).orElse(null);
+                        String target = attributeTarget(plan.mapping(), column);
                         row(attributes, path, column.name(), collection.table(), target);
                     }
                 }
@@ -460,6 +458,14 @@ final class SchemaSql {
                 row(colProps, property.table(), property.subtype(), property.column(), property.key(), property.value());
             }
         }
+    }
+
+    private static String attributeTarget(DbMapping mapping, DbMapping.Column column) {
+        if (column.kind() == DbMapping.Kind.REFERENCE_TEXT) {
+            return mapping.inheritance().declaredName(column.target().orElseThrow());
+        }
+        return column.target().map(unused -> column.targetRelation()).or(() -> column.array().flatMap(DbArray::target))
+                .map(relation -> mapping.table(relation).name()).orElse(null);
     }
 
     private static String enumTable(DbEnumLookup lookup, Dialect dialect) {

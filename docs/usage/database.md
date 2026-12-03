@@ -1158,7 +1158,10 @@ Baskets ist für den Werkzeugwechsel in beiden Richtungen geprüft.
 
 Mit `--sql-ext-ref-cols` enthalten die Einzelwertspalten und Hilfstabellen
 den XTF-`REF` als Text mit deklarierter Länge 255. Die Zieltabelle
-kann leer sein. `ATTRNAME.target` bezeichnet die Modellzieltabelle.
+kann leer sein. `ATTRNAME.target` bezeichnet den SQL-Namen des
+deklarierten Zieltyps, auch wenn Smart1 oder Smart2 dessen Werte in
+konkreten Tabellen speichern. Das gilt ebenfalls für Textreferenzsammlungen
+in Strukturen.
 Die Fremdschlüssel der Hilfstabellen betreffen Eigentümer und Basket.
 `--create-fk-idx` indiziert auch die Textwertspalten.
 

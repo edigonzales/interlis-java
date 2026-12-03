@@ -190,6 +190,11 @@ final class DbInheritance {
 
     Profile profile() { return profile; }
     List<Declaration> declarations() { return declarations; }
+
+    String declaredName(SymbolRef type) {
+        return declarations.stream().filter(declaration -> declaration.object().symbol().equals(type))
+                .findFirst().orElseThrow().sqlName();
+    }
     List<Relation> relations() { return relations; }
     Strategy strategy(SymbolRef type) { return strategies.get(type); }
 

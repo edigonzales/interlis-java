@@ -1676,7 +1676,7 @@ final class DbMapping {
         boolean inline = CardinalityUpper.finite(1).equals(upper);
         boolean external = type instanceof ReferenceType reference && reference.external();
         boolean textReference = external && schemaOptions.contains(Ili2dbLayout.SchemaOption.EXTERNAL_REFERENCE_TEXT);
-        var target = directCollectionTarget(plan, object, type, inline, textReference);
+        var target = directCollectionTarget(plan, object, type, inline);
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         boolean point = type instanceof CoordinateType coordinates && storageDimensions(coordinates);
         boolean curvedGeometry = type instanceof GeometryType;
@@ -1688,14 +1688,13 @@ final class DbMapping {
                 throw unsupported("direct geometry collection at " + path);
             }
         }
-        boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && !textReference;
+        boolean structureOwner = object.kind() == SymbolKind.STRUCTURE;
         boolean linkOwner = sqlEnableNull && !external && object.kind() == SymbolKind.ASSOCIATION
                 && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol())
                 && roleSlots(object).size() == 2;
         boolean supportedOwner = switch (profile) {
             case NEW_CLASS -> linkOwner || structureOwner || object.kind() == SymbolKind.CLASS;
-            case SMART1, SMART2 -> relation.base().isEmpty()
-                    && (structureOwner || object.kind() == SymbolKind.CLASS && !textReference);
+            case SMART1, SMART2 -> relation.base().isEmpty() && (structureOwner || object.kind() == SymbolKind.CLASS);
         };
         if ((kind == null && !point && !curvedGeometry)
                 || CardinalityUpper.finite(0).equals(upper)
@@ -1717,7 +1716,7 @@ final class DbMapping {
         var element = new Column(field, field.name().declared().last(), curve == null ? kind : curve.kind(),
                 Optional.of(type), target, Optional.empty(), epsg, epsg, false, Optional.empty(),
                 curve == null ? 0 : curve.dimensions(), Optional.empty());
-        if (textReference && !inline) {
+        if (textReference) {
             element = element.asTextReference();
         }
         return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), inline));
@@ -1739,12 +1738,10 @@ final class DbMapping {
     }
 
     private static Optional<SymbolRef> directCollectionTarget(TransferPlan plan, ObjectDescriptor owner, TypeDescriptor type,
-                                                               boolean inline, boolean textReference) {
+                                                               boolean inline) {
         if (!(type instanceof ReferenceType reference)) return Optional.empty();
-        if (textReference && !reference.restrictions().isEmpty()) return Optional.empty();
         return reference.target().map(id -> new SymbolRef(plan.snapshotId(), id)).flatMap(plan::object)
                 .filter(target -> (inline || !target.symbol().equals(owner.symbol())) && target.kind() == SymbolKind.CLASS
-                        && (!textReference || flatClass(plan, target))
                         && (target.topic().equals(owner.topic())
                         || (reference.external() && inDependentTopic(plan, owner, target))))
                 .map(ObjectDescriptor::symbol);

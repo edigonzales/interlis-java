@@ -8,6 +8,7 @@ import org.w3c.dom.Element;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Locale;
 
 import static guru.interlis.db.DbTestSupport.assertCliSuccess;
@@ -30,30 +31,36 @@ final class ExternalHierarchyCollectionInteropTest {
 
     @AfterAll static void stopPostgis() { POSTGIS.close(); }
 
-    @Test void geoPackageNumeric() throws Exception { exchange(null); }
-    @Test void postgisNumeric() throws Exception { exchange(POSTGIS.container()); }
+    @Test void geoPackageNumeric() throws Exception { exchange(null, false); }
+    @Test void postgisNumeric() throws Exception { exchange(POSTGIS.container(), false); }
 
-    private void exchange(PostgreSQLContainer postgres) throws Exception {
+    @Test void geoPackageText() throws Exception { exchange(null, true); }
+    @Test void postgisText() throws Exception { exchange(POSTGIS.container(), true); }
+
+    private void exchange(PostgreSQLContainer postgres, boolean text) throws Exception {
         var fixture = ExternalHierarchyCollectionFixture.create(work);
         var reference = new ReferenceTool(work, postgres != null);
         for (String profile : List.of("newClass", "smart1", "smart2")) {
-            String suffix = profile.toLowerCase(Locale.ROOT);
+            String suffix = profile.toLowerCase(Locale.ROOT) + (text ? "_text" : "");
             var baseline = new TestDatabase(work, postgres, "external_struct_ref_" + suffix);
             var own = baseline.peer("external_struct_own_" + suffix);
-            schema(reference, baseline, work, MODEL, profile, "--createFk");
-            String[] options = profile.equals("newClass") ? new String[] {"--create-fk"}
-                    : new String[] {"--create-fk", "--inheritance", profile};
-            assertSchemaWithIdentityColumns(own, MODEL, fixture.source(), options);
+            schema(reference, baseline, work, MODEL, profile,
+                    text ? new String[] {"--createFk", "--sqlExtRefCols"} : new String[] {"--createFk"});
+            var options = new ArrayList<>(List.of("--create-fk"));
+            if (!profile.equals("newClass")) options.addAll(List.of("--inheritance", profile));
+            if (text) options.add("--sql-ext-ref-cols");
+            assertSchemaWithIdentityColumns(own, MODEL, fixture.source(), options.toArray(String[]::new));
             try (var expected = baseline.connect(); var actual = own.connect()) {
                 DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema()).canonicalReferenceAlternatives()
                         .assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()).canonicalReferenceAlternatives());
                 assertEquals(foreignKeyColumns(baseline, expected), foreignKeyColumns(own, actual));
             }
-            importDataset(reference, baseline, "external", fixture.both());
+            var delivery = text ? fixture.owner() : fixture.both();
+            importDataset(reference, baseline, "external", delivery);
             var nativeOutput = work.resolve(suffix + "-native.xtf");
             assertCliSuccess(baseline, "export", MODEL, "external", nativeOutput);
             assertDelivery(nativeOutput);
-            assertCliSuccess(own, "import", MODEL, "external", fixture.both());
+            assertCliSuccess(own, "import", MODEL, "external", delivery);
             var referenceOutput = work.resolve(suffix + "-reference.xtf");
             exportDataset(reference, own, "external", referenceOutput);
             assertDelivery(referenceOutput);
