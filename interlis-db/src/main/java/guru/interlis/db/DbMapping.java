@@ -1382,8 +1382,13 @@ final class DbMapping {
         if (base instanceof DomainReferenceType a && current instanceof DomainReferenceType b) {
             return a.targetDomain().equals(b.targetDomain());
         }
-        return base instanceof TextType a && current instanceof TextType b
-                && a.textKind() == b.textKind() && a.maxLength().equals(b.maxLength());
+        var baseElement = directCollectionElement(plan, original);
+        var refinedElement = directCollectionElement(plan, refined);
+        if (baseElement instanceof TextType a && refinedElement instanceof TextType b) {
+            return a.textKind() == b.textKind()
+                    && b.maxLength().orElse(Integer.MAX_VALUE) <= a.maxLength().orElse(Integer.MAX_VALUE);
+        }
+        return sameNumericStorage(baseElement, refinedElement);
     }
 
     static boolean sameNumericStorage(TypeDescriptor base, TypeDescriptor refined) {

@@ -1217,8 +1217,9 @@ Basis- und Unterklassensammlungen
 verwenden dieselbe Objekt-ID wie das zugehörige Klassenfragment.
 
 Im nullable `newClass`- und Smart1-Profil können abgeleitete Topics
-die Kardinalität einer direkten skalaren Sammlung bei derselben
-Elementdeklaration verfeinern. Smart1 verwendet dazu eine gemeinsam
+die Kardinalität einer direkten skalaren Sammlung und ihre Elementdomäne
+verfeinern. Schmaleres `TEXT`, Ganzzahlen mit unverändertem SQL-Typ und
+Festkomma mit gleicher Skala behalten die Spaltendefinition der Basis. Smart1 verwendet dazu eine gemeinsam
 gespeicherte Basisdeklaration einer konkreten Klasse. Die Hilfszeilen
 bleiben in der Tabelle des Basisattributs. Der normale Export schreibt alle Werte im
 abgeleiteten Topic mit dem Namespace der Basisdeklaration.

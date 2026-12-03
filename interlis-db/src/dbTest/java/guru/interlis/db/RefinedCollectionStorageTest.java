@@ -48,6 +48,8 @@ final class RefinedCollectionStorageTest {
                     + " WHERE entry_tagvalues = " + owner));
             assertEquals("One", scalar(sql, "SELECT statuscodes FROM " + db.table("entry_statuscodes")
                     + " WHERE entry_statuscodes = " + owner + " AND t_seq = 0"));
+            assertEquals("9007199254740993", scalar(sql, "SELECT totals FROM " + db.table("entry_totals")
+                    + " WHERE entry_totals = " + owner + " AND t_seq = 0"));
             assertEquals("Three", scalar(sql, "SELECT statuscodes FROM " + db.table("entry_statuscodes")
                     + " WHERE entry_statuscodes = " + owner + " AND t_seq = 1"));
         }

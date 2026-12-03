@@ -25,6 +25,9 @@ record RefinedCollectionFixture(Path baseSource, Path derivedSource, Path delive
                     CLASS Entry =
                       TagValues : BAG OF TEXT*20;
                       StatusCodes : LIST OF Codes;
+                      Counts : LIST OF 0 .. 100;
+                      Totals : LIST OF 0 .. 9223372036854775807;
+                      Values : BAG OF -9999.125 .. 9999.125;
                     END Entry;
                   END Core;
                 END BaseCollections24.
@@ -35,8 +38,11 @@ record RefinedCollectionFixture(Path baseSource, Path derivedSource, Path delive
                   IMPORTS BaseCollections24;
                   TOPIC Region EXTENDS BaseCollections24.Core =
                     CLASS Entry (EXTENDED) =
-                      TagValues (EXTENDED) : BAG {0..9} OF TEXT*20;
+                      TagValues (EXTENDED) : BAG {0..9} OF TEXT*12;
                       StatusCodes (EXTENDED) : LIST {0..9} OF BaseCollections24.Codes;
+                      Counts (EXTENDED) : LIST OF 0 .. 10;
+                      Totals (EXTENDED) : LIST OF 9007199254740992 .. 9007199254740993;
+                      Values (EXTENDED) : BAG OF -512.125 .. 512.125;
                     END Entry;
                   END Region;
                 END RefinedCollections24.
@@ -50,6 +56,9 @@ record RefinedCollectionFixture(Path baseSource, Path derivedSource, Path delive
                     <d:Entry i:tid="one">
                       <b:TagValues>second</b:TagValues><b:TagValues>second</b:TagValues>
                       <b:StatusCodes>Two</b:StatusCodes><b:StatusCodes>One</b:StatusCodes>
+                      <b:Counts>10</b:Counts><b:Counts>0</b:Counts>
+                      <b:Totals>9007199254740993</b:Totals><b:Totals>9007199254740992</b:Totals>
+                      <b:Values>-0.125</b:Values><b:Values>-0.125</b:Values>
                     </d:Entry>
                     <d:Entry i:tid="empty"/>
                   </d:Region></i:datasection>
@@ -68,6 +77,9 @@ record RefinedCollectionFixture(Path baseSource, Path derivedSource, Path delive
             if (tid.equals("one")) {
                 assertEquals(tags, items(object, "TagValues"));
                 assertEquals(codes, items(object, "StatusCodes"));
+                assertEquals(List.of("10", "0"), items(object, "Counts"));
+                assertEquals(List.of("9007199254740993", "9007199254740992"), items(object, "Totals"));
+                assertEquals(List.of("-0.125", "-0.125"), items(object, "Values"));
                 for (var field : children(object)) assertName(field, 24, BASE + "." + field.getLocalName());
             } else {
                 assertEquals("empty", tid);
