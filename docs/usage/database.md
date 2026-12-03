@@ -1191,6 +1191,13 @@ Bei Strukturhierarchien bestimmt das Tabellenfragment der deklarierenden
 Struktur oder die Smart-Eigentümertabelle des konkreten Strukturtyps,
 welche Hilfstabelle die geerbten Elemente enthält.
 
+Eigenständige n:m-Assoziationen im nullable `newClass`-Profil
+speichern direkte skalare und lokale Referenzsammlungen unter der
+`T_Id` der jeweiligen Linkzeile. Einzelwerte liegen in der Linktabelle.
+Für den Referenzlauf mit Referenzattributen ist bei ili2db 5.5.2
+`--disableValidation` erforderlich, weil dessen Validator bei anonymen
+Linkobjekten nach dem Ziel in einem Basket ohne BID sucht.
+
 In `newClass`-Klassenhierarchien gehört die Hilfstabelle zur
 deklarierenden Klassentabelle. Basis- und Unterklassensammlungen
 verwenden dieselbe Objekt-ID wie das zugehörige Klassenfragment.

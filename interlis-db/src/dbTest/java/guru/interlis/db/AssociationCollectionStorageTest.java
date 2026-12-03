@@ -1,0 +1,56 @@
+package guru.interlis.db;
+
+import guru.interlis.db.PostgisTestServer.Backend;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static guru.interlis.db.AssociationCollectionFixture.MODEL;
+import static guru.interlis.db.DbTestSupport.assertCliFailure;
+import static guru.interlis.db.DbTestSupport.assertCliSuccess;
+import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
+import static guru.interlis.db.DbTestSupport.scalar;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+final class AssociationCollectionStorageTest {
+    private static final PostgisTestServer POSTGIS = new PostgisTestServer();
+
+    @TempDir Path work;
+
+    @AfterAll static void stopPostgis() { POSTGIS.close(); }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void helpersBelongToIndividualLinkRows(Backend backend) throws Exception {
+        var fixture = AssociationCollectionFixture.create(work);
+        var db = POSTGIS.target(work.resolve("association-collections.gpkg"), backend);
+        assertSchemaWithIdentityColumns(db, MODEL, fixture.source(), "--create-fk");
+        var input = Files.readString(fixture.delivery());
+        var missingTarget = Files.writeString(work.resolve("invalid.xtf"),
+                input.replace("<Items i:ref=\"b\"/>", "<Items i:ref=\"missing\"/>"));
+        assertCliFailure(db, "import", MODEL, "links", missingTarget, "missing");
+        try (var sql = db.connect()) {
+            assertEquals("0", scalar(sql, "SELECT count(*) FROM " + db.table("pairing_tags")));
+            assertEquals("0", scalar(sql, "SELECT count(*) FROM " + db.table("pairing")));
+            assertEquals("0", scalar(sql, "SELECT count(*) FROM " + db.table("t_ili2db_dataset")));
+        }
+
+        assertCliSuccess(db, "import", MODEL, "links", fixture.delivery());
+        try (var sql = db.connect()) {
+            String tags = db.table("pairing_tags");
+            assertEquals("2", scalar(sql, "SELECT count(DISTINCT pairing_tags) FROM " + tags));
+            assertEquals("first", scalar(sql, "SELECT tags FROM " + tags + " WHERE t_seq = 1"));
+        }
+
+        var updated = Files.writeString(work.resolve("updated.xtf"), input.replace("<Tags>first</Tags>", ""));
+        assertCliSuccess(db, "update", MODEL, "links", updated);
+        try (var sql = db.connect()) {
+            assertEquals("2", scalar(sql, "SELECT count(*) FROM " + db.table("pairing_tags")));
+            assertEquals("3", scalar(sql, "SELECT count(*) FROM " + db.table("pairing_items")));
+        }
+    }
+}
