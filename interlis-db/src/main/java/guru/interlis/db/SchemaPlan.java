@@ -9,6 +9,7 @@ import guru.interlis.model.CollectionType;
 import guru.interlis.model.ConstraintSymbol;
 import guru.interlis.model.DecimalLiteral;
 import guru.interlis.model.DomainReferenceType;
+import guru.interlis.model.EnumerationType;
 import guru.interlis.model.ExpressionId;
 import guru.interlis.model.ExpressionRef;
 import guru.interlis.model.FormattedType;
@@ -592,6 +593,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             }
             return;
         }
+        boolean enumTree = effective instanceof EnumerationType enumeration && enumeration.treeValues();
         String typeKind = column.jsonStructure().isPresent() ? "STRUCTURE" : switch (column.kind()) {
             case TEXT -> ((TextType) effective).textKind().name();
             case BOOLEAN -> "BOOLEAN";
@@ -605,7 +607,7 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
             case BINARY -> "BINARY";
             case XML -> "XML";
             case INTEGER, BIGINT, DECIMAL -> "NUMERIC";
-            case ENUMERATION -> "ENUM";
+            case ENUMERATION -> enumTree ? "ENUMTREE" : "ENUM";
             case POINT -> "COORD";
             case MULTIPOINT -> "MULTICOORD";
             case POLYLINE, SURFACE -> ((GeometryType) effective).geometryKind().name();
@@ -615,7 +617,8 @@ record SchemaPlan(DbMapping mapping, List<ModelFile> modelFiles,
         };
         boolean scalarText = column.scalarText(mapping.schemaOptions());
         if (!scalarText && typeKind != null) property(properties, table, subtype, column, "typeKind", typeKind);
-        if (!expandedField && (column.kind() == DbMapping.Kind.BOOLEAN || column.kind() == DbMapping.Kind.ENUMERATION)) {
+        if (!expandedField && !enumTree
+                && (column.kind() == DbMapping.Kind.BOOLEAN || column.kind() == DbMapping.Kind.ENUMERATION)) {
             String domain = null;
             if (declaredType(mapping, column) instanceof DomainReferenceType alias) {
                 domain = qualifiedName(mapping, symbol(mapping, new SymbolRef(mapping.plan().snapshotId(), alias.targetDomain())));

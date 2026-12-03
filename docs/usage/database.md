@@ -1088,6 +1088,7 @@ Import ins GeoPackage auslassen.
 `BLACKBOX XML` verwendet `TEXT` beziehungsweise `xml`.
 Der Werkzeugwechsel erhält Elemente und Namespaces des XML-Fragments.
 ili2db 5.5.2 gibt den Inhalt in XTF 2.4 als maskierten Text aus.
+`ALL OF` speichert Blatt- und Knotencodes mit `typeKind=ENUMTREE`.
 Jede Hilfszeile hat eine eigene `T_Id`, den Basket und den Rückverweis
 auf die Elternzeile.
 `T_Seq` beginnt je Elternobjekt und Attribut bei null. Der Export

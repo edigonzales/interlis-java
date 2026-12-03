@@ -89,6 +89,8 @@ record SmartDirectCollectionFixtures(String model, String basketName, Path sourc
                 values(building, "Binaries"), "Binaries");
         ScalarCollectionFixtures.assertXmlValues(building, "XmlValues",
                 updated ? List.of("changed") : List.of("ascii", "ascii", "other"));
+        assertEquals(updated ? List.of("Family.High", "Family") : List.of("Family", "Family.High", "Low"),
+                values(building, "GradeNodes"), "GradeNodes");
         var bridge = assertObject(basket, "bridge", "Bridge", "Old Bridge", updated ? List.of() : List.of("north", "south"),
                 updated ? List.of() : List.of("crossing", "crossing"), List.of());
         assertNumericCollections(bridge, updated ? List.of() : List.of("9007199254740997"),

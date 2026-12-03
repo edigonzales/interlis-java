@@ -89,13 +89,13 @@ final class ScalarCollectionInteropTest {
             fixture.assertStoredCollections(own, sql, "additional", false);
             fixture.assertStoredCollections(own, sql, "fixture", false);
         }
-        assertSharedIds(own, 144, "asset", "target", "asset_labels", "asset_remarks", "asset_flags", "asset_scores",
+        assertSharedIds(own, 150, "asset", "target", "asset_labels", "asset_remarks", "asset_flags", "asset_scores",
                 "asset_grades", "asset_widenumbers", "asset_fixednumbers", "asset_calendardates", "asset_ticketcodes",
                 "asset_clockvalues", "asset_stampvalues", "asset_classes", "asset_structures", "asset_properties",
                 "asset_uuids", "asset_numberkeys", "asset_textkeys",
                 "asset_horizontalvalues", "asset_verticalvalues",
                 "asset_binaries",
-                "asset_xmlvalues", "asset_links", "asset_related");
+                "asset_xmlvalues", "asset_gradenodes", "asset_links", "asset_related");
     }
 
     private record SingleValues(String label, String flag, String score, String grade,

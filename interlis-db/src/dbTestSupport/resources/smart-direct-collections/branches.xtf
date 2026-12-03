@@ -41,6 +41,9 @@
         <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></XmlValues>
         <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">other</p:sample></XmlValues>
         <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></XmlValues>
+        <GradeNodes>Family</GradeNodes>
+        <GradeNodes>Family.High</GradeNodes>
+        <GradeNodes>Low</GradeNodes>
         <Notes>construction</Notes>
       </Building>
       <Bridge ili:tid="fixture-bridge">

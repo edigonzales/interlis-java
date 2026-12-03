@@ -89,6 +89,10 @@ second</Remarks>
       <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">other</p:sample></XmlValues>
       <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></XmlValues>
       <SingleXml><p:sample xmlns:p="urn:scalar" p:code="x">ascii</p:sample></SingleXml>
+      <GradeNodes>Family</GradeNodes>
+      <GradeNodes>Family.High</GradeNodes>
+      <GradeNodes>Low</GradeNodes>
+      <SingleGradeNode>Family</SingleGradeNode>
     </Asset>
     <Asset i:tid="fixture-removed"><Labels>removed</Labels></Asset>
     <Asset i:tid="fixture-empty"/>

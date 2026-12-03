@@ -35,6 +35,8 @@
       <VerticalValues>Half</VerticalValues>
       <Binaries>Yg==</Binaries>
       <XmlValues><p:sample xmlns:p="urn:scalar" p:code="x">changed</p:sample></XmlValues>
+      <GradeNodes>Family.High</GradeNodes>
+      <GradeNodes>Family</GradeNodes>
     </Asset>
     <Asset i:tid="fixture-empty"/>
     <Target i:tid="fixture-b"><Name>Bravo</Name></Target>

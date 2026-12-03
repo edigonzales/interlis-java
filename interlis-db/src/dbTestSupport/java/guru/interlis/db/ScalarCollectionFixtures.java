@@ -36,7 +36,8 @@ final class ScalarCollectionFixtures {
             "Classes", "Structures", "Properties",
             "Uuids", "NumberKeys", "TextKeys",
             "HorizontalValues", "VerticalValues",
-            "Binaries");
+            "Binaries",
+            "GradeNodes");
     private static final String DIRECTORY = "scalar-collections/";
     private static final Map<String, List<String>> ORIGINAL = Map.ofEntries(
             entry("Labels", List.of("first", "é & \"text\"", "last", "last")),
@@ -58,7 +59,8 @@ final class ScalarCollectionFixtures {
             entry("TextKeys", List.of("code:0012", "a-b")),
             entry("HorizontalValues", List.of("Left", "Right", "Center")),
             entry("VerticalValues", List.of("Cap", "Bottom", "Cap")),
-            entry("Binaries", List.of("AAEC/w==", "YQ==")));
+            entry("Binaries", List.of("AAEC/w==", "YQ==")),
+            entry("GradeNodes", List.of("Family", "Family.High", "Low")));
     private static final Map<String, List<String>> UPDATED = Map.ofEntries(
             entry("Labels", List.of("last", "first")),
             entry("Remarks", List.of()),
@@ -79,7 +81,8 @@ final class ScalarCollectionFixtures {
             entry("TextKeys", List.of("a-b")),
             entry("HorizontalValues", List.of("Center", "Left")),
             entry("VerticalValues", List.of("Half")),
-            entry("Binaries", List.of("Yg==")));
+            entry("Binaries", List.of("Yg==")),
+            entry("GradeNodes", List.of("Family.High", "Family")));
     private static final Map<String, String> ADDITIONAL_SINGLE_VALUES = Map.of(
             "SingleClass", MODEL + ".Data.Target",
             "SingleStructure", MODEL + ".Data.Digits",
@@ -89,7 +92,8 @@ final class ScalarCollectionFixtures {
             "SingleTextKey", "code:0012",
             "SingleHorizontal", "Right",
             "SingleVertical", "Top",
-            "SingleBinary", "AAEC/w==");
+            "SingleBinary", "AAEC/w==",
+            "SingleGradeNode", "Family");
 
     final Path source;
     final Path input;

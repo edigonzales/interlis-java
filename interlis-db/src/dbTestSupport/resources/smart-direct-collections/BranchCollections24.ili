@@ -12,6 +12,8 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       Ticket = FORMAT BASED ON Digits (Numeral/4) "0000" .. "9999";
 
     DOMAIN TextKey = OID TEXT*40;
+    DOMAIN Grade = (Low, Family (High, Higher));
+    DOMAIN GradeNode = ALL OF Grade;
     CLASS Asset (ABSTRACT) =
       Name : TEXT*40;
       Labels : LIST OF TEXT*40;
@@ -32,6 +34,7 @@ MODEL BranchCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" 
       VerticalValues : BAG OF VALIGNMENT;
       Binaries : LIST OF BLACKBOX BINARY;
       XmlValues : BAG OF BLACKBOX XML;
+      GradeNodes : LIST OF GradeNode;
     END Asset;
 
     CLASS Building EXTENDS Asset =
