@@ -364,8 +364,8 @@ final class DbDatasetWrite {
                 + collection.element().slot().name().declared());
     }
 
-    private static void checkDirectCollectionOwners(Database db, Table owner, String basketPredicate,
-                                                     long selectionId, CancellationToken token) throws SQLException {
+    static void checkDirectCollectionOwners(Database db, Table owner, String basketPredicate,
+                                            long selectionId, CancellationToken token) throws SQLException {
         for (var collection : owner.directCollections()) {
             token.throwIfCancellationRequested();
             String sql = "SELECT 1 FROM " + directCollectionOwnerJoin(db, owner, collection)

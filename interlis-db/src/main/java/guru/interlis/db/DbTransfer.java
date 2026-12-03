@@ -341,8 +341,9 @@ final class DbTransfer {
                 mapping.crsPair().map(pair -> pair.epsgCodes(topic.rowTopic())).orElse(Map.of()));
         var projection = topic.projected() ? new DbBaseProjection(mapping, topic.output()) : null;
         for (var table : mapping.tables()) {
-            if (table.hasDiscriminator() && table.object().kind() == SymbolKind.STRUCTURE) {
-                checkStructureHierarchy(db, mapping, ids, table, basketId, token);
+            if (table.object().kind() == SymbolKind.STRUCTURE) {
+                DbDatasetWrite.checkDirectCollectionOwners(db, table, "= ?", basketId, token);
+                if (table.hasDiscriminator()) checkStructureHierarchy(db, mapping, ids, table, basketId, token);
             }
             if (table.subtype() || table.object().topic().filter(declared -> mapping.includesTopic(topic.rowTopic(), declared)).isEmpty()) {
                 continue;
@@ -379,8 +380,8 @@ final class DbTransfer {
         appendEmbeddedLinks(db, mapping, ids, links, "obj", projections, from);
         String sql = "SELECT " + projections + " FROM " + from
                 + " WHERE " + basketField + " = ? ORDER BY obj." + db.rowId();
-        try (var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
-             var collections = new DirectCollectionRows(db, mapping, ids, token);
+        try (var collections = new DirectCollectionRows(db, mapping, ids, token);
+             var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token, collections);
              var statement = db.connection().prepareStatement(sql)) {
             collections.open(table, basketId);
             for (var composition : mapping.compositionsForParent(table.object().symbol())) {
@@ -464,8 +465,8 @@ final class DbTransfer {
         String sql = "SELECT " + fields + " FROM " + from + " WHERE " + basketField(mapping, "obj")
                 + " = ? ORDER BY obj." + db.rowId();
         try (var fragments = new HierarchyRows(db, mapping, ids, basketId, token);
-             var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
              var collections = new DirectCollectionRows(db, mapping, ids, token);
+             var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token, collections);
              var statement = db.connection().prepareStatement(sql)) {
             fragments.open(root, true);
             for (var part : mapping.hierarchy(root)) {
@@ -1082,6 +1083,7 @@ final class DbTransfer {
         private final CancellationToken token;
         private final List<PreparedStatement> statements = new ArrayList<>();
         private final List<Cursor> cursors = new ArrayList<>();
+        private final Map<DirectCollection, PreparedStatement> structureStatements = new HashMap<>();
 
         DirectCollectionRows(Database db, DbMapping mapping, ExportIds ids, CancellationToken token) {
             this.db = db;
@@ -1093,29 +1095,50 @@ final class DbTransfer {
         void open(Table owner, long basketId) throws SQLException {
             for (var collection : owner.directCollections()) {
                 token.throwIfCancellationRequested();
-                String parent = "item." + quote(collection.ownerColumn());
-                var fields = new StringJoiner(", ").add(parent).add("item." + T_SEQ).add("obj.t_basket = item.t_basket");
-                var from = new StringBuilder(DbDatasetWrite.directCollectionOwnerJoin(db, owner, collection));
-                var element = collection.element();
-                if (element.kind() == DbMapping.Kind.REFERENCE) {
-                    appendReference(db, mapping, ids, element, "item", "ref", fields, from);
-                } else {
-                    String field = "item." + quote(element.name());
-                    fields.add(switch (element.kind()) {
-                        case BINARY -> binaryProjection(db, mapping, element, field);
-                        case XML -> db.xmlProjection(field);
-                        default -> field;
-                    });
-                }
-                String sql = "SELECT " + fields + " FROM " + from
-                        + " WHERE item.t_basket = ? OR obj.t_basket = ? ORDER BY " + parent + ", item." + T_SEQ
-                        + ", item." + db.rowId();
-                var statement = db.connection().prepareStatement(sql);
-                statements.add(statement);
-                fetchInPages(db, statement);
+                var statement = prepare(owner, collection, "item.t_basket = ? OR obj.t_basket = ?");
                 statement.setLong(1, basketId);
                 statement.setLong(2, basketId);
                 cursors.add(new Cursor(collection, statement.executeQuery()));
+            }
+        }
+
+        private PreparedStatement prepare(Table owner, DirectCollection collection, String filter) throws SQLException {
+            String parent = "item." + quote(collection.ownerColumn());
+            var fields = new StringJoiner(", ").add(parent).add("item." + T_SEQ).add("obj.t_basket = item.t_basket");
+            var from = new StringBuilder(DbDatasetWrite.directCollectionOwnerJoin(db, owner, collection));
+            var element = collection.element();
+            if (element.kind() == DbMapping.Kind.REFERENCE) {
+                appendReference(db, mapping, ids, element, "item", "ref", fields, from);
+            } else {
+                String field = "item." + quote(element.name());
+                fields.add(switch (element.kind()) {
+                    case BINARY -> binaryProjection(db, mapping, element, field);
+                    case XML -> db.xmlProjection(field);
+                    default -> field;
+                });
+            }
+            String sql = "SELECT " + fields + " FROM " + from + " WHERE " + filter
+                    + " ORDER BY " + parent + ", item." + T_SEQ + ", item." + db.rowId();
+            var statement = db.connection().prepareStatement(sql);
+            statements.add(statement);
+            fetchInPages(db, statement);
+            return statement;
+        }
+
+        void readStructure(Table table, long id, String tid, SymbolRef actual, Map<SymbolRef, TransferValue> values)
+                throws SQLException {
+            // Structure IDs can be visited out of order when reading nested compositions.
+            for (var collection : table.directCollections()) {
+                token.throwIfCancellationRequested();
+                var statement = structureStatements.get(collection);
+                if (statement == null) {
+                    statement = prepare(table, collection, "item." + quote(collection.ownerColumn()) + " = ?");
+                    structureStatements.put(collection, statement);
+                }
+                statement.setLong(1, id);
+                try (var rows = statement.executeQuery()) {
+                    new Cursor(collection, rows).readFor(id, tid, actual, values);
+                }
             }
         }
 
@@ -1203,17 +1226,19 @@ final class DbTransfer {
         private final Map<Composition, List<StructureCursor>> cursors = new LinkedHashMap<>();
         private final Map<CompositionColumn, PreparedStatement> nestedStatements = new HashMap<>();
         private final Map<Table, PreparedStatement> subtypeStatements = new HashMap<>();
+        private final DirectCollectionRows collections;
 
         private record PositionedStructure(long sequence, Structured value) { }
 
         StructureRows(Database db, DbMapping mapping, ExportIds ids, long basketId, SymbolRef topic,
-                      CancellationToken token) {
+                      CancellationToken token, DirectCollectionRows collections) {
             this.db = db;
             this.mapping = mapping;
             this.ids = ids;
             this.basketId = basketId;
             this.topic = topic;
             this.token = token;
+            this.collections = collections;
         }
 
         void open(Composition composition) throws SQLException {
@@ -1400,6 +1425,7 @@ final class DbTransfer {
                 for (var part : actual.rows()) {
                     if (part.subtype()) readSubtype(part, id, parentTid, values, actual.object().symbol());
                 }
+                collections.readStructure(child, id, parentTid, actual.object().symbol(), values);
                 readNested(actual.object().symbol(), id, parentTid, depth + 1, values);
                 advance();
                 return new Structured(actual.object().symbol(), values);
@@ -2209,17 +2235,17 @@ final class DbTransfer {
             }
             if (statement.executeUpdate() != 1) throw new DbException("Could not write object " + context + " in " + table.name());
             writeSecondaryGeometries(table, object.data(), id, context, update, found);
-            writeDirectCollections(table, object, id, context, found);
+            writeDirectCollections(table, object.data(), id, context, object.identity().currentBasket(), found);
             return found.size();
         }
 
-        private void writeDirectCollections(Table table, TransferObject object, long id, String context, Set<SymbolRef> found)
-                throws SQLException {
+        private void writeDirectCollections(Table table, Structured owner, long id, String context, BasketId basket,
+                                            Set<SymbolRef> found) throws SQLException {
             for (var collection : table.directCollections()) {
                 var element = collection.element();
-                if (!mapping.applies(element, object.type())) continue;
+                if (!mapping.applies(element, owner.type())) continue;
                 var slot = element.slot().symbol();
-                var value = object.data().value(slot).orElse(null);
+                var value = owner.value(slot).orElse(null);
                 if (value == null) continue;
                 found.add(slot);
                 if (value == Undefined.INSTANCE) continue;
@@ -2247,8 +2273,7 @@ final class DbTransfer {
                     statement.setLong(index++, id);
                     if (element.kind() == DbMapping.Kind.REFERENCE) {
                         var source = new ReferenceColumn(collection.table(), element);
-                        Long targetId = referenceId(source, rowId, context, object.identity().currentBasket(),
-                                (Reference) item, false, element.external());
+                        Long targetId = referenceId(source, rowId, context, basket, (Reference) item, false, element.external());
                         bindReferenceId(statement, index, targetId);
                     } else {
                         bindScalar(statement, index, element, item);
@@ -2434,6 +2459,7 @@ final class DbTransfer {
             }
             statement.executeUpdate();
             writeSecondaryGeometries(table, structure, id, ownerTid, false, found);
+            writeDirectCollections(table, structure, id, ownerTid, basket, found);
             return found.size();
         }
 

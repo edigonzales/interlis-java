@@ -943,7 +943,7 @@ final class DbMapping {
                     if (directCollection.isPresent() && !directCollection.orElseThrow().inline()) {
                         var collection = directCollection.orElseThrow();
                         String helper = allocator.secondaryTable(plan.model(object.model()).orElseThrow().name().declared().last(),
-                                object.topic().flatMap(plan::topic).orElseThrow().name().declared().last(),
+                                object.topic().flatMap(plan::topic).map(topic -> topic.name().declared().last()).orElse(null),
                                 object.name().declared().last(), attributeName);
                         if (reservedTable(helper, gpkg)) {
                             throw unsupported("direct collection " + attribute.name().declared() + " maps to technical table " + helper);
@@ -1610,11 +1610,13 @@ final class DbMapping {
         var upper = collection.cardinality().upper();
         boolean inline = CardinalityUpper.finite(1).equals(upper);
         boolean external = type instanceof ReferenceType reference && reference.external();
+        boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE
+                && object.baseType().isEmpty() && !hasSubtypes(plan, object.symbol());
         boolean supportedOwner = switch (profile) {
-            case NEW_CLASS -> object.kind() == SymbolKind.CLASS
+            case NEW_CLASS -> structureOwner || object.kind() == SymbolKind.CLASS
                     && (kind != Kind.REFERENCE || flatClass(plan, object));
-            case SMART1, SMART2 -> kind != Kind.REFERENCE
-                    && object.kind() == SymbolKind.CLASS && relation.base().isEmpty();
+            case SMART1, SMART2 -> kind != Kind.REFERENCE && relation.base().isEmpty()
+                    && (structureOwner || object.kind() == SymbolKind.CLASS);
         };
         if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.BIGINT
                 && kind != Kind.DECIMAL && kind != Kind.DATE && kind != Kind.TIME && kind != Kind.DATETIME

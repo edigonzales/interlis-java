@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="http://www.interlis.ch/xtf/2.4/StructureScalarCollections24">
+  <i:headersection><i:models><i:model>StructureScalarCollections24</i:model></i:models><i:sender>fixture</i:sender></i:headersection>
+  <i:datasection>
+    <Data i:bid="structures">
+      <Asset i:tid="asset">
+        <Title>original</Title>
+        <MarkerValue><Marker><Tags>top</Tags><Tags>end</Tags></Marker></MarkerValue>
+        <Sections><SectionEntry>
+          <Labels>second</Labels><Labels>first</Labels>
+          <Notes><NoteEntry><Codes>b</Codes><Codes>a</Codes><Codes>b</Codes><SingleCode>initial</SingleCode></NoteEntry></Notes>
+          <Notes><NoteEntry><Codes>c</Codes></NoteEntry></Notes>
+        </SectionEntry></Sections>
+      </Asset>
+    </Data>
+  </i:datasection>
+</i:transfer>

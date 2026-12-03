@@ -1,0 +1,25 @@
+INTERLIS 2.4;
+
+MODEL StructureScalarCollections24 (en) AT "https://example.org/interlis/db" VERSION "1" =
+  STRUCTURE Marker =
+    Tags : LIST OF TEXT*40;
+  END Marker;
+
+  TOPIC Data =
+    STRUCTURE NoteEntry =
+      Codes : BAG OF TEXT*40;
+      SingleCode : LIST {0..1} OF TEXT*40;
+    END NoteEntry;
+
+    STRUCTURE SectionEntry =
+      Labels : LIST OF TEXT*40;
+      Notes : LIST OF NoteEntry;
+    END SectionEntry;
+
+    CLASS Asset =
+      Title : TEXT*40;
+      MarkerValue : Marker;
+      Sections : LIST OF SectionEntry;
+    END Asset;
+  END Data;
+END StructureScalarCollections24.
