@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static guru.interlis.db.DbTestSupport.assertSchemaWithIdentityColumns;
+import static guru.interlis.db.DbTestSupport.child;
 import static guru.interlis.db.DbTestSupport.children;
 import static guru.interlis.db.DbTestSupport.id;
 import static guru.interlis.db.DbTestSupport.readDataSection;
@@ -56,6 +57,30 @@ record DirectGeometryCollectionFixtures(String model, Path source, Path input) {
         assertNumbers(routes, "c2", "1200600", "1200620", "1202220", "1202380");
         assertNumbers(routes, "a1", "2602380");
         assertNumbers(routes, "a2", "1202360");
+        var footprint = value(present, "Footprint", "surface");
+        assertEquals(List.of("exterior", "interior"), children(footprint).stream().map(Element::getLocalName).toList());
+        assertRing(child(footprint, "exterior"), 2600700, 1200700, 80);
+        var hole = child(footprint, "interior");
+        assertNumbers(hole, "c1", "2600720", "2600720", "2600740", "2600740", "2600720");
+        assertNumbers(hole, "c2", "1200720", "1200740", "1200740", "1200720", "1200720");
+        assertRing(child(value(present, "Perimeter", "surface"), "exterior"), 2600900, 1200900, 20);
+        var patches = children(value(present, "Coverage", "multisurface"));
+        assertEquals(List.of("surface", "surface"), patches.stream().map(Element::getLocalName).toList());
+        assertRing(child(patches.get(0), "exterior"), 2601100, 1201100, 20);
+        assertRing(child(patches.get(1), "exterior"), 2601200, 1201200, 20);
+        var districts = children(value(present, "Districts", "multisurface"));
+        assertEquals(List.of("surface", "surface"), districts.stream().map(Element::getLocalName).toList());
+        assertRing(child(districts.get(0), "exterior"), 2601300, 1201300, 20);
+        assertRing(child(districts.get(1), "exterior"), 2601400, 1201400, 20);
+    }
+
+    private static void assertRing(Element ring, int x, int y, int size) {
+        String west = Integer.toString(x);
+        String east = Integer.toString(x + size);
+        String south = Integer.toString(y);
+        String north = Integer.toString(y + size);
+        assertNumbers(ring, "c1", west, east, east, west, west);
+        assertNumbers(ring, "c2", south, south, north, north, south);
     }
 
     private static Element value(Element object, String field, String geometry) {

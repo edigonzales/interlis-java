@@ -37,7 +37,11 @@ final class DirectGeometryCollectionInteropTest {
             var catalog = DbSchemaCatalog.read(expected, baseline.postgis(), baseline.schema());
             if (!baseline.postgis()) {
                 catalog = catalog.expectGeoPackageGeometryExtension("site_trace", "trace", "COMPOUNDCURVE")
-                        .expectGeoPackageGeometryExtension("site_routes", "routes", "MULTICURVE");
+                        .expectGeoPackageGeometryExtension("site_routes", "routes", "MULTICURVE")
+                        .expectGeoPackageGeometryExtension("site_footprint", "footprint", "CURVEPOLYGON")
+                        .expectGeoPackageGeometryExtension("site_perimeter", "perimeter", "CURVEPOLYGON")
+                        .expectGeoPackageGeometryExtension("site_coverage", "coverage", "MULTISURFACE")
+                        .expectGeoPackageGeometryExtension("site_districts", "districts", "MULTISURFACE");
             }
             catalog.assertSameAs(DbSchemaCatalog.read(actual, own.postgis(), own.schema()));
         }

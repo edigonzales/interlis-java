@@ -1079,10 +1079,9 @@ gespeicherte Arrays zeigen.
 
 Direkte `LIST OF`- und `BAG OF`-Attribute mit Obergrenze über eins
 liegen im regulären XTF-2.4-FULL-Layout in eigenen Hilfstabellen.
-Das Profil gilt für flache Klassen im nullable `newClass`-Schema
-mit Basket- und TID-Spalten. Es speichert `TEXT`, `MTEXT`, Boolean,
+Die skalare Abbildung speichert `TEXT`, `MTEXT`, Boolean,
 32- und 64-Bit-Ganzzahlen, Festkommazahlen, Aufzählungen im XTF-Code,
-`DATE`, `TIMEOFDAY`, `DATETIME`, benutzerdefinierte `FORMAT`-Domänen
+`DATE`, `TIMEOFDAY`, `DATETIME`, benutzerdefinierte `FORMAT`-Domänen,
 qualifizierte Modellnamen aus `CLASS`, `STRUCTURE` und `ATTRIBUTE`
 sowie UUID-, Text- und numerische OID-Werte. `HALIGNMENT` und
 `VALIGNMENT` verwenden ihre vordefinierten Enum-Domänen.
@@ -1093,8 +1092,8 @@ Import ins GeoPackage auslassen.
 Der Werkzeugwechsel erhält Elemente und Namespaces des XML-Fragments.
 ili2db 5.5.2 gibt den Inhalt in XTF 2.4 als maskierten Text aus.
 `ALL OF` speichert Blatt- und Knotencodes mit `typeKind=ENUMTREE`.
-Jede Hilfszeile hat eine eigene `T_Id`, den Basket und den Rückverweis
-auf die Elternzeile.
+Jede Hilfszeile hat eine eigene `T_Id` und den Rückverweis auf die
+Eigentümerzeile. Mit `--create-basket-col` speichert sie auch den Basket.
 `T_Seq` beginnt je Elternobjekt und Attribut bei null. Der Export
 erhält die Listenfolge und BAG-Duplikate. SQL `NULL` in der Wertspalte
 entfällt im XTF. `interlis-db` erhält Leertext als eigenen Wert.
@@ -1211,8 +1210,10 @@ der Eigentümertabelle. Die bestehende Vererbungsabbildung bestimmt,
 welche Typen eine Spalte teilen und welche sie in eigene Tabellen kopieren.
 
 Optionale direkte `LIST`- und `BAG`-Werte mit Elementtyp
-`COORD`, `MULTICOORD`, `POLYLINE` oder `MULTIPOLYLINE` verwenden
-die reguläre Geometriespalte. Linien erhalten Geraden und Kreisbögen.
+`COORD`, `MULTICOORD`, `POLYLINE`, `MULTIPOLYLINE`, `SURFACE`,
+`AREA`, `MULTISURFACE` oder `MULTIAREA` verwenden die reguläre
+Geometriespalte. Linien erhalten Geraden und Kreisbögen. Flächen
+erhalten Ringe und Löcher.
 Das gilt für XY und XYZ im nullable `newClass`-Profil mit Basket-
 und TID-Spalten. Der CRS folgt der Elementdomäne. Bei einer separaten
 Geometrietabelle teilen Fach- und Geometriezeile ihre `T_Id` und ihren Basket.

@@ -1676,15 +1676,14 @@ final class DbMapping {
         var target = directCollectionTarget(plan, object, type, inline);
         var kind = target.isPresent() ? Kind.REFERENCE : scalarKind(type);
         boolean point = type instanceof CoordinateType coordinates && storageDimensions(coordinates);
-        boolean line = type instanceof GeometryType geometry && switch (geometry.geometryKind()) {
-            case POLYLINE, MULTIPOLYLINE -> true;
-            default -> false;
-        };
+        boolean curvedGeometry = type instanceof GeometryType;
         String path = field.name().declared().toString();
-        if ((point || line) && !inline) throw unsupported("direct geometry collection with more than one element at " + path);
-        if ((point || line) && (profile != DbInheritance.Profile.NEW_CLASS || !sqlEnableNull || !flatClass(plan, object)
-                || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN)))) {
-            throw unsupported("direct geometry collection at " + path);
+        if (point || curvedGeometry) {
+            if (!inline) throw unsupported("direct geometry collection requires an upper bound of one at " + path);
+            if (profile != DbInheritance.Profile.NEW_CLASS || !sqlEnableNull || !flatClass(plan, object)
+                    || !schemaOptions.containsAll(Set.of(Ili2dbLayout.SchemaOption.BASKET_COLUMN, Ili2dbLayout.SchemaOption.TID_COLUMN))) {
+                throw unsupported("direct geometry collection at " + path);
+            }
         }
         boolean external = type instanceof ReferenceType reference && reference.external();
         boolean structureOwner = object.kind() == SymbolKind.STRUCTURE && kind != Kind.REFERENCE;
@@ -1694,11 +1693,7 @@ final class DbMapping {
             case SMART1, SMART2 -> relation.base().isEmpty()
                     && (structureOwner || object.kind() == SymbolKind.CLASS && (kind != Kind.REFERENCE || !external));
         };
-        if ((kind != Kind.TEXT && kind != Kind.BOOLEAN && kind != Kind.INTEGER && kind != Kind.BIGINT
-                && kind != Kind.DECIMAL && kind != Kind.DATE && kind != Kind.TIME && kind != Kind.DATETIME
-                && kind != Kind.FORMATTED && kind != Kind.CLASS_NAME && kind != Kind.ATTRIBUTE_PATH
-                && kind != Kind.UUID && kind != Kind.OID_TEXT && kind != Kind.BINARY && kind != Kind.XML
-                && kind != Kind.REFERENCE && kind != Kind.ENUMERATION && !point && !line)
+        if ((kind == null && !point && !curvedGeometry)
                 || CardinalityUpper.finite(0).equals(upper)
                 || plan.model(object.model()).orElseThrow().languageVersion() != LanguageVersion.ILI24
                 || !supportedOwner || (!sqlEnableNull && profile != DbInheritance.Profile.NEW_CLASS)
@@ -1713,7 +1708,7 @@ final class DbMapping {
             var element = describePoint(plan, field, declaredElement, coordinates, defaults, Optional.empty(), Optional.empty());
             return Optional.of(new DirectCollectionValue(element, collection.collectionKind(), true));
         }
-        var curve = line ? describeCurve(plan, (GeometryType) type, path, defaults, Optional.empty()) : null;
+        var curve = curvedGeometry ? describeCurve(plan, (GeometryType) type, path, defaults, Optional.empty()) : null;
         int epsg = curve == null ? 0 : curve.epsg();
         var element = new Column(field, field.name().declared().last(), curve == null ? kind : curve.kind(),
                 Optional.of(type), target, Optional.empty(), epsg, epsg, false, Optional.empty(),

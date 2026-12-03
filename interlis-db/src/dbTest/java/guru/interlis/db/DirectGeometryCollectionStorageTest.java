@@ -47,12 +47,19 @@ final class DirectGeometryCollectionStorageTest {
             assertIndex(db, sql, "site_marks", "marks");
             assertIndex(db, sql, "site_trace", "trace");
             assertIndex(db, sql, "site_routes", "routes");
+            assertIndex(db, sql, "site_footprint", "footprint");
+            assertIndex(db, sql, "site_perimeter", "perimeter");
+            assertIndex(db, sql, "site_coverage", "coverage");
+            assertIndex(db, sql, "site_districts", "districts");
             assertSearch(db, sql, "site_surveyed", "surveyed", "2600300.250", "1200400.500", true);
             assertSearch(db, sql, "site_marks", "marks", "600010.375", "200040.750", true);
             assertSearch(db, sql, "site_trace", "trace", "2602380", "1202360", true);
+            assertSearch(db, sql, "site_footprint", "footprint", "2600780", "1200780", true);
+            assertSearch(db, sql, "site_districts", "districts", "2601420", "1201420", true);
             assertEquals("2", scalar(sql, "SELECT count(*) FROM " + db.table("site_surveyed") + " part JOIN "
                     + db.table("site") + " owner USING (t_id, t_basket)"));
             assertEquals("1", scalar(sql, "SELECT count(*) FROM " + db.table("site_surveyed") + " WHERE surveyed IS NULL"));
+            assertEquals("1", scalar(sql, "SELECT count(*) FROM " + db.table("site_coverage") + " WHERE coverage IS NULL"));
 
             String input = Files.readString(fixture.input());
             var overflow = Files.writeString(work.resolve("point-overflow.xtf"), input
@@ -78,5 +85,17 @@ final class DirectGeometryCollectionStorageTest {
             assertCliSuccess(db, "export", fixture.model(), "geometry", output);
             DirectGeometryCollectionFixtures.assertTransfer(output);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Backend.class)
+    void rejectsDirectGeometryWithMultipleElements(Backend backend) throws Exception {
+        var fixture = DirectGeometryCollectionFixtures.geometry(work);
+        var db = POSTGIS.target(work.resolve("unsupported-geometry.gpkg"), backend);
+        var model = Files.writeString(work.resolve("unbounded.ili"), Files.readString(fixture.source())
+                .replace("Footprint : LIST {0..1}", "Footprint : LIST {0..*}"));
+        assertCliFailure(db, "schemaimport", fixture.model(), null, model,
+                "direct geometry collection requires an upper bound of one at DirectGeometryValues24.Data.Site.Footprint",
+                "--create-basket-col", "--create-tid-col");
     }
 }
