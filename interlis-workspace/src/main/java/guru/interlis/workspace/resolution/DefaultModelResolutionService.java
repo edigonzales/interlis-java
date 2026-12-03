@@ -7,6 +7,7 @@ import guru.interlis.compiler.ModelLocation;
 import guru.interlis.compiler.ModelSelector;
 import guru.interlis.compiler.RootResolution;
 import guru.interlis.compiler.ResolutionProblem;
+import guru.interlis.compiler.ResolutionFingerprint;
 import guru.interlis.compiler.ResolutionReason;
 import guru.interlis.compiler.SourceSet;
 import guru.interlis.diagnostics.Diagnostic;
@@ -42,12 +43,35 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
     @Override
     public ResolutionOutcome prepare(ResolutionRequest request, SourceInventory inventory,
                                      CancellationToken cancellation) {
+        return prepare(request, inventory, List.of(), cancellation);
+    }
+
+    /**
+     * Prepares a host lookup with additional lexical candidates in the workspace
+     * priority group. A winning candidate without parsed text is pending, and
+     * cannot produce a resolved root, import or translation. Candidate offsets
+     * are lookup evidence only. Loaded syntax supersedes candidates at its ID.
+     */
+    public ResolutionOutcome prepare(ResolutionRequest request, SourceInventory inventory,
+                                     List<ModelHeader> localCandidates, CancellationToken cancellation) {
         Objects.requireNonNull(request, "request");
         Objects.requireNonNull(inventory, "inventory");
         Objects.requireNonNull(cancellation, "cancellation");
         try {
             cancellation.throwIfCancellationRequested();
             Work work = new Work(request.budget().maxSemanticWorkUnits(), cancellation);
+            Map<String, List<ModelHeader>> byName = new LinkedHashMap<>();
+            for (var header : inventory.headers()) {
+                work.scan(1);
+                byName.computeIfAbsent(header.modelName(), ignored -> new ArrayList<>()).add(header);
+            }
+            for (var header : localCandidates) {
+                work.scan(1);
+                if (!inventory.sources().containsKey(header.source())) {
+                    byName.computeIfAbsent(header.modelName(), ignored -> new ArrayList<>()).add(header);
+                }
+            }
+            var fingerprint = lookupFingerprint(inventory.fingerprint(), localCandidates);
             Set<ModelHeader> roots = new LinkedHashSet<>();
             Map<ModelSelector.ByName, RootResolution> rootResolutions = new LinkedHashMap<>();
             List<String> trace = new ArrayList<>();
@@ -57,26 +81,26 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
             List<ImportBinding> bindings = new ArrayList<>();
             List<guru.interlis.compiler.TranslationBinding> translations = new ArrayList<>();
             for (ModelSelector root : request.roots()) {
-                work.scan(inventory.headers().size());
                 if (root instanceof ModelSelector.ByName name) {
                     var query = request.policy().qualify(name);
-                    var found = request.policy().select(name, inventory.headers());
-                    if (found.size() == 1) {
+                    var found = select(request.policy(), name, byName, work);
+                    if (loaded(found, inventory)) {
                         roots.add(found.getFirst());
                         rootResolutions.put(name, new RootResolution.Resolved(location(found.getFirst())));
                     } else {
                         var candidates = found.stream().map(DefaultModelResolutionService::location).toList();
-                        rootResolutions.put(name, candidates.isEmpty() ? new RootResolution.Missing()
-                                : new RootResolution.Ambiguous(candidates));
+                        rootResolutions.put(name, candidates.size() > 1 ? new RootResolution.Ambiguous(candidates)
+                                : new RootResolution.Missing());
                         var dependency = new ResolutionDependency(query, List.of(), candidates,
-                                found.isEmpty() ? ResolutionDependency.Kind.NEGATIVE : ResolutionDependency.Kind.AMBIGUOUS,
-                                inventory.fingerprint());
+                                unresolvedKind(found),
+                                fingerprint);
                         negative.add(dependency);
                         pending.add(new PendingSourceRequest(query.modelName(), query.modelVersion(),
                                 query.sourceHint().map(v -> List.of(v.value())).orElse(List.of()),
-                                found.isEmpty() ? "root not found" : "root is ambiguous", List.of()));
+                                found.size() > 1 ? "root is ambiguous" : "root not found", List.of()));
                     }
                 } else if (root instanceof ModelSelector.BySource source) {
+                    work.scan(inventory.headers().size());
                     if (!inventory.sources().containsKey(source.source())) {
                         pending.add(new PendingSourceRequest("", Optional.empty(), List.of(source.source().value()),
                                 "root source not found", List.of()));
@@ -99,16 +123,15 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
                 var originalDependencies = translationDependencies(header, model, request);
                 for(var originalSelector:originalDependencies) {
                     String original = originalSelector.modelName();
-                    work.scan(inventory.headers().size());
                     originalSelector = request.policy().qualify(originalSelector);
-                    List<ModelHeader> candidates = request.policy().select(originalSelector, inventory.headers());
+                    List<ModelHeader> candidates = select(request.policy(), originalSelector, byName, work);
+                    boolean loaded = loaded(candidates, inventory);
                     var dependency = new ResolutionDependency(
                             originalSelector, List.of(),
                             candidates.stream().map(DefaultModelResolutionService::location).toList(),
-                            candidates.size() == 1 ? ResolutionDependency.Kind.POSITIVE
-                                    : candidates.isEmpty() ? ResolutionDependency.Kind.NEGATIVE : ResolutionDependency.Kind.AMBIGUOUS,
-                            inventory.fingerprint());
-                    if (candidates.size() == 1) {
+                            loaded ? ResolutionDependency.Kind.POSITIVE : unresolvedKind(candidates),
+                            fingerprint);
+                    if (loaded) {
                         dependencies.add(dependency);
                         ModelHeader target = candidates.getFirst();
                         if (originalDependencies.size() == 1) translations.add(new guru.interlis.compiler.TranslationBinding(location(header), location(target)));
@@ -117,7 +140,7 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
                     } else {
                         negative.add(dependency);
                         pending.add(new PendingSourceRequest(original, originalSelector.modelVersion(), List.of(),
-                                candidates.isEmpty() ? "translation original not found" : "translation original is ambiguous", List.of()));
+                                candidates.size() > 1 ? "translation original is ambiguous" : "translation original not found", List.of()));
                         trace.add(header.modelName() + " has unresolved translation original " + original);
                     }
                 }
@@ -128,11 +151,10 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
                     }
                     ImportSite site = new ImportSite(importSyntax.range(), header.modelName(),
                             importSyntax.modelName());
-                    work.scan(inventory.headers().size());
                     var query = request.policy().qualify(new ModelSelector.ByName(importSyntax.modelName(),
                             Optional.empty(), Optional.empty()));
-                    List<ModelHeader> candidates = request.policy().select(query, inventory.headers());
-                    if (candidates.size() == 1) {
+                    List<ModelHeader> candidates = select(request.policy(), query, byName, work);
+                    if (loaded(candidates, inventory)) {
                         ModelHeader target = candidates.getFirst();
                         bindings.add(new ImportBinding(site, new ImportResolution.Resolved(
                                 location(target))));
@@ -141,20 +163,21 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
                                         Optional.of(target.modelVersion()),
                                         Optional.of(target.source())),
                                 List.of(site), List.of(location(target)),
-                                ResolutionDependency.Kind.POSITIVE, inventory.fingerprint()));
+                                ResolutionDependency.Kind.POSITIVE, fingerprint));
                         trace.add(header.modelName() + " imports " + target.modelName()
                                 + " from " + safeSource(target.source()));
                         if (selected.add(target)) {
                             queue.addLast(target);
                         }
-                    } else if (candidates.isEmpty()) {
+                    } else if (candidates.size() < 2) {
                         ResolutionProblem problem = problem("ILI-RES-0001", site.nameRange(),
                                 ResolutionReason.NOT_FOUND, importSyntax.modelName());
                         bindings.add(new ImportBinding(site, new ImportResolution.Missing(problem)));
                         negative.add(new ResolutionDependency(
                                 query,
-                                List.of(site), List.of(), ResolutionDependency.Kind.NEGATIVE,
-                                inventory.fingerprint()));
+                                List.of(site), candidates.stream().map(DefaultModelResolutionService::location).toList(),
+                                ResolutionDependency.Kind.NEGATIVE,
+                                fingerprint));
                         pending.add(new PendingSourceRequest(importSyntax.modelName(),
                                 query.modelVersion(), query.sourceHint().map(v -> List.of(v.value())).orElse(List.of()), "model not found", List.of(site)));
                         trace.add(header.modelName() + " misses " + importSyntax.modelName());
@@ -169,7 +192,7 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
                                 List.of(site),
                                 candidates.stream().map(DefaultModelResolutionService::location)
                                         .toList(),
-                                ResolutionDependency.Kind.AMBIGUOUS, inventory.fingerprint()));
+                                ResolutionDependency.Kind.AMBIGUOUS, fingerprint));
                         pending.add(new PendingSourceRequest(importSyntax.modelName(),
                                 query.modelVersion(), List.of(), "model name is ambiguous",
                                 List.of(site)));
@@ -181,7 +204,7 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
             dependencies.addAll(negative);
             Map<SourceId, SourceText> sources = new LinkedHashMap<>(inventory.sources());
             SourceSet sourceSet = SourceSet.of(sources, bindings, List.of(),
-                    resolutionFingerprint(request, inventory), translations, rootResolutions);
+                    resolutionFingerprint(request, fingerprint), translations, rootResolutions);
             var rootLocations = roots.stream().map(DefaultModelResolutionService::location).distinct().toList();
             if (pending.isEmpty() && !roots.isEmpty()) {
                 return new ResolutionOutcome.Prepared(new ResolvedClosure(sourceSet,
@@ -206,6 +229,21 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
         }
     }
 
+    private static List<ModelHeader> select(ResolutionPolicy policy, ModelSelector.ByName selector,
+                                            Map<String, List<ModelHeader>> byName, Work work) {
+        var candidates = byName.getOrDefault(selector.modelName(), List.of());
+        work.scan(candidates.size());
+        return policy.select(selector, candidates);
+    }
+
+    private static boolean loaded(List<ModelHeader> candidates, SourceInventory inventory) {
+        return candidates.size() == 1 && inventory.sources().containsKey(candidates.getFirst().source());
+    }
+
+    private static ResolutionDependency.Kind unresolvedKind(List<ModelHeader> candidates) {
+        return candidates.size() > 1 ? ResolutionDependency.Kind.AMBIGUOUS : ResolutionDependency.Kind.NEGATIVE;
+    }
+
     private List<ModelSelector.ByName> translationDependencies(ModelHeader header,guru.interlis.syntax.ModelSyntax model,ResolutionRequest request) {
         var selected=new ArrayList<guru.interlis.compiler.SemanticOverlays.SemanticOverlay.TranslationOverlay>();
         for(var overlay:request.overlays().overlays())if(overlay instanceof guru.interlis.compiler.SemanticOverlays.SemanticOverlay.TranslationOverlay t
@@ -227,9 +265,27 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
         return ++failures;
     }
 
-    private static guru.interlis.compiler.ResolutionFingerprint resolutionFingerprint(ResolutionRequest request, SourceInventory inventory) {
+    private static ResolutionFingerprint lookupFingerprint(ResolutionFingerprint inventory, List<ModelHeader> candidates) {
+        if (candidates.isEmpty()) return inventory;
+        var canonical = new StringBuilder("local-candidates-v1");
+        field(canonical, inventory.value());
+        candidates.stream().sorted(Comparator.comparing((ModelHeader header) -> header.source().value())
+                .thenComparing(ModelHeader::modelName).thenComparing(ModelHeader::modelVersion)
+                .thenComparing(ModelHeader::languageVersion).thenComparingInt(ModelHeader::declarationOffset)
+                .thenComparingLong(header -> header.revision().value())).forEach(header -> {
+            field(canonical, header.source().value());
+            field(canonical, header.modelName());
+            field(canonical, header.modelVersion());
+            field(canonical, header.languageVersion().literal());
+            field(canonical, Integer.toString(header.declarationOffset()));
+            field(canonical, Long.toString(header.revision().value()));
+        });
+        return hash(canonical);
+    }
+
+    private static ResolutionFingerprint resolutionFingerprint(ResolutionRequest request, ResolutionFingerprint inventory) {
         var b = new StringBuilder("resolved-input-v2");
-        field(b, inventory.fingerprint().value()); field(b, request.policy().fingerprint());
+        field(b, inventory.value()); field(b, request.policy().fingerprint());
         field(b, Integer.toString(request.roots().size()));
         for (var root : request.roots()) switch (root) {
             case ModelSelector.BySource source -> { field(b, "source"); field(b, source.source().value()); }
@@ -240,7 +296,12 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
             }
         }
         field(b, request.overlays().fingerprint());
-        return new guru.interlis.compiler.ResolutionFingerprint("sha256:" + guru.interlis.source.Hex.encode(guru.interlis.source.Sha256.digestUtf16(b.toString())));
+        return hash(b);
+    }
+
+    private static ResolutionFingerprint hash(StringBuilder canonical) {
+        return new ResolutionFingerprint("sha256:" + guru.interlis.source.Hex.encode(
+                guru.interlis.source.Sha256.digestUtf16(canonical.toString())));
     }
     private static void field(StringBuilder b, String text) { b.append(text.length()).append(':').append(text); }
 

@@ -87,8 +87,9 @@ fest. JSON, Format-/Diagramm-stdout und Ausgabedateien bleiben farbfrei.
 
 Bei `check`, `compile`, `analyze` und `diagram` sucht der CLI-Host fehlende
 Modelle standardmässig zuerst in den Verzeichnissen der angegebenen
-`.ili`-Dateien. Die Suche erfasst benachbarte `.ili`-Dateien ohne Index
-und steigt nicht in Unterverzeichnisse ab. Für weiterhin fehlende Modelle
+`.ili`-Dateien. Die Suche liest Modellköpfe aus den unmittelbar benachbarten
+`.ili`-Dateien und lädt die ausgewählten Dateien für die fachliche Prüfung.
+Für weiterhin fehlende Modelle
 folgt `https://models.interlis.ch/`. Ein Aufruf mit vollständig lokal
 aufgelösten Modellen benötigt keinen Netzwerkzugriff. Mit `--offline`
 verwendet der HTTP-Fallback nur verifizierte Cacheinhalte.

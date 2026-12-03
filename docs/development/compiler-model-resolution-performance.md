@@ -33,6 +33,8 @@ benötigten Modelldateien aus demselben Repositoryzustand enthalten. Das
 Skript vergleicht deren SHA-256 über die beiden Cacheformate hinweg und
 frischt ausschliesslich die Versuchskopien auf. Der lokale Proxy erfasst
 ARP-Netzwerkversuche und leitet sie nicht weiter.
+Das ARP-Eingabemodell hat SHA-256
+`ca064853cfb332295094b4c110fd33ed0cd7182a299e7f1d7f995c453fff702c`.
 
 | Fall | Eingaben |
 |---|---|
@@ -140,3 +142,41 @@ Mehrdeutigkeiten übersehen. Sie würde auch einen lokalen Treffer für eine
 erst durch ein HTTP-Modell bekannt gewordene Abhängigkeit übergehen.
 Der Lexer bleibt im Compiler-Modul. Kandidaten sind Hinweise zur
 Quellenauswahl. Die fachliche Prüfung verwendet verifizierte Syntax.
+
+## Kandidatensuche und Quellenabgrenzung (P1.2)
+
+Der CLI-Host speichert lexikalische Modellköpfe und Digests für den
+aktuellen Auflösungslauf. Der Compilerlexer überspringt Kommentare,
+Zeichenketten und Erläuterungen als eigene Tokens. Das Dateiende eines
+Modells folgt der lexikalischen Folge `END Name .`. Selektierte Quellen
+werden mit ihrem Digest erneut gelesen und vollständig geparst. Bei
+konkurrierenden Köpfen klärt der gemeinsame Resolver die Mehrdeutigkeit an
+der tatsächlichen Syntax. Der private Staging-Workspace mit seinen
+wiederholten Captures entfällt. Ein Syntax-Batch bereitet die hinzukommenden
+Quellen vor und belastet ausgewählte Quellen weiterhin mit ihrem
+tatsächlichen Token-, Knoten- und Recoverybedarf.
+ili2c 5.6.8 verwendet für die Modellidentifikation ebenfalls einen Scan
+ohne AST. [Modellscanner von ili2c 5.6.8](https://github.com/claeis/ili2c/blob/e6f7ab6dd5cdba29afc9b24866ecb98c057d82b2/ili2c-core/src/main/antlr/ch/interlis/ili2c/parser/modelscan.g)
+
+Das P1.2-Review beanstandete fehlende Kandidatenidentität im Fingerprint
+und Risiken bei fehlerhaften Köpfen. Die provisorische Auflösung bindet
+die Köpfe kanonisch an ihren Lookup-Fingerprint. Vollständige Bindungen
+verwenden die Revision und den Deklarationsoffset des Parsers. Eine
+syntaktisch beschädigte lokale Quelldatei mit passendem Kopf bleibt
+Compilerinput. Das Gate liefert die vorhandene Syntaxdiagnostik. Ein
+HTTP-Modell muss weiterhin den publizierten Indexeintrag und dessen
+Syntaxbedingungen erfüllen.
+
+Das Textbudget für Compilerquellen zählt ausgewählte Dateien. Die Suche
+behält die bisherige Byte-Grenze je Dateiladevorgang und die Grenze der
+besuchten Verzeichniseinträge. Ein Gegenversuch prüft, dass dieselbe grosse
+Datei als unbeteiligter Kandidat die Closure nicht belastet und als
+ausgewählte Quelle den bestehenden Ressourcenabbruch auslöst. Eine
+bereits vollständig aufgelöste explizite Eingabe löst wie auf der Baseline
+keine Verzeichnissuche aus.
+
+In der ersten P1.2-Reihe lagen die Mediane für B2 bei 0,361 s, B4 bei
+1,137 s und B6 bei 0,477 s. B4 lieferte die sieben unveränderten
+Namensraumkonflikte. B2 wies Ausreisser in der Baseline auf. Die
+Vergleichsreihe wird für die Gesamtabnahme unter denselben aktualisierten
+Versuchsbedingungen erneut ausgeführt.

@@ -9,6 +9,26 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResolutionBoundaryContractTest {
+    @Test void lexicalCandidatesAffectLookupIdentityWithoutProvidingSourcesOrBindings() {
+        var token = CancellationToken.none();
+        var inventory = new SourceInventory(WorkspaceRevision.initial(), Map.of(), ResolverCatalog.empty(), Map.of());
+        var root = new ModelSelector.ByName("Dep", Optional.empty(), Optional.empty());
+        var request = new ResolutionRequest(List.of(root), ResolutionPolicy.defaults(), AnalysisBudget.defaults(),
+                SemanticOverlays.empty());
+        var candidate = new ModelHeader(new SourceId("file:///models/dep.ili"), new SourceRevision(1),
+                "Dep", "1", guru.interlis.model.LanguageVersion.ILI24, 14, List.of());
+        var resolver = new DefaultModelResolutionService();
+        var missing = assertInstanceOf(ResolutionOutcome.Prepared.class, resolver.prepare(request, inventory, token)).closure();
+        var pending = assertInstanceOf(ResolutionOutcome.Prepared.class,
+                resolver.prepare(request, inventory, List.of(candidate), token)).closure();
+
+        assertFalse(pending.complete());
+        assertTrue(pending.sourceSet().sources().isEmpty());
+        assertInstanceOf(RootResolution.Missing.class, pending.sourceSet().rootResolutions().get(root));
+        assertEquals(candidate.source(), pending.negativeDependencies().getFirst().candidates().getFirst().source());
+        assertNotEquals(missing.sourceSet().fingerprint(), pending.sourceSet().fingerprint());
+    }
+
     @Test void missingNamedRootHasANegativeDependencyAndPendingFetch() {
         try (var workspace = Workspaces.create(CompilerEngines.create(), WorkspaceConfiguration.defaults())) {
             var closure = workspace.capture(new AnalysisRequest(workspace.currentRevision(),

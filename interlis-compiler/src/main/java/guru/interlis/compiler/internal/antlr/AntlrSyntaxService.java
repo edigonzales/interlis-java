@@ -71,6 +71,74 @@ public final class AntlrSyntaxService implements SyntaxService {
         this.snapshotFactory = Objects.requireNonNull(snapshotFactory, "snapshotFactory");
     }
 
+    public static List<guru.interlis.syntax.SyntaxServices.ModelDeclaration> scanModels(
+            String text, CancellationToken cancellation) {
+        cancellation.throwIfCancellationRequested();
+        var lexer = new InterlisLexer(CharStreams.fromString(text));
+        lexer.removeErrorListeners();
+        if (nextVisible(lexer, cancellation).getType() != InterlisLexer.INTERLIS) return List.of();
+        var versionToken = nextVisible(lexer, cancellation);
+        if (nextVisible(lexer, cancellation).getType() != InterlisLexer.SEMI) return List.of();
+        var language = LanguageVersion.fromLiteral(versionToken.getText()).orElse(LanguageVersion.ILI23);
+        var models = new ArrayList<guru.interlis.syntax.SyntaxServices.ModelDeclaration>();
+        int codePointOffset = 0;
+        int utf16Offset = 0;
+        var token = nextVisible(lexer, cancellation);
+        while (token.getType() != Token.EOF) {
+            int start = token.getStartIndex();
+            if (token.getType() == InterlisLexer.CONTRACTED) {
+                token = nextVisible(lexer, cancellation);
+            }
+            if (token.getType() == InterlisLexer.TYPE || token.getType() == InterlisLexer.REFSYSTEM
+                    || token.getType() == InterlisLexer.SYMBOLOGY) {
+                token = nextVisible(lexer, cancellation);
+            }
+            if (token.getType() != InterlisLexer.MODEL) break;
+            token = nextVisible(lexer, cancellation);
+            if (token.getType() != InterlisLexer.Name) break;
+            String name = token.getText();
+            String version = "";
+            token = nextVisible(lexer, cancellation);
+            while (token.getType() != InterlisLexer.EQ && token.getType() != InterlisLexer.SEMI
+                    && token.getType() != InterlisLexer.MODEL && token.getType() != Token.EOF) {
+                if (token.getType() == InterlisLexer.VERSION) {
+                    token = nextVisible(lexer, cancellation);
+                    if (token.getType() != InterlisLexer.STRING) continue;
+                    version = guru.interlis.compiler.internal.InterlisStrings.decode(token.getText()).text();
+                }
+                token = nextVisible(lexer, cancellation);
+            }
+            utf16Offset = text.offsetByCodePoints(utf16Offset, start - codePointOffset);
+            codePointOffset = start;
+            models.add(new guru.interlis.syntax.SyntaxServices.ModelDeclaration(name, version, language, utf16Offset));
+            // Model terminators use a dot. Topic and class terminators use semicolons.
+            while (token.getType() != Token.EOF && token.getType() != InterlisLexer.MODEL) {
+                if (token.getType() == InterlisLexer.END) {
+                    token = nextVisible(lexer, cancellation);
+                    if (token.getType() == InterlisLexer.Name) {
+                        token = nextVisible(lexer, cancellation);
+                        if (token.getType() == InterlisLexer.DOT) {
+                            token = nextVisible(lexer, cancellation);
+                            break;
+                        }
+                    }
+                } else {
+                    token = nextVisible(lexer, cancellation);
+                }
+            }
+        }
+        return List.copyOf(models);
+    }
+
+    private static Token nextVisible(InterlisLexer lexer, CancellationToken cancellation) {
+        Token token;
+        do {
+            cancellation.throwIfCancellationRequested();
+            token = lexer.nextToken();
+        } while (token.getChannel() != Token.DEFAULT_CHANNEL);
+        return token;
+    }
+
     @Override
     public SyntaxSnapshot parse(SourceText source, ParseOptions options,
                                 CancellationToken cancellation) {

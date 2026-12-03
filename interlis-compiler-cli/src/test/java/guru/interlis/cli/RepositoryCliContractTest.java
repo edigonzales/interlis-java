@@ -176,6 +176,11 @@ class RepositoryCliContractTest {
                 """);
         var isolated = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "isolated.xml");
         assertEquals(CliTermination.SUCCESS, isolated.result().termination(), isolated.stderr());
+        Files.writeString(directory.resolve("trailing-text.ili"), """
+                INTERLIS 2.4;
+                unexpected
+                MODEL Dep AT "x" VERSION "1" = END Dep.
+                """);
 
         var neighbour = new StringBuilder("""
                 INTERLIS 2.4;
@@ -200,6 +205,108 @@ class RepositoryCliContractTest {
         var checked = run("check", "root.ili", "--offline", "--no-cache");
         assertEquals(CliTermination.SUCCESS, checked.result().termination(), checked.stderr());
         assertTrue(checked.result().diagnostics().isEmpty());
+    }
+
+    @Test void aDownloadedModelCanImportALocalCandidate() throws Exception {
+        writeRootImportingDep();
+        Path local = Files.writeString(directory.resolve("local.ili"), """
+                INTERLIS 2.4;
+                TYPE MODEL Local (en) AT "https://example.org" VERSION "MODEL Dep VERSION \\"ignored\\"" =
+                END Local.
+                """);
+        var cache = directory.resolve("cache");
+        cache(cache, "https://models.interlis.ch/ilimodels.xml",
+                "<TRANSFER>" + entry("1", "dep.ili") + "</TRANSFER>");
+        cache(cache, "https://models.interlis.ch/dep.ili", model("1").replace("DOMAIN P", "IMPORTS Local; DOMAIN P"));
+
+        var check = run("check", "root.ili", "--offline", "--cache", "cache", "--write-lock", "closure.xml");
+        assertEquals(CliTermination.SUCCESS, check.result().termination(), check.stderr());
+        var lock = check.result().resolutionLock().orElseThrow();
+        assertEquals(Set.of("Dep", "Local"), lock.models().keySet());
+        assertEquals(local.toUri().toString(), lock.models().get("Local").getFirst().source().value());
+        assertEquals(CliTermination.SUCCESS, run("check", "root.ili", "--offline", "--cache", "cache",
+                "--read-lock", "closure.xml").result().termination());
+    }
+
+    @Test void aLocalCandidateCanConflictWithAnAlreadyLoadedModel() throws Exception {
+        writeRootImportingDep();
+        Files.writeString(directory.resolve("explicit.ili"), model("1"));
+        Path candidate = Files.writeString(directory.resolve("candidate.ili"), model("2"));
+        var complete = run("check", "root.ili", "explicit.ili", "--offline", "--no-cache");
+        assertEquals(CliTermination.SUCCESS, complete.result().termination(), complete.stderr());
+
+        Files.writeString(directory.resolve("root.ili"), Files.readString(directory.resolve("root.ili"))
+                .replace("IMPORTS Dep;", "IMPORTS Dep, Other;"));
+        Files.writeString(directory.resolve("other.ili"), model("1").replace(" Dep", " Other"));
+
+        var check = run("check", "root.ili", "explicit.ili", "--offline", "--no-cache");
+        assertEquals(CliTermination.INPUT_UNRESOLVED, check.result().termination(), check.stderr());
+        assertTrue(check.stderr().contains("Dep") && check.stderr().contains("[ILI-RES-0002]"), check.stderr());
+
+        var pinned = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "pinned.xml",
+                "--model-pin", "Dep", "2", candidate.toUri().toString(),
+                ContentDigest.sha256(Files.readAllBytes(candidate)).value());
+        assertEquals(CliTermination.SUCCESS, pinned.result().termination(), pinned.stderr());
+        assertEquals(candidate.toUri().toString(),
+                pinned.result().resolutionLock().orElseThrow().models().get("Dep").getFirst().source().value());
+        var replay = run("check", "root.ili", "--offline", "--no-cache", "--read-lock", "pinned.xml");
+        assertEquals(CliTermination.SUCCESS, replay.result().termination(), replay.stderr());
+    }
+
+    @Test void onlySelectedCandidatesSpendTheSourceLengthBudget() throws Exception {
+        writeRootImportingDep();
+        Path large = Files.writeString(directory.resolve("large.ili"),
+                model("1").replace(" Dep", " Large") + "\n!!" + "x".repeat(2_097_152));
+        Path small = Files.writeString(directory.resolve("dep.ili"), model("1"));
+        var complete = run("check", "root.ili", "--offline", "--no-cache");
+        assertEquals(CliTermination.SUCCESS, complete.result().termination(), complete.stderr());
+
+        Files.delete(small);
+        Files.writeString(large, Files.readString(large).replace(" Large", " Dep"));
+        var bounded = run("check", "root.ili", "--offline", "--no-cache");
+        assertEquals(CliTermination.CANCELLED, bounded.result().termination(), bounded.stderr());
+        assertTrue(bounded.result().output().contains("RESOURCE_LIMIT"), bounded.result().output());
+    }
+
+    @Test void selectedLocalSyntaxErrorsStillReachTheCompilerGate() throws Exception {
+        writeRootImportingDep();
+        Files.writeString(directory.resolve("dep.ili"), model("1").replace("DOMAIN P=TEXT;", "DOMAIN P=;"));
+        var check = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "invalid.xml");
+        assertEquals(CliTermination.INCOMPLETE_ANALYSIS, check.result().termination(), check.stderr());
+        assertTrue(check.stderr().contains("dep.ili") && check.stderr().contains("[ILI-SYN-"), check.stderr());
+        assertFalse(Files.exists(directory.resolve("invalid.xml")));
+    }
+
+    @Test void lockOutputCannotOverwriteAnUnselectedNeighbour() throws Exception {
+        writeRootImportingDep();
+        Files.writeString(directory.resolve("dep.ili"), model("1"));
+        var unrelatedText = model("1").replace(" Dep", " Unrelated");
+        var unrelated = Files.writeString(directory.resolve("unrelated.ili"), unrelatedText);
+
+        var check = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "unrelated.ili");
+        assertEquals(CliTermination.USAGE_ERROR, check.result().termination(), check.stderr());
+        assertEquals(unrelatedText, Files.readString(unrelated));
+    }
+
+    @Test void localTranslationSelectsTheExactOriginalVersion() throws Exception {
+        writeRootImportingDep();
+        Files.writeString(directory.resolve("dep-fr.ili"), """
+                INTERLIS 2.4;
+                MODEL Dep (fr) AT "x" VERSION "1" TRANSLATION OF Original ["2"] =
+                END Dep.
+                """);
+        Path original = Files.writeString(directory.resolve("original-new.ili"), """
+                INTERLIS 2.4;
+                MODEL Original (de) AT "x" VERSION "2" =
+                END Original.
+                """);
+        Files.writeString(directory.resolve("original-old.ili"), Files.readString(original).replace("VERSION \"2\"", "VERSION \"1\""));
+
+        var check = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "closure.xml");
+        assertEquals(CliTermination.SUCCESS, check.result().termination(), check.stderr());
+        var originalPin = check.result().resolutionLock().orElseThrow().models().get("Original").getFirst();
+        assertEquals("2", originalPin.modelVersion());
+        assertEquals(original.toUri().toString(), originalPin.source().value());
     }
 
     @Test void missingImportRemainsUnresolvedAfterSkippingInvalidUtf8() throws Exception {

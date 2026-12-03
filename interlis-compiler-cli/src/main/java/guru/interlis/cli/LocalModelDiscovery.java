@@ -11,19 +11,21 @@ import guru.interlis.repository.RepositoryResolveOptions;
 import guru.interlis.repository.SourceLoadException;
 import guru.interlis.repository.SourceLocator;
 import guru.interlis.source.SourceId;
-import guru.interlis.workspace.SourceChange;
-import guru.interlis.workspace.SourceExpectation;
-import guru.interlis.workspace.SourceUpdate;
-import guru.interlis.workspace.Workspace;
+import guru.interlis.source.SourceRevision;
+import guru.interlis.syntax.SyntaxServices;
+import guru.interlis.workspace.resolution.ModelHeader;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -35,13 +37,13 @@ final class LocalModelDiscovery {
         loader = new FileSourceLoader(environment.workingDirectory());
     }
 
-    void addNeighbours(Workspace workspace, Set<SourceId> inputs, RepositoryResolveOptions options,
-                       Map<SourceId, ContentDigest> sourcePins, Consumer<Path> directorySearch,
-                       Consumer<Path> skippedInvalidEncoding, CancellationToken token) {
+    List<ModelHeader> scan(Set<SourceId> inputs, RepositoryResolveOptions options,
+                           Map<SourceId, ContentDigest> sourcePins, long remainingEntries,
+                           Optional<Path> lockOutput,
+                           Consumer<Path> directorySearch, Consumer<Path> skippedInvalidEncoding,
+                           CancellationToken token) {
         var directories = new LinkedHashSet<Path>();
         inputs.forEach(id -> directories.add(Path.of(URI.create(id.value())).getParent()));
-        var budget = workspace.configuration().compilerOptions().budget();
-        long remainingEntries = budget.maxSemanticWorkUnits();
         var paths = new LinkedHashSet<Path>();
         for (Path directory : directories) {
             token.throwIfCancellationRequested();
@@ -66,7 +68,7 @@ final class LocalModelDiscovery {
                 .flatMap(java.util.Collection::stream).map(pin -> pin.source()).collect(java.util.stream.Collectors.toSet());
         var pinnedSources = new LinkedHashSet<>(options.sourcePins().keySet());
         options.modelPins().values().forEach(pin -> pinnedSources.add(pin.source()));
-        long total = inputs.stream().mapToLong(id -> workspace.source(id).orElseThrow().text().length()).sum();
+        var headers = new ArrayList<ModelHeader>();
         for (Path path : paths.stream().sorted().toList()) {
             token.throwIfCancellationRequested();
             var id = new SourceId(path.toUri().toString());
@@ -82,11 +84,18 @@ final class LocalModelDiscovery {
                 skippedInvalidEncoding.accept(path);
                 continue;
             }
-            total += source.text().length();
-            if (total > budget.maxTotalSourceUtf16Length() || source.text().length() > budget.maxSourceUtf16Length())
-                throw new OperationCancelledException(CancellationReason.RESOURCE_LIMIT);
-            workspace.update(new SourceUpdate(id, new SourceExpectation.Absent(), new SourceChange.Replace(source.text())));
-            sourcePins.putIfAbsent(id, new ContentDigest("sha256", source.byteSha256()));
+            if (lockOutput.filter(target -> OutputPlanner.sameFile(path, target)).isPresent()) {
+                throw new CliUsageException("lock output collides with a local model source");
+            }
+            var declarations = SyntaxServices.scanModels(source.text(), token);
+            if (!declarations.isEmpty()) {
+                sourcePins.putIfAbsent(id, new ContentDigest("sha256", source.byteSha256()));
+                for (var declaration : declarations) {
+                    headers.add(new ModelHeader(id, new SourceRevision(1), declaration.name(), declaration.version(),
+                            declaration.language(), declaration.offset(), List.of()));
+                }
+            }
         }
+        return List.copyOf(headers);
     }
 }

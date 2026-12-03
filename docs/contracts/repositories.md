@@ -55,6 +55,17 @@ kanonischer Quellen- und anschliessender Deklarationsreihenfolge abgeleitet.
 Parsing und Closurevorbereitung finden ausserhalb des Workspace-Monitors statt;
 die Übernahme von Wiederverwendungsdaten bleibt an `acceptAnalysis` gebunden.
 
+Der CLI-Host erfasst bei offener Standardsuche die lexikalischen
+Modellidentitäten der unmittelbaren Nachbardateien einmal pro Lauf. Die
+Köpfe ergänzen die Kandidaten des reinen Resolvers. Sie haben die gleiche
+Priorität wie lokale Workspace-Quellen. Eine ausgewählte lexikalische
+Deklaration erscheint als offener Bezug mit genau einer Kandidatenidentität.
+Der Repositorylauf prüft beim Laden den beim Scan bestimmten Digest und
+anschliessend die Identität an der vollständigen Syntax. Erst danach liefert
+der Resolver verifizierbare Wurzel-, Import- oder Übersetzungsbindungen.
+Mehrdeutige Kandidaten bleiben erkennbar, auch wenn eine ihrer Quellen bereits
+geladen ist. Der Workspace enthält ausschliesslich geladene Quellen.
+
 <a id="trägerklassen"></a>
 ### Trägerklassen
 
@@ -132,7 +143,10 @@ Originalbytes und Java-Text haben getrennte Digests: `byteProvenance.sha256` gil
 3. Teilanalyse und LSP können den fehlenden Import sofort anzeigen.
 4. Der Host verwendet `RepositoryClient`/`SourceLoader` ausserhalb einer Workspace-Mutationssperre.
 5. Die geladenen Materialien werden mit erwarteter Revision atomar oder in überprüften Updates übernommen. Der Workspace vergibt die Quellenrevisionen. Bereits geänderte Editorquellen werden erhalten.
-6. Der Host bildet ein neues Inventar und ruft `prepare` erneut auf.
+6. Der Host ergänzt den lauflokalen Bestand mit dem Syntaxergebnis der neuen
+   Quelle. `prepare` prüft die Closure auf dem erweiterten Inventar. Bereits
+   geparste Quellen behalten ihre Syntax. Mehrere Modellidentitäten derselben
+   Datei können weitere offene Bezüge in einem Schritt erfüllen.
 7. Erst dessen eingefrorenes SourceSet wird kompiliert. Ein währenddessen veralteter Lauf darf weiter fertig werden, aber nicht als aktuell veröffentlicht werden.
 
 `Workspace.applyBatch(List<SourceUpdate>, WorkspaceRevision expected)` ist die atomare Ergänzung zu einzelnen Updates: alle Erwartungen und Textänderungen zuerst prüfen, dann Revisionen vergeben und alle Änderungen gemeinsam übernehmen. Bei einem Konflikt bleibt der ganze Batch unverändert und der Host bereitet ihn anhand des aktuellen Stands neu vor. Ein Download braucht keine neue Revision, wenn der identische Text derselben Quelle bereits vorhanden ist. Eine Wiederanlage nach Löschen verwendet den Revisionszähler der Tombstone-Historie weiter.

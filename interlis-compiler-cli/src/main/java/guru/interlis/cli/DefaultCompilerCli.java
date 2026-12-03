@@ -398,9 +398,10 @@ public final class DefaultCompilerCli implements CliApplication {
             PreparedRepositoryUpdate update = null;
             boolean useDefaults = configuration.origins().get("--repository") == ConfigurationLoader.Origin.PROFILE_DEFAULT;
             var sources = parsed.repositories().stream().map(value -> repositorySource(value, environment)).toList();
-            boolean pendingModels = useDefaults && workspace.capture(
-                    new AnalysisRequest(workspace.currentRevision(), roots), token).resolution().pendingFetches()
-                    .stream().anyMatch(request -> !request.modelName().isEmpty());
+            var request = new AnalysisRequest(workspace.currentRevision(), roots);
+            var initial = useDefaults ? workspace.capture(request, token) : null;
+            boolean pendingModels = initial != null && initial.resolution().pendingFetches()
+                    .stream().anyMatch(fetch -> !fetch.modelName().isEmpty());
             if (!useDefaults || pendingModels || parsed.readLock().isPresent() || parsed.writeLock().isPresent()
                     || !parsed.modelPins().isEmpty() || !parsed.sourcePins().isEmpty()) {
                 if (parsed.writeLock().isPresent()) {
@@ -427,10 +428,13 @@ public final class DefaultCompilerCli implements CliApplication {
                 var resolveOptions = new RepositoryResolveOptions(config, parsed.modelPins(), parsed.sourcePins(), lock);
                 boolean logResolution = invocation.command.has("--verbose") && !parsed.json();
                 var resolutionRenderer = new RepositoryResolutionRenderer();
+                List<guru.interlis.workspace.resolution.ModelHeader> localCandidates = List.of();
                 if (pendingModels && !loaded.sources().isEmpty()) {
                     var sourcePins = new LinkedHashMap<>(resolveOptions.sourcePins());
-                    new LocalModelDiscovery(environment).addNeighbours(workspace, loaded.sources().keySet(),
-                            resolveOptions, sourcePins, directory -> {
+                    localCandidates = new LocalModelDiscovery(environment).scan(loaded.sources().keySet(),
+                            resolveOptions, sourcePins, workspace.configuration().compilerOptions().budget().maxSemanticWorkUnits(),
+                            parsed.writeLock().map(value -> hostPath(value, environment)),
+                            directory -> {
                                 if (logResolution) environment.err().println(resolutionRenderer.renderLocalSearch(
                                         directory, invocation.language, invocation.ansiEnabled));
                             }, skipped -> {
@@ -455,8 +459,8 @@ public final class DefaultCompilerCli implements CliApplication {
                     }
                 }, RepositoryNetworkOptions.proxy(configuration.command()));
                 var outcome = access.closureService()
-                        .resolve(workspace, new AnalysisRequest(workspace.currentRevision(), roots),
-                                resolveOptions, observation -> {
+                        .resolveCaptured(workspace, initial == null ? workspace.capture(request, token) : initial,
+                                workspace.configuration(), resolveOptions, localCandidates, observation -> {
                                     if (logResolution) {
                                         resolutionRenderer.render(observation, invocation.language, invocation.ansiEnabled)
                                                 .ifPresent(environment.err()::println);
@@ -481,8 +485,13 @@ public final class DefaultCompilerCli implements CliApplication {
                                 && parsed.modelPins().isEmpty() && parsed.sourcePins().isEmpty()
                                 && problem.reason() == RepositoryProblem.Reason.NOT_FOUND
                                 && rejected.steps().stream().noneMatch(step -> step.kind() == RepositorySearchStep.Kind.SELECTED)) {
-                            // The workspace already has all available sources. Let the compiler
-                            // report the missing input together with independent source diagnostics.
+                            // Report the missing input together with diagnostics from available sources.
+                            for (var source : rejected.sources().values()) {
+                                if (workspace.source(source.id()).isEmpty()) {
+                                    workspace.update(new SourceUpdate(source.id(), new SourceExpectation.Absent(),
+                                            new SourceChange.Replace(source.text())));
+                                }
+                            }
                             break;
                         }
                         String output = "resolution rejected";
