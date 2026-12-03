@@ -1611,7 +1611,8 @@ final class DbMapping {
         boolean inline = CardinalityUpper.finite(1).equals(upper);
         boolean external = type instanceof ReferenceType reference && reference.external();
         boolean supportedOwner = switch (profile) {
-            case NEW_CLASS -> flatClass(plan, object);
+            case NEW_CLASS -> object.kind() == SymbolKind.CLASS
+                    && (kind != Kind.REFERENCE || flatClass(plan, object));
             case SMART1, SMART2 -> !inline && kind != Kind.REFERENCE
                     && object.kind() == SymbolKind.CLASS && relation.base().isEmpty();
         };

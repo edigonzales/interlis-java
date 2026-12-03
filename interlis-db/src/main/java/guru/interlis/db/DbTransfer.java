@@ -467,9 +467,9 @@ final class DbTransfer {
              var structures = new StructureRows(db, mapping, ids, basketId, topic.rowTopic(), token);
              var collections = new DirectCollectionRows(db, mapping, ids, token);
              var statement = db.connection().prepareStatement(sql)) {
-            collections.open(root, basketId);
             fragments.open(root, true);
             for (var part : mapping.hierarchy(root)) {
+                collections.open(part, basketId);
                 for (var composition : mapping.compositionsForParent(part.object().symbol())) {
                     structures.open(composition);
                 }

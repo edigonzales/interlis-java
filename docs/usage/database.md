@@ -1163,6 +1163,10 @@ Elemente wegen der einzelnen SQL-Spalte zurück. Beide Werkzeuge aktualisieren
 die Spalte. `interlis-db` erhält leeren Text. ili2db 5.5.2 lässt ihn
 auch bei diesem Layout beim Import und Export aus.
 
+In `newClass`-Klassenhierarchien gehört die Hilfstabelle zur
+deklarierenden Klassentabelle. Basis- und Unterklassensammlungen
+verwenden dieselbe Objekt-ID wie das zugehörige Klassenfragment.
+
 Skalare direkte Sammlungen mit Obergrenze über eins liegen auch im
 nullable Smart1-Profil in Hilfstabellen. In einer gemeinsamen Tabelle
 speichern Basis- und Unterklassen ihre Werte in derselben Hilfstabelle
