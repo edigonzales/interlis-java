@@ -63,6 +63,311 @@ definitiven Pilotgates offen. Die Rohdaten blieben unverändert.
 Berichte und Review stehen in `p6/p61/`. Der geprüfte Kandidatendiff
 hat SHA-256 `939846b834fe184ca794e5d20b0e5e55a81697109179a82b4e901f8220308e54`.
 
+### Status der Pilotgates
+
+| Gate | Status | Beleg |
+| --- | --- | --- |
+| F1 | PASS | Offene Linien mit Links-/Rechtskurve in beiden Sprachprofilen, B und C. |
+| F2 | PASS | Gedrehte und umgekehrte Ringe, gleicher XY-Punkt mit abweichender Höhe in Linie und Flächenrand. |
+| F3 | PASS | Exakte Positionen und Zeugen für Rücklauf, Teilüberlappung, Degeneration, Kreuzung und wiederholten Stützpunkt. |
+| F4 | PASS | B/C-Gegenprobe mit kollabierender Double-Projektion und nicht endlichen Werten. Alle vier Endpunkte brauchen Exaktheit für den Kurzpfad. |
+| F5 | PASS | Geometrietests zu Geraden und Bögen, expliziten und impliziten Radien, Z-Werten und Linsen. Die Bogenpfade verwenden weiterhin den Schnittkern. |
+| F6 | OFFEN | Identische SDK-Berichte in 15 Geometriezellen. Die zusätzlichen nativen Fehlerkontrollen liefen vollständig auf B. |
+| F7 | OFFEN | Beschädigte Geometrie im C-Screen stimmt mit P4 überein. Die übrigen vollständigen Fehler-/Referenzläufe liegen für B vor. |
+| F8 | OFFEN | Gezielte JVM-Abnahme und unveränderter Cancellation-Punkt in C. Keine abschliessenden C-Kontrollen über alle Store- und Fehlerpfade. |
+| F9 | OFFEN | 120 vorläufige CLI-Berichte und 15 SDK-Zellen. Die definitive C-Matrix entfiel. |
+| F10 | OFFEN | C bestand die gezielten JVM-Tests. Die regulären JVM-, Paket-, WasmGC- und Konformitätsbelege beziehen sich auf B. |
+| S1 | PASS | Zwei interne Geometrie-/Testdateien. Diff und Artefaktmanifest geprüft. |
+| S2 | PASS | `p61/pair-parity.tsv` belegt exakte Paarpopulation und Kernaufrufe getrennt nach Aufnahme und Abschluss. |
+| S3 | OFFEN | Die fünf P4-Direktproben mit C entfielen. |
+| S4 | OFFEN | Store- und Live-Heap-Vergleich mit C nicht vollständig ausgeführt. |
+| S5 | PASS | Beide direkten Ringproben bestehen T1 und A1. |
+| T1, A1 | PASS | Linux, acht gewertete Paare je Ring. |
+| T2 | OFFEN | Vorab-Punktschwellen bestanden, definitive Stichprobe entfiel. |
+| T3, T4, T5 | OFFEN | Keine definitive C-Serie. Der Skalar-Kontrollfall zeigt bereits im Screen einen Anstieg. |
+| M1 | OFFEN | Die vollständige C-RSS-Matrix entfiel. Der Skalar-Kontrollfall verfehlt die Nichtunterlegenheit im Screen. |
+| M2 | OFFEN | Die frühen RSS-Schätzwerte für Gebäude und Geologie liegen unter 0,95. Der Nachweis der Phasenallokation entfiel. |
+
+## P6.2 – Linux-Abschlussmessung auf B
+
+31 Dataset-Zellen und zwei lokale Skalarprüfungen liefen mit je einem
+ungewerteten und drei gewerteten Prozessen. Alle 124 CLI-Berichte,
+31 SDK-Replays und acht lokalen Berichte stimmen mit P4 überein.
+Alle Eingaben wurden vollständig gelesen. FFF erreicht Exit 5 mit
+19’123 Objekten, null Verletzungen und genau der bekannten offenen
+Regel. Die Tabelle zeigt Median und Spannweite der drei gewerteten Läufe.
+Auch die Kontroll- und Fehlerpfade `controls`, `damaged`, `p2-damaged`,
+`p2-frequent-24` und die vier nativen beschädigten AREA-/Gap-Fälle
+bestanden. Die vier nativen Fehlerberichte sind bytegleich mit P4.
+
+| Workload | Store | Objekte | Exit | Zeit s | Prozess-Peak-RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scalar-23` | memory | 60’036 | 0 | 2,32 [2,29–2,35] | 588,2 [577,8–603,8] |
+| `scalar-24` | memory | 60’036 | 0 | 2,39 [2,35–2,42] | 609,3 [577,9–649,4] |
+| `geometry` | memory | 2’005 | 0 | 1,96 [1,76–2,17] | 464,4 [388,9–556,1] |
+| `scalar-23` | mvstore | 60’036 | 0 | 2,76 [2,65–2,82] | 566,6 [548,3–593,7] |
+| `scalar-24` | mvstore | 60’036 | 0 | 2,82 [2,81–2,83] | 600,9 [570,0–622,7] |
+| `geometry` | mvstore | 2’005 | 0 | 1,86 [1,83–1,88] | 414,9 [411,3–429,8] |
+| `scalar-23` | file-pool | 60’036 | 0 | 2,85 [2,82–2,88] | 513,1 [477,7–527,1] |
+| `scalar-24` | file-pool | 60’036 | 0 | 2,91 [2,86–3,23] | 532,4 [528,5–548,0] |
+| `geometry` | file-pool | 2’005 | 0 | 1,73 [1,67–1,80] | 402,4 [394,1–434,8] |
+| `so-buildings` | mvstore | 112’210 | 0 | 6,23 [5,58–6,50] | 804,9 [789,1–811,0] |
+| `so-geology` | mvstore | 15’195 | 0 | 2,67 [2,67–2,70] | 510,6 [505,3–587,1] |
+| `so-buildings` | file-pool | 112’210 | 0 | 5,20 [5,10–5,22] | 549,2 [543,0–580,0] |
+| `so-geology` | file-pool | 15’195 | 0 | 2,65 [2,59–2,77] | 463,5 [461,5–514,0] |
+| `unique-four-23` | memory | 50’000 | 0 | 1,46 [1,39–1,52] | 437,8 [420,2–453,7] |
+| `unique-four-23` | mvstore | 50’000 | 0 | 1,58 [1,51–1,61] | 396,1 [390,4–398,1] |
+| `unique-four-23` | file-pool | 50’000 | 0 | 1,56 [1,54–1,58] | 388,7 [376,0–408,3] |
+| `unique-text-23` | memory | 50’000 | 0 | 1,24 [1,24–1,27] | 297,2 [296,5–297,5] |
+| `unique-composite-24` | memory | 50’000 | 0 | 1,99 [1,87–2,03] | 422,4 [384,4–430,8] |
+| `unique-text-23` | mvstore | 50’000 | 0 | 1,32 [1,30–1,34] | 300,0 [295,3–306,4] |
+| `unique-composite-24` | mvstore | 50’000 | 0 | 1,86 [1,83–1,86] | 429,0 [387,0–453,7] |
+| `p2-reference-24` | memory | 13’200 | 0 | 1,17 [1,13–1,24] | 282,9 [280,8–283,7] |
+| `p2-reference-24` | mvstore | 13’200 | 0 | 1,39 [1,26–1,46] | 290,5 [289,8–291,7] |
+| `p2-reference-24` | file-pool | 13’200 | 0 | 1,29 [1,28–1,36] | 276,6 [274,9–277,4] |
+| `area-23` | memory | 1’315 | 0 | 5,81 [5,69–7,83] | 915,9 [890,1–1065,3] |
+| `area-24` | memory | 1’327 | 0 | 6,61 [6,52–7,16] | 926,2 [909,9–959,3] |
+| `without-gaps-24` | memory | 1’315 | 0 | 5,72 [5,58–5,86] | 855,5 [804,6–883,4] |
+| `area-23` | mvstore | 1’315 | 0 | 5,78 [5,73–5,90] | 897,7 [839,2–931,4] |
+| `area-24` | mvstore | 1’327 | 0 | 5,85 [5,78–6,54] | 934,0 [917,3–967,9] |
+| `without-gaps-24` | mvstore | 1’315 | 0 | 5,67 [5,65–6,00] | 815,9 [793,4–860,7] |
+| `fff-ag-complete` | mvstore | 19’123 | 5 | 5,37 [5,32–5,38] | 1103,9 [975,9–1125,9] |
+| `fff-ag-complete` | file-pool | 19’123 | 5 | 5,22 [5,07–5,51] | 1059,1 [981,1–1062,2] |
+| `scalar-23` | local | 60’036 | – | 0,76 [0,73–0,77] | – |
+| `scalar-24` | local | 60’036 | – | 0,76 [0,76–0,81] | – |
+
+### Kapazität und Betrieb auf Linux ARM64
+
+Alle vier Kapazitätszellen liefen mit je einem ungewerteten und drei
+gewerteten Prozessen. Die beschädigte Million wurde einmal je Backend
+geprüft. Sie lieferte beide Dubletten, den fehlenden Verweis und den
+späten ungültigen Zahlenwert an den eingefrorenen Datenorten. Beide
+Berichte blieben vollständig, meldeten die erwartete offene
+Wertebereichsprüfung und endeten mit Exit 1. Die Kapazitätsberichte
+sind bytegleich mit den P5-Sollberichten. Kein OOM und vollständiges
+Store-Cleanup in allen Läufen.
+
+| Objekte | Store | Zeit s | Prozess-RSS MiB | Cgroup-Peak MiB |
+| ---: | --- | ---: | ---: | ---: |
+| 250’000 | MVStore | 4,95 [4,83–5,03] | 732,3 [717,7–742,9] | 991,4 [976,5–1’002,2] |
+| 250’000 | File-Pool | 5,77 [5,28–6,13] | 679,9 [632,1–686,4] | 907,7 [860,0–914,1] |
+| 1’000’000 | MVStore | 16,14 [15,83–19,30] | 1’235,5 [1’184,5–1’272,8] | 2’291,0 [2’255,5–2’296,0] |
+| 1’000’000 | File-Pool | 18,27 [17,88–21,51] | 1’002,7 [979,1–1’100,6] | 1’965,2 [1’941,4–2’074,6] |
+
+Die Betriebskontrolle zeigt Cgroup-Peak einschliesslich Dateicache
+getrennt vom Prozess-RSS. Je Fall stammen die Dateispitzen aus
+einem separaten ungewerteten Prozess mit Beobachtungen alle 200 ms.
+Die Stichprobe kann kurze Spitzen zwischen den Beobachtungen verfehlen.
+Logische und belegte Dateigrössen stehen
+in `p6/linux-real-store-observations/summary.tsv` und
+`p6/linux-scale-store-observations/runs.jsonl`.
+
+| Vollbestand | Store | Cgroup-Peak MiB, Median [Spanne] | Temp-Spitze MiB, Einzelbeobachtung |
+| --- | --- | ---: | ---: |
+| Gebäude SO | MVStore | 1’225,2 [1’209,5–1’230,9] | 228,03 |
+| Gebäude SO | File-Pool | 738,0 [731,0–767,8] | 6,62 |
+| Geologie SO | MVStore | 551,1 [546,2–628,0] | 5,48 |
+| Geologie SO | File-Pool | 499,7 [496,8–550,8] | 0,89 |
+| FFF AG | MVStore | 1’191,8 [1’063,4–1’214,3] | 61,14 |
+| FFF AG | File-Pool | 1’118,2 [1’040,1–1’121,3] | 33,58 |
+| Kapazität, 1 Mio. | MVStore | 2’291,0 [2’255,5–2’296,0] | 598,16 |
+| Kapazität, 1 Mio. | File-Pool | 1’965,2 [1’941,4–2’074,6] | 467,96 |
+
+Alle 132 Hauptprozesse schlossen vollständig ab und zeigten keine
+OOM-Ereignisse oder Drosselperioden. Die höchste beobachtete
+Cgroup-Spitze der Kapazitätsprobe trat beim Aufwärmen der Million auf
+MVStore mit 2’699,9 MiB auf. Bei der gemischten Million
+lag die Zeit mit MVStore niedriger. File-Pool hatte bei allen
+gemessenen grossen Beständen den niedrigeren RSS- und Cgroup-Median.
+In der Gebäudelieferung fiel auch die File-Pool-Laufzeit niedriger
+aus. Für die vorhandenen Aufträge mit knappem Speicher ist File-Pool
+damit eine belegte Option. Bei einer zeitkritischen gemischten
+Retention mit vielen Zielpfaden und UNIQUE-Schlüsseln ist MVStore
+anhand dieser Kapazitätsprobe zu beurteilen. Die Befunde gelten für
+die eingefrorenen Lieferungen, die beobachtete Gast-Disk und den
+deklarierten 4-GiB-Container. Gemessen wurde Linux ARM64 auf Apple M5.
+Messwerte für x86_64 und den OpenShift-Betrieb fehlen.
+
+Rohbelege stehen in `p6/linux-final/`, `p6/linux-sdk/`,
+`p6/linux-scale/` und `p6/p62/`. `exits.tsv` verzeichnet die
+Stufen-Exits. Die Einzelprozesse stehen in `linux-final/timing.tsv`,
+`linux-final/singlepass/runs.tsv` und `linux-scale/runs.jsonl`.
+Die Fehlerreihen liegen in `p6/linux-controls/`, `p6/linux-damaged/`,
+`p6/linux-p2-damaged/`, `p6/linux-p2-frequent-24/` und
+`p6/linux-native-negative/`. Der Sollabgleich verwendet
+`p4/p44/main/` und `p4/p44/sdk-all/`. `parity.log` zählt die
+verglichenen Berichte je Fall. Der tatsächlich ausgeführte Validator hat das
+CLI-Manifest `3594330c365f760856120ffdae14d902b49a7beb343f020a667a3f852c2906a8`.
+Die Runner-Schnittstelle erhält für `p6-baseline` zweimal den B-Pfad
+und schreibt dasselbe Manifest zusätzlich unter `artifacts-C.sha256`.
+Alle Messprozesse dieser Reihe tragen Lane B.
+
+### Zusatzkontrolle auf macOS
+
+Dieselbe C-Installation wurde auf dem Mac vor dem Ablegen der Pilotartefakte
+in acht gewerteten Paaren je Fall geprüft. Die Werte bleiben von der
+Linux-Reihe getrennt. Die drei MVStore-Ziele und beide Ringproben haben
+`U_time ≤ 1,02`. Beide lokalen Skalarintervalle und die zusätzliche
+AREA-2.4-Kontrolle bleiben offen. Der Skalar-Dataset-Kontrollfall auf
+dem Mac reproduziert den Linux-Anstieg im gewöhnlichen Lauf nicht.
+Die Pilotentscheidung folgt weiterhin aus dem Linux-Screening.
+
+| macOS-Probe | Median B / C | Zeitquotient C/B [95-%-KI] |
+| --- | ---: | ---: |
+| Gebäude SO, MVStore | 4,930 / 4,565 s | 0,930 [0,911–0,948] |
+| Geologie SO, MVStore | 2,605 / 2,400 s | 0,926 [0,885–0,968] |
+| FFF AG, MVStore | 4,970 / 4,830 s | 0,982 [0,951–1,014] |
+| ILI23-Ring | 4’472 / 2’594 ns je Operation | 0,597 [0,563–0,634] |
+| ILI24-Ring | 129’342 / 84’489 ns je Operation | 0,639 [0,619–0,661] |
+| Skalar lokal 2.3 | 0,772 / 0,765 s | 1,015 [0,968–1,064] |
+| Skalar lokal 2.4 | 0,835 / 0,835 s | 0,998 [0,916–1,088] |
+
+Der Zeitquotient ist das geometrische Mittel der C/B-Paarquotienten.
+Alle 120 CLI- und 40 lokalen Berichte stimmen mit P4 überein.
+Der Mac-Diff `p6/mac-c.diff` ist bytegleich mit dem Linux-Kandidatendiff.
+Das C-Installationsmanifest hat SHA-256
+`903aed2ac3e13436ac5631d5438f692cbc0ff4fdd8f4742ec81e2df3ea3ea040`.
+RSS-Rohdaten, Allokationen und die zusätzlichen Kontrollen stehen in
+`p6/mac-screen/`, `p6/mac-rings/` und `p6/p62/mac-summary.tsv`.
+
+## P6.3 – Vergleich mit ilivalidator 1.15.1
+
+P ist der unveränderte B-Validator. Beide Lanes liefen offline mit
+Temurin 25.0.5+8, demselben Linux-Image, den gleichen Heap- und
+cgroup-Grenzen und frischen Stores auf Gast-Disk. Beide verwendeten
+die gleichen lokalen Originalmodelle. Die Referenz lief mit
+`--modeldir`, `--allObjectsAccessible` und ihrem Standard-Store.
+Für den Transfer und alle Modell- und JAR-Dateien liegen Prüfsummen
+in `p6/reference-controls/manifest.sha256`.
+
+Die 56 Vorprüfungen je Lane belegen EOF und Cleanup. Die
+gepaarten Zellen decken den folgenden beobachteten Prüfumfang ab.
+
+- **Gebäude und Geologie SO.** Originalmodell-Kontrollen decken gültige
+  Oberflächen, gebogene Löcher, ein Loch ausserhalb der Fläche und
+  Selbstschnitt ab. Geologie ergänzt eine gültige Linie und eine
+  Linie mit degeneriertem Abschnitt. Beide vollständigen Lieferungen
+  erreichen 112’210 bzw. 15’195 Objekte mit Exit 0.
+- **Skalar 2.3 und 2.4.** Die vollständigen Lieferungen enthalten je
+  60’036 Objekte. Beide Lanes prüfen UNIQUE und Referenzen. Die Referenz
+  protokolliert zusätzlich die erwarteten beiden Multiplizitätsregeln.
+  Die Negativproben belegen denselben fehlenden Verweis und dieselbe
+  Dublette. P meldet drei zusätzliche offene Kardinalitätsprüfungen bei
+  fehlendem Ziel. Die gepaarten Zellen verwenden die vollständigen
+  gültigen Lieferungen.
+- **UNIQUE.** Je 50’000 Objekte und dieselben Schlüsselpopulationen.
+  Einzelproben bestätigen die unabhängigen Schlüsselregeln, TEXT,
+  Composite, BASKET und die aktive bzw. inaktive WHERE-Selektion.
+
+Bei den vier folgenden Fällen unterscheiden sich die fachlichen
+Prüfungen. Die einmaligen Vorläufe sind Orientierungswerte. Alle
+erreichten EOF und Cleanup.
+
+| Fall | Objekte | Exit P / Referenz | Zeit P / Referenz s | Prozess-RSS P / Referenz MiB | Prüfumfang |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Native AREA 2.3 | 1’315 | 0 / 1 | 6,28 / 1,45 | 948,1 / 542,2 | Referenz meldet 27 lokale Schnitte und lässt AREA-Topologie aus. |
+| Native AREA/MULTIAREA 2.4 | 1’327 | 0 / 1 | 6,00 / 1,27 | 877,3 / 512,6 | Referenz meldet 28 lokale Schnitte und lässt AREA-Topologie aus. |
+| WithoutGaps 2.4 | 1’315 | 0 / 1 | 5,86 / 1,57 | 857,9 / 475,8 | Referenz führt den Set-Constraint aus und meldet zusätzlich 27 lokale Schnitte. |
+| FFF AG vollständig | 19’123 | 5 / 0 | 7,57 / 5,67 | 1’068,6 / 871,5 | Beide führen AREA-Prüfungen aus. P meldet die bekannte offene Prüfung `METAOBJECT.NameUnique`. Die Randidentitätsprüfungen unterscheiden sich. |
+
+### Gepaarte Ergebnisse
+
+Je Zelle gingen zwei ungewertete und acht gewertete alternierende
+Paare in die Reihe ein. Alle 180 Prozesse lieferten die erwarteten
+vollständigen Berichte und räumten den Store auf. Absolute Werte
+sind Median und Spannweite der gewerteten Prozesse.
+`R` ist jeweils P/Referenz über die
+gepaarten Logquotienten.
+
+| Fall | Laufzeit P / Referenz, s | Zeit R [95-%-KI] | Prozess-RSS P / Referenz, MiB | RSS R [95-%-KI] |
+| --- | ---: | ---: | ---: | ---: |
+| `so-buildings-mvstore` | 5,95 [5,56–6,69] / 9,54 [9,17–10,38] | 0,625 [0,580–0,674] | 789,4 [767,4–823,4] / 491,1 [485,4–551,9] | 1,584 [1,509–1,663] |
+| `so-buildings-file-pool` | 5,35 [5,23–6,11] / 10,05 [9,48–12,32] | 0,529 [0,511–0,547] | 566,3 [519,9–597,1] / 498,4 [490,9–555,3] | 1,108 [1,032–1,190] |
+| `so-geology-mvstore` | 3,17 [2,81–4,25] / 4,54 [4,39–5,20] | 0,698 [0,624–0,782] | 499,9 [462,9–512,9] / 449,6 [434,7–504,0] | 1,091 [1,051–1,133] |
+| `so-geology-file-pool` | 3,22 [2,94–4,59] / 5,00 [4,46–6,06] | 0,669 [0,609–0,734] | 489,8 [436,2–507,9] / 430,6 [409,4–465,1] | 1,101 [1,045–1,160] |
+| `scalar-23` | 2,91 [2,72–3,09] / 3,18 [2,97–3,87] | 0,892 [0,838–0,950] | 575,4 [544,9–608,9] / 473,8 [405,1–490,1] | 1,236 [1,152–1,327] |
+| `scalar-24` | 3,21 [2,83–3,63] / 3,47 [2,78–3,87] | 0,934 [0,835–1,045] | 577,0 [521,5–644,5] / 476,7 [406,2–491,2] | 1,239 [1,158–1,326] |
+| `unique-four-23` | 1,79 [1,65–2,81] / 1,52 [1,42–1,90] | 1,184 [1,075–1,304] | 430,8 [414,2–451,8] / 374,3 [327,4–397,8] | 1,170 [1,073–1,275] |
+| `unique-text-23` | 1,54 [1,37–1,77] / 1,54 [1,28–2,30] | 0,990 [0,818–1,197] | 297,5 [293,6–299,8] / 315,2 [310,2–333,7] | 0,932 [0,910–0,955] |
+| `unique-composite-24` | 2,75 [2,11–3,49] / 2,88 [2,41–3,41] | 0,953 [0,812–1,119] | 410,9 [381,6–424,1] / 457,1 [453,3–517,4] | 0,861 [0,820–0,904] |
+
+Die vier SO-Zellen erreichen das Zeitziel von 20 % bei `U < 1`.
+In denselben vier Zellen ist der höhere Prozess-Peak-RSS belegt.
+Skalar 2.3 ist rund 11 % schneller und verfehlt das 20-%-Ziel.
+Vierfach-UNIQUE läuft rund 18 % länger. Bei Skalar 2.4, TEXT-UNIQUE
+und Composite ist die Richtung der Laufzeitänderung offen und der
+jeweilige Punktschätzer verfehlt das 20-%-Ziel. Das RSS-Ziel
+erreichen TEXT-UNIQUE und Composite mit Intervallobergrenzen unter 1.
+Von den neun vergleichbaren Zellen erfüllt keine beide Entwicklungsziele.
+
+Die paarweise erfassten Cgroup-Spitzen stehen getrennt in
+`p6/p63/reference-resources.tsv`. Bei Gebäude/File-Pool liegen die
+Cgroup-Mediane bei 754,5 / 809,4 MiB, obwohl Prozess-RSS bei P höher ist.
+Bei Gebäude/MVStore liegen sie bei 1’209,3 / 801,9 MiB. Keine Lane
+meldete ein OOM-Ereignis. Ein gewerteter Vierfach-UNIQUE-Lauf von P
+verzeichnete eine Drosselperiode mit 262 µs und blieb in der Stichprobe.
+Eine separate Live-Heap-Reihe für ilivalidator wurde nicht ausgeführt.
+
+`p6/reference-pairs/runs.tsv` enthält Rohwerte und Prüfumfang je
+Prozess. Berichte, Befehle, Cleanup und Cgroup-Snapshots stehen
+in den Probenverzeichnissen. `summary.tsv` enthält die ungerundeten
+Paarquotienten. Der Artefaktsatz und die einzelnen Eingabepfade sind
+im Manifest jeder Reihe festgehalten.
+
+### Einordnung gegenüber dem Stand vor PR #44
+
+Die unveränderte archivierte Installation
+`101bfca9a569cd339848e13749f8acb09f25ef04` wies die gleichen
+SO-Kontrollen und bytegleiche vollständige Hauptberichte auf.
+Für beide SO-Lieferungen liefen je zwei ungewertete und acht gewertete
+MVStore-Paare auf demselben Linux-Gast. Die Quotienten beziehen sich
+auf P gegenüber diesem historischen Produktstand.
+
+| Fall | Zeit P / vor PR #44, Median s | Zeitquotient [95-%-KI] | Prozess-RSS P / vor PR #44, Median MiB | RSS-Quotient [95-%-KI] |
+| --- | ---: | ---: | ---: | ---: |
+| Gebäude SO | 6,77 / 9,55 | 0,719 [0,645–0,801] | 812,6 / 767,6 | 1,050 [1,023–1,078] |
+| Geologie SO | 3,37 / 3,95 | 0,880 [0,796–0,972] | 503,7 / 431,2 | 1,180 [1,077–1,292] |
+
+Beide Zeitreihen zeigen kürzere Laufzeit und höheren Prozess-RSS
+gegenüber diesem Produktstand. Im gewerteten Gebäudepaar 8
+verzeichnete der ältere Stand vier Drosselperioden mit insgesamt
+165’814 µs und P eine Periode mit 8’900 µs. Das Paar bleibt in
+der Stichprobe. Die Rohdaten mit den Spannweiten
+der Einzelreihen stehen in `p6/reference-historical-pairs/`.
+
+## P6.4 – Regressionen im weiteren Betrieb
+
+Die Testanleitung hält drei Stufen fest. Die reguläre Prüfung stützt
+sich auf fachliche und deterministische Regressionen. Bei einem
+gezielten Performancecheck wählt `targeted` vorhandene Zellen vorab
+und wertet vier oder 20 Paare aus. Für bewusst angeordnete Kampagnen
+stehen die vollständige Matrix und die Zusatzfälle zur Verfügung.
+Die historischen Modi und Grenzwerte behalten ihre Bedeutung.
+[Testanleitung](testing.md#performance-regressionen-im-validator)
+
+Die technische Runner-Prüfung unter `p6/p64/` verwendet eingefrorene
+Berichte mit synthetischen Zeit- und RSS-Eingaben, um beide Paarzahlen,
+die Zellenauswahl und Fehler bei ungültiger oder doppelter Auswahl
+zu prüfen. Die aus den P4-Rohdaten neu berechnete historische
+Ausgabe ist bytegleich mit dem Archivbericht. Eine zusätzliche
+Vier-Paar-Gegenprobe mit Streuung prüft den t-Faktor unabhängig
+von der konstanten synthetischen Reihe.
+
+Der Abschlussdiff gegen B umfasst zwei Entwicklungsdokumente und die
+beiden bestehenden Benchmark-Werkzeuge. Der Produktbaum ist
+unverändert. Das erneut geprüfte Installationsmanifest entspricht der
+gemessenen Linux-Installation. Die verworfenen C-Artefakte bleiben mit
+Diff und Prüfsummen ausschliesslich als Messbeleg in `p6/p61/`.
+Die temporären Kandidaten-Quelländerungen wurden entfernt.
+Der Nachweis steht in `p6/p64/product-identity.txt`.
+
+Die unabhängigen Prüfungen mit OpenCode 2.3.0 und
+`deepseek/deepseek-flash` liegen bei den jeweiligen Nachweisen
+unter `p6/p60/`, `p6/p61/`, `p6/p62/` und `p6/p64/`.
+
+<details>
+<summary>P6.0 – Eingefrorener Messplan und Reproduktion</summary>
+
 ## Messbasis für P6
 
 Die Baseline B ist der integrierte P4-Stand
@@ -364,3 +669,5 @@ Exitcode und getrennte Streams erhalten, das Gast-Store-Cleanup
 prüfen und `time.txt` mit `real <Sekunden>` und `rss_kib <KiB>`
 schreiben. Die Singlepass-Probe liest ihren Zeitwert aus der JVM.
 Die Messumgebung des Wrappers gehört zu den Rohbelegen.
+
+</details>

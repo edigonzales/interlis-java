@@ -49,7 +49,15 @@ class ValidatorBenchmarkProbe {
             return;
         }
         if (args[0].equals("pairs")) {
-            if (!summarizePairs(Path.of(args[1]), args[2])) System.exit(1);
+            if (!summarizePairs(Path.of(args[1]), args[2], 2, 20, List.of())) System.exit(1);
+            return;
+        }
+        if (args[0].equals("targeted-pairs")) {
+            int scored = Integer.parseInt(args[2]);
+            if (scored != 4 && scored != 20) throw new IllegalArgumentException("Expected 4 or 20 scored pairs");
+            var selected = Files.readAllLines(Path.of(args[3]));
+            if (selected.isEmpty()) throw new IllegalArgumentException("No selected benchmark cells");
+            summarizePairs(Path.of(args[1]), "targeted", scored == 4 ? 1 : 2, scored, selected);
             return;
         }
         if (args[0].equals("singlepass-pairs")) {
@@ -176,7 +184,9 @@ class ValidatorBenchmarkProbe {
         return allValid;
     }
 
-    private static boolean summarizePairs(Path runs, String mode) throws java.io.IOException {
+    private static boolean summarizePairs(Path runs, String mode, int warmups, int scored,
+                                          List<String> selected) throws java.io.IOException {
+        boolean targeted = mode.equals("targeted");
         boolean geologyRss = mode.equals("geology-rss");
         boolean p2 = mode.equals("p2-main");
         boolean p3 = mode.equals("p3-main");
@@ -185,7 +195,7 @@ class ValidatorBenchmarkProbe {
         for (var row : Files.readAllLines(runs).stream().skip(1).toList()) {
             var fields = row.split("\t", -1);
             var key = List.of(fields[0], fields[1]);
-            var cell = cells.computeIfAbsent(key, ignored -> new Sample[22][2]);
+            var cell = cells.computeIfAbsent(key, ignored -> new Sample[warmups + scored][2]);
             int pair = Integer.parseInt(fields[2]) - 1;
             int lane = switch (fields[3]) {
                 case "B" -> 0;
@@ -196,21 +206,31 @@ class ValidatorBenchmarkProbe {
                 throw new IllegalArgumentException("Invalid paired run " + row);
             }
             int firstLane = pair % 2;
-            if (lane != firstLane && cell[pair][firstLane] == null) {
+            if (lane != firstLane && cell[pair][firstLane] == null
+                    || targeted && pair > 0 && (cell[pair - 1][0] == null || cell[pair - 1][1] == null)) {
                 throw new IllegalArgumentException("Unexpected lane order in " + row);
             }
             cell[pair][lane] = new Sample(Double.parseDouble(fields[5]), Long.parseLong(fields[6]) / 1048576.0);
         }
-        int expectedCells = geologyRss ? 1 : p4 ? 31 : p2 || p3 ? 23 : 20;
+        int expectedCells = targeted ? selected.size() : geologyRss ? 1 : p4 ? 31 : p2 || p3 ? 23 : 20;
         if (cells.size() != expectedCells || geologyRss && !cells.containsKey(List.of("so-geology", "mvstore"))) {
             throw new IllegalArgumentException("Expected " + expectedCells + " cells, got " + cells.keySet());
         }
         if ((p2 || p3 || p4) && !cells.keySet().stream().allMatch(cell -> isP2Cell(cell) || p4 && isAreaCell(cell))) {
             throw new IllegalArgumentException("Unexpected workload/backend cells: " + cells.keySet());
         }
-        System.out.println("| Workload / storage | Baseline time s | Candidate time s | Time R [L, U] | Time decision"
-                + " | Baseline peak RSS MiB | Candidate peak RSS MiB | RSS R [L, U] | RSS decision |");
-        System.out.println("| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |");
+        if (targeted) {
+            if (!cells.keySet().stream().map(cell -> String.join("/", cell)).allMatch(selected::contains)) {
+                throw new IllegalArgumentException("Measurements do not match selection: " + cells.keySet());
+            }
+            System.out.println("| Workload / storage | Baseline time s | Candidate time s | Time R [L, U]"
+                    + " | Baseline peak RSS MiB | Candidate peak RSS MiB | RSS R [L, U] |");
+            System.out.println("| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+        } else {
+            System.out.println("| Workload / storage | Baseline time s | Candidate time s | Time R [L, U] | Time decision"
+                    + " | Baseline peak RSS MiB | Candidate peak RSS MiB | RSS R [L, U] | RSS decision |");
+            System.out.println("| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |");
+        }
         boolean passed = true;
         for (var entry : cells.entrySet()) {
             var name = entry.getKey();
@@ -220,8 +240,14 @@ class ValidatorBenchmarkProbe {
                     throw new IllegalArgumentException("Missing sample in " + name);
                 }
             }
-            var time = comparison(cell, Sample::seconds);
-            var rss = comparison(cell, Sample::rssMiB);
+            var time = comparison(cell, Sample::seconds, warmups);
+            var rss = comparison(cell, Sample::rssMiB, warmups);
+            if (targeted) {
+                System.out.printf(Locale.ROOT, "| %s | %s | %s | %s | %s | %s | %s |%n",
+                        String.join(" / ", name), time.baseline(), time.candidate(), time.fullInterval(),
+                        rss.baseline(), rss.candidate(), rss.fullInterval());
+                continue;
+            }
             String workload = name.getFirst();
             boolean filePool = name.get(1).equals("file-pool");
             double timeTarget = 1;
@@ -288,7 +314,7 @@ class ValidatorBenchmarkProbe {
                     throw new IllegalArgumentException("Missing Singlepass sample for XTF " + entry.getKey());
                 }
             }
-            var time = comparison(entry.getValue(), Sample::seconds);
+            var time = comparison(entry.getValue(), Sample::seconds, 2);
             boolean timePass = time.ratio() <= 1 && time.upper() <= 1;
             passed &= timePass;
             System.out.printf(Locale.ROOT, "| %s | %s | %s | %s | %s |%n",
@@ -325,19 +351,21 @@ class ValidatorBenchmarkProbe {
         };
     }
 
-    private static Comparison comparison(Sample[][] cell, java.util.function.ToDoubleFunction<Sample> metric) {
-        int count = cell.length - 2;
+    private static Comparison comparison(Sample[][] cell, java.util.function.ToDoubleFunction<Sample> metric,
+                                         int warmups) {
+        int count = cell.length - warmups;
         var baseline = new double[count];
         var candidate = new double[count];
         var ratios = new double[count];
         for (int i = 0; i < count; i++) {
-            baseline[i] = metric.applyAsDouble(cell[i + 2][0]);
-            candidate[i] = metric.applyAsDouble(cell[i + 2][1]);
+            baseline[i] = metric.applyAsDouble(cell[i + warmups][0]);
+            candidate[i] = metric.applyAsDouble(cell[i + warmups][1]);
             ratios[i] = Math.log(candidate[i] / baseline[i]);
         }
         double mean = Arrays.stream(ratios).average().orElseThrow();
         double squares = Arrays.stream(ratios).map(z -> (z - mean) * (z - mean)).sum();
-        double margin = 2.093024054408263 * Math.sqrt(squares / (count - 1) / count);
+        double critical = count == 4 ? 3.182446305284263 : 2.093024054408263;
+        double margin = critical * Math.sqrt(squares / (count - 1) / count);
         return new Comparison(Math.exp(mean), Math.exp(mean - margin), Math.exp(mean + margin),
                 spread(baseline), spread(candidate));
     }
@@ -354,6 +382,10 @@ class ValidatorBenchmarkProbe {
     private record Comparison(double ratio, double lower, double upper, String baseline, String candidate) {
         String interval() {
             return String.format(Locale.ROOT, "%.9f [%.9f, %.9f]", ratio, lower, upper);
+        }
+
+        String fullInterval() {
+            return ratio + " [" + lower + ", " + upper + "]";
         }
     }
 

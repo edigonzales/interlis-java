@@ -266,6 +266,13 @@ verify_inputs() {
 }
 
 cell() {
+    if [ "${list_cells:-}" = yes ]; then
+        printf '%s/%s ' "$1" "$2"
+        return
+    fi
+    if [ "$mode" = targeted ]; then
+        case " $target_cells " in *" $1/$2 "*) ;; *) return ;; esac
+    fi
     workload=$1 backend=$2 expected_objects=$3 expected_exit=${4:-0} expected_violations=0 values=${5:-} area=
     measure_cell
 }
@@ -300,22 +307,31 @@ run() {
     [ -x "$candidate" ]
     [ -x /usr/bin/time ]
     [ -x "${JAVA_HOME:?Set JAVA_HOME to Java 25}/bin/java" ]
+    list_cells=no
     selection=all
     case $mode in
         probe|profile|baseline) selection=${5:-all} ;;
         geology-rss) selection=geology-rss ;;
-        p2-main|p3-main|p4-main|p6-baseline|p6-main) selection=p2-all ;;
+        p2-main|p3-main|p4-main|p6-baseline|p6-main|targeted) selection=p2-all ;;
         p6-screen|p6-errors) selection=$mode ;;
         p2-damaged) selection=p2-reference ;;
         p2-frequent-24) selection=p2-frequent-24 ;;
     esac
     case $mode in
         p6-baseline) [ "$baseline_tree" = "$candidate_tree" ] ;;
-        p6-screen|p6-main|p6-errors) [ "$baseline_tree" != "$candidate_tree" ] ;;
+        p6-screen|p6-main|p6-errors|targeted) [ "$baseline_tree" != "$candidate_tree" ] ;;
     esac
+    if [ "$mode" = targeted ]; then
+        case ${5:-} in
+            4) scored_pairs=4 pairs=5 ;;
+            20) scored_pairs=20 pairs=22 ;;
+            *) printf '%s\n' 'targeted requires 4 or 20 scored pairs followed by workload/backend IDs' >&2; exit 2 ;;
+        esac
+        target_cells=$(select_cells "$@")
+    fi
     git -C "$baseline_tree" diff --quiet HEAD
     case $mode in
-        p2-main|p3-main|p4-main|p6-baseline|p6-main|p6-errors)
+        p2-main|p3-main|p4-main|p6-baseline|p6-main|p6-errors|targeted)
         for tree in "$baseline_tree" "$candidate_tree"; do
             if [ -n "$(git -C "$tree" status --porcelain)" ]; then
                 printf 'Paired measurements require a clean worktree: %s\n' "$tree" >&2
@@ -343,14 +359,28 @@ run() {
         "${JAVA_HOME:?Set JAVA_HOME to Java 25}/bin/java" -XshowSettings:properties -version 2>&1 \
             | awk '/java.home =|java.runtime.version =|java.vendor =|vm version/'
     } > "$output/environment.txt"
-    if [ "$selection" != p2-reference ] && [ "$selection" != area ]; then verify_inputs; fi
-    case $selection in
-        p2-all|p2-reference) verify_manifest "$p2_inputs" > "$output/p2-inputs-check.txt" ;;
-        p2-frequent-24|p6-errors) verify_manifest "$p2_extra_inputs" > "$output/p2-extra-inputs-check.txt" ;;
-    esac
-    case $mode:$selection in
-        p4-main:*|p6-*:*|*:area) verify_manifest "$p4_inputs" > "$output/p4-inputs-check.txt" ;;
-    esac
+    if [ "$mode" = targeted ]; then
+        for target in $target_cells; do
+            printf '%s\n' "$target"
+            case $target in
+                p2-reference-24/*) check_inputs=$p2_inputs check_log=p2-inputs-check.txt ;;
+                area-23/*|area-24/*|without-gaps-24/*|fff-ag-complete/*)
+                    check_inputs=$p4_inputs check_log=p4-inputs-check.txt ;;
+                *) check_inputs=$inputs check_log=inputs-check.txt ;;
+            esac
+            [ -f "$output/$check_log" ] || verify_manifest "$check_inputs" > "$output/$check_log"
+        done > "$output/cells.txt"
+        printf 'Scored pairs: %s\nWarmup pairs: %s\n' "$scored_pairs" "$((pairs - scored_pairs))" >> "$output/environment.txt"
+    else
+        if [ "$selection" != p2-reference ] && [ "$selection" != area ]; then verify_inputs; fi
+        case $selection in
+            p2-all|p2-reference) verify_manifest "$p2_inputs" > "$output/p2-inputs-check.txt" ;;
+            p2-frequent-24|p6-errors) verify_manifest "$p2_extra_inputs" > "$output/p2-extra-inputs-check.txt" ;;
+        esac
+        case $mode:$selection in
+            p4-main:*|p6-*:*|*:area) verify_manifest "$p4_inputs" > "$output/p4-inputs-check.txt" ;;
+        esac
+    fi
     if [ "$mode" = probe ] || [ "$mode" = p6-screen ]; then
         git -C "$candidate_tree" status --porcelain > "$output/candidate-status.txt"
         git -C "$candidate_tree" diff --binary HEAD > "$output/candidate.diff"
@@ -442,29 +472,10 @@ run() {
             measure_cell
             workload=scalar-24 values=p2-frequent-24
             measure_cell ;;
-        all|historical|p2-all)
-            for backend in memory mvstore file-pool; do
-                cell scalar-23 "$backend" 60036
-                cell scalar-24 "$backend" 60036
-                cell geometry "$backend" 2005
-            done
-            for backend in mvstore file-pool; do
-                cell so-buildings "$backend" 112210
-                cell so-geology "$backend" 15195
-            done
-            if [ "$selection" != historical ]; then
-                for backend in memory mvstore file-pool; do
-                    cell unique-four-23 "$backend" 50000
-                done
-                for backend in memory mvstore; do
-                    cell unique-text-23 "$backend" 50000
-                    cell unique-composite-24 "$backend" 50000
-                done
-            fi
-            if [ "$selection" = p2-all ]; then reference_cells; fi ;;
+        all|historical|p2-all) dataset_cells ;;
         *) printf 'Unknown probe selection %s\n' "$selection" >&2; exit 2 ;;
     esac
-    case $mode in p4-main|p6-baseline|p6-main) area_cells ;; esac
+    case $mode in p4-main|p6-baseline|p6-main|targeted) area_cells ;; esac
     failed=0
     verify_reports || failed=1
     if [ "$mode" = profile ]; then summarize_recordings; fi
@@ -472,6 +483,10 @@ run() {
     main|p2-main|p3-main|p4-main|geology-rss)
         "$JAVA_HOME/bin/java" -cp "${candidate%/bin/interlis-validator}/lib/*" \
             tools/verification/ValidatorBenchmarkProbe.java pairs "$output/runs.tsv" "$mode" \
+            > "$output/results.md" || failed=1 ;;
+    targeted)
+        "$JAVA_HOME/bin/java" -cp "${candidate%/bin/interlis-validator}/lib/*" \
+            tools/verification/ValidatorBenchmarkProbe.java targeted-pairs "$output/runs.tsv" "$scored_pairs" "$output/cells.txt" \
             > "$output/results.md" || failed=1 ;;
     esac
     if [ "$mode" = p3-main ] || [ "$mode" = p4-main ]; then
@@ -497,6 +512,52 @@ run() {
         p6-baseline|p6-main) singlepass "$baseline_tree" "$candidate_tree" "$4/singlepass" "$pairs" reports ;;
     esac
     return "$failed"
+}
+
+select_cells() (
+    shift 5
+    if [ "$#" -eq 0 ]; then
+        printf '%s\n' 'Select at least one workload/backend ID' >&2
+        exit 2
+    fi
+    available=$(list_cells=yes; dataset_cells; area_cells)
+    chosen=
+    for target do
+        case $target in
+            ''|*[!a-z0-9/-]*) printf 'Invalid workload/backend: %s\n' "$target" >&2; exit 2 ;;
+        esac
+        case " $available " in
+            *" $target "*) ;;
+            *) printf 'Unknown workload/backend: %s\n' "$target" >&2; exit 2 ;;
+        esac
+        case " $chosen " in
+            *" $target "*) printf 'Duplicate workload/backend: %s\n' "$target" >&2; exit 2 ;;
+        esac
+        chosen="$chosen $target"
+    done
+    printf '%s\n' "$chosen"
+)
+
+dataset_cells() {
+    for backend in memory mvstore file-pool; do
+        cell scalar-23 "$backend" 60036
+        cell scalar-24 "$backend" 60036
+        cell geometry "$backend" 2005
+    done
+    for backend in mvstore file-pool; do
+        cell so-buildings "$backend" 112210
+        cell so-geology "$backend" 15195
+    done
+    if [ "$selection" != historical ]; then
+        for backend in memory mvstore file-pool; do
+            cell unique-four-23 "$backend" 50000
+        done
+        for backend in memory mvstore; do
+            cell unique-text-23 "$backend" 50000
+            cell unique-composite-24 "$backend" 50000
+        done
+    fi
+    if [ "$selection" = p2-all ]; then reference_cells; fi
 }
 
 reference_cells() {
@@ -655,7 +716,7 @@ case ${1:-} in
     prepare) shift; prepare "$@" ;;
     prepare-p2) prepare_p2 "$p2_inputs" p2-reference ;;
     prepare-p2-extra) prepare_p2 "$p2_extra_inputs" p2-extra "$inputs/scalar-24/valid.xtf" ;;
-    main|p2-main|p3-main|p4-main|p6-baseline|p6-main|p6-screen|p6-errors|geology-rss|baseline|probe|profile|damaged|damaged-profile|p2-damaged|p2-frequent-24) run "$@" ;;
+    main|p2-main|p3-main|p4-main|p6-baseline|p6-main|p6-screen|p6-errors|targeted|geology-rss|baseline|probe|profile|damaged|damaged-profile|p2-damaged|p2-frequent-24) run "$@" ;;
     controls) shift; controls "$@" ;;
     singlepass) shift; singlepass "$@" ;;
     *)
@@ -663,6 +724,7 @@ case ${1:-} in
             "       $0 prepare-p2|prepare-p2-extra" \
             "       $0 main|p2-main|p3-main|p4-main|geology-rss|damaged|damaged-profile|p2-damaged|p2-frequent-24 BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
             "       $0 p6-baseline|p6-main|p6-screen|p6-errors BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
+            "       $0 targeted BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME 4|20 WORKLOAD/BACKEND..." \
             "       $0 baseline|probe|profile BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [scalar|geometry|area|geology-rss|dataset|cores|reference-scalar|historical|p2-reference|all]" \
             "       $0 controls BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME" \
             "       $0 singlepass BASELINE_TREE CANDIDATE_TREE OUTPUT_NAME [PAIRS]" \

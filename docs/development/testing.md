@@ -75,7 +75,65 @@ JUnit-XML und Prozesslogs liegen in den Buildausgaben. Halte für eine Prüfung
 Toolchain, Plattform, relevante Eingaben, Commit, Befehle, Exits und Skips fest.
 Die [Freigabeprüfung](release.md) beschreibt die Auslieferungsprüfungen.
 
+## Performance-Regressionen im Validator
+
+| Stufe | Wann | Prüfung |
+| --- | --- | --- |
+| A | Relevante Validator-Änderung | Bestehende JUnit-, Integrations- und Konformitätsregressionen gemäss Testanleitung und AGENTS.md. Bei geänderten Algorithmen fachliche Ergebnisse und deterministische Arbeitsmengen prüfen, etwa Headerzugriffe ohne Payload, gemeinsam ausgeführte UNIQUE-Regeln oder die kontaktfreie Kammprobe. Geteilte CI-Runner verwenden keine absoluten Zeit- oder RSS-Gates. |
+| B | Änderung an Reader, lokaler Prüfung, Datensatzregeln, Storage oder Geometrie | Einen betroffenen repräsentativen Fall und zwei unbetroffene Kontrollen vor der Messung wählen. Vier gewertete Paare dienen der Orientierung. Eine Geschwindigkeitsaussage oder Freigabe einer auffälligen Änderung braucht 20 gewertete Paare sowie die einschlägige direkte Strukturprobe auf geeignetem Host. |
+| C | Grössere Architektur- oder Algorithmusänderung oder gezielte Freigabe | Eingefrorene 33-Zellen-Matrix mit `p6-main` gegen einen ausdrücklich akzeptierten Produktstand ausführen. Kapazitäts- und Fehlerfälle nach Bedarf ergänzen. |
+
+Baue B und C mit `./gradlew :interlis-validator-cli:installDist` und
+demselben Java-25-JDK in getrennten sauberen Worktrees. Verwende hashgeprüfte
+Eingaben in einem gemeinsamen absoluten `VALIDATOR_BENCHMARK_ROOT`. Die
+folgende Auswahl prüft beispielsweise eine Geometrieänderung.
+
+```sh
+B=/absolute/path/to/baseline-worktree
+C=/absolute/path/to/candidate-worktree
+export VALIDATOR_BENCHMARK_ROOT=/absolute/path/to/build/validator-benchmark
+tools/benchmark-validator.sh targeted "$B" "$C" geometry-screen 4 \
+  so-geology/mvstore scalar-24/memory unique-four-23/memory
+tools/benchmark-validator.sh targeted "$B" "$C" geometry-check 20 \
+  so-geology/mvstore scalar-24/memory unique-four-23/memory
+tools/benchmark-validator.sh p6-main "$B" "$C" full-check
+```
+
+`targeted` verwendet vorhandene `WORKLOAD/BACKEND`-Zellen der Hauptmatrix.
+Wähle beispielsweise gemischte Skalare (`scalar-23`, `scalar-24`),
+`unique-four-23`, `unique-composite-24`, `p2-reference-24`,
+`so-buildings`, `so-geology` oder `fff-ag-complete` auf einem für
+die Zelle vorgesehenen Backend. Der Modus misst bei vier Paaren ein
+ungewertetes Paar, bei 20 Paaren zwei. B→C und C→B wechseln sich ab.
+Jeder Lauf startet eine frische JVM und einen frischen Store. Halte
+Plattform, JDK, Ressourcengrenzen und Temp-Dateisystem konstant. Pausiere
+andere Builds, Reviews und Downloads während der Messung.
+
+`cells.txt` hält die Auswahl fest. `timing.tsv`, `runs.tsv` und die
+Berichte enthalten die Einzelmessungen. `results.md` zeigt für Zeit und
+RSS pro Stand Median und Spannweite sowie den geometrischen C/B-Quotienten
+`R` und das zweiseitige 95-%-t-Intervall `[L,U]` über die Logquotienten.
+GNU time liefert Peak-RSS auf Linux in KiB, Darwin time in
+Bytes. Der Runner normalisiert `rss_bytes`, die Auswertung zeigt MiB.
+Cgroup-Speicher gehört getrennt in den Betriebsbefund.
+
+Für Stufe B belegt `U_time ≤ 1,02` die Nichtunterlegenheit einer
+unbetroffenen Kontrolle. Für betroffene Fälle ohne Verbesserungsziel
+gilt zusätzlich `R_time ≤ 1`. Bei einem Verbesserungsziel lege den
+gewünschten Quotienten vor der Messung fest und verlange `U_time ≤ 1`.
+Beurteile Prozess-RSS nach M1, mit `R_RSS ≤ 1,02` und `U_RSS ≤ 1,05`
+für die gewöhnlichen Kontrollen. Verwende für vorgängig festgelegte
+primäre Speicherziele `R_RSS ≤ 1`. Sichtbare RSS-Anstiege sowie
+Retention, Storebytes und Threadallokation separat ausweisen. Erhalte
+die zuletzt bewusst akzeptierte Linux-Referenz mit Eingabe- und
+Artefaktmanifesten. Werte anderer Hardware, Betriebssysteme oder JDKs
+bleiben getrennt. Grössere Rohdaten liegen unter
+`build/validator-benchmark/` oder im autorisierten Artefaktspeicher.
+[P6-Messplan und Abschlussbefund](validator-performance-summary.md)
+
 ## Validator-Laufzeitvergleich
+
+Die folgenden Aufrufe reproduzieren die historischen Messreihen.
 
 Baue die Vergleichsbasis und den Kandidaten in getrennten Worktrees mit
 `./gradlew :interlis-validator-cli:installDist` und demselben Java-25-JDK.
