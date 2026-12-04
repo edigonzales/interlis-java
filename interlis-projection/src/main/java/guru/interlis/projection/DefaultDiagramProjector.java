@@ -304,7 +304,10 @@ final class DefaultDiagramProjector implements DiagramProjector {
             nodes.put(nodeId, new DiagramNode(nodeId, kind, containerId, displayName(symbol),
                     qualifiedName(symbol), nodeStatus(symbol),
                     Optional.of(new SymbolRef(context.snapshotId(), symbol.id())),
-                    compartments, anchor(symbol),symbol.header().modifiers()));
+                    compartments, anchor(symbol), symbol.header().modifiers(),
+                    symbol instanceof DomainSymbol domain
+                            ? context.graph().type(domain.typeId()).map(TypeDescriptor::kind)
+                            : Optional.empty()));
         }
 
         private final class MemberBudget {

@@ -1,12 +1,13 @@
 package guru.interlis.projection;
 
+import guru.interlis.model.Modifier;
 import guru.interlis.model.SymbolRef;
+import guru.interlis.model.TypeKind;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import guru.interlis.model.Modifier;
 
 /**
  * Renderer-independent node.
@@ -21,11 +22,21 @@ import guru.interlis.model.Modifier;
  * @param compartments the {@code compartments} component
  * @param anchor the {@code anchor} component
  * @param modifiers immutable source-level declaration modifiers from the common graph
+ * @param declaredTypeKind declared type family for a domain, empty when unavailable or inapplicable
  */
 public record DiagramNode(String id, DiagramNodeKind kind, String containerId, String label,
                           String canonicalName, DiagramNodeStatus status,
                           Optional<SymbolRef> symbol, List<DiagramCompartment> compartments,
-                          Optional<SourceAnchor> anchor, Set<Modifier> modifiers) {
+                          Optional<SourceAnchor> anchor, Set<Modifier> modifiers,
+                          Optional<TypeKind> declaredTypeKind) {
+    /** Creates a node without declared type information. All collections are copied. */
+    public DiagramNode(String id, DiagramNodeKind kind, String containerId, String label,
+                       String canonicalName, DiagramNodeStatus status, Optional<SymbolRef> symbol,
+                       List<DiagramCompartment> compartments, Optional<SourceAnchor> anchor,
+                       Set<Modifier> modifiers) {
+        this(id, kind, containerId, label, canonicalName, status, symbol, compartments, anchor,
+                modifiers, Optional.empty());
+    }
     /** Creates a node without source-level declaration modifiers. All collections are copied. */
     public DiagramNode(String id,DiagramNodeKind kind,String containerId,String label,String canonicalName,
                        DiagramNodeStatus status,Optional<SymbolRef> symbol,List<DiagramCompartment> compartments,Optional<SourceAnchor> anchor) {
@@ -42,6 +53,7 @@ public record DiagramNode(String id, DiagramNodeKind kind, String containerId, S
         symbol = Objects.requireNonNull(symbol, "symbol");
         compartments = List.copyOf(Objects.requireNonNull(compartments, "compartments"));
         anchor = Objects.requireNonNull(anchor, "anchor");
-        modifiers=Set.copyOf(Objects.requireNonNull(modifiers,"modifiers"));
+        modifiers = Set.copyOf(Objects.requireNonNull(modifiers, "modifiers"));
+        Objects.requireNonNull(declaredTypeKind, "declaredTypeKind");
     }
 }

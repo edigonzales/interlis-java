@@ -29,7 +29,7 @@ class CliApplicationTest {
         Run version = run("version");
         assertEquals(0, version.result().exitCode());
         assertTrue(version.out().contains("INTERLIS 2.3, 2.4"));
-        assertTrue(version.out().contains("api: 0.12"));
+        assertTrue(version.out().contains("api: 0.13"));
         assertTrue(version.out().contains("diagnostics: interlis-diagnostics/v4"));
         assertTrue(version.out().contains("protocol: interlis.compiler/3.0"));
         assertTrue(version.out().contains("format: 2.0"));
@@ -37,7 +37,7 @@ class CliApplicationTest {
         Run json = run("version", "--json");
         assertEquals(0, json.result().exitCode());
         assertTrue(json.out().contains("\"tool\":\"interlis-compiler\""));
-        assertTrue(json.out().contains("\"apiVersion\":\"0.12\""));
+        assertTrue(json.out().contains("\"apiVersion\":\"0.13\""));
         assertTrue(json.out().contains("\"diagnosticCatalogVersion\":\"interlis-diagnostics/v4\""));
         assertTrue(json.out().contains("\"protocol\":\"interlis.compiler/3.0\""));
         assertTrue(json.out().contains("\"formatVersion\":\"2.0\""));
@@ -108,6 +108,22 @@ class CliApplicationTest {
         assertTrue(run.out().contains("class N4[\"BaseBuilding\"]"));
         assertTrue(run.out().contains("N1 \"building 0..1\" -- \"ownerRole 1\" N4 : OwnerLink"));
         assertFalse(run.out().contains("[\"OwnerLink\"]"));
+
+        Run plant = run("diagram", "--root", "Survey", "--format", "plantuml",
+                TESTDATA.resolve("models/base24.ili").toString(),
+                TESTDATA.resolve("models/survey24.ili").toString());
+        assertEquals(0, plant.result().exitCode(), plant.err());
+        assertTrue(plant.out().contains("N1 \"building 0..1\" -- \"ownerRole 1\" N4 : OwnerLink"));
+        assertFalse(plant.out().contains("class \"OwnerLink\""));
+
+        Run json = run("diagram", "--root", "Survey", "--format", "json",
+                TESTDATA.resolve("models/base24.ili").toString(),
+                TESTDATA.resolve("models/survey24.ili").toString());
+        assertEquals(0, json.result().exitCode(), json.err());
+        assertTrue(JsonParser.parseString(json.out()).getAsJsonObject().getAsJsonArray("nodes").asList().stream()
+                .map(node -> node.getAsJsonObject())
+                .anyMatch(node -> node.get("label").getAsString().equals("OwnerLink")
+                        && node.get("kind").getAsString().equals("ASSOCIATION")));
     }
 
     @Test

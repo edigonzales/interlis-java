@@ -78,6 +78,59 @@ class DiagramProjectionTest {
         org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,() -> a.modifiers().clear());
         assertTrue(new DiagramJsonCodec().encode(document).contains("\"modifiers\":[\"ABSTRACT\"]"));
     }
+    @Test
+    void textRenderersDistinguishEnumerationsFromAliasesAndInlineValues() {
+        var schema = compile("""
+                INTERLIS 2.4;
+                MODEL DiagramModel AT "x" VERSION "1" =
+                  DOMAIN State = (first, group(child));
+                  DOMAIN Alias EXTENDS State = MANDATORY;
+                  DOMAIN Label = TEXT*20;
+                  TOPIC T (ABSTRACT) =
+                    STRUCTURE Details = value : Label; END Details;
+                    CLASS Base (ABSTRACT) = code : (a, b); END Base;
+                  END T;
+                END DiagramModel.
+                """);
+        var selection = new DiagramSelection(schema.rootModels());
+        var options = DiagramOptions.textExportDefaults(selection);
+        var document = assertInstanceOf(DiagramProjectionOutcome.Produced.class,
+                DiagramProjectors.create().project(new DiagramInput.FromSchema(schema), options,
+                        CancellationToken.none())).document();
+        var kinds = document.nodes().stream().collect(java.util.stream.Collectors.toMap(
+                DiagramNode::label, DiagramNode::declaredTypeKind));
+        assertEquals(Optional.of(guru.interlis.model.TypeKind.ENUMERATION), kinds.get("State"));
+        assertEquals(Optional.of(guru.interlis.model.TypeKind.DOMAIN_REFERENCE), kinds.get("Alias"));
+        assertEquals(Optional.empty(), kinds.get("Base"));
+
+        String plant = new PlantUmlRenderer().render(document);
+        assertTrue(plant.contains("enum \"State\""), plant);
+        assertTrue(plant.contains("class \"Alias\""), plant);
+        assertTrue(plant.contains("declared type : State"), plant);
+        assertTrue(plant.contains("abstract class \"Base\""), plant);
+        assertTrue(plant.contains("code.a"), plant);
+        assertTrue(plant.contains("group.child"), plant);
+        assertFalse(plant.contains("declared type : ENUMERATION"), plant);
+        String mermaid = new MermaidRenderer().render(document);
+        for (String stereotype : List.of("enumeration", "domain", "structure", "abstract")) {
+            assertTrue(mermaid.contains("<<" + stereotype + ">>"), mermaid);
+            assertTrue(plant.contains("<<" + stereotype + ">>"), plant);
+        }
+        assertFalse(mermaid.contains("declared type : ENUMERATION"), mermaid);
+        assertTrue(new DiagramJsonCodec().encode(document).contains("\"declaredTypeKind\":\"ENUMERATION\""));
+
+        var limited = new DiagramOptions(selection, options.scope(), options.visibleKinds(),
+                options.inheritedMembers(), false, true, true, true, options.labelPolicy(),
+                options.associationPresentation(), new ProjectionBudget(500, 1000, 1));
+        var reduced = assertInstanceOf(DiagramProjectionOutcome.Produced.class,
+                DiagramProjectors.create().project(new DiagramInput.FromSchema(schema), limited,
+                        CancellationToken.none())).document();
+        var state = reduced.nodes().stream().filter(node -> node.label().equals("State")).findFirst().orElseThrow();
+        assertTrue(state.compartments().stream().noneMatch(c ->
+                c.kind() == DiagramCompartment.CompartmentKind.ENUM_VALUES));
+        assertTrue(new PlantUmlRenderer().render(reduced).contains("enum \"State\""));
+    }
+
     private static final String MODEL = """
             INTERLIS 2.4;
             MODEL DiagramModel AT "https://example.interlis.ch" VERSION "1.0" =

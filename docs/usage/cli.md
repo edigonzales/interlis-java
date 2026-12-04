@@ -22,11 +22,13 @@ Eingaben verfügbar.
 
 `analyze` liefert den Analysestand und kann bei fachlichen Fehlern eine partielle
 Sicht mit Diagnosen ausgeben. `diagram` unterstützt `--format mermaid`
-(Standard), `--format plantuml` und `--format json`. Mermaid stellt geeignete
-binäre Assoziationen als Kanten mit Rollen und Kardinalitäten an beiden Enden
-dar. Assoziationen mit eigenen Attributen oder mehr als zwei Rollen erscheinen
-weiterhin als Knoten. `version --json` unterscheidet Projekt-, API-, Protokoll-,
-Diagnosekatalog-, Format- und Diagrammversion.
+(Standard), `--format plantuml` und `--format json`. Mermaid und PlantUML
+stellen geeignete binäre Assoziationen als Kanten mit Rollen und Kardinalitäten
+an beiden Enden dar. Komplexe Assoziationen bleiben als gekennzeichnete Knoten
+sichtbar. Aufzählungsdomänen, abstrakte Klassen, Strukturen und übrige Domänen
+werden mit Stereotypen gekennzeichnet. `version --json` unterscheidet Projekt-,
+API-, Protokoll-, Diagnosekatalog-, Format- und Diagrammversion.
+
 Skripte, die Versionsangaben bisher über `capabilities` gelesen haben,
 verwenden `version --json`. Der bisherige Befehl wurde entfernt.
 
