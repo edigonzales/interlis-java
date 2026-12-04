@@ -197,10 +197,11 @@ class RepositoryIndexReaderTest {
             assertFailure(RepositoryIndexException.Reason.MISSING_METADATA,
                     INDEX.replaceFirst("<" + field + ">", "<" + field + "> \t\n </" + field + "><" + field + ">"));
         }
-        String xml = INDEX.replace("2024-01-01", "first\r\nsecond\rthird")
+        String longText = "release ".repeat(4096);
+        String xml = INDEX.replace("2024-01-01", "first\r\n" + longText + "\rthird")
                 .replace("<md5>abc</md5>", "<precursorVersion> \t </precursorVersion>");
         var model = new RepositoryIndexReader().read(new IndexPayload(xml), BASE).models().getFirst();
-        assertEquals("first\nsecond\nthird", model.version());
+        assertEquals("first\n" + longText + "\nthird", model.version());
         assertEquals(Optional.empty(), model.precursorVersion());
     }
 
