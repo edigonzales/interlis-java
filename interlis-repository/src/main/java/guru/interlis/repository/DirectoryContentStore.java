@@ -29,9 +29,9 @@ public final class DirectoryContentStore implements ContentStore {
         Path file = directory.resolve(digest.value());
         try (var input = Files.newInputStream(file)) {
             byte[] bytes = input.readNBytes(maxEntryBytes + 1);
-            if (bytes.length > maxEntryBytes || !digest.matches(bytes)) return Optional.empty();
+            if (bytes.length > maxEntryBytes) return Optional.empty();
             return Optional.of(new VerifiedContent(new SourceId("cache:sha256:" + digest.value()), digest, bytes));
-        } catch (IOException unavailable) { return Optional.empty(); }
+        } catch (IOException | VerifiedContent.DigestMismatch unavailable) { return Optional.empty(); }
     }
     @Override public void put(VerifiedContent content) {
         publish(content);

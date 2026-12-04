@@ -1297,3 +1297,30 @@ Einwände zum Offlinepfad bezogen sich auf eine Auslegung ohne Vergleich
 mit dem angeforderten Digest bzw. auf das Entfernen der Prüfung externer
 Loader. Beide Prüfgrenzen bleiben Teil des Plans. Der Offlinepfad
 erhält ein eigenes Review des tatsächlichen Diffs.
+
+### Directory- und HTTP-Cache
+
+`DirectoryContentStore.lookup` prüft weiterhin die Dateigrösse. Bei einem
+Digestfehler der defensiven Konstruktor-Kopie liefert der Store einen
+Miss. Der eng begrenzte paketprivate Fehler bleibt ein
+`IllegalArgumentException` mit derselben Meldung. Der konkrete
+Exception-Untertyp ist bei einem direkten fehlerhaften Konstruktoraufruf
+beobachtbar. Ein beschädigter Eintrag wird jetzt vor der Ablehnung
+defensiv kopiert und erzeugt diese Exception.
+
+Der HTTP-Loader dekodiert bei URL-Treffern die Kopie des Digestobjekts
+und übernimmt dessen SHA-256. Der Store ist konkret und final
+(`DirectoryContentStore`), und HTTP nutzt dessen Lookup mit dem Digest
+aus der URL-Quittung. Die Möglichkeit eines eigenen ContentStore gilt
+am Offline-Archivzugriff der Closure. Download, SHA-256-Erzeugung und
+Prüfung der zur Publikation bestimmten Kopie bleiben getrennt.
+Das konkrete Cache-/HTTP-Review akzeptierte beide Entfernungen.
+Die im Planreview geforderte Grössenprüfung und der gezielte Miss sind
+im Diff enthalten. Eine HTTP-Prüfung auf abweichende Schlüssel eines
+kundenspezifischen Stores hat hier keinen entsprechenden Aufrufer.
+
+Der vollständige Repository-Testtask war erfolgreich. Die instrumentierte
+Zwischenmessung reduzierte B3 von 15 auf 9 und B5 von 33 auf 19
+SHA-256-Aufrufe. B7 blieb bei zwölf. Pro B5-Cachetreffer entfallen
+zwei Durchläufe über dieselben Bytes, auch über jeden der beiden grossen
+Modellindizes.

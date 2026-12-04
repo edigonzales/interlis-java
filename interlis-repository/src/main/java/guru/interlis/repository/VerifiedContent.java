@@ -19,12 +19,18 @@ public record VerifiedContent(SourceId sourceId, ContentDigest digest, byte[] by
         Objects.requireNonNull(digest, "digest");
         bytes = Arrays.copyOf(Objects.requireNonNull(bytes, "bytes"), bytes.length);
         if (!digest.matches(bytes)) {
-            throw new IllegalArgumentException("content digest does not match bytes");
+            throw new DigestMismatch();
         }
     }
 
     @Override
     public byte[] bytes() {
         return Arrays.copyOf(bytes, bytes.length);
+    }
+
+    static final class DigestMismatch extends IllegalArgumentException {
+        private DigestMismatch() {
+            super("content digest does not match bytes");
+        }
     }
 }
