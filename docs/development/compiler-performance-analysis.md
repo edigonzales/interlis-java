@@ -2510,6 +2510,11 @@ versionierten Dateien erfasste 43 Dokumente und 565 lokale Links.
 
 ## Prio 2b – Kompakte CLI-Ausgabe
 
+Die Messungen und Prozessbeispiele in diesem Abschnitt zeigen die erste
+Fassung von Prio 2b. Im anschliessenden Textnachtrag stehen Modellname,
+Version und Quelle gemeinsam in der `selected`-Zeile. `read cached model file`
+bezeichnet die tatsächlich gelesene persistente Modellcachedatei.
+
 Ausgangsstand auf PR #51 war `150b2c4b7ad315ded2c14d24d328b175fde6e5de`.
 Für die B1-Gegenprobe vor Prio 2 diente zusätzlich
 `3b0bb999ff3c852c5e3fd4a3e6e387c9133ff65a`. Die Textform orientiert sich an

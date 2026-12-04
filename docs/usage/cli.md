@@ -70,9 +70,9 @@ ersetzt ein UTF-16-Hinweis das Caret. Steuerzeichen werden druckbar escaped.
 Erfolgreiche `check`- und `compile`-Aufrufe ohne Warnungen bleiben im
 normalen Textmodus still. `--verbose` zeigt bei `check`, `compile`, `analyze`
 und `diagram` die lokale Suche, Repositorysuche, Modellauswahl und tatsächliche
-Downloads laufend auf stderr. Die Auswahl nennt die Modellversion und rückt
-die Quelladresse auf einer eigenen Zeile um sechs Leerzeichen ein.
-`ilifile` zeigt den vollständigen Pfad einer tatsächlich gelesenen
+Downloads laufend auf stderr. Die Auswahl nennt Modellname, Version und
+bereinigte Quelladresse auf einer Zeile. `read cached model file` zeigt den
+vollständigen Pfad einer tatsächlich gelesenen
 persistenten Modellcachedatei. Beim Lock-Replay folgt die ursprüngliche
 Quelladresse. Metadatentreffer werden über die strukturierte Laufbeobachtung
 erfasst. Explizite Pins sowie das Lesen und erfolgreiche Schreiben von
@@ -93,8 +93,7 @@ Beispiel für eine erfolgreiche Suche und Prüfung
 Info: interlis-compiler 0.2.0-SNAPSHOT (150b2c4b)
 Info: lookup models in </project/models>
 Info: lookup model <Text> in <https://models.interlis.ch/>
-Info: selected <Text> (2018-11-19)
-      <https://models.interlis.ch/refhb23/Text.ili>
+Info: selected <Text> (2018-11-19) from <https://models.interlis.ch/refhb23/Text.ili>
 Info: ...compiler run done 2026-12-04 14:30:00
 ```
 

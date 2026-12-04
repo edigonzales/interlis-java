@@ -48,14 +48,13 @@ function modelCacheFile() {
 }
 function ordered(row, base, downloads = []) {
     const progress = row.stderr.split(/\r?\n/).filter(line =>
-        /^(?:Info: (?:lookup model|selected|downloaded|ilifile) |      <)/.test(line));
+        /^(?:Info: (?:lookup model|selected|downloaded|read cached model file) |      <)/.test(line));
     assert.deepEqual(progress, [
         'Info: lookup model <Basis> in <' + base + '>',
         ...downloads.filter(file => file === 'ilimodels.xml').map(file => 'Info: downloaded <' + base + file + '>'),
-        'Info: selected <Basis> (1)',
-        '      <' + base + 'Basis.ili>',
+        'Info: selected <Basis> (1) from <' + base + 'Basis.ili>',
         downloads.includes('Basis.ili') ? 'Info: downloaded <' + base + 'Basis.ili>'
-            : 'Info: ilifile <' + modelCacheFile() + '>'
+            : 'Info: read cached model file <' + modelCacheFile() + '>'
     ], row.stderr);
     assert.doesNotMatch(row.stderr, /Loaded from|Cache could not be used| \[ILI-/);
 }
@@ -74,7 +73,7 @@ function ordered(row, base, downloads = []) {
     }
     const de = await run('german', ['compile', ...common, '--verbose', '--diagnostic-language', 'de']);
     assert.ok(de.stderr.includes('Info: suche Modell <Basis> in <' + base + '>'));
-    assert.ok(de.stderr.includes('Info: ausgewählt <Basis> (1)\n      <' + base + 'Basis.ili>'));
+    assert.ok(de.stderr.includes('Info: ausgewählt <Basis> (1) aus <' + base + 'Basis.ili>'));
     assert.doesNotMatch(de.stderr, /Gültigkeitsfrist| \[ILI-/);
     const compact = await run('compact', ['check', ...common]); assert.equal(compact.stderr, ''); assert.equal(compact.stdout, '');
     const json = await run('json', ['check', ...common, '--json']);
@@ -86,15 +85,15 @@ function ordered(row, base, downloads = []) {
         if (locked) {
             assert.ok(row.stderr.includes('Info: reading lock <' + lock + '>'));
             assert.doesNotMatch(row.stderr, /lookup model|selected|downloaded|Loaded from/);
-            assert.ok(row.stderr.includes('Info: ilifile <' + modelCacheFile() + '>\n      source: <' + base + 'Basis.ili>'));
-            assert.equal(row.stderr.split(/\r?\n/).filter(line => line.startsWith('Info: ilifile ')).length, 1);
+            assert.ok(row.stderr.includes('Info: read cached model file <' + modelCacheFile() + '>\n      source: <' + base + 'Basis.ili>'));
+            assert.equal(row.stderr.split(/\r?\n/).filter(line => line.startsWith('Info: read cached model file ')).length, 1);
         } else ordered(row, base);
     }
     assert.equal(fs.readFileSync(modelCacheFile(), 'utf8'), model);
     fs.writeFileSync(modelCacheFile(), 'damaged model bytes');
     const damaged = await run('offline-corrupt-model', ['compile', ...common, '--offline', '--read-lock', lock, '--verbose'], 1);
     assert.equal(damaged.http.length, 0);
-    assert.doesNotMatch(damaged.stderr, /Info: ilifile /);
+    assert.doesNotMatch(damaged.stderr, /Info: read cached model file /);
     assert.match(damaged.stderr, /verified content is unavailable offline/);
     fs.writeFileSync(modelCacheFile(), model);
 

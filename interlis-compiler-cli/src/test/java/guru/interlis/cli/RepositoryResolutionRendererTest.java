@@ -22,12 +22,14 @@ class RepositoryResolutionRendererTest {
                         ? (language == DiagnosticLanguage.DE ? "suche Modell " : "lookup model ")
                         : (language == DiagnosticLanguage.DE ? "ausgewählt " : "selected ")), text);
                 if (!lookup) {
-                    assertTrue(text.contains("version \\u003e 1\\u000a\\u001b)\n      <https://example.org/model\\u202e.ili>"), text);
+                    String from = language == DiagnosticLanguage.DE ? " aus " : " from ";
+                    assertTrue(text.contains("(version \\u003e 1\\u000a\\u001b)" + from
+                            + "<https://example.org/model\\u202e.ili>"), text);
                 }
                 assertFalse(text.contains("[ILI-"), text);
                 assertTrue(text.contains("Model\\u000a\\u001b"), text);
                 for (String secret : List.of("password", "user", "secret", "value", "fragment")) assertFalse(text.contains(secret), text);
-                assertEquals(lookup ? 1 : 2, text.lines().count(), text);
+                assertEquals(1, text.lines().count(), text);
                 assertTrue(renderer.render(observation, language, true).orElseThrow().startsWith("\u001b[36mInfo:\u001b[0m"));
             }
         }

@@ -50,7 +50,7 @@ public final class RepositoryResolutionRenderer {
         }
         String version = safeLogValue(detail.substring(0, separator));
         String source = delimitedLocation(RepositorySearchStep.safeUri(detail.substring(separator + 1)));
-        return Optional.of(renderLog(Severity.INFO, selected + " (" + version + ")", ansiEnabled)
-                + "\n      " + source);
+        return Optional.of(renderLog(Severity.INFO,
+                selected + " (" + version + ")" + (german ? " aus " : " from ") + source, ansiEnabled));
     }
 }

@@ -141,7 +141,7 @@ class RepositoryCliContractTest {
         var remoteLogs = remote.stderr().lines().filter(line -> line.startsWith("Info: lookup")).toList();
         assertEquals(scan, remoteLogs.getFirst());
         assertEquals("Info: lookup model <Dep> in <https://models.interlis.ch/>", remoteLogs.get(1));
-        assertTrue(remote.stderr().contains("Info: selected <Dep> (2)\n      <https://models.interlis.ch/remote.ili>"));
+        assertTrue(remote.stderr().contains("Info: selected <Dep> (2) from <https://models.interlis.ch/remote.ili>"));
         var explicit = run("check", "root.ili", "--repository", repository(false).toString(), "--verbose");
         assertEquals(0, explicit.result().exitCode(), explicit.stderr());
         assertFalse(explicit.stderr().contains("lookup models in"), explicit.stderr());

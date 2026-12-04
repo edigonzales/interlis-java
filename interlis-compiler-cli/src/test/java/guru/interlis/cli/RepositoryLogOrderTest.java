@@ -39,10 +39,9 @@ class RepositoryLogOrderTest {
                     .filter(s -> !s.startsWith("Info: interlis-compiler") && !s.startsWith("Info: ...compiler run")).toList();
             var expected = new ArrayList<>(List.of("Info: lookup model <Basis> in <" + base + ">"));
             if (command.equals("check")) expected.add("Info: downloaded <" + base + "ilimodels.xml>");
-            expected.add("Info: selected <Basis> (1)");
-            expected.add("      <" + base + "Basis.ili>");
+            expected.add("Info: selected <Basis> (1) from <" + base + "Basis.ili>");
             if (command.equals("check")) expected.add("Info: downloaded <" + base + "Basis.ili>");
-            else expected.add("Info: ilifile <" + fixture.modelCacheFile(run) + ">");
+            else expected.add("Info: read cached model file <" + fixture.modelCacheFile(run) + ">");
             assertEquals(expected, lines, run.err());
             assertEquals(2, fixture.bodies.get(), "fresh application cache avoids all further transfers");
         }
@@ -59,7 +58,7 @@ class RepositoryLogOrderTest {
             assertFalse(run.err().contains("downloaded") || run.err().contains("Loaded from"), run.err());
             if (lock) {
                 assertEquals(List.of("Info: reading lock <project.lock>",
-                                "Info: ilifile <" + fixture.modelCacheFile(run) + ">", "      source: <" + base + "Basis.ili>"),
+                                "Info: read cached model file <" + fixture.modelCacheFile(run) + ">", "      source: <" + base + "Basis.ili>"),
                         run.err().lines().skip(1).limit(3).toList(), run.err());
                 assertFalse(run.err().contains("lookup model") || run.err().contains("selected"), run.err());
                 assertFalse(run.result().repositorySteps().isEmpty(), "Lock history remains available in the structured result");

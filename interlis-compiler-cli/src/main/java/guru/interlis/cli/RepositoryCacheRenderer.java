@@ -29,7 +29,8 @@ public final class RepositoryCacheRenderer {
                 || (observation.event() != RepositoryCacheEvent.FRESH_HIT
                     && observation.event() != RepositoryCacheEvent.OFFLINE_HIT)) return Optional.empty();
         String path = ConsoleDiagnosticRenderer.delimitedLocation(observation.modelCacheFile().orElseThrow().toString());
-        String line = ConsoleDiagnosticRenderer.renderLog(Severity.INFO, (german ? "ili-Datei " : "ilifile ") + path, ansiEnabled);
+        String label = german ? "Modellcachedatei gelesen " : "read cached model file ";
+        String line = ConsoleDiagnosticRenderer.renderLog(Severity.INFO, label + path, ansiEnabled);
         if (replay && observation.safeSource().isPresent()) {
             line += (german ? "\n      Quelle: " : "\n      source: ")
                     + ConsoleDiagnosticRenderer.delimitedLocation(observation.safeSource().orElseThrow());
