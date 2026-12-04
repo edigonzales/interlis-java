@@ -1,5 +1,68 @@
 # Abschluss der Validator-Performancearbeit
 
+## P6.1 – Pilot verworfen
+
+Der Produktstand bleibt B, `447427f02c7d03a4ad893beeca99976dca757bf0`.
+Der Kandidat mit Baum `c0efa83a5fe7ff48e4e6ecee6777718fd7a28206`
+blieb in separaten Worktrees. Sein Diff umfasst 17 zusätzliche
+Produktzeilen in `CurveValidity.java` und +114/−5 Zeilen in
+`CurveValidityTest.java`. Er enthält ausschliesslich den
+Nachbarsegment-Kurzpfad mit explizitem Vorzeichen ±1 und fachliche
+Gegenproben. Auf `codex/validator-performance-final` bleibt der
+Produktbaum von B erhalten.
+
+Die Ringproben bestehen beide Zeit- und Allokationsgates. Die drei
+MVStore-Ziele bestehen die Punktschwellen der Vorprüfung. Im reinen
+Skalar-2.3-Kontrollfall auf Memory steigt Prozess-Peak-RSS von
+550,45 auf 603,43 MiB im Median. Der gepaarte Quotient beträgt
+1,0943 [1,0357–1,1563]. Das Intervall liegt vollständig oberhalb
+der 2-%-Grenze für den Punktschätzer des Nichtzielfalls. Cgroup-Peak
+steigt auf 1,0920 [1,0347–1,1524]. Der Zeitquotient liegt bei
+1,0462 [1,0111–1,0825]. Die Paare belegen einen zusätzlichen
+Speicherbefund. Die Ursache des Anstiegs im Skalarpfad bleibt offen.
+
+Bei FFF auf MVStore verzeichnet ausschliesslich C eine
+CPU-Drosselung. Das gewertete Paar 4 enthält eine Drosselperiode
+mit 5’250 µs. Das ungewertete Paar 2 enthält zwei Perioden mit
+620 µs zusammen. Es gibt keinen belegten fremden Störeinfluss und
+keine OOM-Ereignisse. Der vorab festgelegte Abbruch folgt aus dem
+Skalarbefund und der offenen Cgroup-Freigabe. Die Zeitreihe bleibt
+einschliesslich des langsamen FFF-Laufs im Rohbeleg. Die definitive
+B/C-Matrix und die M2-Phasenallokation entfallen nach dem Abbruch.
+
+| Linux-Vorprüfung | Zeit C/B [95-%-KI] | Prozess-RSS oder Threadallokation C/B [95-%-KI] |
+| --- | ---: | ---: |
+| Ring 2.3, 10 Kanten | 0,553 [0,505–0,605] | 0,537 [0,530–0,545] Allokation |
+| Ring 2.4, 256 Kanten | 0,623 [0,607–0,638] | 0,480 [0,479–0,480] Allokation |
+| Gebäude SO, MVStore | 0,898 [0,874–0,922] | 0,917 [0,879–0,956] RSS |
+| Geologie SO, MVStore | 0,940 [0,907–0,974] | 0,948 [0,910–0,986] RSS |
+| FFF AG, MVStore | 0,991 [0,881–1,116] | 0,958 [0,887–1,034] RSS |
+| Skalar 2.3, Memory | 1,046 [1,011–1,082] | 1,094 [1,036–1,156] RSS |
+| AREA 2.4, MVStore | 1,018 [0,938–1,104] | 1,026 [0,969–1,086] RSS |
+| Beschädigte Geometrie, Memory | 0,961 [0,904–1,021] | 1,056 [0,997–1,118] RSS |
+
+Je Plattform bestanden 98 Geometrie-, 252 Validator- und 44 CLI-Tests
+auf C. Die 35 Tests der Klasse `CurveValidityTest` liefen zusätzlich
+mit B-Produktcode. Alle 120 CLI-Berichte aus der Linux-Vorprüfung
+stimmen mit den vollständigen P4-Sollberichten überein. Alle 15
+instrumentierten Geometriezellen liefern identische SDK-Berichte.
+Der Kurzpfad überspringt genau die zuvor zertifizierten Paare.
+Auf C bleiben 39’135 bzw. 13’771 Schnittaufrufe bei Gebäude bzw.
+Geologie. Bei FFF bleiben 20’223 je Aufnahme und Abschluss.
+Die öffentliche Java-API 0.15 sowie die CLI- und Formatverträge
+bleiben unverändert.
+
+OpenCode 2.3.0 mit `deepseek/deepseek-flash` bestätigte die
+Invariante, prüfte Rückläufe, nicht endliche Projektionen und
+wiederholte Stützpunkte und rechnete die beiden Abbruchbefunde nach.
+Die ursprüngliche Auswertung verwendete für das RSS-Screening die
+untere Intervallgrenze von 1,05 als Schwelle und bezeichnete
+unentschiedene Zellen als bestanden. Die korrigierte Auswertung
+zeichnet Punkt- und obere Intervallgrenzen aus und lässt die
+definitiven Pilotgates offen. Die Rohdaten blieben unverändert.
+Berichte und Review stehen in `p6/p61/`. Der geprüfte Kandidatendiff
+hat SHA-256 `939846b834fe184ca794e5d20b0e5e55a81697109179a82b4e901f8220308e54`.
+
 ## Messbasis für P6
 
 Die Baseline B ist der integrierte P4-Stand
