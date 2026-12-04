@@ -107,6 +107,8 @@ public final class DiagramJsonCodec {
         var modifiers=node.modifiers().stream().map(Enum::name).sorted().toList();
         for(int i=0;i<modifiers.size();i++) { if(i>0)out.append(',');out.append(string(modifiers.get(i))); }
         out.append("],");
+        node.declaredTypeKind().ifPresent(kind ->
+                field(out, "declaredTypeKind", string(kind.name())).append(','));
         optionalSymbol(out, "symbol", node.symbol()).append(',');
         out.append("\"compartments\":[");
         for (int i = 0; i < node.compartments().size(); i++) {

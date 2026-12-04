@@ -46,6 +46,42 @@ class DocumentationProtocolTest {
     }
 
     @Test
+    void textGraphsUseCompactAssociationsWhileGraphMlRetainsEntities() throws Exception {
+        var s = server();
+        try {
+            open(s, 1, """
+                    INTERLIS 2.4;
+                    MODEL Catalog AT "x" VERSION "1" =
+                      TOPIC T =
+                        CLASS A = END A;
+                        CLASS B = END B;
+                        ASSOCIATION Ownership =
+                          owner -<#> {1} A;
+                          parts -- {0..*} B;
+                        END Ownership;
+                      END T;
+                    END Catalog.
+                    """);
+            for (String format : List.of("MERMAID", "PLANTUML", "GRAPHML")) {
+                var result = s.exportArtifact(new ExportArtifactParams(1,
+                        new VersionedTextDocumentIdentifier(URI, 1), format, null, null, null))
+                        .get(10, TimeUnit.SECONDS);
+                if (format.equals("GRAPHML")) {
+                    assertTrue(result.content().contains("ASSOCIATION_ROLE"));
+                    assertTrue(result.content().contains("Ownership"));
+                } else {
+                    assertTrue(result.content().lines().anyMatch(line ->
+                            line.contains("\"owner 1\" *-- \"parts 0..*\"") && line.endsWith(" : Ownership")));
+                    assertFalse(result.content().lines().anyMatch(line ->
+                            line.stripLeading().startsWith("class ") && line.contains("Ownership")));
+                }
+            }
+        } finally {
+            s.shutdown().get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
     void allFormatsComeFromCurrentCheckedRootAndOptionsAreStrict() throws Exception {
         var s = server();
         try {

@@ -76,13 +76,14 @@ final class LspExportService {
                 }
             }
         } else {
+            var selection = new DiagramSelection(schema.rootModels());
+            var diagramOptions =
+                    format.equals("GRAPHML")
+                            ? DiagramOptions.defaults(selection)
+                            : DiagramOptions.textExportDefaults(selection);
             var projection =
                     DiagramProjectors.create()
-                            .project(
-                                    new DiagramInput.FromSchema(schema),
-                                    DiagramOptions.defaults(
-                                            new DiagramSelection(schema.rootModels())),
-                                    token);
+                            .project(new DiagramInput.FromSchema(schema), diagramOptions, token);
             if (!(projection instanceof DiagramProjectionOutcome.Produced produced)
                     || produced.document().completeness() != ProjectionCompleteness.COMPLETE)
                 throw LspFailures.error(

@@ -34,7 +34,7 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.12` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.13` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
 | Bridge | `interlis.compiler/2.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Quellformatierung | `2.0` | Formatierungsoptionen und Ergebnisvertrag |
@@ -215,6 +215,11 @@ neutralen Vertrags `GeometryEngine` explizit. Der Vertrag verwendet gebundene
 Geometriewerte, aufgelöste Modellparameter, Datenorte und ein Arbeitsbudget.
 Die vorhandenen lokalen Werteregelprüfungen benötigen keine Engine. Eine
 Geometrieoperation ohne erforderliche Engine oder Parameter bleibt ungeprüft.
+
+Java-API 0.13 ergänzt die Record-Komponente
+`DiagramNode.declaredTypeKind()`. Bestehende Konstruktoren bleiben verfügbar.
+Record-Patterns müssen die zusätzliche Komponente berücksichtigen.
+`DiagramDocument` bleibt bei 1.0. Das neue JSON-Feld ist optional.
 
 Java-API 0.12 ergänzt `ValidationDiagnostic.geometryEvidence()` für räumlich
 belegte Geometriebefunde. `ValidationDiagnostic.relatedData()` liefert
