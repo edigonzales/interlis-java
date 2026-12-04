@@ -40,6 +40,8 @@ class BridgeDispatcherTest {
     void protocolRoundTripFromOpenToDiagram() {
         BridgeDispatcher bridge = new BridgeDispatcher();
         JsonValue.JsonObject opened = call(bridge, "openSession", null, Map.of());
+        assertEquals("3.0", BridgeCodec.string(opened, "protocolVersion"));
+        assertEquals(BridgeCodec.TOOL_VERSION, BridgeCodec.string(result(opened), "toolVersion"));
         String sessionId = BridgeCodec.string(result(opened), "sessionId");
         JsonValue.JsonObject updated = call(bridge, "updateSources", sessionId, Map.of(
                 "expectedWorkspaceRevision", JsonValues.string("0"),
@@ -95,9 +97,10 @@ class BridgeDispatcherTest {
         JsonValue.JsonObject invalid = (JsonValue.JsonObject) Json.parse(bridge.handle("{"));
         assertEquals("INVALID_JSON", errorCode(invalid));
         JsonValue.JsonObject version = (JsonValue.JsonObject) Json.parse(bridge.handle(
-                "{\"protocol\":\"interlis.compiler\",\"protocolVersion\":\"9.0\","
-                        + "\"requestId\":\"r\",\"operation\":\"capabilities\",\"params\":{}}"));
+                "{\"protocol\":\"interlis.compiler\",\"protocolVersion\":\"2.0\","
+                        + "\"requestId\":\"r\",\"operation\":\"openSession\",\"params\":{}}"));
         assertEquals("UNSUPPORTED_PROTOCOL", errorCode(version));
+        assertEquals("UNSUPPORTED_OPERATION", errorCode(call(bridge, "capabilities", sessionId, Map.of())));
     }
 
 
@@ -130,7 +133,7 @@ class BridgeDispatcherTest {
                                              String sessionId, Map<String, JsonValue> params) {
         Map<String, JsonValue> request = new LinkedHashMap<>();
         request.put("protocol", JsonValues.string("interlis.compiler"));
-        request.put("protocolVersion", JsonValues.string("2.0"));
+        request.put("protocolVersion", JsonValues.string("3.0"));
         request.put("requestId", JsonValues.string("r-" + operation));
         if (sessionId != null) {
             request.put("sessionId", JsonValues.string(sessionId));

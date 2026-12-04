@@ -27,7 +27,7 @@ public record CommandSpec(String command, List<Option> options, boolean acceptsF
     public static CommandSpec standard(String command) {
         var options = new ArrayList<Option>();
         boolean files = switch (command) {
-            case "help", "capabilities" -> false;
+            case "help" -> false;
             case "version" -> { options.add(new Option("--json", 0, false)); yield false; }
             case "format" -> {
                 for (String flag : List.of("--check", "--write")) options.add(new Option(flag, 0, false));

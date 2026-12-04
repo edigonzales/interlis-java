@@ -18,26 +18,12 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** P3 host boundaries: public claims, command validation and output safety. */
+/** P3 host boundaries: command validation and output safety. */
 class CliInputValidationContractTest {
     @TempDir Path directory;
 
-    @Test void capabilitiesDescribeTheCompletedLanguageWithoutInventingP3Acceptance() {
-        var run = run(List.of("capabilities"));
-        assertEquals(CliTermination.SUCCESS, run.result.termination());
-        var json = JsonParser.parseString(run.out).getAsJsonObject();
-        assertTrue(json.getAsJsonArray("notImplemented").isEmpty(), run.out);
-        assertTrue(json.getAsJsonArray("partialFeatures").isEmpty(), run.out);
-        assertEquals("P3_OPEN", json.get("qualification").getAsString());
-        var features = json.getAsJsonArray("features").asList().stream()
-                .map(value -> value.getAsString()).toList();
-        assertTrue(features.containsAll(List.of("FUNCTION", "TRANSLATION", "VIEW_SCHEMA",
-                "GRAPHIC", "CONTEXT", "METADATA_BASKET", "RUNTIME_PARAMETER", "LINE_FORM")));
-    }
-
-    @Test void informationalCommandsRejectUnknownAndExtraArguments() {
-        for (var args : List.of(List.of("capabilities", "--unknown"),
-                List.of("capabilities", "model.ili"))) {
+    @Test void versionRejectsUnknownAndExtraArguments() {
+        for (var args : List.of(List.of("version", "--unknown"), List.of("version", "model.ili"))) {
             assertEquals(CliTermination.USAGE_ERROR, run(args).result.termination(), args.toString());
         }
     }

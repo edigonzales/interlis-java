@@ -17,13 +17,11 @@ test('browser manifest describes the packaged compiler', async () => {
   const cliManifest = process.env.INTERLIS_CLI_VERSION_MANIFEST
       ?? path.resolve(__dirname, '../../interlis-compiler-cli/build/version/version-manifest.json');
   const versions = JSON.parse(await readFile(cliManifest, 'utf8'));
-  assert.equal(manifest.schemaVersion, '3.0');
+  assert.equal(manifest.schemaVersion, '4.0');
   assert.equal(Object.hasOwn(manifest, 'toolchain'), false);
   assert.deepEqual(manifest.versions, versions);
   assert.equal(manifest.gitCommit, versions.gitCommit);
-  const capabilities = manifest.compilerCapabilities;
-  assert.equal(capabilities.toolVersion, versions.version);
-  assert.equal(capabilities.protocol + '/' + capabilities.protocolVersion, versions.protocol);
+  assert.equal(Object.hasOwn(manifest, 'compilerCapabilities'), false);
   for (const name of ['interlis-compiler.wasm', 'interlis-compiler.wasm-runtime.js']) {
     const bytes = await readFile(path.join(web, name));
     assert.deepEqual(manifest.resources[name], {

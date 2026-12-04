@@ -27,6 +27,8 @@ binäre Assoziationen als Kanten mit Rollen und Kardinalitäten an beiden Enden
 dar. Assoziationen mit eigenen Attributen oder mehr als zwei Rollen erscheinen
 weiterhin als Knoten. `version --json` unterscheidet Projekt-, API-, Protokoll-,
 Diagnosekatalog-, Format- und Diagrammversion.
+Skripte, die Versionsangaben bisher über `capabilities` gelesen haben,
+verwenden `version --json`. Der bisherige Befehl wurde entfernt.
 
 `version` zeigt in der ersten Zeile die vollständige Buildrevision.
 In `version --json` und im SDK-Versionsmanifest steht sie im optionalen

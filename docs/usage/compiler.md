@@ -254,7 +254,6 @@ Der Aufruf endet mit Exitcode `0`. stdout und stderr bleiben leer.
 | `analyze` | Wenn du den Analysestand brauchst. Bei Modellfehlern kann der Compiler dabei auch Teilergebnisse liefern. |
 | `format` | Wenn du den Quelltext einheitlich einrücken und umbrechen willst. `format --check` meldet Formatierungsbedarf, `format --write` schreibt das Ergebnis zurück. |
 | `version` | Wenn du die Version deiner Installation prüfen oder in einem Fehlerbericht angeben willst. |
-| `capabilities` | Wenn ein Skript oder eine Integration die unterstützten Funktionen als JSON abfragen soll. |
 
 Weitere Einstellungen für [Diagnosen](cli.md#diagnosen-und-farbe),
 [Repositories und Locks](cli.md#repositories-und-locks) und das

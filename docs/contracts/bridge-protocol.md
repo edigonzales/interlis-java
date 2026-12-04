@@ -1,6 +1,6 @@
 # Compiler-Bridge und portabler Host
 
-Die gemeinsame Bridge bedient TeaVM und Web Image mit dem Protokoll `interlis.compiler/2.0`. Browser- und Buildanleitungen stehen in [Browserclient](../usage/browser.md) und [Build](../development/build.md).
+Die gemeinsame Bridge bedient TeaVM und Web Image mit dem Protokoll `interlis.compiler/3.0`. Browser- und Buildanleitungen stehen in [Browserclient](../usage/browser.md) und [Build](../development/build.md).
 
 <a id="gemeinsame-bridge-und-klassengrenzen"></a>
 ## Gemeinsame Bridge und Klassengrenzen
@@ -33,8 +33,11 @@ Ein fataler Runtime-Trap oder eine nicht mehr sicher behandelbare Speicherersch�
 
 Alle Operationen einer Sitzung werden serialisiert. Eine Runtime darf mehrere isolierte Sitzungen halten; das stellt keine Multicore-Ausführungsgarantie dar. Eine Sitzung darf keine referenzierten Javaobjekte einer anderen Sitzung akzeptieren.
 
-<a id="protokoll-interliscompiler-version-20"></a>
-## Protokoll `interlis.compiler` Version 2.0
+<a id="protokoll-interliscompiler-version-30"></a>
+## Protokoll `interlis.compiler` Version 3.0
+
+Version 3.0 entfernt die Operation `capabilities`. Die Werkzeugversion
+und die angenommenen Limits stehen in der Antwort auf `openSession`.
 
 <a id="nachrichtenhülle"></a>
 ### Nachrichtenhülle
@@ -44,7 +47,7 @@ Eine Anfrage hat exakt diese Pflichtfelder und abhängig von der Operation eine 
 ```json
 {
   "protocol": "interlis.compiler",
-  "protocolVersion": "2.0",
+  "protocolVersion": "3.0",
   "requestId": "r-17",
   "sessionId": "s-4",
   "operation": "analyze",
@@ -63,7 +66,7 @@ Eine erfolgreiche Antwort:
 ```json
 {
   "protocol": "interlis.compiler",
-  "protocolVersion": "2.0",
+  "protocolVersion": "3.0",
   "requestId": "r-17",
   "sessionId": "s-4",
   "status": "ok",
@@ -83,15 +86,14 @@ Dieses kleine Antwortbeispiel illustriert die Hülle; eine echte partielle Analy
 
 Bei `status: "error"` steht anstelle von `result` ein Objekt `error` mit `code`, `messageKey`, getaggten Argumenten und optionalen strukturierten Details. Bei `status: "cancelled"` enthält `cancellation` einen Grund und den letztbekannten unveränderten Workspace-Stand. `null` wird nicht als unspezifischer Sammelwert für Fehler, fehlende Quelle und nicht analysierten Inhalt verwendet.
 
-`protocolVersion` wird getrennt von Tool-, Sprach-, Diagramm- und Datenbankprofilversionen geführt. Unbekannte Majorversionen werden abgelehnt. Innerhalb Major 2 dürfen additive optionale Antwortfelder ignoriert werden. Unbekannte Operationsnamen und unbekannte diskriminierende Varianten in Pflichtdaten werden als Fehler behandelt. JSON-Schemas und TypeScript-Typen sind neben den Java-DTOs zu pflegen; Vertragstests verhindern deren Auseinanderlaufen.
+`protocolVersion` wird getrennt von Tool-, Sprach-, Diagramm- und Datenbankprofilversionen geführt. Die Bridge 3.0 lehnt andere Protokollversionen mit `UNSUPPORTED_PROTOCOL` ab. Clients dürfen additive optionale Antwortfelder ignorieren. Unbekannte Operationsnamen und unbekannte diskriminierende Varianten in Pflichtdaten werden als Fehler behandelt. JSON-Schemas und TypeScript-Typen sind neben den Java-DTOs zu pflegen, und Vertragstests verhindern deren Auseinanderlaufen.
 
 <a id="operationen-und-methodenkontrakte"></a>
 ### Operationen und Methodenkontrakte
 
 | Operation | Eingabe | Ergebnis und Vertrag |
 |---|---|---|
-| `capabilities` | Keine sessionId; gewünschte Protokollversion. | Tool-/Bridgeversion, Runtimeziel, unterstützte Operations-/Query-/Projektionsarten, Sprachabdeckung, Limits. Kein Sitzungszustand. |
-| `openSession` | Konfiguration, Limits, optional fertiges Quellenpaket. | Neue sessionId, WorkspaceRevision `0` bei leerem Bestand oder `1` nach atomarer nichtleerer Initialladung, angenommene Limits. Schlägt Initialvalidierung fehl, wird keine Teilsitzung gehalten. |
+| `openSession` | Konfiguration, Limits, optional fertiges Quellenpaket. | Neue `sessionId`, `workspaceRevision` `0` bei leerem Bestand oder `1` nach atomarer nichtleerer Initialladung, `toolVersion` als String und angenommene Limits. Schlägt die Initialvalidierung fehl, wird keine Teilsitzung gehalten. |
 | `updateSource` | SourceId, Expectation (`absent`/`at`), `replace` oder `edits`. | UpdateReceipt entsprechend [Workspace-Vertrag](workspace-and-lsp.md); exakte Revisionen als Strings. |
 | `updateSources` | Erwartete WorkspaceRevision, geordnete Liste von SourceUpdates. | `BatchUpdateReceipt` aus dem atomaren `Workspace.applyBatch`; kein Teilcommit. |
 | `removeSource` | SourceId und erwartete SourceRevision. | Atomare Entfernung oder Versionsfehler. |
@@ -99,7 +101,7 @@ Bei `status: "error"` steht anstelle von `result` ein Objekt `error` mit `code`,
 | `analyze` | Erwartete WorkspaceRevision, Wurzeln, Analyseumfang. | SnapshotId, Coverage, Diagnostik und explizit fehlende Modellanforderungen. Kein Produktionsschema. |
 | `compile` | Erwartete WorkspaceRevision, Wurzeln, Compileroptionen gemäss Konfiguration. | `outcome: succeeded` mit schemaId/snapshotId oder `outcome: rejected` mit snapshotId/Diagnostik und unveränderter RejectionSummary des Gates. Interner Fehler und Abbruch bleiben getrennt. |
 | `query` | SnapshotId und getaggte Query aus [Workspace-Vertrag](workspace-and-lsp.md). | Getaggtes QueryResult; keine verdeckte Neuanalyse eines anderen Stands. |
-| `diagram` | SnapshotId oder geprüfte schemaId, versionierte Diagrammoptionen. | DiagramDocument aus [Projektionsvertrag](projection.md) oder explizite Capability-/Inputfehler. |
+| `diagram` | SnapshotId oder geprüfte schemaId, versionierte Diagrammoptionen. | DiagramDocument aus [Projektionsvertrag](projection.md) oder typisierte Fehler für nicht unterstützte Optionen und ungültige Eingaben. |
 | `releaseSnapshot` | SnapshotId. | Idempotente Freigabe des Client-Halteanspruchs; danach darf der Snapshot entfernt sein. |
 | `closeSession` | SessionId. | Idempotenter Abschluss; alle gehaltenen Handleansprüche dieser Sitzung erlöschen. |
 
@@ -121,7 +123,7 @@ Diese Summary wird ausschliesslich vom CompilationGate erzeugt und ist auf die a
 
 Fehlende Modellanforderungen und deren Locator/Provenienz stammen aus `WorkspaceCapture.resolution().pendingFetches()` beziehungsweise dessen PreparedClosure-Bericht nach [Workspace-Vertrag](workspace-and-lsp.md) und [Repositoryvertrag](repositories.md). Dieser Bericht muss zu demselben eingefrorenen Eingabestand wie die Analyseantwort gehören. Die Bridge betreibt keine zweite Header-/Resolverimplementierung, um `missingModels` zu erzeugen.
 
-`query.params.query.kind` ist eine feste Union: `symbolAt`, `definition`, `semanticProperties`, `hover`, `completion`, `references`, `prepareRename`, `rename`. Jede Variante besitzt ihr eigenes JSON-Schema. Der Server kündigt nur implementierte Varianten an. Ein Positionquery enthält SourceId, SourceRevision und UTF-16-Offset; ein Symbolquery enthält SnapshotId und SymbolId. Nicht unterstützte Abfragevarianten werden als `UNSUPPORTED_OPERATION` abgelehnt und niemals mit einer irreführend leeren Trefferliste beantwortet.
+`query.params.query.kind` ist eine feste Union: `symbolAt`, `definition`, `semanticProperties`, `hover`, `completion`, `references`, `prepareRename`, `rename`. Jede Variante besitzt ihr eigenes JSON-Schema. Ein Positionquery enthält SourceId, SourceRevision und UTF-16-Offset; ein Symbolquery enthält SnapshotId und SymbolId. Nicht unterstützte Abfragevarianten werden als `UNSUPPORTED_OPERATION` abgelehnt und niemals mit einer irreführend leeren Trefferliste beantwortet.
 
 Für `diagram` ist genau eines von `snapshotId` und `schemaId` erforderlich.
 Eine fehlende `selection` verwendet die belegten Wurzelmodelle dieses Eingangs;
@@ -136,7 +138,6 @@ ausgelassene Felder verwenden ausschliesslich dessen Defaults.
 Unbekannte Felder, falsche Typen und ungültige Grenzen sind `INVALID_REQUEST`.
 Unbekannte Optionsversionen und ausdrücklich nicht angebotene Darstellungsoptionen
 liefern `UNSUPPORTED_OPERATION`; sie werden nicht still ignoriert.
-`capabilities.diagramOptions` nennt die angebotene Version und Darstellungsprofile.
 Ein angenommener Budgetwert kann `LIMITED` erzeugen, niemals eine verdeckt
 verkleinerte vollständige Ausgabe. Die TypeScript-Form heisst `DiagramOptionsDto`. `translationModel` ist ein SymbolRefDto mit `snapshot`/`symbol`; der Client übersetzt auch diesen öffentlichen Snapshot-Handle in den aktuellen Worker-Handle. Fremde oder alte Handles werden vor der Übernahme abgelehnt. `neighbourhoodDepth` ist eine JSON-Ganzzahl von0 bis32. Beide Modi verlangen die expliziten Parameter aus [Projektionsvertrag](projection.md).
 
@@ -152,7 +153,7 @@ bleiben ungültig. Nach `dispose` gilt weiterhin der geschlossene Clientvertrag.
 ```json
 {
   "protocol": "interlis.compiler",
-  "protocolVersion": "2.0",
+  "protocolVersion": "3.0",
   "requestId": "r-18",
   "sessionId": "s-4",
   "operation": "updateSource",
@@ -244,7 +245,7 @@ interface RunOptions {
 }
 ```
 
-`BatchSourceUpdateDto` enthält `expectedWorkspaceRevision` und die SourceUpdateDto-Liste. `RemoveSourceDto` enthält SourceId und erwartete SourceRevision. `SetConfigurationDto` enthält die erwartete WorkspaceRevision und die vollständige neue WorkspaceConfigurationDto, einschliesslich Compileroptionen, ResolutionPolicy, eingefrorenem ResolverCatalog und CacheLimits aus [Workspace-Vertrag](workspace-and-lsp.md). Bridge 2.0 akzeptiert unter `cacheLimits` die Felder `maxSyntaxEntries` und `maxRetainedSourceUtf16Units`. Revisionen werden jeweils als Dezimalstrings kodiert. Der Client enthält keine Sprachregeln. Er besitzt eine Hostkopie der angenommenen Quelltexte und Konfiguration, damit eine verlorene Workerinstanz wiederhergestellt werden kann.
+`BatchSourceUpdateDto` enthält `expectedWorkspaceRevision` und die SourceUpdateDto-Liste. `RemoveSourceDto` enthält SourceId und erwartete SourceRevision. `SetConfigurationDto` enthält die erwartete WorkspaceRevision und die vollständige neue WorkspaceConfigurationDto, einschliesslich Compileroptionen, ResolutionPolicy, eingefrorenem ResolverCatalog und CacheLimits aus [Workspace-Vertrag](workspace-and-lsp.md). Die Bridge akzeptiert unter `cacheLimits` die Felder `maxSyntaxEntries` und `maxRetainedSourceUtf16Units`. Revisionen werden jeweils als Dezimalstrings kodiert. Der Client enthält keine Sprachregeln. Er besitzt eine Hostkopie der angenommenen Quelltexte und Konfiguration, damit eine verlorene Workerinstanz wiederhergestellt werden kann.
 
 Ohne vorgegebene `requestId` erzeugt der Client eine innerhalb der Worker-Epoche eindeutige Kennung. Der Aufrufer kann entweder eine eigene Kennung vorgeben und `cancel(id)` benutzen oder über `AbortSignal` abbrechen. So bleibt Abbruch auch erreichbar, obwohl das öffentliche Resultat eine Promise ist. Ein bereits abgebrochenes Signal startet keine Berechnung.
 
@@ -291,10 +292,9 @@ Client. Die Sprachsemantik wird umfassend in den JVM-Modultests geprüft.
 Das ausgelieferte Browserverzeichnis enthält `build-manifest.json` mit
 Commit, Hash und Bytezahl jeder Ressource sowie den Produktversionen.
 Die Ressourcen-Hashes identifizieren die erzeugte Lieferung. Manifestversion
-3.0 entfernt das Feld `toolchain` aus Version 2.0. Gradle löst die TeaVM-
-Buildabhängigkeiten über das Plugin auf. Die Vorbereitung liest die
-Fähigkeiten aus dem gebauten Wasm-Modul und vergleicht sie mit dem SDK-
-Versionsmanifest.
+4.0 entfernt das Feld `compilerCapabilities`. Beim Packen öffnet der Build
+eine Sitzung im gebauten Wasm-Modul, schliesst sie wieder und gleicht Werkzeug-
+und Protokollversion aus der Öffnungsantwort mit dem SDK-Versionsmanifest ab.
 
 <a id="explizite-auswahlpolicy-in-der-wire-konfiguration"></a>
 ### explizite Auswahlpolicy in der Wire-Konfiguration
