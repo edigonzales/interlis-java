@@ -21,6 +21,10 @@ class DefaultRepositoryCacheTest {
     final List<RunEvent> events=new ArrayList<>();
     final AtomicInteger requests=new AtomicInteger(),bodies=new AtomicInteger();
     Path home() { return directory.resolve("injected-home"); }
+    Path modelCacheFile(Run run) {
+        var pin = run.result().resolutionLock().orElseThrow().models().get("Basis").getFirst();
+        return home().resolve(".interlis-cache").resolve(pin.digest().value());
+    }
     @AfterEach void stop() { if(server!=null)server.stop(0); }
     record Run(CliExecutionResult result,String out,String err) { }
     Run run(String...args) {

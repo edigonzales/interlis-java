@@ -42,6 +42,7 @@ class RepositoryLogOrderTest {
             expected.add("Info: selected <Basis> (1)");
             expected.add("      <" + base + "Basis.ili>");
             if (command.equals("check")) expected.add("Info: downloaded <" + base + "Basis.ili>");
+            else expected.add("Info: ilifile <" + fixture.modelCacheFile(run) + ">");
             assertEquals(expected, lines, run.err());
             assertEquals(2, fixture.bodies.get(), "fresh application cache avoids all further transfers");
         }
@@ -57,7 +58,9 @@ class RepositoryLogOrderTest {
             var run = fixture.run(args.toArray(String[]::new)); fixture.success(run);
             assertFalse(run.err().contains("downloaded") || run.err().contains("Loaded from"), run.err());
             if (lock) {
-                assertTrue(run.err().contains("Info: reading lock <project.lock>"), run.err());
+                assertEquals(List.of("Info: reading lock <project.lock>",
+                                "Info: ilifile <" + fixture.modelCacheFile(run) + ">", "      source: <" + base + "Basis.ili>"),
+                        run.err().lines().skip(1).limit(3).toList(), run.err());
                 assertFalse(run.err().contains("lookup model") || run.err().contains("selected"), run.err());
                 assertFalse(run.result().repositorySteps().isEmpty(), "Lock history remains available in the structured result");
             }

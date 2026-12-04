@@ -28,13 +28,12 @@ dar. Assoziationen mit eigenen Attributen oder mehr als zwei Rollen erscheinen
 weiterhin als Knoten. `version --json` unterscheidet Projekt-, API-, Protokoll-,
 Diagnosekatalog-, Format- und Diagrammversion.
 
-`version` zeigt in der ersten Zeile dieselbe Buildrevision wie
-`check --verbose`. In `version --json` und im daraus erzeugten
-SDK-Versionsmanifest steht sie im optionalen Stringfeld `gitCommit`.
-Der vollständige SHA bezeichnet `HEAD` zum Buildzeitpunkt. Lokale Änderungen
-sind darin nicht erfasst. Ohne gültige eingebettete Revision entfällt die
-Git-Angabe. Die Textausgabe nennt zur Fehlersuche auch die laufende JVM
-und die Parserherkunft.
+`version` zeigt in der ersten Zeile die vollständige Buildrevision.
+In `version --json` und im SDK-Versionsmanifest steht sie im optionalen
+Stringfeld `gitCommit`. Der SHA bezeichnet den committeten Stand zum
+Buildzeitpunkt. Das Banner von `check --verbose` verwendet die ersten acht
+Hexzeichen. Die Ausgabe von `version` nennt auch die laufende JVM und
+die Parserherkunft.
 
 Exitcodes sind 0 für den erfolgreichen Befehl, 1 für fachliche Ablehnung
 oder Betriebsfehler, 2 für Bedienfehler, 3 für interne Fehler und 4 für Abbruch.
@@ -57,9 +56,11 @@ Antwort mit `status` und `diagnostics`.
 ## Diagnosen und Farbe
 
 `--diagnostic-language de|en` wählt die Sprache der Diagnosen und
-Laufmeldungen. Standard ist Englisch. Die Textdiagnose enthält Schweregrad,
-Quellposition soweit verfügbar und Meldung. Diagnosecodes stehen in der
-strukturierten Ausgabe.
+Laufmeldungen. Standard ist Englisch. Die Textdiagnose beginnt mit
+`Error:`, `Warning:`, `Info:` oder `Hint:`, gefolgt von der Quellposition
+soweit verfügbar und der Meldung. Dateipfade im Arbeitsverzeichnis
+erscheinen relativ, externe Dateipfade absolut. HTTP-Adressen werden
+bereinigt. Diagnosecodes stehen in der strukturierten Ausgabe.
 `--diagnostic-context` ergänzt bei `check`, `compile`, `analyze`, `diagram` und
 `format` sichere Quellausschnitte, verwandte Fundstellen und Hinweise.
 Quellframes zeigen bis zu drei revisionstreue
@@ -69,27 +70,32 @@ ersetzt ein UTF-16-Hinweis das Caret. Steuerzeichen werden druckbar escaped.
 Erfolgreiche `check`- und `compile`-Aufrufe ohne Warnungen bleiben im
 normalen Textmodus still. `--verbose` zeigt bei `check`, `compile`, `analyze`
 und `diagram` die lokale Suche, Repositorysuche, Modellauswahl und tatsächliche
-Downloads laufend auf stderr. Die Auswahl nennt Modellversion und Quelle.
-Explizite Pins sowie das Lesen und erfolgreiche Schreiben von Locks
-erscheinen ebenfalls auf stderr. Der Schalter ist unabhängig von
+Downloads laufend auf stderr. Die Auswahl nennt die Modellversion und rückt
+die Quelladresse auf einer eigenen Zeile um sechs Leerzeichen ein.
+`ilifile` zeigt den vollständigen Pfad einer tatsächlich gelesenen
+persistenten Modellcachedatei. Beim Lock-Replay folgt die ursprüngliche
+Quelladresse. Metadatentreffer werden über die strukturierte Laufbeobachtung
+erfasst. Explizite Pins sowie das Lesen und erfolgreiche Schreiben von
+Locks erscheinen ebenfalls auf stderr. Der Schalter ist unabhängig von
 `--diagnostic-context` und hat bei `format` keine Wirkung.
 
 Bei diesen Modellbefehlen beginnt die Textausgabe mit `--verbose` auf stderr
-mit der Compilerversion und, wenn beim Build verfügbar, der Git-SHA von
-`HEAD`. Sie endet mit dem Laufstatus und der lokalen Uhrzeit
+mit der Compilerversion und, wenn beim Build verfügbar, der Kurzform
+der Buildrevision. Sie endet mit dem Laufstatus und der lokalen Uhrzeit
 im Format `yyyy-MM-dd HH:mm:ss`. Die Abschlussmeldung unterscheidet Erfolg,
 Fehler und Abbruch. Der konkrete Abbruchgrund erscheint auch ohne `--verbose`.
 `--json` und `--explain-config` schalten die Laufanzeige aus.
-Quellorte und Adressen in der Suchanzeige stehen in spitzen Klammern.
+Adressen und Pfade in der Suchanzeige stehen in spitzen Klammern.
 
-Beispiel für eine erfolgreiche Prüfung mit warmem HTTP-Cache
+Beispiel für eine erfolgreiche Suche und Prüfung
 
 ```text
-INFO interlis-compiler 0.2.0-SNAPSHOT (git …)
-INFO Searching for models in </project/models>
-INFO Searching for model <Text> in <https://models.interlis.ch/>
-INFO Selected model <Text>, version 2018-11-19: <https://models.interlis.ch/refhb23/Text.ili>
-INFO Compiler run completed. 2026-12-04 14:30:00
+Info: interlis-compiler 0.2.0-SNAPSHOT (150b2c4b)
+Info: lookup models in </project/models>
+Info: lookup model <Text> in <https://models.interlis.ch/>
+Info: selected <Text> (2018-11-19)
+      <https://models.interlis.ch/refhb23/Text.ili>
+Info: ...compiler run done 2026-12-04 14:30:00
 ```
 
 Bei einem Download, einer expliziten Versionsvorgabe und Lockoperationen
@@ -97,17 +103,17 @@ können diese Meldungen erscheinen. Ein Lock-Replay behandelt die hinterlegten
 Suchschritte als Provenienz.
 
 ```text
-INFO Downloaded <https://models.interlis.ch/refhb23/Text.ili>
-INFO Using model pin <Text>, version 2018-11-19
-INFO Wrote resolution lock <project.lock>
-INFO Reading resolution lock <project.lock>
+Info: downloaded <https://models.interlis.ch/refhb23/Text.ili>
+Info: model pin <Text> (2018-11-19)
+Info: wrote lock <project.lock>
+Info: reading lock <project.lock>
 ```
 
 Fachliche Fehler und Ressourcenabbrüche im Textmodus
 
 ```text
-ERROR <file:///models/MyModel.ili>:42:17: The name 'Parcel' cannot be resolved at this location.
-ERROR Compiler run cancelled: resource limit exceeded.
+Error: models/MyModel.ili:42:17: The name 'Parcel' cannot be resolved at this location.
+Error: compiler run cancelled: resource limit exceeded
 ```
 
 Auszug aus der entsprechenden strukturierten Diagnose eines Namensfehlers

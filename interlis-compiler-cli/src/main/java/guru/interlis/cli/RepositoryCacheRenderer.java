@@ -8,15 +8,32 @@ import guru.interlis.repository.RepositoryCacheObservation;
 import java.util.Objects;
 import java.util.Optional;
 
-/** Pure host presentation of repository downloads. */
+/** Pure host presentation of repository downloads and persistent model reads. */
 public final class RepositoryCacheRenderer {
-    /** Renders actual downloads. The existing diagnostic owner reports cache write warnings. */
+    /** Renders actual downloads and model cache files. Cache write warnings have their own diagnostic. */
     public Optional<String> render(RepositoryCacheObservation observation, DiagnosticLanguage language, boolean ansiEnabled) {
+        return render(observation, language, ansiEnabled, false);
+    }
+
+    Optional<String> render(RepositoryCacheObservation observation, DiagnosticLanguage language,
+                            boolean ansiEnabled, boolean replay) {
         Objects.requireNonNull(observation, "observation");
         Objects.requireNonNull(language, "language");
-        if (observation.event() != RepositoryCacheEvent.DOWNLOAD) return Optional.empty();
-        String source = observation.safeSource().map(ConsoleDiagnosticRenderer::delimitedLocation).orElse("<?>");
-        String prefix = language == DiagnosticLanguage.DE ? "heruntergeladen " : "downloaded ";
-        return Optional.of(ConsoleDiagnosticRenderer.renderLog(Severity.INFO, prefix + source, ansiEnabled));
+        boolean german = language == DiagnosticLanguage.DE;
+        if (observation.event() == RepositoryCacheEvent.DOWNLOAD) {
+            String source = observation.safeSource().map(ConsoleDiagnosticRenderer::delimitedLocation).orElse("<?>");
+            return Optional.of(ConsoleDiagnosticRenderer.renderLog(Severity.INFO,
+                    (german ? "heruntergeladen " : "downloaded ") + source, ansiEnabled));
+        }
+        if (observation.modelCacheFile().isEmpty()
+                || (observation.event() != RepositoryCacheEvent.FRESH_HIT
+                    && observation.event() != RepositoryCacheEvent.OFFLINE_HIT)) return Optional.empty();
+        String path = ConsoleDiagnosticRenderer.delimitedLocation(observation.modelCacheFile().orElseThrow().toString());
+        String line = ConsoleDiagnosticRenderer.renderLog(Severity.INFO, (german ? "ili-Datei " : "ilifile ") + path, ansiEnabled);
+        if (replay && observation.safeSource().isPresent()) {
+            line += (german ? "\n      Quelle: " : "\n      source: ")
+                    + ConsoleDiagnosticRenderer.delimitedLocation(observation.safeSource().orElseThrow());
+        }
+        return Optional.of(line);
     }
 }

@@ -54,7 +54,11 @@ class Ili2cCachePolicyTest {
             now.set(start);String url=base+request.maxAge().toDays();load(url,request);
             byte[] metadata=Files.readAllBytes(fixture.metadata(url)); int before=fixture.requests.get();
             now.set(start.plus(request.maxAge()).minusNanos(1));load(url,request);
-            now.set(start.plus(request.maxAge()));load(url,request);
+            now.set(start.plus(request.maxAge()));var loaded=load(url,request);
+            var hit = events.getLast();
+            assertEquals(RepositoryCacheEvent.FRESH_HIT, hit.event());
+            assertEquals(request.modelSource() ? Optional.of(directory.resolve("cache").resolve(loaded.byteSha256()))
+                    : Optional.empty(), hit.modelCacheFile());
             assertEquals(before,fixture.requests.get());assertArrayEquals(metadata,Files.readAllBytes(fixture.metadata(url)));
             now.set(start.plus(request.maxAge()).plusNanos(1));load(url,request);
             assertEquals(before+1,fixture.requests.get());

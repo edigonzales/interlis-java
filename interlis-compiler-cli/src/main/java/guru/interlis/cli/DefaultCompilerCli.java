@@ -508,11 +508,12 @@ public final class DefaultCompilerCli implements CliApplication {
                 var cacheConfiguration = parsed.cache().map(path -> RepositoryCacheConfiguration.at(hostPath(path, environment)))
                         .orElseGet(RepositoryCacheConfiguration::disabled);
                 var cacheRenderer = new RepositoryCacheRenderer();
+                boolean replay = lock.isPresent();
                 var access = HostRepositories.createObserved(environment.workingDirectory(), cacheConfiguration, observation -> {
                     var event=observation.event();
                     invocation.lifecycle.cacheLookup("repository", event==RepositoryCacheEvent.FRESH_HIT || event==RepositoryCacheEvent.OFFLINE_HIT,event.name());
-                    if (logResolution && event == RepositoryCacheEvent.DOWNLOAD) {
-                        cacheRenderer.render(observation,invocation.language,invocation.ansiEnabled)
+                    if (logResolution && (event == RepositoryCacheEvent.DOWNLOAD || observation.modelCacheFile().isPresent())) {
+                        cacheRenderer.render(observation, invocation.language, invocation.ansiEnabled, replay)
                                 .ifPresent(environment.err()::println);
                     }
                     if(event==RepositoryCacheEvent.WRITE_UNAVAILABLE) {

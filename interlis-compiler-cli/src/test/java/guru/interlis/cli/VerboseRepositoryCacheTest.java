@@ -19,18 +19,23 @@ class VerboseRepositoryCacheTest {
     @BeforeEach void setup() {fixture.directory=directory;}
     @AfterEach void stop() {fixture.stop();}
     long downloads(String text) {return text.lines().filter(s -> s.startsWith("Info: downloaded ")).count();}
-    @Test void warmHitsStayQuietWithoutChangingResultsOrJson() throws Exception {
+    @Test void warmModelHitsNameOnlyTheFileActuallyRead() throws Exception {
         String base=fixture.repository();fixture.success(fixture.run("check","Projekt.ili","--repository",base));
         for(String command:List.of("check","compile","analyze","diagram")) {
             var compact=fixture.run(command,"Projekt.ili","--repository",base);fixture.success(compact);assertEquals("",compact.err());
             fixture.events.clear();var verbose=fixture.run(command,"Projekt.ili","--repository",base,"--verbose","--warnings","reject");fixture.success(verbose);
             assertTrue(verbose.err().contains("Info: selected <Basis> (1)\n      <" + base + "Basis.ili>"), verbose.err());
-            assertFalse(verbose.err().contains("cache") || verbose.err().contains("ilimodels.xml"), verbose.err());
+            Path file = fixture.modelCacheFile(verbose);
+            assertEquals(List.of("Info: ilifile <" + file + ">"),
+                    verbose.err().lines().filter(line -> line.startsWith("Info: ilifile")).toList());
+            assertTrue(Files.isRegularFile(file), file.toString());
+            assertFalse(verbose.err().contains("ilimodels.xml"), verbose.err());
             assertEquals(0,downloads(verbose.err()));
             assertEquals(2,fixture.events.stream().filter(e -> e instanceof RunEvent.CacheLookup c && c.reason().equals("FRESH_HIT")).count());
             assertEquals(compact.result().diagnostics(),verbose.result().diagnostics());assertTrue(verbose.result().diagnostics().stream().noneMatch(d -> List.of("ILI-RES-0010","ILI-RES-0011","ILI-RES-0012","ILI-RES-0013").contains(d.code().value())));
             assertEquals(compact.result().artifacts(),verbose.result().artifacts());
             var de=fixture.run(command,"Projekt.ili","--repository",base,"--verbose","--diagnostic-language","de");fixture.success(de);assertTrue(de.err().contains("ausgewählt <Basis> (1)"), de.err());
+            assertTrue(de.err().contains("Info: ili-Datei <" + file + ">"), de.err());
             if(!command.equals("diagram")) {
                 var json=fixture.run(command,"Projekt.ili","--repository",base,"--json");
                 var jsonVerbose=fixture.run(command,"Projekt.ili","--repository",base,"--json","--verbose");
@@ -48,7 +53,9 @@ class VerboseRepositoryCacheTest {
             var args=new ArrayList<>(List.of("compile","Projekt.ili","--repository",base,"--offline","--verbose"));
             if(lock)args.addAll(List.of("--read-lock","projekt.lock"));
             var out=fixture.run(args.toArray(String[]::new));fixture.success(out);assertEquals(0,downloads(out.err()));
-            assertFalse(out.err().contains("Loaded from cache"), out.err());
+            assertTrue(out.err().contains("Info: ilifile <" + fixture.modelCacheFile(out) + ">"), out.err());
+            assertEquals(lock, out.err().contains("      source: <" + base + "Basis.ili>"), out.err());
+            assertFalse(out.err().contains("ilimodels.xml"), out.err());
         }
         var optional=fixture.run("check","--root","Absent","--repository",base,"--offline","--verbose");
         assertEquals(CliTermination.INPUT_UNRESOLVED,optional.result().termination());assertTrue(optional.err().contains("could not be found"), optional.err());
@@ -62,11 +69,12 @@ class VerboseRepositoryCacheTest {
     @Test void disabledCacheDownloadsDoNotClaimHitsAndWriteWarningIsNotDuplicatedAsInfo() throws Exception {
         String base=fixture.repository();
         var disabled=fixture.run("check","Projekt.ili","--repository",base,"--no-cache","--verbose");fixture.success(disabled);
-        assertEquals(2,downloads(disabled.err()));assertFalse(disabled.err().contains("Loaded from cache"));
+        assertEquals(2,downloads(disabled.err()));assertFalse(disabled.err().contains("ilifile"), disabled.err());
         Files.writeString(directory.resolve("blocked"),"file");fixture.events.clear();
         var unavailable=fixture.run("check","Projekt.ili","--repository",base,"--cache","blocked","--verbose");fixture.success(unavailable);
         assertEquals(1,fixture.events.stream().filter(e->e instanceof RunEvent.CacheLookup c&&c.reason().equals("WRITE_UNAVAILABLE")).count());
         assertEquals(1,unavailable.err().lines().filter(s->s.startsWith("Warning: ") && s.contains("CACHE_WRITE_UNAVAILABLE")).count());assertEquals(2,downloads(unavailable.err()));
+        assertFalse(unavailable.err().contains("ilifile"), unavailable.err());
     }
     @Test void commonColorPolicyControlsInfoOutputWithAutoAlwaysAndNever() throws Exception {
         String base=fixture.repository();

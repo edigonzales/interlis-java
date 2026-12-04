@@ -137,9 +137,13 @@ Namenskonflikte tragen die tatsächliche kollidierende Deklaration als `RelatedL
 
 Die Compiler-CLI verwendet `ConsoleDiagnosticRenderer` für menschliche
 Diagnosen und `JsonDiagnosticWriter` für kanonische Diagnosedaten.
-Die Textdiagnose enthält Schweregrad, Quellposition soweit verfügbar und
-Meldung. Diagnosecodes und -identitäten stehen in den strukturierten
-Schnittstellen. Externe Sprachreferenzprozesse bleiben eigenständige Tests.
+Die Textdiagnose enthält das farblich darstellbare Schweregradpräfix
+`Error:`, `Warning:`, `Info:` oder `Hint:`, die Quellposition soweit
+verfügbar und die Meldung. Die CLI stellt Dateiidentitäten im
+Arbeitsverzeichnis lexikalisch relativ dar. Ausserhalb davon verwendet
+sie absolute Pfade. HTTP-Quellen zeigen die bereinigte Adresse.
+Diagnosecodes, -identitäten und vollständige Quellenidentitäten stehen
+in den strukturierten Schnittstellen. Externe Sprachreferenzprozesse bleiben eigenständige Tests.
 
 `JsonDiagnosticWriter.write(List<Diagnostic> diagnostics, DiagnosticLanguage language)` liegt im selben CLI-Adapter und liefert ein JSON-Array ohne IO. Der Komfortaufruf `write(List<Diagnostic>)` verwendet EN. Nullfreie Eingaben, immutable kanonische Werte und ihre Listenreihenfolge bleiben erhalten; Strings werden korrekt escaped, Severity und Codes bleiben maschinenlesbar, exakte Zahlen behalten ihre bestehende Stringkodierung. CLI-Ergebnisobjekt und Streams regelt [CLI-Vertrag](../usage/cli.md). Die fachliche Klassifikation entspricht dem [WASM-Vertrag](bridge-protocol.md); dessen Protokoll wird nicht umbenannt.
 
@@ -374,9 +378,10 @@ weiterhin am Gate wirksam. Observerfehler ändern kein Ladeergebnis.
 <a id="cacheinformationen-im-gemeinsamen-meldungsstil"></a>
 ## Menschliche Laufmeldungen
 
-`--verbose` zeigt auf stderr die Produktversion, lokale Verzeichnissuchen,
-Repositorysuchen, Modellauswahlen, tatsächliche Downloads und den Laufabschluss
-mit lokaler Uhrzeit. Die CLI erzeugt diese Meldungen direkt bei den beobachteten
+`--verbose` zeigt auf stderr die Produktversion mit abgekürzter Buildrevision,
+lokale Verzeichnissuchen, Repositorysuchen, Modellauswahlen, tatsächliche
+Downloads, gelesene Modellcachedateien und den Laufabschluss mit lokaler
+Uhrzeit. Die CLI erzeugt diese Meldungen direkt bei den beobachteten
 Vorgängen. Strukturierte Cachebeobachtungen erfassen auch Treffer und Fehlschläge.
 Explizite Pins und Lockoperationen erscheinen als Laufmeldungen. Die
 [Repositoryregeln](repositories.md#cache-nach-ili2c) beschreiben den Cache.

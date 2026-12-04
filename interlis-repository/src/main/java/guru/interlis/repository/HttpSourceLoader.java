@@ -46,9 +46,15 @@ public final class HttpSourceLoader implements SourceLoader {
 
     @Override
     public LoadedSource loadCached(SourceLocator locator, FetchPolicy policy, CancellationToken token) {
+        return loadCached(locator, policy, RepositoryCacheRequest.unconditional(), token);
+    }
+
+    @Override
+    public LoadedSource loadCached(SourceLocator locator, FetchPolicy policy, RepositoryCacheRequest request,
+                                   CancellationToken token) {
         Objects.requireNonNull(policy);
-        if(!policy.offline())throw new IllegalArgumentException("cached loading requires offline policy");
-        return load(locator,policy,token);
+        if (!policy.offline()) throw new IllegalArgumentException("cached loading requires offline policy");
+        return load(locator, policy, request, token);
     }
 
     @Override
@@ -71,7 +77,8 @@ public final class HttpSourceLoader implements SourceLoader {
             }
             var verified = content.orElseThrow();
             var loaded = new LoadedSource(id, decode(verified.bytes(), policy), verified.digest().value(), "verified-cache");
-            RepositoryCacheObservation.forSource(RepositoryCacheEvent.OFFLINE_HIT, id).publishTo(observer);
+            RepositoryCacheObservation.hit(RepositoryCacheEvent.OFFLINE_HIT, id, request, store, verified.digest())
+                    .publishTo(observer);
             return loaded;
         }
         if (cached.filter(m -> fresh(m, request)).isPresent()) {
@@ -83,7 +90,8 @@ public final class HttpSourceLoader implements SourceLoader {
                 if (request.matchesExpectedMd5(bytes)) {
                     var loaded = new LoadedSource(id, decode(bytes, policy), verified.digest().value(), "verified-cache");
                     token.throwIfCancellationRequested();
-                    RepositoryCacheObservation.forSource(RepositoryCacheEvent.FRESH_HIT, id).publishTo(observer);
+                    RepositoryCacheObservation.hit(RepositoryCacheEvent.FRESH_HIT, id, request, store, verified.digest())
+                        .publishTo(observer);
                     return loaded;
                 }
             }
