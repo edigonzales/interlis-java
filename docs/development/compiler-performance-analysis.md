@@ -1189,3 +1189,111 @@ bestätigte die Abgrenzung und die gepoolten CLI-Verhältnisse.
 | `f913d801` | Baseline und Charakterisierung der Indexverträge |
 | `03784456` | Direkte Veröffentlichung bei unveränderten IDs |
 | `9db6b0fb` | Messwerte, Reproduktion und Abschlussreview |
+
+## Prio 1d – Inhaltsverifikation im Repositorypfad
+
+Ausgangsbasis ist `origin/main` bei
+`b6a5c386b2ddc52fc001872038de7234968bbc14`, einschliesslich Prio 1c.
+Die Prio-1b-Messung bei `e4fa5fd30c2e288a0ddbca57c21be9d7b57df999`
+hat die SHA-256-Durchläufe, MD5-Prüfungen und UTF-8-Umwandlungen im
+Repositorypfad einzeln sichtbar gemacht. Zuständigkeiten und Dateiformat
+folgen dem [Repositoryvertrag](../contracts/repositories.md#cache-nach-ili2c).
+
+### Verifikationsgrenzen und Änderungsumfang
+
+| Prüfung | Aktueller Ort | Einordnung | Begründung | Änderung |
+|---|---|---|---|---|
+| SHA-256 von Dateibytes gegen den angeforderten Digest | `DirectoryContentStore.lookup`, danach `VerifiedContent` | Ein Nachweis erforderlich | Der Konstruktor prüft die defensive Kopie und hält genau diese unveränderlichen Bytes. | Konstruktor als alleinige Prüfung, nur seine Digestabweichung ergibt einen Miss. |
+| SHA-256 zur Bildung von `LoadedSource` | `HttpSourceLoader.decode` beim URL-Treffer | Redundant | Der URL-Verweis bestimmt den Digest im konkreten Directory-Store. Dessen `VerifiedContent` liefert Digest und defensive Kopie derselben Bytes. | Digest aus diesem Objekt verwenden. |
+| MD5 gegen den Index | `HttpSourceLoader.load` und `VerifiedLoader.load` | Beide erforderlich | HTTP entscheidet über erneute Beschaffung und Publikation. Die Closure prüft, was ihr Loader tatsächlich geliefert hat. | Bestehende Prüfstellen behalten. |
+| SHA-256 zur Ermittlung der Byteidentität, danach Verifikation der defensiven Kopie | HTTP-Download bzw. archivierende Closure und `VerifiedContent` | Erster Digest erforderlich, Folgedurchlauf lokal redundant | Der öffentliche Konstruktor prüft generell die eigene Kopie gegen den angegebenen Digest. Eine gemeinsame Erzeugung aus nicht verifizierten Bytes hätte einen zusätzlichen Konstruktionspfad zur Folge. | Bestehenden Konstruktionspfad beibehalten. |
+| UTF-8-Rekodierung, SHA-256 und Vergleich der behaupteten Quellenidentität | `VerifiedLoader.load` nach `SourceLoader` | Erforderlich | Der öffentliche `LoadedSource` prüft nur Nullfreiheit. Die Closure erhält Text und eine behauptete Originalbyteidentität. | Rekodierung und Prüfung an der Loader-Grenze beibehalten. |
+| Pin-/Lock-Nachweis für einen expliziten Digesttreffer | `VerifiedLoader.load` im Offlinepfad | Digestvergleich erforderlich, weiteres Hashen redundant | Ein eigener Store kann ein korrekt verifiziertes Objekt unter dem falschen angeforderten Digest liefern. Bei Gleichheit sind dessen unveränderliche Bytes der Nachweis. | Objekt- und Solldigest vergleichen, vorhandene Bytes auch für MD5 verwenden. |
+| SHA-256 für ausgewählte Workspacequellen bzw. Lockmodelle | `recordSelected` | Separater Identitätsvertrag | Der Pfad prüft auch Editor-/Workspacequellen ohne Loader-Ergebnis. Indexdigests werden bereits aus dem verifizierten Ergebnis übernommen. | Bestehende Lock-Erzeugung beibehalten. |
+
+Ein frischer HTTP-Treffer lädt das referenzierte Digestobjekt, prüft
+Grösse und gegebenenfalls Index-MD5 und dekodiert strikt UTF-8. Ein
+fehlender, beschädigter oder MD5-abweichender Treffer führt zum Download.
+Ein abgelaufener Eintrag wird online vor dem Inhaltslookup ausgesondert.
+Der kalte Download bezieht seinen Digest aus den empfangenen Bytes und
+publiziert nur vollständig empfangene, strikt dekodierbare Bytes mit
+passender MD5. Abweichende MD5 lässt den bisherigen URL-Stand bestehen
+und bleibt ein Fehler in der Closure. Bei `no-store` und gültiger MD5
+entfällt die Publikation und der bisherige URL-Verweis wird entfernt.
+HTTP ohne persistenten Cache erzeugt ebenfalls den Digest des Downloads.
+Die Closure kann für Locks archivieren, soweit Herkunft und
+Schreibzuständigkeit das vorsehen.
+
+Offline ohne Pin bezieht der Loader die Bytes aus seinem aktuellen
+URL-Verweis ohne Altersprüfung. Die Closure prüft weiterhin Ergebnis,
+Index-MD5 und Grenzen und kann fehlende Archivobjekte ergänzen. Offline
+mit Pin oder Lock liefert der Store direkt das Digestobjekt.
+Die Quellenidentität kommt aus dem angeforderten Locator, da dasselbe
+Digestobjekt mehreren Quellen gehören kann. Strikte Dekodierung,
+Byte-/Textgrenzen, Cancellation, MD5 und die Erkennung widersprüchlicher
+Ergebnisse gelten bei beiden Offlinepfaden.
+
+`RoutingSourceLoader` reicht den CacheRequest an HTTP weiter und
+`HostRepositories.Access` legt die Zuständigkeit für Schreibvorgänge fest.
+`CoalescingSourceLoader` teilt nur gleichzeitige Anfragen mit gleichem
+Request. Es gilt weiterhin die öffentliche Loader-Grenze. `ProjectSourceLoader`
+verwaltet lokale LSP-Projektdateien separat. Eigene Loader dürfen den
+CacheRequest über die Defaultmethode ignorieren. Eigene Stores liefern einen
+`VerifiedContent`, dessen Digest für genau seine defensiv kopierten Bytes
+gilt. Die Closure prüft zusätzlich die Übereinstimmung mit dem erwarteten
+Digest. Herkunftsstrings werden für die bestehende Archivierungsentscheidung
+verwendet. Der SHA-256 der Originalbytes, Index-MD5, der UTF-16-BE-Fingerprint
+von SourceText sowie Syntax-, Resolver- und Compilerfingerprints bleiben
+getrennte Verträge.
+
+### Baseline vor der Implementierung
+
+Die unveränderte, separat gebaute CLI wurde unter macOS ARM64 mit
+Temurin 25.0.3 und ili2c 5.6.8 gemessen. Je Fall liefen drei vorbereitende
+und zehn gemessene Prozesse pro verfügbarer CLI. Alle B3-Treffer nach
+der kalten Vorbereitung blieben ohne HTTP-Zugriff. B7 lud die vollständige
+kleine Closure auf dem lokalen Testserver. B4, B4v und B5 lieferten die
+bekannten sieben `ILI-SEM-0010`-Meldungen und Exit 1. Alle anderen
+interlis-compiler-Fälle lieferten Exit 0.
+
+Eine separate temporäre JPMS-Sonde mass die Originalbyteoperationen
+im Repositorymodul. Die Tabelle enthält feste Zähler und Mediane aus
+drei gemessenen Prozessen je Fall. Die Verifikationszeiten und
+-allokationen summieren SHA-256 und MD5 ohne überlappende Messfenster.
+Decoder, Rekodierungen, defensive Kopien und Dateilesen werden getrennt
+gezählt. Die Zahl der Kopien bezieht sich auf die expliziten defensiven
+Kopien von `VerifiedContent`.
+
+| Fall | SHA-256 Aufrufe / Bytes | MD5 Aufrufe / Bytes | UTF-8-Dekodierung / Loader-Rekodierung | Kopien | Hashallokation B | Hash-CPU / Wall ms |
+|---|---:|---:|---:|---:|---:|---:|
+| B3 | 15 / 4 949 | 4 / 394 | 3 / 3 | 6 | 390 696 | 14,37 / 16,88 |
+| B5 | 33 / 7 221 247 | 8 / 36 040 | 7 / 7 | 14 | 7 638 760 | 79,67 / 82,51 |
+| B7 | 12 / 3 785 | 4 / 394 | 3 / 3 | 6 | 28 784 | 1,80 / 1,83 |
+| Pin | 15 / 4 949 | 4 / 394 | 3 / 3 | 6 | 390 696 | 9,03 / 9,55 |
+| Offline | 15 / 4 949 | 2 / 197 | 3 / 3 | 6 | 389 688 | 10,17 / 10,39 |
+| Replay | 15 / 4 949 | 2 / 197 | 3 / 3 | 6 | 389 688 | 9,23 / 9,27 |
+
+Von den 33 B5-SHA-256-Aufrufen entfallen je sieben auf den
+Dateilookup, die unveränderliche Kopie, die HTTP-Ausgabe und die
+Resolververifikation. Fünf Aufrufe bilden die Digests ausgewählter
+Modelle. Die sieben HTTP-Quellen umfassen zusammen 1 799 660 Bytes,
+davon 1 780 081 Bytes in zwei Modellindizes. In B3 entfallen je drei
+Aufrufe auf diese vier Beschaffungsstellen sowie drei auf die
+ausgewählten Modelle. Erfolgreiche Cachetreffer kopieren nur für die
+Unveränderlichkeit des Objekts und bei Zugriff auf sein Bytearray.
+
+[CLI-Rohwerte](compiler-content-verification-cli.csv) und
+[Detailrohwerte](compiler-content-verification-detail.csv) enthalten die
+Einzelmessungen. Die gezielten Charakterisierungstests für Cachebytes,
+HTTP-Herkunft, veränderte Loader-Ergebnisse und einen Store mit fremdem
+Digest liefen erfolgreich auf der Ausgangsimplementierung.
+
+Das unabhängige Planreview mit OpenCode 2.0.28 und dem authentifizierten
+direkten Provider `deepseek/deepseek-flash` verlangte einen auf
+Digestabweichungen begrenzten Cachemiss, Bytegrössen- und MD5-Prüfung
+beim HTTP-Hit sowie originäre SHA-256-Berechnung für Downloads.
+Es bestätigte die getrennten MD5-Zuständigkeiten. Seine beiden
+Einwände zum Offlinepfad bezogen sich auf eine Auslegung ohne Vergleich
+mit dem angeforderten Digest bzw. auf das Entfernen der Prüfung externer
+Loader. Beide Prüfgrenzen bleiben Teil des Plans. Der Offlinepfad
+erhält ein eigenes Review des tatsächlichen Diffs.

@@ -40,6 +40,8 @@ class ContentStoreTest {
         VerifiedContent content = new VerifiedContent(new SourceId("memory:/a.ili"),
                 ContentDigest.sha256(input), input);
         input[0] = 'X';
+        byte[] output = content.bytes();
+        output[1] = 'X';
         assertEquals("MODEL", new String(content.bytes(), StandardCharsets.UTF_8));
     }
 }

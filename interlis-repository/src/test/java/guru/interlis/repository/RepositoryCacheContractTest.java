@@ -53,13 +53,18 @@ class RepositoryCacheContractTest {
         String url=serve(e -> send(e,text.get(),etag.get()))+"file.ili?key=secret";
         var first=load(host(),url,ONLINE);assertEquals(1,bodies.get());
         assertFalse(Files.readString(metadata(url)).contains("secret"));
-        var events=new ArrayList<RepositoryCacheObservation>();assertEquals(first.text(),load(host(events),url,ONLINE).text());
+        var events = new ArrayList<RepositoryCacheObservation>();
+        var hit = load(host(events), url, ONLINE);
+        assertEquals(new LoadedSource(new SourceId(url), text.get(), first.byteSha256(), "verified-cache"), hit);
         assertEquals(1,requests.get());assertEquals(1,bodies.get());assertTrue(events.stream().anyMatch(e -> e.event() == RepositoryCacheEvent.FRESH_HIT));
-        text.set("new content");etag.set("\"two\"");host().loader().load(new SourceLocator(url),ONLINE,TOKEN);assertEquals(2,bodies.get());
+        text.set("new content");etag.set("\"two\"");
+        var second = host().loader().load(new SourceLocator(url), ONLINE, TOKEN);
+        assertEquals(2, bodies.get());
         assertTrue(host().contentStore().lookup(new ContentDigest("sha256",first.byteSha256())).isPresent());
         int before=requests.get();assertEquals("new content",load(host(),url,OFFLINE).text());assertEquals(before,requests.get());
         server.stop(0);server=null;
-        assertEquals("new content",load(host(),url,OFFLINE).text());
+        assertEquals(new LoadedSource(new SourceId(url), text.get(), second.byteSha256(), "verified-cache"),
+                load(host(), url, OFFLINE));
         assertThrows(SourceLoadException.class,()->host().loader().load(new SourceLocator(url),ONLINE,TOKEN));
         assertEquals(SourceLoadException.Reason.OFFLINE,assertThrows(SourceLoadException.class,()->load(host(),url+"different",OFFLINE)).reason());
     }
@@ -233,6 +238,33 @@ class RepositoryCacheContractTest {
                 }
             }
         }
+    }
+
+    @Test void closureRejectsAlteredDigestOrIdentityFromHttpDecorator() throws Exception {
+        String index = index("Dep");
+        String model = model("Dep", "");
+        String base = serve(exchange -> send(exchange,
+                exchange.getRequestURI().getPath().endsWith("/ilimodels.xml") ? index : model, null));
+        var access = host();
+        assertInstanceOf(RepositoryResolutionOutcome.Prepared.class,
+                resolve(access, List.of(base), false, Optional.empty()));
+        int before = requests.get();
+
+        for (boolean wrongIdentity : List.of(false, true)) {
+            SourceLoader decorator = (locator, policy, token) -> {
+                var loaded = access.loader().load(locator, policy, RepositoryCacheRequest.metadata(), token);
+                if (!locator.location().equals(base + "Dep.ili")) return loaded;
+                return wrongIdentity
+                        ? new LoadedSource(new SourceId(base + "wrong.ili"), loaded.text(),
+                                loaded.byteSha256(), loaded.origin())
+                        : new LoadedSource(loaded.sourceId(), loaded.text() + "\n",
+                                loaded.byteSha256(), loaded.origin());
+            };
+            var rejected = assertInstanceOf(RepositoryResolutionOutcome.Rejected.class,
+                    resolve(access.closureService(decorator), List.of(base), false, Optional.empty()));
+            assertEquals(RepositoryProblem.Reason.INVALID_SOURCE, rejected.problems().getFirst().reason());
+        }
+        assertEquals(before, requests.get());
     }
 
     @Test void closureNeverPersistsNoStoreModelBytes() throws Exception {

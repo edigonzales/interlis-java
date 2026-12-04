@@ -161,6 +161,43 @@ class RepositoryClosureContractTest {
         }
     }
 
+    @Test void offlineReplayRejectsDifferentVerifiedContentFromCustomStore() {
+        String base = "https://cached.example/";
+        var source = id(base + "dep.ili");
+        var model = model("Dep", "1", "DOMAIN D=TEXT;");
+        var content = model.getBytes(StandardCharsets.UTF_8);
+        var digest = ContentDigest.sha256(content);
+        var pin = new ModelPin("Dep", "1", source, digest);
+        var indexId = id(base + "ilimodels.xml");
+        var indexBytes = index(entry("Dep", "1", "dep.ili")).getBytes(StandardCharsets.UTF_8);
+        var indexDigest = ContentDigest.sha256(indexBytes);
+        var cachedIndex = new VerifiedContent(indexId, indexDigest, indexBytes);
+        var other = (model + "\n").getBytes(StandardCharsets.UTF_8);
+        var wrong = new VerifiedContent(source, ContentDigest.sha256(other), other);
+        ContentStore store = new ContentStore() {
+            @Override public Optional<VerifiedContent> lookup(ContentDigest requested) {
+                if (requested.equals(indexDigest)) return Optional.of(cachedIndex);
+                assertEquals(digest, requested);
+                return Optional.of(wrong);
+            }
+
+            @Override public void put(VerifiedContent content) {
+                fail("the replay must not archive a different digest");
+            }
+        };
+        SourceLoader unavailable = (locator, policy, token) -> fail("the replay must not call the loader");
+        var policy = new FetchPolicy(true, 100_000, Duration.ofSeconds(1), Duration.ofSeconds(1), Optional.empty());
+        var repositories = new RepositoryConfig(List.of(source(base)), policy);
+        var lock = new ResolutionLock(Map.of("Dep", List.of(pin)), Map.of(indexId, indexDigest),
+                List.of(), Map.of());
+        var options = new RepositoryResolveOptions(repositories, Map.of(), Map.of(), Optional.of(lock));
+        try (var w = workspace(model("Root", "1", "IMPORTS Dep;"))) {
+            var service = new RepositoryClosureService(unavailable, store);
+            assertEquals(RepositoryProblem.Reason.PIN_MISMATCH,
+                    problem(service.resolve(w, request(w), options, TOKEN)).reason());
+        }
+    }
+
     @Test void indexOrderResolvesDuplicateStartsAndExactPinsBindTheRealSelectedDefinition() {
         String base = "https://repo.example/";
         var contents = new HashMap<>(Map.of(base + "ilimodels.xml", index(entry("Dep", "1", "one.ili"), entry("Dep", "99", "other.ili")),
