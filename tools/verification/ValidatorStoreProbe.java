@@ -39,6 +39,7 @@ public final class ValidatorStoreProbe {
 
     /** Hooks for an untimed probe of one concrete storage layout. */
     public interface StorageObservation {
+        default void phase(String name) throws Exception { }
         ValidationStorage wrap(ValidationStorage storage);
         void measure(String stage, Path temp) throws Exception;
         void inspect(ValidationPlan plan);
@@ -64,10 +65,13 @@ public final class ValidatorStoreProbe {
         try (var contents = Files.list(temp)) {
             if (contents.findAny().isPresent()) throw new IllegalArgumentException("Probe temp directory must be empty");
         }
+        if (observation != null) observation.phase("start");
         var inputs = new ArrayList<ValidationInput>();
         addInputs(inputs, cli.primary(), InputRole.PRIMARY);
         addInputs(inputs, cli.reference(), InputRole.REFERENCE);
+        if (observation != null) observation.phase("headers");
         var prepared = compile(cli, inputs);
+        if (observation != null) observation.phase("plan");
         var plan = prepared.validation();
         var transfer = prepared.transfer();
         var coverage = new ActiveCoverage(plan);
@@ -77,6 +81,7 @@ public final class ValidatorStoreProbe {
         var backend = open(cli.storage(), temp);
         try (var storage = observation == null ? backend : observation.wrap(backend);
              var run = DatasetValidator.session(plan, dataset, storage)) {
+            if (observation != null) observation.phase("session");
             for (var input : inputs) {
                 var source = new SourceId(input.path().toUri().toString());
                 try (var stream = Files.newInputStream(input.path());
@@ -100,11 +105,16 @@ public final class ValidatorStoreProbe {
             }
             System.out.println("report\t" + report);
             System.out.println("unchecked\t" + gaps);
-            if (observation != null) observation.inspect(plan);
+            if (observation != null) {
+                observation.inspect(plan);
+                observation.phase("report");
+            }
         }
+        if (observation != null) observation.phase("closed");
         try (var contents = Files.list(temp)) {
             if (contents.findAny().isPresent()) throw new IllegalStateException("Validation store cleanup failed");
         }
+        if (observation != null) observation.phase("cleanup");
     }
 
     private static void addInputs(List<ValidationInput> inputs, List<Path> paths, InputRole role) throws Exception {
