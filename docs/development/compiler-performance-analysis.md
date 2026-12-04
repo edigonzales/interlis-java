@@ -1361,8 +1361,10 @@ URL-Publikation kann vor einem späteren Pin-Fehler erfolgen. `no-store`
 entfernt den URL-Verweis, bereits archivierte Digestobjekte bleiben
 erreichbar. Datei-Loader ermöglichen keine ungepinnte Offlinebeschaffung.
 Herkunft und HTTP-Schreibzuständigkeit steuern die bisherige Archivierung.
-Der Auftrag erhält diese Abläufe einschliesslich der bestehenden
-Diagnose-, Beobachtungs- und IO-Verträge.
+Die Index-MD5 bleibt eine Konsistenzprüfung mit dem bisherigen
+`PIN_MISMATCH` bei Abweichung. Redirectpolicy, Reihenfolge der
+Workspace-Revisionsprüfung und Fallback bei nicht unterstütztem atomarem
+Move folgen weiterhin ihren bestehenden Verträgen.
 
 ### Detailvergleich und funktionale Abnahme
 
@@ -1407,15 +1409,81 @@ XFAIL in 593 Fällen. Die installierten Prozesse meldeten 22 Cache-,
 17 Netzwerk- und 11 Redirectprüfungen sowie einen erfolgreichen
 LSP-Lifecycle mit Node 24.22.0.
 
+### Uninstrumentierte Performanceabnahme
+
+Verglichen wurden die installierten Distributionen von `b6a5c386`
+und `bb59834a`. Die beiden vollständigen A/B-Reihen umfassen zehn und
+20 gemessene Prozesse pro Stand. Die zweite Reihe tauscht die Rollen
+der Distributionen in der Rotation. Die Bestätigungsreihen ergänzen
+je 20 Prozesse für B6/B7 und B3/Pin. Die Tabelle verwendet alle A/B-Werte,
+also 50 Prozesse für diese vier Fälle und 30 für die übrigen.
+Die vorab gemessene Baseline-Reihe dokumentiert den Ausgangsstand
+und geht nicht in die zeitgleichen Verhältnisse ein.
+
+Wall-Clock-Angaben in ms zeigen Median [Minimum, Maximum, p90].
+CPU ist der Median aus User- und Systemzeit in ms. RSS zeigt den Median
+und den grössten Peak pro Stand in MiB.
+
+| Szenario | Baseline | Neu | Neu / Baseline | Abnahme | ili2c-Median | CPU Baseline / Neu | RSS-Median Baseline / Neu | RSS-Maximum Baseline / Neu |
+|---|---:|---:|---:|---|---:|---:|---:|---:|
+| B1 | 265.5 [252.5, 392.3, 313.3] | 263.6 [248.9, 297.1, 286.0] | 0.9926 | Soll erfüllt | 121.9 | 530 / 525 | 102.1 / 101.8 | 104.9 / 104.2 |
+| B2 | 305.4 [292.3, 351.9, 331.9] | 304.7 [291.0, 425.4, 334.2] | 0.9977 | Soll erfüllt | 123.4 | 605 / 605 | 110.2 / 109.9 | 111.2 / 112.3 |
+| B3 | 335.7 [309.9, 485.8, 370.4] | 333.1 [307.4, 761.3, 368.0] | 0.9921 | Soll erfüllt | 140.2 | 675 / 670 | 113.1 / 113.0 | 114.6 / 114.9 |
+| B4 | 999.7 [899.2, 1248.1, 1123.3] | 977.4 [851.3, 1479.1, 1045.1] | 0.9777 | Soll erfüllt | 1152.1 | 3215 / 3230 | 297.7 / 295.0 | 302.6 / 298.7 |
+| B4v | 1005.7 [947.3, 1124.2, 1061.3] | 986.6 [938.7, 1126.6, 1066.9] | 0.9811 | Soll erfüllt | 1155.4 | 3290 / 3240 | 297.6 / 295.1 | 301.1 / 298.6 |
+| B5 | 836.3 [779.9, 914.1, 879.3] | 796.1 [761.8, 1182.9, 855.8] | 0.9519 | Soll erfüllt | 324.0 | 2710 / 2590 | 214.4 / 208.6 | 219.8 / 218.1 |
+| B6 | 400.2 [376.7, 685.6, 435.4] | 402.0 [379.5, 509.8, 458.4] | 1.0045 | Soll verfehlt | 931.2 | 990 / 995 | 131.7 / 129.4 | 136.6 / 137.1 |
+| B7 | 444.1 [426.8, 538.6, 464.0] | 446.4 [428.9, 518.1, 460.5] | 1.0051 | Soll verfehlt | 159.1 | 980 / 985 | 146.1 / 146.6 | 149.5 / 151.0 |
+| Pin | 327.5 [314.8, 745.8, 355.0] | 328.9 [316.2, 492.4, 340.8] | 1.0042 | Soll verfehlt | | 660 / 660 | 113.1 / 112.7 | 114.7 / 114.4 |
+| Offline | 328.4 [316.3, 383.3, 342.6] | 324.2 [315.0, 463.6, 345.4] | 0.9872 | Soll erfüllt | | 660 / 650 | 113.2 / 112.8 | 114.1 / 115.2 |
+| Replay | 326.0 [315.9, 386.4, 350.6] | 324.7 [310.8, 411.7, 344.7] | 0.9960 | Soll erfüllt | | 650 / 650 | 112.8 / 112.9 | 114.6 / 114.3 |
+
+Das B5-Ziel von mindestens 10 ms ist belegt. Die beiden Reihen liefern
+Medianvorteile von 50.3 und rund 35 ms, gepoolt 40.3 ms. Der Median
+der gepaarten Differenzen beträgt −46.3 ms. Das 95%-Bootstrapintervall
+aus 5000 Stichproben der gepaarten Differenzen liegt bei
+[−65.8, −17.4] ms, als positiver Zeitgewinn ausgedrückt bei
+[17.4, 65.8] ms. Der Faktor zu ili2c bleibt in B5 bei rund 2.46.
+Die bekannten semantischen Abweichungen bleiben bei B4, B4v und B5
+gleich.
+
+Die formale Performanceabnahme bleibt offen. B6, B7 und Pin überschreiten
+das verbindliche Medianverhältnis 1.00 auch nach dem Zusammenfassen
+aller A/B-Reihen. Die Mediane der gepaarten Differenzen betragen
++0.20, +1.90 und +0.26 ms. Ihre 95%-Bootstrapintervalle sind
+[−2.67, +6.98], [−2.19, +5.38] und [−2.25, +3.73] ms.
+Die Richtungen der Einzellaufpaare und die CPU-Zeiten belegen keine
+reproduzierbare Laufzeitregression. B6 arbeitet mit lokalen Modellen.
+In B7 sind SHA-256-, MD5-, UTF-8- und Kopierarbeit in der Sonde gleich.
+Bei Pin entfallen sechs Originalbyte-Durchläufe. Aus den Prozess-RSS-Werten
+ergibt sich keine relevante reproduzierbare Speicherzunahme.
+Die formale Schranke wird unabhängig von diesen Befunden ausgewiesen.
+
+In einer getrennten A/A-Gegenprobe liefen beide Rollen mit derselben
+Baseline-Distribution. Bei je 20 Prozessen lag der Medianunterschied
+für B6 bei +12.54 ms und für B7 bei +2.04 ms. Die A/A-Werte quantifizieren
+die Messstreuung und gehen nicht in die A/B-Tabelle ein.
+
+Die A/B-Protokolle zeigen gleiche Exitcodes, Diagnosen, ausgewählte
+Modellversionen und HTTP-Beschaffung. Die kontrollierte Gegenstelle
+erhielt nach der B3-Vorbereitung keine warmen Requests und bei jedem
+B7-Lauf genau den Index und beide Modelle. Die B3-Resolution-Locks der
+beiden Stände waren in jeder Reihe bytegleich. Separate `analyze`-Läufe
+mit denselben ARP-Eingaben und Cachebytes erzeugten auch für B4 und B5
+bytegleiche Locks mit SHA-256
+`bce50525f48f0d3818b6436979242274898572003246bb7f58857cf33056ab79`.
+`javap -public` lieferte für alle vier geänderten Klassen identische
+öffentliche Signaturen.
+
 ### Reproduktion
 
 Für die ARP-Eingaben und geprüften Cachebestände gelten die
 [Prio-1-Referenzen](compiler-model-resolution-performance.md#referenzen-und-wiederholung).
 Die Messung lief auf einem MacBook Air M1 (MacBookAir10,1, macOS 15.8.1)
 am Netzteil. Für beide Stände und ili2c diente dieselbe
-Temurin-Installation 25.0.3+9. Die Benchmarkkopie passt einzig den
-historischen ARP-Exit für den als `baseline` bezeichneten Compiler an
-Prio 1 an. Der Benchmark verwendet frische JVMs und rotiert
+Temurin-Installation 25.0.3+9. Die Benchmarkkopie setzt die ARP-Erwartung
+für beide interlis-compiler-Stände auf Exit 1. Der Benchmark verwendet
+frische JVMs und rotiert
 die Startreihenfolge. Warm- und Kaltläufe prüfen die HTTP-Zugriffe
 auf der kontrollierten Gegenstelle.
 
@@ -1442,6 +1510,15 @@ benchmark --baseline "$base_dist/bin/interlis-compiler" --out "$study/baseline"
 benchmark --baseline "$base_dist/bin/interlis-compiler" \
   --current "$new_dist/bin/interlis-compiler" --out "$study/paired"
 cmp "$study/paired/baseline/closure.xml" "$study/paired/current/closure.xml"
+benchmark --baseline "$new_dist/bin/interlis-compiler" \
+  --current "$base_dist/bin/interlis-compiler" --runs 20 --out "$study/paired-reverse"
+cmp "$study/paired-reverse/baseline/closure.xml" "$study/paired-reverse/current/closure.xml"
+benchmark --baseline "$base_dist/bin/interlis-compiler" \
+  --current "$new_dist/bin/interlis-compiler" --runs 20 --cases B6 B7 --out "$study/paired-confirm"
+benchmark --baseline "$base_dist/bin/interlis-compiler" \
+  --current "$new_dist/bin/interlis-compiler" --runs 20 --cases B3 pin --out "$study/paired-confirm-pin"
+benchmark --baseline "$base_dist/bin/interlis-compiler" \
+  --current "$base_dist/bin/interlis-compiler" --runs 20 --cases B6 B7 --out "$study/baseline-control"
 
 python3 tools/verification/repository-content-probe.py "$base" "$base_dist" "$study/probe-baseline"
 python3 tools/verification/repository-content-probe.py "$PWD" "$new_dist" "$study/probe-current"
@@ -1450,7 +1527,17 @@ benchmark --baseline "$study/probe-baseline/interlis-compiler" \
 benchmark --baseline "$study/probe-baseline/interlis-compiler" \
   --current "$study/probe-current/interlis-compiler" \
   --cases B3 B5 B7 pin offline replay --runs 10 --out "$study/paired-detail"
+
+python3 tools/verification/repository-content-evidence.py process "$study/cli.csv" \
+  "$study/baseline" "$study/paired" "$study/paired-reverse" \
+  "$study/paired-confirm" "$study/paired-confirm-pin" "$study/baseline-control"
+python3 tools/verification/repository-content-evidence.py detail "$study/detail.csv" \
+  "$study/baseline-detail" "$study/cache-detail" "$study/paired-detail"
 ```
+
+Die Zwischenreihe `cache-detail` verwendete den Cache-/HTTP-Commit
+`ff9a7ead` mit derselben Sonde. Der Aufruf entspricht `baseline-detail`
+mit den Fällen `B3 B5 B7 offline replay` und dem Launcher dieses Stands.
 
 Die [Sonde](../../tools/verification/repository-content-probe.py) schreibt
 temporäre Javaquellen und Klassen unter `build/`. In der Installation
@@ -1462,3 +1549,51 @@ aktivieren das gepatchte Modul. Die Sonde misst auf dem aufrufenden Thread.
 Die Text-, Syntax-, Resolver- und Compilerfingerprints sind ausserhalb
 dieser Originalbyte-Messung. Die [CSV-Extraktion](../../tools/verification/repository-content-evidence.py)
 verdichtet `runs.jsonl` beziehungsweise die `CONTENT`-Zeilen der Prozesslogs.
+Die Variante `baseline` steht in `paired-reverse` wegen des
+Rollentauschs für den neuen Stand, in `cache-detail` für den Stand nach
+der Cache-/HTTP-Bereinigung. In den anderen Reihen steht sie für den
+Ausgangscommit. In `baseline-control` laufen auch die `current`-Prozesse
+mit der Baseline.
+
+Die funktionalen Abnahmebefehle sind direkt aufrufbar.
+
+```sh
+./gradlew :interlis-repository:test :interlis-compiler-cli:test \
+  :interlis-compiler:test :interlis-workspace:test :interlis-lsp:test
+./gradlew codebergConformance
+```
+
+Die [installierten Prozessprüfungen](../../tools/verification/README.md#installierte-prozesse)
+verwenden dieselben JVM-Distributionen.
+
+### Abschlussreview und Commits
+
+Das unabhängige Abschlussreview von `bb59834a` bestätigte die
+funktionale und architektonische Abnahme für die vier geänderten
+Produktionsdateien und die Charakterisierungstests. Es prüfte
+Quellenidentität, MD5, Store-Digest, Locks und Archivierung an den
+betroffenen Stellen und bestätigte die drei Überschreitungen des
+formalen Performance-Solls. Die bereits vorhandene Abbruchposition
+wird im Offline-Abschnitt erläutert. Die vorgeschlagene zusätzliche
+Negativprobe für verfälschte HTTP-Hits ist durch den Decorator-Test
+auf vorgewärmtem Cache sowie die Tests für beschädigte Cachebytes
+abgedeckt. Die Änderungen betreffen keine veröffentlichte
+Vertragsversion.
+
+Die Nachprüfung mit den Detailrohwerten bestätigte SHA-256-Anzahl und
+Bytevolumen für B3, B5 und Replay anhand eines gemessenen Prozesspaars
+pro Fall. In Replay zeigen die Einzelzeilen den Wegfall von
+`sha.directory`, `sha.offline-pin` und `sha.loader`. Eine separate
+Auswertung des CSV prüfte die Zähler aller 120 Detailprozesse der
+gepaarten Reihe. Die Nachprüfung bestätigte auch das Vorzeichen des
+B5-Intervalls und damit den gemessenen Vorteil von mehr als 10 ms.
+Die temporären Javaquellen, Klassen und Instrumentierungs-Launcher
+wurden entfernt. Die versionierten Rohdaten und Reproduktionsskripte
+bleiben verfügbar.
+
+| Commit | Geprüfter Inhalt |
+|---|---|
+| `98e50457` | Verifikationsanalyse, Baseline und Charakterisierungstests |
+| `ff9a7ead` | Redundante SHA-256-Durchläufe bei Directory- und HTTP-Treffern |
+| `bb59834a` | Vergleich des Offline-Archivdigests, Wiederverwendung der Originalbytes und funktionale Abnahme |
+| Abschlussdokumentation | Uninstrumentierte A/B- und A/A-Rohdaten, Vergleich und Abschlussreview |
