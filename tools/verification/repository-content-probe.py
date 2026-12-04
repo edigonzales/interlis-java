@@ -35,13 +35,20 @@ def optional(name, replacements):
     return [pair for pair in replacements if pair[0] in java]
 
 
+digest_source = (source / "ContentDigest.java").read_text()
+digest_result = "HexFormat.of().formatHex(guru.interlis.source.Sha256.digest(bytes))"
+if "private static String sha256Hex(" not in digest_source:
+    digest_result = f'new ContentDigest("sha256",\n                {digest_result})'
 edit("ContentDigest", [
-    ('return new ContentDigest("sha256",\n                HexFormat.of().formatHex(guru.interlis.source.Sha256.digest(bytes)));',
-     '''var probe = ContentProbe.start();
-        var result = new ContentDigest("sha256",
-                HexFormat.of().formatHex(guru.interlis.source.Sha256.digest(bytes)));
+    ('Objects.requireNonNull(algorithm, "algorithm");',
+     'var validation = ContentProbe.start();\n        Objects.requireNonNull(algorithm, "algorithm");'),
+    ('throw new IllegalArgumentException("invalid sha256 digest");\n        }',
+     'throw new IllegalArgumentException("invalid sha256 digest");\n        }\n'
+     '        ContentProbe.end("validate-digest", validation, value.length());'),
+    (f"return {digest_result};", f"""var probe = ContentProbe.start();
+        var result = {digest_result};
         ContentProbe.end(ContentProbe.shaSite, probe, bytes.length);
-        return result;'''),
+        return result;"""),
 ])
 edit("DirectoryContentStore", [
     measure("read-cache", "byte[] bytes = input.readNBytes(maxEntryBytes + 1);", "bytes.length"),
@@ -68,13 +75,15 @@ edit("HttpSourceLoader", [
       if "ContentDigest.sha256(bytes).value(),origin" in (source / "HttpSourceLoader.java").read_text()
       else '"sha.http-download"') + ", bytes)"),
 ])
+closure_source = (source / "RepositoryClosureService.java").read_text()
+selected_text = "text.text()" if "ContentDigest.sha256(text.text().getBytes(" in closure_source else "text"
 edit("RepositoryClosureService", [
     ("StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)\n                                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()",
      'ContentProbe.decode("decode-offline-pin", bytes)'),
     ("result.text().getBytes(StandardCharsets.UTF_8)", 'ContentProbe.encode("encode-loader", result.text())'),
     ("ContentDigest.sha256(bytes)", 'ContentProbe.sha("sha.loader", bytes)'),
-    ("ContentDigest.sha256(text.text().getBytes(StandardCharsets.UTF_8))",
-     'ContentProbe.sha("sha.selected", ContentProbe.encode("encode-selected", text.text()))'),
+    (f"ContentDigest.sha256({selected_text}.getBytes(StandardCharsets.UTF_8))",
+     f'ContentProbe.sha("sha.selected", ContentProbe.encode("encode-selected", {selected_text}))'),
     *optional("RepositoryClosureService", [
         ("!expected.matches(bytes)", '!ContentProbe.matches("sha.offline-pin", expected, bytes)'),
     ]),
@@ -129,7 +138,12 @@ final class ContentProbe {
     }
 
     static boolean matches(String site, ContentDigest digest, byte[] bytes) {
-        return digest.equals(sha(site, bytes));
+        shaSite = site;
+        try {
+            return digest.matches(bytes);
+        } finally {
+            shaSite = "sha.other";
+        }
     }
 
     static ContentDigest sha(String site, byte[] bytes) {

@@ -207,7 +207,8 @@ public final class RepositoryClosureService {
                     indexDigests.forEach((id,digest) -> entries.put("index:"+id.value(),digest.value()));
                     var warnings = new ArrayList<>(originalConfig.resolutionDiagnostics());
                     warnings.addAll(RepositoryDiagnostics.warnings(options.lock().map(ResolutionLock::steps).orElse(search.steps())));
-                    recordSelected(closure, ranks.keySet(), pins, options.sourcePins(), options.lock(), selectedPins);
+                    recordSelected(closure, ranks.keySet(), pins, options.sourcePins(), options.lock(),
+                            verified.seen, selectedPins);
                     trace.addAll(closure.trace().decisions());
                     var previousLock = originalConfig.resolverCatalog().entries().get("repository-lock");
                     var previous = previousLock == null ? null : new ResolutionLockCodec().decode(previousLock);
@@ -405,19 +406,23 @@ public final class RepositoryClosureService {
     private static String schemaLanguage(LanguageVersion language) { return language == LanguageVersion.ILI23 ? "ili2_3" : "ili2_4"; }
 
     private static void recordSelected(PreparedClosure closure, Set<SourceId> remoteSources,
-            Map<String, ModelPin> pins, Map<SourceId, ContentDigest> sourcePins, Optional<ResolutionLock> lock, Map<String, List<ModelPin>> selected) {
+            Map<String, ModelPin> pins, Map<SourceId, ContentDigest> sourcePins, Optional<ResolutionLock> lock,
+            Map<SourceId, LoadedSource> verifiedSources, Map<String, List<ModelPin>> selected) {
         var locations = new ArrayList<ModelLocation>();
         closure.dependencies().forEach(d -> locations.addAll(d.candidates()));
         locations.addAll(closure.rootLocations());
         for (var location : locations) {
             boolean remote = remoteSources.contains(location.source()) || lock.map(l -> l.models().containsKey(location.modelName())).orElse(false);
-            var text = closure.sourceSet().sources().get(location.source());
-            var pin = new ModelPin(location.modelName(), location.modelVersion().orElse(""), location.source(),
-                    ContentDigest.sha256(text.text().getBytes(StandardCharsets.UTF_8)));
             var sourcePin = sourcePins.get(location.source());
+            var expected = pins.get(location.modelName());
+            if (!remote && sourcePin == null && expected == null) continue;
+            var text = closure.sourceSet().sources().get(location.source()).text();
+            var loaded = verifiedSources.get(location.source());
+            var digest = loaded != null && loaded.text().equals(text)
+                    ? new ContentDigest("sha256", loaded.byteSha256())
+                    : ContentDigest.sha256(text.getBytes(StandardCharsets.UTF_8));
+            var pin = new ModelPin(location.modelName(), location.modelVersion().orElse(""), location.source(), digest);
             if (sourcePin != null && !sourcePin.equals(pin.digest())) reject(RepositoryProblem.Reason.PIN_MISMATCH, pin.modelName());
-            if (!remote && sourcePin == null && !pins.containsKey(location.modelName())) continue;
-            var expected = pins.get(pin.modelName());
             if (expected != null && !expected.equals(pin)) reject(RepositoryProblem.Reason.PIN_MISMATCH, pin.modelName());
             if (remote && lock.isPresent() && !lock.orElseThrow().models().getOrDefault(pin.modelName(), List.of()).contains(pin))
                 reject(RepositoryProblem.Reason.LOCK_MISMATCH, pin.modelName());
