@@ -1,5 +1,72 @@
 # Abschluss der Validator-Performancearbeit
 
+## P6-Messarchiv
+
+Das lokale Archiv `~/validator-benchmarks/interlis-java/p6/performance-p6-ee7309ac.tar.gz`
+umfasst 393’670’162 Bytes (375,4 MiB).
+
+| Identität | Wert |
+| --- | --- |
+| SHA-256 des Archivs | `a7da0f464f87c417f0af4c69e3c37e951cfe707dfa3570389351766700e916e9` |
+| P6-Abschlussstand | `ee7309ac03b1dd04147e9e0fbd02838a6d6164e7` |
+| Vermessener Produktstand B | `447427f02c7d03a4ad893beeca99976dca757bf0` |
+| Werkzeugrevision | `0e064b23ab92ece21eeb0d8873b09ac68a6e5874` |
+| Historischer Vergleichsstand H | `101bfca9a569cd339848e13749f8acb09f25ef04` |
+
+`evidence/SHA256SUMS` erfasst die einzelnen Dateien. Das Archiv
+enthält Rohzeiten, Ressourcenwerte, vollständige Berichte und
+Kontrollläufe aller P6-Serien, die verwendeten Transferdateien und
+Modelle, die B-, C- und H-Installationen, den ilivalidator-Release
+und die historischen Sonden, Kandidatendiffs und Reviewnachweise.
+Die verwendeten Messdaten benötigen keinen externen Download.
+`evidence/maintenance/INVENTORY.md` nennt die Ablagen und Grenzen.
+`evidence/maintenance/tool-files.sha256` identifiziert die
+versionierten Werkzeuge. Die Archivprüfsumme gehört zum abgeschlossenen
+Messbestand. Die Dokumentation dieser Prüfsumme ist ein Folgecommit.
+
+`evidence/p6/linux-env/image.tar` enthält das ausgeführte Linux-ARM64-Image mit
+OCI-Index `sha256:58fd7a206bdb9a3ff91032699b083f8943b71d7bdd2698cfbd2e04f538f1b8d4`.
+Die Installationsmanifeste prüfen die aufbewahrten Originalbytes.
+Für Neubauten ist keine Byteidentität nachgewiesen.
+
+Prüfe das Archiv und entpacke es in ein leeres Verzeichnis. Führe die
+Auswertung aus einem sauberen Checkout der Werkzeugrevision aus. Die
+Auswertung benötigt Python ab 3.9 und liest nur die extrahierten Dateien.
+
+```sh
+archive="$HOME/validator-benchmarks/interlis-java/p6"
+(cd "$archive" && shasum -a 256 -c performance-p6-ee7309ac.tar.gz.sha256)
+restore=$(mktemp -d)
+tar -xzf "$archive/performance-p6-ee7309ac.tar.gz" -C "$restore"
+(cd "$restore/evidence" && shasum -a 256 -c SHA256SUMS)
+export VALIDATOR_BENCHMARK_ROOT="$restore/evidence"
+p6="$VALIDATOR_BENCHMARK_ROOT/p6"
+tools="$PWD/tools/verification/validator-benchmark"
+out=$(mktemp -d)
+
+python3 "$tools/results.py" "$p6/linux-final" > "$out/linux.tsv"
+python3 "$tools/capacity.py" "$p6/linux-scale" --from-runs > "$out/capacity.tsv"
+python3 "$tools/reference.py" --from-runs "$p6/reference-pairs" > "$out/ilivalidator.tsv"
+python3 "$tools/reference.py" --from-runs "$p6/reference-historical-pairs" > "$out/historical.tsv"
+python3 "$tools/check_frozen_reports.py" "$p6/linux-final" "$p6/linux-sdk" > "$out/parity.tsv"
+python3 "$tools/straight_neighbour_pairs.py" "$p6/p61/linux-rings" --from-runs > "$out/ring.tsv"
+python3 "$tools/results.py" "$p6/p61/linux-screen" --pairs 8 > "$out/screen.tsv"
+status=0
+python3 "$tools/p6_gates.py" screen "$out/screen.tsv" --ring "$out/ring.tsv" \
+  --cgroup "$p6/p61/linux-screen" > "$out/gates.tsv" || status=$?
+test "$status" -eq 1
+```
+
+Die Solltabellen sind in dieser Reihenfolge `p62/summary.log`,
+`linux-scale/summary.tsv`, `reference-pairs/summary.tsv`,
+`reference-historical-pairs/summary.tsv`, `p62/parity.log`,
+`p61/linux-rings/summary.tsv`, `p61/linux-screen-summary.tsv` und
+`p61/linux-screen-gates.tsv`, jeweils relativ zu `$p6`. Die
+quantitative Pilotprüfung muss `FAIL` ergeben. Bei der Gegenprobe
+im Linux-Container wichen zwei Konfidenzgrenzen des Piloten in der
+letzten darstellbaren Stelle ab. Die dekodierten Werte und die
+Gateurteile stimmten innerhalb dieser Rundungsgenauigkeit überein.
+
 ## P6.1 – Pilot verworfen
 
 Der Produktstand bleibt B, `447427f02c7d03a4ad893beeca99976dca757bf0`.
