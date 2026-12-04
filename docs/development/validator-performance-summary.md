@@ -610,57 +610,66 @@ ausgewiesener Unsicherheit.
 ./gradlew swisstopoConformance -PswisstopoSuiteDir=/path/to/pinned/suite-interlis codebergConformance
 ./gradlew :interlis-wasm-teavm:validationBrowserSmoke
 
-export VALIDATOR_BENCHMARK_ROOT=/path/to/build/validator-benchmark
+export VALIDATOR_BENCHMARK_ROOT=/absolute/path/to/restored/evidence
 evidence="$VALIDATOR_BENCHMARK_ROOT/p6"
-export VALIDATOR_BENCHMARK_PROCESS="$evidence/linux-env/run-process.sh"
+probes="$PWD/tools/verification/validator-benchmark"
+export VALIDATOR_BENCHMARK_PROCESS="$probes/run-process.sh"
+export VALIDATOR_BENCHMARK_WORKTREES="$B:$C"
 
 # Vorprüfung und getrennte direkte Allokationsproben
-python3 "$evidence/ring-tools/straight_neighbour_pairs.py" "$evidence/linux-rings" "$B" "$C"
-tools/benchmark-validator.sh p6-screen "$B" "$C" p6/linux-screen
-python3 "$evidence/results.py" "$evidence/linux-screen" --pairs 8
-python3 "$evidence/pair-eligibility/support_samples.py" phase "$evidence/linux-phase" "$B" "$C" \
+python3 "$probes/straight_neighbour_pairs.py" "$evidence/replay-linux-rings" "$B" "$C"
+tools/benchmark-validator.sh p6-screen "$B" "$C" p6/replay-linux-screen
+python3 "$probes/results.py" "$evidence/replay-linux-screen" --pairs 8
+python3 "$probes/support_samples.py" phase "$evidence/replay-linux-phase" "$B" "$C" \
   --wrapper "$VALIDATOR_BENCHMARK_PROCESS"
 
 # Bei Weiterführung des Piloten die volle Paarmessung ohne historische Gate-Auswertung
-tools/benchmark-validator.sh p6-main "$B" "$C" p6/linux-main
-python3 "$evidence/results.py" "$evidence/linux-main" --pairs 20
-tools/benchmark-validator.sh p6-errors "$B" "$C" p6/linux-errors
-python3 "$evidence/results.py" "$evidence/linux-errors" --pairs 8
-python3 "$evidence/pair-eligibility/support_samples.py" direct "$evidence/linux-area-direct" "$B" "$C" \
+tools/benchmark-validator.sh p6-main "$B" "$C" p6/replay-linux-main
+python3 "$probes/results.py" "$evidence/replay-linux-main" --pairs 20
+tools/benchmark-validator.sh p6-errors "$B" "$C" p6/replay-linux-errors
+python3 "$probes/results.py" "$evidence/replay-linux-errors" --pairs 8
+python3 "$probes/support_samples.py" direct "$evidence/replay-linux-area-direct" "$B" "$C" \
   --wrapper "$VALIDATOR_BENCHMARK_PROCESS"
 
 # Bei Verwerfung des Piloten die B-Ausgangswerte und Kapazität
-tools/benchmark-validator.sh p6-baseline "$B" "$B" p6/linux-final
-python3 "$evidence/results.py" "$evidence/linux-final"
-python3 "$evidence/linux-env/capacity.py" "$evidence/linux-scale"
+tools/benchmark-validator.sh p6-baseline "$B" "$B" p6/replay-linux-final
+python3 "$probes/results.py" "$evidence/replay-linux-final"
+python3 "$probes/capacity.py" "$evidence/replay-linux-scale"
 
-# Für den Sollabgleich matrix=linux-final und P=B oder matrix=linux-main und P=C
+# Für den Sollabgleich matrix=replay-linux-final und P=B oder matrix=replay-linux-main und P=C
 sh tools/verification/validator-coverage.sh --p4 "$B" "$P" \
-  "$evidence/linux-sdk" "$evidence/$matrix/timing.tsv"
-python3 "$evidence/pair-eligibility/check_frozen_reports.py" "$evidence/$matrix" "$evidence/linux-sdk"
-# Bei linux-main an den letzten Aufruf --paired anhängen
+  "$evidence/replay-linux-sdk" "$evidence/$matrix/timing.tsv"
+python3 "$probes/check_frozen_reports.py" "$evidence/$matrix" "$evidence/replay-linux-sdk" \
+  --report-root "$VALIDATOR_BENCHMARK_ROOT"
+# Für replay-linux-main zusätzlich --paired verwenden
 
 # Einzelne vollständige Fehlerkontrollen für den verbleibenden Produktstand
 for mode in controls damaged p2-damaged p2-frequent-24; do
-  tools/benchmark-validator.sh "$mode" "$P" "$P" "p6/linux-$mode"
+  tools/benchmark-validator.sh "$mode" "$P" "$P" "p6/replay-linux-$mode"
 done
 
 # Referenz-Scope vor der Serie sowie die vorab benannten Vergleichsfälle
 revision=$(git -C "$P" rev-parse HEAD)
-reference="$evidence/reference-prep/reference.py"
-python3 "$reference" "$P" "$revision" "$evidence/reference-controls" controls
-python3 "$reference" "$P" "$revision" "$evidence/reference-pairs" measure \
+reference="$probes/reference.py"
+python3 "$reference" "$P" "$revision" "$evidence/replay-reference-controls" controls
+python3 "$reference" "$P" "$revision" "$evidence/replay-reference-pairs" measure \
   so-buildings-mvstore so-buildings-file-pool so-geology-mvstore so-geology-file-pool \
   scalar-23 scalar-24 unique-four-23 unique-text-23 unique-composite-24 \
-  --preflight "$evidence/reference-controls"
+  --preflight "$evidence/replay-reference-controls"
 ```
 
-Die Messwerkzeuge ausserhalb des Versionsbaums sind zusammen mit den
-Rohbelegen in `p6/` abgelegt. `p6-main` und `p6-screen` liefern
+Die wiederverwendbaren Werkzeuge liegen unter
+`tools/verification/validator-benchmark/`. Die im Abschluss tatsächlich
+verwendeten lokalen Fassungen und Kommandos bleiben Teil der Rohbelege.
+`p6-main` und `p6-screen` liefern
 `timing.tsv` mit Rohdaten und `runs.tsv` mit fachlich geprüften
 Läufen. `results.py` liest diese Reihen und berechnet die oben
 definierten Quotienten. Die Phasenprobe erfasst Threadallokation
 für Aufnahme und Abschluss und prüft die vollständigen SDK-Berichte.
+`p6_gates.py screen` wertet die gepaarte Sechs-Zellen-Matrix aus.
+`p6_gates.py main` erwartet die gepaarte Vollmatrix mit 20 gewerteten
+Paaren. `operating-summary.py` fasst die archivierten P6-Betriebsdaten
+aus deren festen Verzeichnissen zusammen.
 
 Für eine Gastmessung kann `VALIDATOR_BENCHMARK_PROCESS` ein lokaler
 Prozesswrapper sein. Er erhält das absolute Ausgabeverzeichnis, das

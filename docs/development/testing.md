@@ -91,7 +91,7 @@ folgende Auswahl prüft beispielsweise eine Geometrieänderung.
 ```sh
 B=/absolute/path/to/baseline-worktree
 C=/absolute/path/to/candidate-worktree
-export VALIDATOR_BENCHMARK_ROOT=/absolute/path/to/build/validator-benchmark
+export VALIDATOR_BENCHMARK_ROOT=/absolute/path/to/evidence
 tools/benchmark-validator.sh targeted "$B" "$C" geometry-screen 4 \
   so-geology/mvstore scalar-24/memory unique-four-23/memory
 tools/benchmark-validator.sh targeted "$B" "$C" geometry-check 20 \
@@ -129,7 +129,32 @@ die zuletzt bewusst akzeptierte Linux-Referenz mit Eingabe- und
 Artefaktmanifesten. Werte anderer Hardware, Betriebssysteme oder JDKs
 bleiben getrennt. Grössere Rohdaten liegen unter
 `build/validator-benchmark/` oder im autorisierten Artefaktspeicher.
-[P6-Messplan und Abschlussbefund](validator-performance-summary.md)
+Für die P6-Evidenz stellt das externe Messarchiv die Eingaben, die
+Sollberichte und das Linux-ARM64-Image bereit. Die Werkzeuge für Python ab 3.9
+unter `tools/verification/validator-benchmark/` verwenden nur die
+Standardbibliothek. Starte sie aus dem Checkout und setze
+`VALIDATOR_BENCHMARK_ROOT` auf die Wurzel der entpackten Evidenz.
+Die Auswertung archivierter Werte braucht weder Docker noch Java.
+
+Für neue Messläufe im Gast lade das gesicherte Docker-Image und
+aktiviere den vorhandenen Prozesswrapper. Gib externe B/C-Worktrees
+als absolute, durch Doppelpunkt getrennte Pfade an. Bei einem
+anderen Docker-Kontext setze `VALIDATOR_BENCHMARK_DOCKER_CONTEXT`.
+Verwende neue Ausgabeordner, damit historische Dateien unverändert bleiben.
+
+```sh
+docker image load -i "$VALIDATOR_BENCHMARK_ROOT/p6/linux-env/image.tar"
+export VALIDATOR_BENCHMARK_PROCESS="$PWD/tools/verification/validator-benchmark/run-process.sh"
+export VALIDATOR_BENCHMARK_WORKTREES="$B:$C"
+```
+
+Die Linux-ARM64-Umgebung und ihre Messwerte gelten für P6. Verwende
+bei einem anderen Image oder einer anderen Architektur passende Werte
+für `VALIDATOR_BENCHMARK_IMAGE` und `VALIDATOR_BENCHMARK_PLATFORM`
+und dokumentiere die neue Messumgebung.
+Falls Docker den OCI-Index-Digest nach dem Laden nicht auflöst, verwende
+die lokale ID des geladenen ARM64-Images als `VALIDATOR_BENCHMARK_IMAGE`.
+[P6-Messbasis und Auswertung](validator-performance-summary.md#messbasis-für-p6)
 
 ## Validator-Laufzeitvergleich
 
