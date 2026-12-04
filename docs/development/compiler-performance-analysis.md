@@ -2235,3 +2235,275 @@ Die Folge- und Abschlussreviews verwendeten den
 | `844e8e51` | Vergleich der DOM- und Streamingvarianten |
 | `5a6044de` | Produktiver SAX-Reader |
 | `Record repository index reader acceptance evidence` | Abnahme, Rohdaten, Messprogramme und Langtexttest |
+
+## Prio 2 – CLI-Textausgabe
+
+Die Ausgangsbasis ist `3b0bb999ff3c852c5e3fd4a3e6e387c9133ff65a`
+(`origin/main` einschliesslich PR #50 und des SAX-Indexreaders).
+
+| Ausgabepfad | Ausgangsstand | Darstellung | Strukturierter Vertrag |
+|---|---|---|---|
+| Textdiagnose | Code am Ende der Kopfzeile | Schweregrad, positionierte Meldung und optionaler Kontext | Katalog v4 mit Code, ID, Argumenten, Quellbereichen und verwandten Stellen |
+| Repositorysuche | Temporäre Diagnosen für lokale Suche, Lookup und Auswahl | Direkte Meldungen während der Suche, Auswahl mit Modellversion und Quelle | Suchschritte und Lockprovenienz |
+| Cache | Temporäre Diagnosen für Downloads, Treffer und Fehlschläge | Download bei Netzwerkbeschaffung, operative Warnung bei Schreibfehler | Cachebeobachtungen und `RunEvent.CacheLookup` |
+| Pins und Locks | Detailangaben überwiegend in strukturierten Daten | Explizite Pins, Leseversuch und erfolgreiches Schreiben im Verbose-Modus | Exakte Pinidentitäten, Locks und Hashprüfung |
+| Abbruch | Je nach Pfad Enum, generischer Status oder stille Rückgabe | Ein lokalisierter Abschluss mit konkretem Grund | `CancellationReason`, `RunCompletion.Cancelled` und Exit 4 |
+| Gate und Betrieb | Diagnosen, teils Rückgabe ohne Text oder ohne Policygrund | Sichtbare Diagnosen, bei Bedarf lokalisierte Erklärung am Fehlerpfad | `RejectionSummary`, `CliTermination`, Failure-ID und Exitcode |
+| JSON, Format, Diagramm | Befehlsspezifisches Ergebnis auf stdout | Nutzdaten auf stdout und menschliche Meldungen auf stderr | CLI-JSON, Format 2.0 und Diagrammschema 1.0 |
+
+Die [CLI-Referenz](../usage/cli.md#diagnosen-und-farbe) beschreibt die
+bewusste Änderung des Textvertrags. Die SDK-API bleibt auf 0.12, der
+Diagnosekatalog auf v4 und das Bridge-Protokoll auf `interlis.compiler/2.0`.
+Die Versionsentscheidung betrifft die menschenlesbare Darstellung. Die
+exportierten Java-Signaturen und die strukturierten Feldverträge tragen
+dieselben Versionen. Die bisherigen JSON-Pfade für Lock-I/O bleiben
+erkennbar. Lesefehler liefern leere Streams, Schreibfehler die bisherige
+stderr-Meldung bei leerem stdout. Die CLI erklärt diese Fälle im Textmodus.
+
+Der Produktcommit `b642eeaebfd14e4a74cabc1e0a052c9e53135c8f` ändert fünf
+Dateien des CLI-Moduls mit 213 hinzugefügten und 101 entfernten Zeilen.
+Die Renderer für Such- und Cachebeobachtungen erzeugen Text direkt. Die
+Zuweisung von Codes, Argumentlisten und Identitäten für künstliche
+INFO-Diagnosen entfällt. `ConsoleDiagnosticRenderer` erzeugt keinen
+Codesuffix und keine SGR-Spanne dafür. Die exportierte Rolle
+`AnsiStyler.Role.CODE` steht bestehenden API-Aufrufern zur Verfügung.
+Die Auflösung liefert weiterhin die bestehenden Beobachtungen. Lokale
+Suche, Netzwerkabrufe, Inhaltsverifikation und Cache-Policy laufen durch
+dieselben Repositorypfade.
+
+### Funktionale Referenz
+
+Die fünf angeforderten JVM-Suiten umfassen 165 CLI-, 901 Compiler-,
+126 Repository-, 31 Workspace- und 100 LSP-Tests. Codeberg meldete
+574 PASS und 19 erwartete XFAIL bei 593 Fällen. `packageTest` bestand
+mit sechs Fällen einschliesslich Terminal-/Umleitungsprüfung. Die
+installierten Prüfprozesse bestanden mit 23 Cache-, 17 Netzwerk- und
+11 Redirect-Fällen sowie dem LSP-Lifecycle.
+
+Zwölf Befehle wurden mit denselben Eingaben gegen beide Distributionen
+verglichen. Die Exitcodes und beide Streams stimmten bytegenau überein
+für JSON-Erfolg, Quellablehnung, partielle Analyse, Ladefehler, Repository,
+fehlendes Modell, Lock-Replay und Lock-I/O-Fehler sowie für
+Mermaid-, Diagramm-JSON- und Formatierungsdaten. Die sieben ARP-Diagnosen
+stimmten mit Codes, Meldungen, Bereichen und Beziehungen überein. Die
+CLI-Tests prüfen die Abbrüche vor dem Laden, als Compilerergebnis und
+als Formatterergebnis sowie die Ausgabe vor der HTTP-Antwort.
+
+Die Rückgaben für veraltete Workspace-Stände und Projektionsablehnungen
+sind über die Kontrollflüsse geprüft. Bei regulären CLI-Aufrufen besitzen
+der private Workspace und die aus demselben Schema erzeugte
+Diagrammauswahl keine externen Mutationspfade, mit denen sich diese
+Rückgaben gezielt auslösen lassen.
+
+```sh
+./gradlew :interlis-compiler-cli:test :interlis-compiler:test :interlis-repository:test \
+  :interlis-workspace:test :interlis-lsp:test
+./gradlew codebergConformance
+./gradlew packageTest
+./gradlew :interlis-compiler-cli:installDist :interlis-lsp:installDist
+launcher=interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler
+for probe in repository-cache-processes http-network-processes http-redirect-processes; do
+  node "tools/verification/$probe.cjs" "$launcher"
+done
+node tools/verification/lsp-lifecycle.cjs interlis-lsp/build/install/interlis-lsp
+```
+
+### Messung
+
+Der Mac mit Apple M1 verwendete Temurin 25.0.3 und für die Orientierung
+ili2c 5.6.8. Die unveränderte CLI-Distribution wurde vor dem ersten Edit
+gebaut und separat gemessen. Der gepaarte Vergleich startet pro Reihe und
+Zustand drei vorbereitende und zehn gemessene Prozesse mit alternierender
+Reihenfolge. Die Nachmessung und die A/A-Kontrolle verwenden vier
+vorbereitende und 24 gemessene Prozesse. Jeder Prozess startet eine neue JVM.
+Für HTTP verwenden beide Distributionen die gleichen Modellbytes, getrennte
+Cacheverzeichnisse und denselben Loopback-Server. Die kalten Fälle beginnen
+mit leerem Cache. stdout und stderr gehen in Dateien. Der Zeitnehmer
+protokolliert Wandzeit, CPU-Zeit und Peak-RSS separat.
+
+Die Textfälle prüfen die sieben erwarteten ARP-Meldungen mit Zeile und
+UTF-16-Spalte. Bei der Baseline endet deren Kopfzeile zusätzlich mit dem
+bisherigen Codesuffix. Die separaten JSON-Kontrollaufrufe liegen ausserhalb
+der gemessenen Textläufe. Im JSON-Fall wird die JSON-Ausgabe selbst
+gemessen. `B4context` verwendet `--diagnostic-context`, `B4json` verwendet
+`--json`. Die Messreihe prüft die Exitcodes und den tatsächlichen HTTP-Verkehr.
+Die [Rohdaten](compiler-cli-logging-benchmark.csv) enthalten auch die
+Vorbereitungsläufe. Die Prozesslogs und JSON-Kontrollantworten liegen unter
+`build/cli-logging-simplification/`.
+
+| Ausgabemessgrösse | Warm vorher | Warm nachher | Kalt vorher | Kalt nachher |
+|---|---:|---:|---:|---:|
+| INFO-Zeilen | 9 | 6 | 9 | 9 |
+| stderr-Bytes | 803 | 444 | 707 | 613 |
+| Temporäre INFO-Diagnosen | 7 | 0 | 7 | 0 |
+| Erzeugte INFO-Diagnoseidentitäten | 7 | 0 | 7 | 0 |
+| Repository-Suchereignisse | 4 | 4 | 4 | 4 |
+| Cacheereignisse | 3 | 3 | 3 | 3 |
+| HTTP-Requests | 0 | 0 | 3 | 3 |
+
+Die Byte- und Zeilenzahlen stammen aus `B3v` und `B7v`. Die kalte Reihe
+fordert `/ilimodels.xml`, `/RemoteBranch.ili` und `/RemoteBase.ili` an.
+Die warme Reihe liefert drei `FRESH_HIT`-Ereignisse, die kalte drei
+`DOWNLOAD`-Ereignisse. Ein direkter Vergleich der beobachteten
+`RunEvent.CacheLookup`-Gründe, Suchschritte, Laufabschlüsse und kodierten
+Locks bestätigte diese Zahlen für beide Distributionen. Beide wählten
+`RemoteBranch` und `RemoteBase` in Version 1. Die sieben temporären Werte im
+Ausgangsstand lassen sich den zwei Lookups, zwei Auswahlen und drei
+Cachebeobachtungen zuordnen. Jeder bisherige Renderpfad rief
+`DiagnosticIds.create` auf. Die neuen Renderer rufen die sichere Text- und
+Farbdarstellung direkt auf. Warm entfallen die drei Treffermeldungen.
+Kalt bleiben die drei Downloadmeldungen neben den vier Such- und
+Auswahlmeldungen sichtbar. Eröffnungs- und Abschlusszeile erscheinen in
+beiden Fällen.
+
+```sh
+export JAVA_HOME="$HOME/.sdkman/candidates/java/25.0.3-tem"
+export PATH="$JAVA_HOME/bin:$PATH"
+study="$PWD/build/cli-logging-simplification"
+mkdir -p "$study"
+git worktree add --detach "$study/base-tree" 3b0bb999ff3c852c5e3fd4a3e6e387c9133ff65a
+(cd "$study/base-tree" && ./gradlew :interlis-compiler-cli:installDist)
+./gradlew :interlis-compiler-cli:installDist
+base="$study/base-tree/interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler"
+candidate="$PWD/interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler"
+benchmark() {
+  python3 tools/verification/model-resolution-benchmark.py \
+    --java "$JAVA_HOME/bin/java" --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" \
+    --arp build/model-resolution-benchmark/arp-source \
+    --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" \
+    --baseline "$base" "$@"
+}
+benchmark --out "$study/repro-baseline"
+benchmark --current "$candidate" --out "$study/repro-paired"
+benchmark --current "$candidate" --no-reference --warmups 4 --runs 24 \
+  --cases B1 B7 B3v B7v pin offline B4context B4json --out "$study/repro-confirm"
+benchmark --current "$base" --no-reference --warmups 4 --runs 24 \
+  --cases B1 pin offline B7v --out "$study/repro-control"
+benchmark --current "$base" --no-reference --warmups 4 --runs 24 \
+  --cases B4context --out "$study/repro-context-control"
+python3 tools/verification/model-resolution-benchmark.py \
+  --java "$JAVA_HOME/bin/java" --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" \
+  --arp build/model-resolution-benchmark/arp-source \
+  --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" \
+  --baseline "$candidate" --current "$base" --no-reference --warmups 4 --runs 24 \
+  --cases B1 B4v B4context pin offline --out "$study/repro-reverse"
+```
+
+Die [ARP-Eingaben und Cacheinhalte](compiler-model-resolution-performance.md#referenzen-und-wiederholung)
+entsprechen der bisherigen Referenz. ili2c bleibt eine Verhältnisreferenz.
+Sein Exit 0 für ARP ist fachlich verschieden vom Exit 1 beider interlis-compiler-Stände.
+
+### Gepaarter Vergleich
+
+Wandzeitmedian in Sekunden. Die Spalte Abnahme zeigt, ob die erste
+gepaarte Reihe den numerischen Sollwert von 1,00 erreichte. Die
+Kontrollreihen darunter prüfen die Wiederholbarkeit.
+
+| Szenario | Baseline | Neu | Neu / Baseline | Abnahme |
+|---|---:|---:|---:|---|
+| B1 | 0,261 | 0,263 | 1,004 | Gegenprobe |
+| B2 | 0,300 | 0,299 | 0,998 | Sollwert erreicht |
+| B3 | 0,314 | 0,313 | 0,996 | Sollwert erreicht |
+| B4 | 0,833 | 0,828 | 0,993 | Sollwert erreicht |
+| B4v | 0,862 | 0,854 | 0,990 | Sollwert erreicht |
+| B5 | 0,710 | 0,699 | 0,985 | Sollwert erreicht |
+| B6 | 0,385 | 0,381 | 0,989 | Sollwert erreicht |
+| B7 | 0,452 | 0,433 | 0,958 | Sollwert erreicht |
+| Pin | 0,321 | 0,323 | 1,007 | Gegenprobe |
+| Offline | 0,327 | 0,335 | 1,023 | Gegenprobe |
+| Replay | 0,319 | 0,318 | 0,999 | Sollwert erreicht |
+| B3v | 0,379 | 0,348 | 0,917 | Sollwert erreicht |
+| B7v | 0,454 | 0,458 | 1,009 | Gegenprobe |
+| Replay verbose | 0,334 | 0,330 | 0,988 | Sollwert erreicht |
+| B4context | 1,009 | 0,935 | 0,927 | Sollwert erreicht |
+| B4json | 1,058 | 1,006 | 0,951 | Sollwert erreicht |
+
+Der Medianvergleich für B4v reduziert die stderr-Ausgabe von 4 120 auf
+3 011 Bytes. Für B4 und B5 entfallen jeweils exakt 105 Bytes, entsprechend
+sieben Codesuffixen. Im JSON-Fall blieb stderr leer. Das CLI-JAR enthält
+die Produktänderungen. Die übrigen JARs beider Distributionen sind byteidentisch.
+
+### Gegenproben
+
+Die Tabelle zeigt Quotienten der Wandzeitmediane. Bei vertauschten
+Startrollen ist die Darstellung wieder Neu geteilt durch Baseline.
+A/A vergleicht dieselbe Baseline in beiden Rollen.
+
+| Szenario | 10 Läufe | 24 Läufe | 24 Läufe, Rollen vertauscht | A/A, 24 Läufe |
+|---|---:|---:|---:|---:|
+| B1 | 1,004 | 1,034 | 1,014 | 0,954 |
+| B4v | 0,990 | | 0,968 | |
+| B7 | 0,958 | 1,021 | | |
+| Pin | 1,007 | 1,075 | 0,973 | 0,988 |
+| Offline | 1,023 | 1,007 | 0,984 | 1,011 |
+| B3v | 0,917 | 1,012 | | |
+| B7v | 1,009 | 0,936 | | 0,907 |
+| B4context | 0,927 | 1,059 | 1,025 | 0,992 |
+| B4json | 0,951 | 0,946 | | |
+
+Bei Pin ergibt der Median der direkt benachbarten Laufpaare in der
+24er-Reihe 0,986. Der Quotient der separat ermittelten Mediane beträgt
+1,075. In der vertauschten Reihe liegen beide Kennzahlen unter 1,00.
+Kalter und warmer Verbose-Betrieb sowie der Diagnosekontext wechselten
+zwischen schnelleren und langsameren Medianen. Für B4context lagen die
+Medianwerte der direkten Paarquotienten je nach Reihe bei 0,909,
+1,017 und 1,021. Die direkte A/A-Paarmessung für B4context ergab 0,981.
+Beide gemessenen JSON-Reihen lagen unter 1,00.
+
+Bei B1 liegen die drei Quotienten der Mediane über 1,00. Die Mediane
+der direkten Zeitdifferenzen betragen −0,5 ms, +11,7 ms und +2,4 ms.
+Für denselben Launcher in beiden Rollen betrug die direkte Differenz
++1,6 ms und der Quotient der separaten Mediane 0,954. Die B1-CPU-Mediane
+in Sekunden betrugen 0,520/0,520, 0,590/0,600 und 0,500/0,500.
+Die Messungen belegen die über dem Sollwert liegenden Einzelmediane.
+Die beobachtete Schwankung zwischen Reihen und in A/A begrenzt die
+Aussage über kleine Laufzeitunterschiede. B1 bleibt damit ein schwaches
+Signal für einen kleinen Mehrbedarf. Über alle Reihen ergab sich
+kein belastbarer Nachweis einer reproduzierbaren Verschlechterung der
+Laufzeit oder des Peak-RSS.
+
+Die CSV umfasst 1 504 Messprozesse und 342 vorbereitende Prozesse
+einschliesslich einzelner Cache-Vorbereitungen. Sie enthält die Wandzeit,
+Benutzer- und Systemzeit sowie Peak-RSS pro Prozess. Minima, Maxima,
+das nach Rang bestimmte p90 und die
+CPU-Mediane stehen in den ursprünglichen Reihenprotokollen im
+Buildverzeichnis. Die Spalten für stderr-Bytes und INFO-Zeilen sind
+bei der ersten, noch mit gemeinsam umgeleiteten Streams ausgeführten
+Baseline frei.
+
+Beide gemessenen CLI-JARs entstanden vor dem Produktcommit und trugen
+denselben eingebetteten Ausgangs-SHA. Ein erneuter Distributionsbuild aus
+`b642eeaebfd14e4a74cabc1e0a052c9e53135c8f` stimmte in allen 58
+übrigen JAR-Einträgen bytegenau mit dem gemessenen Kandidaten überein.
+Der einzige abweichende Eintrag ist `guru/interlis/cli/build-revision.txt`.
+Ein Vergleich der exportierten Signaturen der betroffenen Klassen und
+Enumwerte mit `javap -public` war identisch.
+
+### Unabhängige Reviews
+
+OpenCode 2.0.28 verwendete mit gesperrten Werkzeugrechten den
+authentifizierten direkten Provider `deepseek` mit Modell-ID `deepseek-flash`.
+Das Planreview führte zu expliziten Prüfwerten pro Textpfad und präziser
+Verantwortung für Pins, Lockoperationen und die Trennung der Ausgabekanäle.
+Die erneute Planprüfung genehmigte das Konzept.
+
+Die Reviews der Diagnosedarstellung, Repositoryausgabe und Fehlerpfade
+prüften den Produktdiff. Die Rückprüfung bestätigte, dass `format --json`
+bereits im Parser scheitert, Vorkommen und Modellpins aus demselben
+validierten Befehl stammen, und Konfigurationen keinen Verbose-Schalter
+setzen. Die Grenze von 160 Spalten betrifft Quellframes. Der HTTP-Loader
+meldet `DOWNLOAD` nach erfolgreicher Beschaffung. Für die offene Frage
+zur Sicherheit der Modellversion prüft der abschliessende Renderertest
+Zeilenumbruch und Escapezeichen direkt im Versionsstring. Der bestehende
+Bedienfehler für `diagram --json` weist weiter auf `--format json` hin.
+
+Das Abschlussreview genehmigte die funktionale und quantitative Abnahme.
+Es verlangte die explizite Angabe der Mediane über 1,00, des schwachen
+B1-Signals, der gegenläufigen B4context-Reihen und der statisch geprüften
+defensiven Pfade. Die Rohdatenzählung und die Zuordnung der einzelnen
+INFO-Meldungen lösen die beiden Rückfragen zur Messdokumentation auf.
+Die Folgeprüfung bestätigte beide Ergänzungen. Der Vergleich des
+erneut gebauten CLI-JARs belegt die Zuordnung zum Produktcommit.
+Die Reviewprotokolle und der JAR-Vergleich liegen unter
+`build/cli-logging-simplification/`. Die Hygieneprüfung der
+versionierten Dateien erfasste 43 Dokumente und 565 lokale Links.
