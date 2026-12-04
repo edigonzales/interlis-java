@@ -962,13 +962,18 @@ Median aus User plus System in ms. Peak-RSS ist das Maximum in MiB.
 | B2 | 302.6 [293.4, 364.6, 330.8] | 298.2 [291.6, 586.9, 315.3] | 0.9853 | Soll erfüllt | 122.0 | 605 / 590 | 111.9 / 112.1 |
 | B3 | 324.4 [311.1, 578.6, 371.1] | 321.6 [312.4, 392.3, 342.5] | 0.9913 | Soll erfüllt | 137.6 | 650 / 640 | 116.2 / 114.5 |
 | B4 | 949.7 [906.3, 1234.0, 1020.1] | 949.2 [902.4, 2004.9, 1063.2] | 0.9994 | Soll erfüllt | 1100.1 | 3120 / 3085 | 301.8 / 301.0 |
-| B4v | 979.4 [930.0, 1213.0, 1089.8] | 982.6 [925.1, 1368.2, 1116.2] | 1.0032 | Messstreuung | 1131.3 | 3215 / 3190 | 304.3 / 302.5 |
+| B4v | 979.4 [930.0, 1213.0, 1089.8] | 982.6 [925.1, 1368.2, 1116.2] | 1.0032 | Soll verfehlt | 1131.3 | 3215 / 3190 | 304.3 / 302.5 |
 | B5 | 814.2 [764.4, 2095.2, 932.0] | 795.0 [764.4, 1375.7, 848.8] | 0.9764 | Soll erfüllt | 307.8 | 2630 / 2585 | 218.7 / 223.3 |
 | B6 | 395.1 [372.6, 762.6, 429.4] | 392.4 [370.3, 852.3, 505.3] | 0.9932 | Soll erfüllt | 908.5 | 980 / 980 | 136.5 / 136.7 |
-| B7 | 443.9 [429.4, 579.5, 485.5] | 446.2 [425.3, 607.9, 506.3] | 1.0050 | Messstreuung | 159.9 | 990 / 980 | 152.4 / 151.8 |
+| B7 | 443.9 [429.4, 579.5, 485.5] | 446.2 [425.3, 607.9, 506.3] | 1.0050 | Soll verfehlt | 159.9 | 990 / 980 | 152.4 / 151.8 |
 | pin | 333.5 [312.7, 523.7, 374.4] | 333.1 [314.2, 801.1, 362.6] | 0.9989 | Soll erfüllt | – | 660 / 660 | 116.0 / 114.9 |
 | offline | 330.7 [312.9, 396.4, 361.9] | 325.0 [309.1, 390.0, 337.7] | 0.9827 | Soll erfüllt | – | 655 / 650 | 114.1 / 114.6 |
 | replay | 322.2 [307.6, 407.0, 340.3] | 317.3 [310.1, 345.2, 336.0] | 0.9847 | Soll erfüllt | – | 650 / 640 | 114.9 / 114.3 |
+
+**Die formale Performance-Abnahme bleibt offen.** Der Grenzwert
+`Median(Neu) / Median(Baseline) ≤ 1.00` gilt je Pflichtszenario.
+Die gepoolten Mediane überschreiten ihn bei B4v um 0.32 % und bei
+B7 um 0.50 %.
 
 B4v wechselte zwischen 0.9784, 1.0196 und 1.00003. Der letzte
 Medianausschlag betrug 0.033 ms und neun von 20 Paaren waren mit
@@ -976,11 +981,9 @@ der Änderung langsamer. B7 lag bei 1.0114, 1.0068 und 0.9953,
 zuletzt mit sieben langsameren Paaren. B6 lag bei 1.0208, 1.0037
 und 0.9835. Die gepaarten Medianunterschiede in der letzten Reihe
 betrugen −2.2 ms, −1.8 ms und −8.1 ms für B4v, B7 und B6.
-Die zusammengefassten Mediane überschreiten den Sollwert bei B4v
-um 0.32 % und bei B7 um 0.50 %. Die Wiederholungen liefern für diese
-Ausschläge kein reproduzierbares Laufzeitsignal. Der einzelne höhere
-B5-RSS-Peak in der 20er-Reihe trat in der 10er-Reihe mit
-218.1 / 216.8 MiB für Baseline / Neu in Gegenrichtung auf.
+Die Wiederholungen zeigen keine reproduzierbare Laufzeitverschlechterung.
+Beim B5-RSS-Peak lag der neue Stand in der 20er-Reihe höher. In der
+10er-Reihe lagen die Werte bei 218.1 / 216.8 MiB für Baseline / Neu.
 
 B4, B4v und B6 bleiben unter Faktor 1.10 gegenüber ili2c.
 B1–B3, B5 und B7 liegen weiterhin darüber. Bei B4, B4v und B5
@@ -1174,9 +1177,9 @@ bestätigte Identitätsvergabe, Besitzerketten, defensive Kopien und
 Abbruchprüfungen ohne blockierenden Befund.
 
 Das Abschlussreview berechnete die B5-Mediane aus den Einzelwerten
-nach und bestätigte 30.04 % weniger Allokation. Es bestätigte die
-Abnahme nach dem Kriterium der reproduzierbaren Regression und hielt
-die nominalen CLI-Medianüberschreitungen bei B4v und B7 sowie die
+nach und bestätigte 30.04 % weniger Allokation. Es fand keine
+reproduzierbare Performance-Regression und hielt die
+CLI-Medianüberschreitungen bei B4v und B7 sowie die
 wechselnden RSS-Spitzen ausdrücklich fest. Auf seinen Hinweis sind
 die zwei B5-Baseline-Messreihen oben benannt. Die Nachprüfung
 bestätigte die Abgrenzung und die gepoolten CLI-Verhältnisse.
@@ -1185,4 +1188,4 @@ bestätigte die Abgrenzung und die gepoolten CLI-Verhältnisse.
 |---|---|
 | `f913d801` | Baseline und Charakterisierung der Indexverträge |
 | `03784456` | Direkte Veröffentlichung bei unveränderten IDs |
-| Abschlusscommit | Messwerte, Reproduktion und Gesamtabnahme |
+| `9db6b0fb` | Messwerte, Reproduktion und Abschlussreview |
