@@ -57,14 +57,14 @@ class CliInputValidationContractTest {
             assertEquals(CliTermination.OPERATIONAL_FAILURE, english.result.termination());
             assertEquals(1, english.result.exitCode());
             assertTrue(english.out.isEmpty(), english.out);
-            assertTrue(english.err.lines().anyMatch(line -> line.startsWith("ERROR ")
+            assertTrue(english.err.lines().anyMatch(line -> line.startsWith("Error: ")
                     && line.contains("invalid.ili") && line.contains("invalid UTF-8")), english.err);
             assertEquals("ILI-RES-0003", english.result.diagnostics().getFirst().code().value());
             assertFalse(english.err.contains("[ILI-"), english.err);
         }
         var german = run(List.of("check", "--diagnostic-language", "de", "invalid.ili"));
         assertEquals(CliTermination.OPERATIONAL_FAILURE, german.result.termination());
-        assertTrue(german.err.lines().anyMatch(line -> line.startsWith("ERROR ")
+        assertTrue(german.err.lines().anyMatch(line -> line.startsWith("Error: ")
                 && line.contains("invalid.ili") && line.contains("ungültiges UTF-8")), german.err);
         assertEquals("ILI-RES-0003", german.result.diagnostics().getFirst().code().value());
         assertFalse(german.err.contains("[ILI-"), german.err);

@@ -358,7 +358,7 @@ final class DistributionChecks {
             result.requireExit(0);
             String text = Files.readString(redirect ? error : capture);
             require(text.contains("Unexpected token 'END'") && !text.contains("ILI-SYN-0002")
-                            && text.contains("\u001b[31mERROR\u001b[0m") != redirect,
+                            && text.contains("\u001b[31mError:\u001b[0m") != redirect,
                     "Wrong diagnostic or auto color for stderr terminal");
         }
     }

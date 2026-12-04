@@ -109,7 +109,7 @@ class SemanticRepositoryCommandsTest {
         Files.writeString(repo.resolve("ilimodels.xml"), index.replace("</TRANSFER>", entry("Base","Other.ili").replace("<Version>1", "<Version>2")+"</TRANSFER>"));
         for (String command : COMMANDS) {
             var ambiguous = run(command,"--repository",repo.toString(),"--root","Root");
-            assertEquals(CliTermination.SUCCESS, ambiguous.result.termination()); assertTrue(ambiguous.err.startsWith("WARNING "), ambiguous.err);
+            assertEquals(CliTermination.SUCCESS, ambiguous.result.termination()); assertTrue(ambiguous.err.startsWith("Warning: "), ambiguous.err);
             assertTrue(ambiguous.result.diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-RES-0008")));
         }
         Files.writeString(repo.resolve("ilimodels.xml"), "<broken");

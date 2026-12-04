@@ -16,7 +16,7 @@ public final class RepositoryCacheRenderer {
         Objects.requireNonNull(language, "language");
         if (observation.event() != RepositoryCacheEvent.DOWNLOAD) return Optional.empty();
         String source = observation.safeSource().map(ConsoleDiagnosticRenderer::delimitedLocation).orElse("<?>");
-        String prefix = language == DiagnosticLanguage.DE ? "Heruntergeladen " : "Downloaded ";
+        String prefix = language == DiagnosticLanguage.DE ? "heruntergeladen " : "downloaded ";
         return Optional.of(ConsoleDiagnosticRenderer.renderLog(Severity.INFO, prefix + source, ansiEnabled));
     }
 }

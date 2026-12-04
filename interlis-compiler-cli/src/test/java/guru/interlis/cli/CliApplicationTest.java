@@ -59,7 +59,7 @@ class CliApplicationTest {
         Run negative = run("check", TESTDATA.resolve("models/broken24.ili").toString());
         assertEquals(1, negative.result().exitCode());
         assertEquals(CliTermination.SOURCE_REJECTED, negative.result().termination());
-        assertTrue(negative.err().startsWith("ERROR "), negative.err());
+        assertTrue(negative.err().startsWith("Error: "), negative.err());
         assertFalse(negative.err().contains("[ILI-"), negative.err());
         assertFalse(negative.result().diagnostics().isEmpty());
     }

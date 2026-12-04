@@ -131,7 +131,7 @@ class AtomicFileOutputContractTest {
         assertEquals("cancelled: DEADLINE_EXCEEDED", result.output());
         assertEquals(0, stdout.size());
         assertTrue(result.artifacts().isEmpty());
-        assertEquals(List.of("ERROR Formatierung abgebrochen: Zeitlimit überschritten."),
+        assertEquals(List.of("Error: Formatierung abgebrochen: Zeitlimit überschritten"),
                 stderr.toString(StandardCharsets.UTF_8).lines().toList());
     }
 

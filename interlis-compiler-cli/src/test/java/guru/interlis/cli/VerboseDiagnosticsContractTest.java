@@ -34,7 +34,7 @@ class VerboseDiagnosticsContractTest {
     }
 
     private static String framed(String body, String footer) {
-        return "INFO " + DefaultCompilerCli.compilerVersionLine() + System.lineSeparator()
+        return "Info: " + DefaultCompilerCli.compilerVersionLine(true) + System.lineSeparator()
                 + body + footer + " " + RUN_TIME + System.lineSeparator();
     }
     @Test void allDiagnosticCommandsDefaultToHeaderAndContextRestoresDetails() throws Exception {
@@ -52,8 +52,8 @@ class VerboseDiagnosticsContractTest {
                 assertFalse(compact.err.contains(" | ")); assertFalse(compact.err.contains("Related location:")); assertFalse(compact.err.contains("Hint:"));
                 boolean german = language.equals("de");
                 String footer = compact.result.exitCode() == 0
-                        ? (german ? "INFO Compilerlauf abgeschlossen." : "INFO Compiler run completed.")
-                        : (german ? "ERROR Compilerlauf fehlgeschlagen." : "ERROR Compiler run failed.");
+                        ? (german ? "Info: ...Compilerlauf abgeschlossen" : "Info: ...compiler run done")
+                        : (german ? "Error: ...Compilerlauf fehlgeschlagen" : "Error: ...compiler run failed");
                 boolean format = command.equals("format");
                 assertEquals(format ? compact.err : framed(compact.err, footer),
                         run(command, "--verbose", "--diagnostic-language", language, "--color=never", file).err);
@@ -74,17 +74,27 @@ class VerboseDiagnosticsContractTest {
         assertEquals("", run("check", "good.ili").err);
         var success = run("check", "--verbose", "good.ili");
         assertEquals(0, success.result.exitCode());
-        assertEquals(framed("", "INFO Compiler run completed."), success.err);
+        assertEquals(framed("", "Info: ...compiler run done"), success.err);
+        var version = com.google.gson.JsonParser.parseString(run("version", "--json").out).getAsJsonObject();
+        String banner = "Info: interlis-compiler " + version.get("version").getAsString();
+        if (version.has("gitCommit")) {
+            String revision = version.get("gitCommit").getAsString();
+            assertTrue(revision.matches("[0-9a-f]{40}|[0-9a-f]{64}"), revision);
+            assertTrue(run("version").out.lines().findFirst().orElseThrow().endsWith(" (git " + revision + ")"));
+            banner += " (" + revision.substring(0, 8) + ")";
+        }
+        assertEquals(banner, success.err.lines().findFirst().orElseThrow());
+
         var cancelled = run(CancellationToken.requested(CancellationReason.DEADLINE_EXCEEDED),
                 "check", "--verbose", "good.ili");
         assertEquals(CliTermination.CANCELLED, cancelled.result.termination());
-        assertEquals(framed("", "ERROR Compiler run cancelled: deadline exceeded."), cancelled.err);
+        assertEquals(framed("", "Error: compiler run cancelled: deadline exceeded"), cancelled.err);
         var explain = run("check", "--verbose", "--explain-config");
         assertEquals(0, explain.result.exitCode());
         assertEquals("", explain.err);
         var invalid = run("check", "--verbose", "--warnings", "invalid", "good.ili");
         assertEquals(2, invalid.result.exitCode());
-        assertFalse(invalid.err.contains("INFO interlis-compiler"));
+        assertFalse(invalid.err.contains("Info: interlis-compiler"));
         assertFalse(invalid.err.contains("compiler run failed"));
     }
     @Test void jsonAndArtifactsAreIdenticalAndInvalidFlagsFailBeforeIo() throws Exception {
@@ -119,15 +129,15 @@ class VerboseDiagnosticsContractTest {
         Files.writeString(directory.resolve("good.ili"), "INTERLIS 2.4; MODEL F AT \"x\" VERSION \"1\"=END F.");
         for (var reason : CancellationReason.values()) {
             var expected = switch (reason) {
-                case USER_REQUESTED -> List.of("INFO Compiler run cancelled by the user.", "INFO Compilerlauf durch den Benutzer abgebrochen.");
-                case SUPERSEDED -> List.of("ERROR Compiler run cancelled: superseded by a newer request.",
-                        "ERROR Compilerlauf abgebrochen: durch einen neueren Auftrag ersetzt.");
-                case DEADLINE_EXCEEDED -> List.of("ERROR Compiler run cancelled: deadline exceeded.",
-                        "ERROR Compilerlauf abgebrochen: Zeitlimit überschritten.");
-                case RESOURCE_LIMIT -> List.of("ERROR Compiler run cancelled: resource limit exceeded.",
-                        "ERROR Compilerlauf abgebrochen: Ressourcenlimit überschritten.");
-                case HOST_SHUTDOWN -> List.of("ERROR Compiler run cancelled: the host is shutting down.",
-                        "ERROR Compilerlauf abgebrochen: die Hostanwendung wird beendet.");
+                case USER_REQUESTED -> List.of("Info: compiler run cancelled by user", "Info: Compilerlauf durch Benutzer abgebrochen");
+                case SUPERSEDED -> List.of("Error: compiler run cancelled: superseded by a newer request",
+                        "Error: Compilerlauf abgebrochen: durch neueren Auftrag ersetzt");
+                case DEADLINE_EXCEEDED -> List.of("Error: compiler run cancelled: deadline exceeded",
+                        "Error: Compilerlauf abgebrochen: Zeitlimit überschritten");
+                case RESOURCE_LIMIT -> List.of("Error: compiler run cancelled: resource limit exceeded",
+                        "Error: Compilerlauf abgebrochen: Ressourcenlimit überschritten");
+                case HOST_SHUTDOWN -> List.of("Error: compiler run cancelled: host is shutting down",
+                        "Error: Compilerlauf abgebrochen: Hostanwendung wird beendet");
             };
             for (String language : List.of("en", "de")) {
                 var cancelled = run(CancellationToken.requested(reason), "check", "--diagnostic-language", language, "good.ili");

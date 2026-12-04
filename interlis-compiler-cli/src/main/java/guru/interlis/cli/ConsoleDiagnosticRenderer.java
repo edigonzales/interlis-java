@@ -1,10 +1,13 @@
 package guru.interlis.cli;
 
 import guru.interlis.diagnostics.*;
+import guru.interlis.repository.RepositorySearchStep;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRange;
 import guru.interlis.source.SourceText;
 
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
 
@@ -34,6 +37,11 @@ public final class ConsoleDiagnosticRenderer {
     /** Renders safe diagnostic text. Context options add a bounded frame, related locations and hints. */
     public String render(Diagnostic diagnostic, Map<SourceId, SourceText> sources,
                          DiagnosticLanguage language, RenderOptions options) {
+        return render(diagnostic, sources, language, options, null);
+    }
+
+    String render(Diagnostic diagnostic, Map<SourceId, SourceText> sources,
+                  DiagnosticLanguage language, RenderOptions options, Path workingDirectory) {
         Objects.requireNonNull(options, "options");
         boolean ansiEnabled = options.ansiEnabled();
         var styler = new AnsiStyler();
@@ -43,14 +51,14 @@ public final class ConsoleDiagnosticRenderer {
         var message = formatter.format(diagnostic, language);
         var out = new StringBuilder();
         out.append(severityPrefix(diagnostic.severity(), ansiEnabled));
-        diagnostic.primaryRange().ifPresent(range -> out.append(styler.style(AnsiStyler.Role.LOCATION, location(range, sources), ansiEnabled)).append(": "));
+        diagnostic.primaryRange().ifPresent(range -> out.append(styler.style(AnsiStyler.Role.LOCATION, location(range, sources, workingDirectory), ansiEnabled)).append(": "));
         out.append(message.text());
         if (!options.verbose()) return out.toString();
         new DiagnosticSnippetRenderer().renderPrimary(diagnostic, sources, options, styler)
                 .ifPresent(frame -> out.append('\n').append(frame));
         for (var related : diagnostic.relatedLocations()) {
             out.append('\n').append("  ").append(language == DiagnosticLanguage.DE ? "Verwandte Stelle: " : "Related location: ")
-                    .append(styler.style(AnsiStyler.Role.LOCATION, location(related.range(), sources), ansiEnabled)).append(": ")
+                    .append(styler.style(AnsiStyler.Role.LOCATION, location(related.range(), sources, workingDirectory), ansiEnabled)).append(": ")
                     .append(formatter.formatRelated(related, language));
         }
         message.hint().ifPresent(hint -> out.append('\n').append("  ")
@@ -63,7 +71,13 @@ public final class ConsoleDiagnosticRenderer {
     }
 
     private static String severityPrefix(Severity severity, boolean ansiEnabled) {
-        return new AnsiStyler().style(AnsiStyler.Role.valueOf(severity.name()), severity.name(), ansiEnabled) + " ";
+        String label = switch (severity) {
+            case ERROR -> "Error:";
+            case WARNING -> "Warning:";
+            case INFO -> "Info:";
+            case HINT -> "Hint:";
+        };
+        return new AnsiStyler().style(AnsiStyler.Role.valueOf(severity.name()), label, ansiEnabled) + " ";
     }
 
     static String delimitedLocation(String value) {
@@ -74,8 +88,27 @@ public final class ConsoleDiagnosticRenderer {
         return DiagnosticMessageFormatter.safeText(value).replace("<", "\\u003c").replace(">", "\\u003e");
     }
 
-    private static String location(SourceRange range, Map<SourceId, SourceText> sources) {
-        String id = delimitedLocation(range.source().value());
+    private static String sourceLocation(String id, Path workingDirectory) {
+        if (id.regionMatches(true, 0, "file:", 0, 5)) {
+            try {
+                Path file = Path.of(URI.create(id)).normalize();
+                if (workingDirectory != null) {
+                    Path base = workingDirectory.toAbsolutePath().normalize();
+                    if (file.startsWith(base) && !file.equals(base)) file = base.relativize(file);
+                }
+                return safeLogValue(file.toString());
+            } catch (IllegalArgumentException invalid) {
+                return delimitedLocation(id);
+            }
+        }
+        if (id.regionMatches(true, 0, "http:", 0, 5) || id.regionMatches(true, 0, "https:", 0, 6)) {
+            return delimitedLocation(RepositorySearchStep.safeUri(id));
+        }
+        return delimitedLocation(id);
+    }
+
+    private static String location(SourceRange range, Map<SourceId, SourceText> sources, Path workingDirectory) {
+        String id = sourceLocation(range.source().value(), workingDirectory);
         var source = sources.get(range.source());
         if (source != null && source.id().equals(range.source()) && source.revision().equals(range.revision())
                 && range.startOffset() <= source.length() && range.endOffset() <= source.length()) {

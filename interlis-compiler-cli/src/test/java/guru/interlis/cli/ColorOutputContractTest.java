@@ -113,7 +113,7 @@ class ColorOutputContractTest {
         assertEquals(1,plain.result.exitCode()); assertFalse(plain.err.contains("\u001b"));
         for (var args : List.of(List.of("check","bad.ili"), List.of("check","--color=auto","bad.ili"),List.of("check","--color=always","bad.ili"))) {
             var colored = run(args,Map.of(),true); assertEquals(plain.result.diagnostics(),colored.result.diagnostics());
-            assertTrue(colored.err.contains("\u001b[31mERROR\u001b[0m")); assertEquals(plain.err,stripSgr(colored.err));
+            assertTrue(colored.err.contains("\u001b[31mError:\u001b[0m")); assertEquals(plain.err,stripSgr(colored.err));
         }
         for (var env : List.of(Map.of("NO_COLOR","1"),Map.of("TERM","dumb"))) {
             assertEquals(plain.err,run(List.of("check","bad.ili"),env,true).err);

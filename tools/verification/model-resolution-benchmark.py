@@ -279,10 +279,10 @@ def main():
             stderr = log.read_text()
             stdout = log.with_suffix(".log.stdout").read_text()
             row["stderrBytes"] = log.stat().st_size
-            row["infoLines"] = sum(line.startswith("INFO ") for line in stderr.splitlines())
-            errors = [line for line in stderr.splitlines() if line.startswith("ERROR ")]
-            diagnostics = [line.split(ARP + ">:", 1)[1].removesuffix(f" [{ARP_CODE}]")
-                           for line in errors if ARP + ">:" in line]
+            row["infoLines"] = sum(line.startswith(("INFO ", "Info: ")) for line in stderr.splitlines())
+            errors = [line for line in stderr.splitlines() if line.startswith(("ERROR ", "Error: "))]
+            diagnostics = [line.split(ARP, 1)[1].removeprefix(">").removeprefix(":").removesuffix(f" [{ARP_CODE}]")
+                           for line in errors if ARP + ">:" in line or ARP + ":" in line]
             if diagnostics:
                 row["diagnostics"] = diagnostics
             raw.write(json.dumps(row) + "\n")
@@ -299,7 +299,7 @@ def main():
             if expected == 0 and errors:
                 raise ValueError(f"Successful run emitted errors: {row}")
             if expected == 1 and case != "B4json":
-                footers = sum(line.startswith(("ERROR ...compiler run failed ", "ERROR Compiler run failed. "))
+                footers = sum(line.startswith(("ERROR ...compiler run failed ", "ERROR Compiler run failed. ", "Error: ...compiler run failed "))
                               for line in errors)
                 if diagnostics != arp_messages() or len(errors) != len(diagnostics) + footers:
                     raise ValueError(f"Unexpected ARP diagnostics: {row}\n{stderr}")

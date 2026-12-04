@@ -95,7 +95,7 @@ class CliRunLifecycleContractTest {
         assertEquals(CliTermination.CANCELLED, result.termination());
         var lines = stderr.toString(StandardCharsets.UTF_8).lines().toList();
         assertEquals(2, lines.size(), lines.toString());
-        assertTrue(lines.getLast().startsWith("ERROR Compiler run cancelled: resource limit exceeded."));
+        assertTrue(lines.getLast().startsWith("Error: compiler run cancelled: resource limit exceeded"));
         var finished = events.stream().filter(RunEvent.Finished.class::isInstance).map(RunEvent.Finished.class::cast).toList();
         assertEquals(2, finished.size());
         for (var event : finished) {
@@ -113,7 +113,7 @@ class CliRunLifecycleContractTest {
         var result = new DefaultCompilerCli().run(List.of("diagram", "--format", "json", model().toString()),
                 environment, CancellationToken.none());
         assertEquals(CliTermination.OPERATIONAL_FAILURE, result.termination());
-        assertEquals(List.of("ERROR Could not write the command output."), stderr.toString(StandardCharsets.UTF_8).lines().toList());
+        assertEquals(List.of("Error: Could not write the command output."), stderr.toString(StandardCharsets.UTF_8).lines().toList());
     }
 
     @Test void anAnalysisReportsCompletenessWithoutPublishingACompiledSchema() throws Exception {

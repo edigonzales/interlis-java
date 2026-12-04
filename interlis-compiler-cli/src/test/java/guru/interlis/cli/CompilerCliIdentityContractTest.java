@@ -44,7 +44,7 @@ class CompilerCliIdentityContractTest {
     @Test void warningsRemainStructuredAndVisible() throws IOException {
         Files.writeString(directory.resolve("Warning.ili"), "INTERLIS 2.4; MODEL F AT \"x\" VERSION \"1\" = TOPIC T(ABSTRACT,ABSTRACT)=END T; END F.");
         var result = run("check", "Warning.ili"); assertEquals(0, result.result.exitCode());
-        assertTrue(result.err.contains("WARNING")); assertFalse(result.result.diagnostics().isEmpty());
+        assertTrue(result.err.contains("Warning:")); assertFalse(result.result.diagnostics().isEmpty());
         assertEquals(CliTermination.WARNINGS_REJECTED, run("check", "--warnings", "reject", "Warning.ili").result.termination());
     }
     private void information(String arg) {

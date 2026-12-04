@@ -16,19 +16,19 @@ class RepositoryResolutionRendererTest {
                     "version > 1\n\u001b https://user:password@example.org/model%E2%80%AE.ili?secret=value#fragment");
             for (var language : DiagnosticLanguage.values()) {
                 String text = renderer.render(observation, language, false).orElseThrow();
-                assertTrue(text.startsWith("INFO "), text);
+                assertTrue(text.startsWith("Info: "), text);
                 boolean lookup = kind == RepositorySearchStep.Kind.LOOKUP;
                 assertTrue(text.contains(lookup
-                        ? (language == DiagnosticLanguage.DE ? "Suche nach Modell " : "Searching for model ")
-                        : (language == DiagnosticLanguage.DE ? "Ausgewähltes Modell " : "Selected model ")), text);
+                        ? (language == DiagnosticLanguage.DE ? "suche Modell " : "lookup model ")
+                        : (language == DiagnosticLanguage.DE ? "ausgewählt " : "selected ")), text);
                 if (!lookup) {
-                    assertTrue(text.contains("version \\u003e 1\\u000a\\u001b: <https://example.org/model\\u202e.ili>"), text);
+                    assertTrue(text.contains("version \\u003e 1\\u000a\\u001b)\n      <https://example.org/model\\u202e.ili>"), text);
                 }
                 assertFalse(text.contains("[ILI-"), text);
                 assertTrue(text.contains("Model\\u000a\\u001b"), text);
                 for (String secret : List.of("password", "user", "secret", "value", "fragment")) assertFalse(text.contains(secret), text);
-                assertFalse(text.contains("\n"));
-                assertTrue(renderer.render(observation, language, true).orElseThrow().startsWith("\u001b[36mINFO\u001b[0m"));
+                assertEquals(lookup ? 1 : 2, text.lines().count(), text);
+                assertTrue(renderer.render(observation, language, true).orElseThrow().startsWith("\u001b[36mInfo:\u001b[0m"));
             }
         }
         for (var kind : RepositorySearchStep.Kind.values()) if (kind != RepositorySearchStep.Kind.LOOKUP && kind != RepositorySearchStep.Kind.SELECTED)

@@ -119,8 +119,8 @@ public final class DefaultCompilerCli implements CliApplication {
                         ? Severity.INFO : Severity.ERROR;
                 String message = cancelled
                         ? cancellationMessage(invocation.cancellation, german, invocation.command.command().equals("format"))
-                        : succeeded ? (german ? "Compilerlauf abgeschlossen." : "Compiler run completed.")
-                        : (german ? "Compilerlauf fehlgeschlagen." : "Compiler run failed.");
+                        : succeeded ? (german ? "...Compilerlauf abgeschlossen" : "...compiler run done")
+                        : (german ? "...Compilerlauf fehlgeschlagen" : "...compiler run failed");
                 if (invocation.runBannerStarted) {
                     message += " " + RUN_TIMESTAMP.withZone(ZoneId.systemDefault())
                             .format(Instant.ofEpochMilli(services.clock().wallTimeEpochMillis()));
@@ -211,14 +211,14 @@ public final class DefaultCompilerCli implements CliApplication {
     }
 
     private static String cancellationMessage(CancellationReason reason, boolean german, boolean format) {
-        String operation = format ? (german ? "Formatierung" : "Formatting") : (german ? "Compilerlauf" : "Compiler run");
+        String operation = format ? (german ? "Formatierung" : "Formatting") : (german ? "Compilerlauf" : "compiler run");
         String cancelled = operation + (german ? " abgebrochen: " : " cancelled: ");
         return switch (reason) {
-            case USER_REQUESTED -> operation + (german ? " durch den Benutzer abgebrochen." : " cancelled by the user.");
-            case SUPERSEDED -> cancelled + (german ? "durch einen neueren Auftrag ersetzt." : "superseded by a newer request.");
-            case DEADLINE_EXCEEDED -> cancelled + (german ? "Zeitlimit überschritten." : "deadline exceeded.");
-            case RESOURCE_LIMIT -> cancelled + (german ? "Ressourcenlimit überschritten." : "resource limit exceeded.");
-            case HOST_SHUTDOWN -> cancelled + (german ? "die Hostanwendung wird beendet." : "the host is shutting down.");
+            case USER_REQUESTED -> operation + (german ? " durch Benutzer abgebrochen" : " cancelled by user");
+            case SUPERSEDED -> cancelled + (german ? "durch neueren Auftrag ersetzt" : "superseded by a newer request");
+            case DEADLINE_EXCEEDED -> cancelled + (german ? "Zeitlimit überschritten" : "deadline exceeded");
+            case RESOURCE_LIMIT -> cancelled + (german ? "Ressourcenlimit überschritten" : "resource limit exceeded");
+            case HOST_SHUTDOWN -> cancelled + (german ? "Hostanwendung wird beendet" : "host is shutting down");
         };
     }
 
@@ -229,10 +229,11 @@ public final class DefaultCompilerCli implements CliApplication {
         }
     }
 
-    static String compilerVersionLine() {
+    static String compilerVersionLine(boolean banner) {
         String version = "interlis-compiler " + VersionManifest.current().toolVersion();
         String revision = buildRevision();
-        return revision == null ? version : version + " (git " + revision + ")";
+        if (revision == null) return version;
+        return version + (banner ? " (" + revision.substring(0, 8) : " (git " + revision) + ")";
     }
 
     private static String buildRevision() {
@@ -362,7 +363,7 @@ public final class DefaultCompilerCli implements CliApplication {
             }
             return usage(environment, "version accepts only --json");
         }
-        String output = compilerVersionLine() + "\n"
+        String output = compilerVersionLine(false) + "\n"
                 + "api: " + manifest.apiVersion() + "\n"
                 + "diagnostics: " + manifest.diagnosticCatalogVersion() + "\n"
                 + "protocol: " + manifest.protocolIdentifier() + "\n"
@@ -422,7 +423,7 @@ public final class DefaultCompilerCli implements CliApplication {
         if (parsed.files().isEmpty() && parsed.roots().isEmpty())
             return usage(environment, "no source files or root models");
         if (supplied.has("--verbose") && !parsed.json()) {
-            environment.err().println(renderLog(Severity.INFO, compilerVersionLine(), invocation.ansiEnabled));
+            environment.err().println(renderLog(Severity.INFO, compilerVersionLine(true), invocation.ansiEnabled));
             invocation.runBannerStarted = true;
         }
         Loaded loaded = load(parsed.files(), environment, token);
@@ -458,13 +459,12 @@ public final class DefaultCompilerCli implements CliApplication {
                 if (logResolution) {
                     for (var values : configuration.command().occurrences("--model-pin")) {
                         var pin = parsed.modelPins().get(values.getFirst());
-                        String message = (german ? "Verwende Modell-Pin " : "Using model pin ")
-                                + delimitedLocation(pin.modelName()) + (german ? ", Version " : ", version ")
-                                + safeLogValue(pin.modelVersion());
+                        String message = (german ? "Modell-Pin " : "model pin ")
+                                + delimitedLocation(pin.modelName()) + " (" + safeLogValue(pin.modelVersion()) + ")";
                         environment.err().println(renderLog(Severity.INFO, message, invocation.ansiEnabled));
                     }
                     for (var values : configuration.command().occurrences("--source-pin")) {
-                        String message = (german ? "Verwende Quellen-Pin " : "Using source pin ")
+                        String message = (german ? "Quellen-Pin " : "source pin ")
                                 + delimitedLocation(RepositorySearchStep.safeUri(values.getFirst()));
                         environment.err().println(renderLog(Severity.INFO, message, invocation.ansiEnabled));
                     }
@@ -473,7 +473,7 @@ public final class DefaultCompilerCli implements CliApplication {
                 if (parsed.readLock().isPresent()) {
                     String lockFile = parsed.readLock().orElseThrow();
                     if (logResolution) {
-                        String message = (german ? "Lese Resolution-Lock " : "Reading resolution lock ") + delimitedLocation(lockFile);
+                        String message = (german ? "lese Lock " : "reading lock ") + delimitedLocation(lockFile);
                         environment.err().println(renderLog(Severity.INFO, message, invocation.ansiEnabled));
                     }
                     try (var input = Files.newInputStream(hostPath(lockFile, environment))) {
@@ -679,8 +679,8 @@ public final class DefaultCompilerCli implements CliApplication {
         invocation.artifacts.add(new CliExecutionResult.Artifact(CliExecutionResult.ArtifactKind.RESOLUTION_LOCK,
                 target.toUri(), bytes.length));
         if (invocation.runBannerStarted) {
-            String message = (invocation.language == DiagnosticLanguage.DE ? "Resolution-Lock geschrieben "
-                    : "Wrote resolution lock ") + delimitedLocation(parsed.writeLock().orElseThrow());
+            String message = (invocation.language == DiagnosticLanguage.DE ? "Lock geschrieben "
+                    : "wrote lock ") + delimitedLocation(parsed.writeLock().orElseThrow());
             environment.err().println(renderLog(Severity.INFO, message, invocation.ansiEnabled));
         }
     }
@@ -738,7 +738,7 @@ public final class DefaultCompilerCli implements CliApplication {
             if (outcome instanceof FormatOutcome.Rejected rejected) {
                 ConsoleDiagnosticRenderer renderer = new ConsoleDiagnosticRenderer();
                 for (Diagnostic diagnostic : rejected.diagnostics()) {
-                    environment.err().println(renderer.render(diagnostic, sources, invocation.language, diagnosticOptions(invocation)));
+                    environment.err().println(renderer.render(diagnostic, sources, invocation.language, diagnosticOptions(invocation), environment.workingDirectory()));
                 }
                 if (rejected.diagnostics().isEmpty()) {
                     textError(environment, invocation, "The model could not be formatted.",
@@ -937,7 +937,7 @@ public final class DefaultCompilerCli implements CliApplication {
             var visible = new DiagnosticPresentation().project(diagnostics,
                     new DiagnosticDisplayPolicy(true, Integer.MAX_VALUE)).visibleDiagnostics();
             for (Diagnostic diagnostic : visible) {
-                environment.err().println(renderer.render(diagnostic, sources, invocation.language, diagnosticOptions(invocation)));
+                environment.err().println(renderer.render(diagnostic, sources, invocation.language, diagnosticOptions(invocation), environment.workingDirectory()));
             }
             return visible;
         }

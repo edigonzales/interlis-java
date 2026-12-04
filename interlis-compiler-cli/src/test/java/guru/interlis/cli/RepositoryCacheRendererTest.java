@@ -14,8 +14,8 @@ class RepositoryCacheRendererTest {
             for (var language : DiagnosticLanguage.values()) {
                 var rendered = renderer.render(observation, language, false);
                 if (event == RepositoryCacheEvent.DOWNLOAD) {
-                    String action = language == DiagnosticLanguage.DE ? "Heruntergeladen" : "Downloaded";
-                    assertEquals(Optional.of("INFO " + action + " <https://example.org/model.ili>"), rendered);
+                    String action = language == DiagnosticLanguage.DE ? "heruntergeladen" : "downloaded";
+                    assertEquals(Optional.of("Info: " + action + " <https://example.org/model.ili>"), rendered);
                 } else {
                     assertTrue(rendered.isEmpty(), event.name());
                 }
@@ -27,6 +27,6 @@ class RepositoryCacheRendererTest {
         var observation = new RepositoryCacheObservation(RepositoryCacheEvent.DOWNLOAD,
                 Optional.of("https://user:password@example.org/😀\u202e.ili?token=secret#fragment"));
         String text = renderer.render(observation, DiagnosticLanguage.EN, true).orElseThrow();
-        assertEquals("\u001b[36mINFO\u001b[0m Downloaded <https://example.org/😀\\u202e.ili>", text);
+        assertEquals("\u001b[36mInfo:\u001b[0m downloaded <https://example.org/😀\\u202e.ili>", text);
     }
 }

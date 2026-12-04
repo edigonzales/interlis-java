@@ -18,26 +18,26 @@ class VerboseRepositoryCacheTest {
     final DefaultRepositoryCacheTest fixture=new DefaultRepositoryCacheTest();
     @BeforeEach void setup() {fixture.directory=directory;}
     @AfterEach void stop() {fixture.stop();}
-    long downloads(String text) {return text.lines().filter(s -> s.startsWith("INFO Downloaded ")).count();}
+    long downloads(String text) {return text.lines().filter(s -> s.startsWith("Info: downloaded ")).count();}
     @Test void warmHitsStayQuietWithoutChangingResultsOrJson() throws Exception {
         String base=fixture.repository();fixture.success(fixture.run("check","Projekt.ili","--repository",base));
         for(String command:List.of("check","compile","analyze","diagram")) {
             var compact=fixture.run(command,"Projekt.ili","--repository",base);fixture.success(compact);assertEquals("",compact.err());
             fixture.events.clear();var verbose=fixture.run(command,"Projekt.ili","--repository",base,"--verbose","--warnings","reject");fixture.success(verbose);
-            assertTrue(verbose.err().contains("INFO Selected model <Basis>, version 1: <" + base + "Basis.ili>"), verbose.err());
+            assertTrue(verbose.err().contains("Info: selected <Basis> (1)\n      <" + base + "Basis.ili>"), verbose.err());
             assertFalse(verbose.err().contains("cache") || verbose.err().contains("ilimodels.xml"), verbose.err());
             assertEquals(0,downloads(verbose.err()));
             assertEquals(2,fixture.events.stream().filter(e -> e instanceof RunEvent.CacheLookup c && c.reason().equals("FRESH_HIT")).count());
             assertEquals(compact.result().diagnostics(),verbose.result().diagnostics());assertTrue(verbose.result().diagnostics().stream().noneMatch(d -> List.of("ILI-RES-0010","ILI-RES-0011","ILI-RES-0012","ILI-RES-0013").contains(d.code().value())));
             assertEquals(compact.result().artifacts(),verbose.result().artifacts());
-            var de=fixture.run(command,"Projekt.ili","--repository",base,"--verbose","--diagnostic-language","de");fixture.success(de);assertTrue(de.err().contains("Ausgewähltes Modell <Basis>, Version 1:"), de.err());
+            var de=fixture.run(command,"Projekt.ili","--repository",base,"--verbose","--diagnostic-language","de");fixture.success(de);assertTrue(de.err().contains("ausgewählt <Basis> (1)"), de.err());
             if(!command.equals("diagram")) {
                 var json=fixture.run(command,"Projekt.ili","--repository",base,"--json");
                 var jsonVerbose=fixture.run(command,"Projekt.ili","--repository",base,"--json","--verbose");
                 assertEquals(JsonParser.parseString(json.out()),JsonParser.parseString(jsonVerbose.out()));assertEquals(json.err(),jsonVerbose.err());assertEquals("",jsonVerbose.err());
             } else {
                 var jsonArtifact=fixture.run("diagram","Projekt.ili","--repository",base,"--format","json","--verbose");
-                assertTrue(JsonParser.parseString(jsonArtifact.out()).isJsonObject());assertTrue(jsonArtifact.err().contains("INFO Selected model <Basis>"));
+                assertTrue(JsonParser.parseString(jsonArtifact.out()).isJsonObject());assertTrue(jsonArtifact.err().contains("Info: selected <Basis>"));
             }
         }
     }
@@ -66,7 +66,7 @@ class VerboseRepositoryCacheTest {
         Files.writeString(directory.resolve("blocked"),"file");fixture.events.clear();
         var unavailable=fixture.run("check","Projekt.ili","--repository",base,"--cache","blocked","--verbose");fixture.success(unavailable);
         assertEquals(1,fixture.events.stream().filter(e->e instanceof RunEvent.CacheLookup c&&c.reason().equals("WRITE_UNAVAILABLE")).count());
-        assertEquals(1,unavailable.err().lines().filter(s->s.startsWith("WARNING ") && s.contains("CACHE_WRITE_UNAVAILABLE")).count());assertEquals(2,downloads(unavailable.err()));
+        assertEquals(1,unavailable.err().lines().filter(s->s.startsWith("Warning: ") && s.contains("CACHE_WRITE_UNAVAILABLE")).count());assertEquals(2,downloads(unavailable.err()));
     }
     @Test void commonColorPolicyControlsInfoOutputWithAutoAlwaysAndNever() throws Exception {
         String base=fixture.repository();
@@ -75,7 +75,7 @@ class VerboseRepositoryCacheTest {
             var env=new CliEnvironment(directory,InputStream.nullInputStream(),new PrintStream(out,true,StandardCharsets.UTF_8),new PrintStream(err,true,StandardCharsets.UTF_8),Map.of(),CompilerServices.defaults(),new TerminalCapabilities(Boolean.parseBoolean(row.get(1))),fixture.home());
             var result=new DefaultCompilerCli().run(List.of("check","Projekt.ili","--repository",base,"--verbose","--color",row.get(0)),env,CancellationToken.none());
             assertEquals(0,result.exitCode());boolean colored=row.get(0).equals("always")||row.get(0).equals("auto")&&Boolean.parseBoolean(row.get(1));
-            assertEquals(colored,err.toString(StandardCharsets.UTF_8).contains("\u001b[36mINFO\u001b[0m"));
+            assertEquals(colored,err.toString(StandardCharsets.UTF_8).contains("\u001b[36mInfo:\u001b[0m"));
         }
     }
 }
