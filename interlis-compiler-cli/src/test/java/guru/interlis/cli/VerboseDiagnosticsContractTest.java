@@ -52,8 +52,8 @@ class VerboseDiagnosticsContractTest {
                 assertFalse(compact.err.contains(" | ")); assertFalse(compact.err.contains("Related location:")); assertFalse(compact.err.contains("Hint:"));
                 boolean german = language.equals("de");
                 String footer = compact.result.exitCode() == 0
-                        ? (german ? "INFO ...Compilerlauf abgeschlossen" : "INFO ...compiler run done")
-                        : (german ? "ERROR ...Compilerlauf fehlgeschlagen" : "ERROR ...compiler run failed");
+                        ? (german ? "INFO Compilerlauf abgeschlossen." : "INFO Compiler run completed.")
+                        : (german ? "ERROR Compilerlauf fehlgeschlagen." : "ERROR Compiler run failed.");
                 boolean format = command.equals("format");
                 assertEquals(format ? compact.err : framed(compact.err, footer),
                         run(command, "--verbose", "--diagnostic-language", language, "--color=never", file).err);
@@ -74,12 +74,11 @@ class VerboseDiagnosticsContractTest {
         assertEquals("", run("check", "good.ili").err);
         var success = run("check", "--verbose", "good.ili");
         assertEquals(0, success.result.exitCode());
-        assertEquals(framed("", "INFO ...compiler run done"), success.err);
+        assertEquals(framed("", "INFO Compiler run completed."), success.err);
         var cancelled = run(CancellationToken.requested(CancellationReason.DEADLINE_EXCEEDED),
                 "check", "--verbose", "good.ili");
         assertEquals(CliTermination.CANCELLED, cancelled.result.termination());
-        assertEquals(framed("cancelled: DEADLINE_EXCEEDED" + System.lineSeparator(),
-                "INFO ...compiler run cancelled"), cancelled.err);
+        assertEquals(framed("", "ERROR Compiler run cancelled: deadline exceeded."), cancelled.err);
         var explain = run("check", "--verbose", "--explain-config");
         assertEquals(0, explain.result.exitCode());
         assertEquals("", explain.err);
@@ -115,6 +114,30 @@ class VerboseDiagnosticsContractTest {
         for (String command : List.of("help", "version", "capabilities")) assertEquals(2, run(command,"--verbose").result.exitCode());
         assertEquals(2, run("format","--repository","missing","missing.ili").result.exitCode());
     }
+
+    @Test void everyCancellationReasonExplainsATerseFailureInBothLanguages() throws Exception {
+        Files.writeString(directory.resolve("good.ili"), "INTERLIS 2.4; MODEL F AT \"x\" VERSION \"1\"=END F.");
+        for (var reason : CancellationReason.values()) {
+            var expected = switch (reason) {
+                case USER_REQUESTED -> List.of("INFO Compiler run cancelled by the user.", "INFO Compilerlauf durch den Benutzer abgebrochen.");
+                case SUPERSEDED -> List.of("ERROR Compiler run cancelled: superseded by a newer request.",
+                        "ERROR Compilerlauf abgebrochen: durch einen neueren Auftrag ersetzt.");
+                case DEADLINE_EXCEEDED -> List.of("ERROR Compiler run cancelled: deadline exceeded.",
+                        "ERROR Compilerlauf abgebrochen: Zeitlimit überschritten.");
+                case RESOURCE_LIMIT -> List.of("ERROR Compiler run cancelled: resource limit exceeded.",
+                        "ERROR Compilerlauf abgebrochen: Ressourcenlimit überschritten.");
+                case HOST_SHUTDOWN -> List.of("ERROR Compiler run cancelled: the host is shutting down.",
+                        "ERROR Compilerlauf abgebrochen: die Hostanwendung wird beendet.");
+            };
+            for (String language : List.of("en", "de")) {
+                var cancelled = run(CancellationToken.requested(reason), "check", "--diagnostic-language", language, "good.ili");
+                assertEquals(4, cancelled.result.exitCode());
+                assertEquals("cancelled: " + reason, cancelled.result.output());
+                assertEquals("", cancelled.out);
+                assertEquals(List.of(expected.get(language.equals("de") ? 1 : 0)), cancelled.err.lines().toList());
+            }
+        }
+    }
     @Test void everySeverityHasTheSameHeaderInBothModesAndLegacyRenderersRemainDetailed() {
         var source = new SourceText(new SourceId("memory:/frame.ili"), new SourceRevision(1), "Missing");
         var range = new SourceRange(source.id(), source.revision(), 0, 7);
@@ -126,6 +149,7 @@ class VerboseDiagnosticsContractTest {
             String detailed = renderer.render(diagnostic, Map.of(source.id(), source), language);
             String compact = renderer.render(diagnostic, Map.of(source.id(), source), language, new RenderOptions(false, 1, 1, 160, false));
             assertEquals(detailed.lines().findFirst().orElseThrow(), compact); assertFalse(compact.contains("\n"));
+            assertFalse(detailed.contains("[ILI-"), detailed);
             assertTrue(detailed.contains(" | "));
         }
     }

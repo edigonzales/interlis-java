@@ -66,6 +66,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.stream.Collectors;
 
+import static guru.interlis.cli.ConsoleDiagnosticRenderer.delimitedLocation;
+import static guru.interlis.cli.ConsoleDiagnosticRenderer.renderLog;
+import static guru.interlis.cli.ConsoleDiagnosticRenderer.safeLogValue;
+
 /** Default CLI implementation using the same CompilerEngine as the SDK. */
 public final class DefaultCompilerCli implements CliApplication {
     private static final DateTimeFormatter RUN_TIMESTAMP =
@@ -101,27 +105,41 @@ public final class DefaultCompilerCli implements CliApplication {
         lifecycle.start(new RunEvent.RunMetadata("cli", List.of("2.3", "2.4"), 0,
                 "cli-standard/v1"));
         CliExecutionResult outcome = execute(arguments, effective, token, invocation);
+        String outputFailure = null;
         try {
             environment.out().flush();
             environment.err().flush();
             if (environment.out().checkError() || environment.err().checkError()) {
-                outcome = result(CliTermination.OPERATIONAL_FAILURE, outcome.diagnostics(), "output write failed");
-            }
-            if (invocation.runBannerStarted) {
-                var timestamp = RUN_TIMESTAMP.withZone(ZoneId.systemDefault())
-                        .format(Instant.ofEpochMilli(services.clock().wallTimeEpochMillis()));
-                Severity severity = switch (outcome.termination()) {
-                    case SUCCESS, CANCELLED -> Severity.INFO;
-                    default -> Severity.ERROR;
-                };
-                environment.err().println(ConsoleDiagnosticRenderer.renderLog(severity,
-                        runEndMessage(outcome.termination(), invocation.language) + " " + timestamp, invocation.ansiEnabled));
+                outputFailure = "output write failed";
+            } else if (invocation.runBannerStarted || (outcome.termination() == CliTermination.CANCELLED && invocation.textMode())) {
+                boolean german = invocation.language == DiagnosticLanguage.DE;
+                boolean cancelled = outcome.termination() == CliTermination.CANCELLED;
+                boolean succeeded = outcome.termination() == CliTermination.SUCCESS;
+                Severity severity = succeeded || (cancelled && invocation.cancellation == CancellationReason.USER_REQUESTED)
+                        ? Severity.INFO : Severity.ERROR;
+                String message = cancelled
+                        ? cancellationMessage(invocation.cancellation, german, invocation.command.command().equals("format"))
+                        : succeeded ? (german ? "Compilerlauf abgeschlossen." : "Compiler run completed.")
+                        : (german ? "Compilerlauf fehlgeschlagen." : "Compiler run failed.");
+                if (invocation.runBannerStarted) {
+                    message += " " + RUN_TIMESTAMP.withZone(ZoneId.systemDefault())
+                            .format(Instant.ofEpochMilli(services.clock().wallTimeEpochMillis()));
+                }
+                environment.err().println(renderLog(severity, message, invocation.ansiEnabled));
                 if (environment.err().checkError()) {
-                    outcome = result(CliTermination.OPERATIONAL_FAILURE, outcome.diagnostics(), "output write failed");
+                    outputFailure = "output write failed";
                 }
             }
         } catch (RuntimeException failure) {
-            outcome = result(CliTermination.OPERATIONAL_FAILURE, outcome.diagnostics(), "output flush failed");
+            outputFailure = "output flush failed";
+        }
+        if (outputFailure != null) {
+            outcome = result(CliTermination.OPERATIONAL_FAILURE, outcome.diagnostics(), outputFailure);
+            try {
+                textError(environment, invocation, "Could not write the command output.", "Die Befehlsausgabe konnte nicht geschrieben werden.");
+            } catch (RuntimeException unavailable) {
+                // The error stream may itself be the failing output.
+            }
         }
         lifecycle.finish(invocation.completion(outcome));
         return new CliExecutionResult(outcome.exitCode(), outcome.termination(), outcome.diagnostics(),
@@ -169,7 +187,7 @@ public final class DefaultCompilerCli implements CliApplication {
             };
         } catch (OperationCancelledException cancelled) {
             invocation.cancellation = cancelled.reason();
-            environment.err().println("cancelled: " + cancelled.reason());
+            if (!invocation.textMode()) environment.err().println("cancelled: " + cancelled.reason());
             return result(CliTermination.CANCELLED, List.of(),
                     "cancelled: " + cancelled.reason());
         } catch (SourceLoadException failure) {
@@ -182,18 +200,33 @@ public final class DefaultCompilerCli implements CliApplication {
         } catch (RuntimeException failure) {
             invocation.failureId = new FailureId("cli-" + java.util.UUID.randomUUID());
             String message = "internal failure: " + invocation.failureId.value();
-            environment.err().println(guru.interlis.diagnostics.DiagnosticMessageFormatter.safeText(message));
+            if (invocation.textMode()) {
+                textError(environment, invocation, "An internal error prevented completion. Reference: " + invocation.failureId.value(),
+                        "Ein interner Fehler hat den Abschluss verhindert. Referenz: " + invocation.failureId.value());
+            } else {
+                environment.err().println(guru.interlis.diagnostics.DiagnosticMessageFormatter.safeText(message));
+            }
             return result(CliTermination.INTERNAL_FAILURE, List.of(), message);
         }
     }
 
-    private static String runEndMessage(CliTermination termination, DiagnosticLanguage language) {
-        boolean german = language == DiagnosticLanguage.DE;
-        return switch (termination) {
-            case SUCCESS -> german ? "...Compilerlauf abgeschlossen" : "...compiler run done";
-            case CANCELLED -> german ? "...Compilerlauf abgebrochen" : "...compiler run cancelled";
-            default -> german ? "...Compilerlauf fehlgeschlagen" : "...compiler run failed";
+    private static String cancellationMessage(CancellationReason reason, boolean german, boolean format) {
+        String operation = format ? (german ? "Formatierung" : "Formatting") : (german ? "Compilerlauf" : "Compiler run");
+        String cancelled = operation + (german ? " abgebrochen: " : " cancelled: ");
+        return switch (reason) {
+            case USER_REQUESTED -> operation + (german ? " durch den Benutzer abgebrochen." : " cancelled by the user.");
+            case SUPERSEDED -> cancelled + (german ? "durch einen neueren Auftrag ersetzt." : "superseded by a newer request.");
+            case DEADLINE_EXCEEDED -> cancelled + (german ? "Zeitlimit überschritten." : "deadline exceeded.");
+            case RESOURCE_LIMIT -> cancelled + (german ? "Ressourcenlimit überschritten." : "resource limit exceeded.");
+            case HOST_SHUTDOWN -> cancelled + (german ? "die Hostanwendung wird beendet." : "the host is shutting down.");
         };
+    }
+
+    private static void textError(CliEnvironment environment, Invocation invocation, String english, String german) {
+        if (invocation.textMode()) {
+            environment.err().println(renderLog(Severity.ERROR,
+                    invocation.language == DiagnosticLanguage.DE ? german : english, invocation.ansiEnabled));
+        }
     }
 
     static String compilerVersionLine() {
@@ -284,7 +317,7 @@ public final class DefaultCompilerCli implements CliApplication {
                 case "--config" -> new HelpOption("FILE", "Read settings from a Java properties file.");
                 case "--explain-config" -> new HelpOption("", "Show effective settings and where they came from.");
                 case "--warnings" -> new HelpOption("allow|reject", "Choose whether warnings fail validation.");
-                case "--verbose" -> new HelpOption("", "Show compiler version and completion, model searches, selections, and cache activity.");
+                case "--verbose" -> new HelpOption("", "Show compiler version and status, model searches and selections, pins, locks, and downloads.");
                 case "--diagnostic-context" -> new HelpOption("", "Show source excerpts, related locations, and hints.");
                 case "--diagnostic-language" -> new HelpOption("de|en", "Choose the diagnostic language (default: en).");
                 case "--color" -> new HelpOption("auto|always|never", "Color text diagnostics (default: auto).");
@@ -389,8 +422,7 @@ public final class DefaultCompilerCli implements CliApplication {
         if (parsed.files().isEmpty() && parsed.roots().isEmpty())
             return usage(environment, "no source files or root models");
         if (supplied.has("--verbose") && !parsed.json()) {
-            environment.err().println(ConsoleDiagnosticRenderer.renderLog(
-                    Severity.INFO, compilerVersionLine(), invocation.ansiEnabled));
+            environment.err().println(renderLog(Severity.INFO, compilerVersionLine(), invocation.ansiEnabled));
             invocation.runBannerStarted = true;
         }
         Loaded loaded = load(parsed.files(), environment, token);
@@ -421,17 +453,42 @@ public final class DefaultCompilerCli implements CliApplication {
                         throw new CliUsageException("lock output collides with a source or repository index");
                 }
                 var config = new RepositoryConfig(sources, RepositoryNetworkOptions.fetchPolicy(configuration.command()));
+                boolean logResolution = invocation.runBannerStarted;
+                boolean german = invocation.language == DiagnosticLanguage.DE;
+                if (logResolution) {
+                    for (var values : configuration.command().occurrences("--model-pin")) {
+                        var pin = parsed.modelPins().get(values.getFirst());
+                        String message = (german ? "Verwende Modell-Pin " : "Using model pin ")
+                                + delimitedLocation(pin.modelName()) + (german ? ", Version " : ", version ")
+                                + safeLogValue(pin.modelVersion());
+                        environment.err().println(renderLog(Severity.INFO, message, invocation.ansiEnabled));
+                    }
+                    for (var values : configuration.command().occurrences("--source-pin")) {
+                        String message = (german ? "Verwende Quellen-Pin " : "Using source pin ")
+                                + delimitedLocation(RepositorySearchStep.safeUri(values.getFirst()));
+                        environment.err().println(renderLog(Severity.INFO, message, invocation.ansiEnabled));
+                    }
+                }
                 Optional<ResolutionLock> lock = Optional.empty();
                 if (parsed.readLock().isPresent()) {
-                    try (var input = Files.newInputStream(hostPath(parsed.readLock().orElseThrow(), environment))) {
+                    String lockFile = parsed.readLock().orElseThrow();
+                    if (logResolution) {
+                        String message = (german ? "Lese Resolution-Lock " : "Reading resolution lock ") + delimitedLocation(lockFile);
+                        environment.err().println(renderLog(Severity.INFO, message, invocation.ansiEnabled));
+                    }
+                    try (var input = Files.newInputStream(hostPath(lockFile, environment))) {
                         byte[] bytes = input.readNBytes(8_388_609);
                         if (bytes.length > 8_388_608) throw new CliUsageException("lock exceeds byte limit");
                         lock = Optional.of(new ResolutionLockCodec().decode(new String(bytes, StandardCharsets.UTF_8)));
-                    } catch (java.io.IOException unavailable) { return result(CliTermination.OPERATIONAL_FAILURE, List.of(), "lock could not be read"); }
+                    } catch (java.io.IOException unavailable) {
+                        String path = delimitedLocation(lockFile);
+                        textError(environment, invocation, "Could not read resolution lock " + path + ".",
+                                "Resolution-Lock " + path + " konnte nicht gelesen werden.");
+                        return result(CliTermination.OPERATIONAL_FAILURE, List.of(), "lock could not be read");
+                    }
                     catch (IllegalArgumentException invalid) { throw new CliUsageException("invalid resolution lock"); }
                 }
                 var resolveOptions = new RepositoryResolveOptions(config, parsed.modelPins(), parsed.sourcePins(), lock);
-                boolean logResolution = invocation.command.has("--verbose") && !parsed.json();
                 var resolutionRenderer = new RepositoryResolutionRenderer();
                 List<guru.interlis.workspace.resolution.ModelHeader> localCandidates = List.of();
                 if (pendingModels && !loaded.sources().isEmpty()) {
@@ -450,11 +507,12 @@ public final class DefaultCompilerCli implements CliApplication {
                 }
                 var cacheConfiguration = parsed.cache().map(path -> RepositoryCacheConfiguration.at(hostPath(path, environment)))
                         .orElseGet(RepositoryCacheConfiguration::disabled);
+                var cacheRenderer = new RepositoryCacheRenderer();
                 var access = HostRepositories.createObserved(environment.workingDirectory(), cacheConfiguration, observation -> {
                     var event=observation.event();
                     invocation.lifecycle.cacheLookup("repository", event==RepositoryCacheEvent.FRESH_HIT || event==RepositoryCacheEvent.OFFLINE_HIT,event.name());
-                    if (logResolution) {
-                        new RepositoryCacheRenderer().render(observation,invocation.language,invocation.ansiEnabled)
+                    if (logResolution && event == RepositoryCacheEvent.DOWNLOAD) {
+                        cacheRenderer.render(observation,invocation.language,invocation.ansiEnabled)
                                 .ifPresent(environment.err()::println);
                     }
                     if(event==RepositoryCacheEvent.WRITE_UNAVAILABLE) {
@@ -479,11 +537,13 @@ public final class DefaultCompilerCli implements CliApplication {
                         try { update.apply(workspace); }
                         catch (guru.interlis.workspace.UpdateRejectedException conflict) {
                             if (conflict.code() != guru.interlis.workspace.UpdateRejectionCode.VERSION_CONFLICT) throw conflict;
-                            return result(CliTermination.INCOMPLETE_ANALYSIS, List.of(), "workspace changed during resolution");
+                            return staleResolution(environment, invocation);
                         }
                     }
                     case RepositoryResolutionOutcome.Cancelled cancelled -> throw new OperationCancelledException(cancelled.reason());
-                    case RepositoryResolutionOutcome.Stale ignored -> { return result(CliTermination.INCOMPLETE_ANALYSIS, List.of(), "workspace changed during resolution"); }
+                    case RepositoryResolutionOutcome.Stale ignored -> {
+                        return staleResolution(environment, invocation);
+                    }
                     case RepositoryResolutionOutcome.Rejected rejected -> {
                         invocation.repositorySteps=rejected.steps();
                         var problem = rejected.problems().getFirst();
@@ -531,8 +591,25 @@ public final class DefaultCompilerCli implements CliApplication {
                     var projection = DiagramProjectors.create().project(new DiagramInput.FromSchema(succeeded.schema()),
                             DiagramOptions.defaults(new DiagramSelection(List.of(succeeded.schema().rootModels().getFirst())),
                                     presentation), token);
-                    if (projection instanceof DiagramProjectionOutcome.Rejected rejected)
+                    if (projection instanceof DiagramProjectionOutcome.Rejected rejected) {
+                        boolean german = invocation.language == DiagnosticLanguage.DE;
+                        for (var reason : rejected.reasons()) {
+                            String message = switch (reason.code()) {
+                                case STALE_SELECTION -> german ? "Die Diagrammauswahl ist nicht mehr verfügbar."
+                                        : "The diagram selection is no longer available.";
+                                case UNSUPPORTED_PRESENTATION -> german ? "Die gewünschte Diagrammdarstellung wird nicht unterstützt."
+                                        : "The requested diagram presentation is unsupported.";
+                                case PROJECTION_LIMIT_REACHED -> german ? "Die Diagrammprojektion hat ihr Ressourcenlimit erreicht."
+                                        : "The diagram projection reached its resource limit.";
+                                case UNRESOLVED_TARGET -> german ? "Eine Diagrammreferenz konnte nicht aufgelöst werden."
+                                        : "A diagram reference could not be resolved.";
+                                case MISSING_MEMBER -> german ? "Ein erforderliches Diagrammelement fehlt."
+                                        : "A required diagram member is missing.";
+                            };
+                            environment.err().println(renderLog(Severity.ERROR, message, invocation.ansiEnabled));
+                        }
                         return result(CliTermination.OPERATIONAL_FAILURE, List.of(), rejected.reasons().toString());
+                    }
                     DiagramDocument document = ((DiagramProjectionOutcome.Produced) projection).document();
                     output = switch (parsed.format()) {
                         case "mermaid" -> new MermaidRenderer().render(document);
@@ -543,13 +620,44 @@ public final class DefaultCompilerCli implements CliApplication {
                 }
                 writeLock(parsed, update, workspace, environment, token, invocation);
             }
-            print(parsed.json(), environment, diagnostics, output, capture.request().sources().sources(), invocation);
+            var visible = print(parsed.json(), environment, diagnostics, output, capture.request().sources().sources(), invocation);
+            var termination = new CliOutcomeMapper().classify(outcome);
+            if (!parsed.json() && invocation.rejection != null) {
+                if (termination == CliTermination.WARNINGS_REJECTED) {
+                    textError(environment, invocation, "Compilation rejected because warnings are not allowed.",
+                            "Kompilierung abgelehnt, weil Warnungen nicht zugelassen sind.");
+                } else if (visible.stream().noneMatch(diagnostic -> diagnostic.severity() == Severity.ERROR)) {
+                    switch (termination) {
+                        case INCOMPLETE_ANALYSIS -> textError(environment, invocation,
+                                "The model could not be checked completely.", "Das Modell konnte nicht vollständig geprüft werden.");
+                        case INPUT_UNRESOLVED -> textError(environment, invocation,
+                                "The requested or imported models could not be resolved.", "Die angeforderten oder importierten Modelle konnten nicht aufgelöst werden.");
+                        case OPERATIONAL_FAILURE -> textError(environment, invocation,
+                                "A source could not be provided for compilation.", "Eine Quelle konnte für die Kompilierung nicht bereitgestellt werden.");
+                        case SOURCE_REJECTED -> textError(environment, invocation,
+                                "The model did not pass compilation.", "Das Modell hat die Kompilierprüfung nicht bestanden.");
+                        default -> { }
+                    }
+                }
+            }
             if (diagram && outcome instanceof CompilationOutcome.Succeeded) environment.out().println(output);
-            return result(new CliOutcomeMapper().classify(outcome), diagnostics, output);
+            return result(termination, diagnostics, output);
         } catch (java.io.IOException unavailable) {
-            environment.err().println("lock could not be written");
+            if (parsed.json()) {
+                environment.err().println("lock could not be written");
+            } else {
+                String path = delimitedLocation(parsed.writeLock().orElseThrow());
+                textError(environment, invocation, "Could not write resolution lock " + path + ".",
+                        "Resolution-Lock " + path + " konnte nicht geschrieben werden.");
+            }
             return result(CliTermination.OPERATIONAL_FAILURE, List.of(), "lock could not be written");
         }
+    }
+
+    private CliExecutionResult staleResolution(CliEnvironment environment, Invocation invocation) {
+        textError(environment, invocation, "The workspace changed during model resolution.",
+                "Der Workspace hat sich während der Modellauflösung geändert.");
+        return result(CliTermination.INCOMPLETE_ANALYSIS, List.of(), "workspace changed during resolution");
     }
 
     /** A lock records resolved source identities; it is not a semantic validity certificate. */
@@ -570,6 +678,11 @@ public final class DefaultCompilerCli implements CliApplication {
         fileWriter.write(target, bytes, Optional.empty(), token);
         invocation.artifacts.add(new CliExecutionResult.Artifact(CliExecutionResult.ArtifactKind.RESOLUTION_LOCK,
                 target.toUri(), bytes.length));
+        if (invocation.runBannerStarted) {
+            String message = (invocation.language == DiagnosticLanguage.DE ? "Resolution-Lock geschrieben "
+                    : "Wrote resolution lock ") + delimitedLocation(parsed.writeLock().orElseThrow());
+            environment.err().println(renderLog(Severity.INFO, message, invocation.ansiEnabled));
+        }
     }
 
     private static Path hostPath(String value, CliEnvironment environment) {
@@ -627,6 +740,10 @@ public final class DefaultCompilerCli implements CliApplication {
                 for (Diagnostic diagnostic : rejected.diagnostics()) {
                     environment.err().println(renderer.render(diagnostic, sources, invocation.language, diagnosticOptions(invocation)));
                 }
+                if (rejected.diagnostics().isEmpty()) {
+                    textError(environment, invocation, "The model could not be formatted.",
+                            "Das Modell konnte nicht formatiert werden.");
+                }
                 return result(CliTermination.SOURCE_REJECTED, rejected.diagnostics(),
                         "format rejected");
             }
@@ -667,7 +784,8 @@ public final class DefaultCompilerCli implements CliApplication {
                 }
             } catch (java.io.IOException failure) {
                 String message = "format write failed: " + failure.getMessage();
-                environment.err().println(guru.interlis.diagnostics.DiagnosticMessageFormatter.safeText(message));
+                textError(environment, invocation, "Could not write the formatted source.",
+                        "Die formatierte Quelle konnte nicht geschrieben werden.");
                 return result(CliTermination.OPERATIONAL_FAILURE, List.of(), message);
             }
             return result(CliTermination.SUCCESS, List.of(), "");
@@ -806,7 +924,7 @@ public final class DefaultCompilerCli implements CliApplication {
         };
     }
 
-    private void print(boolean json, CliEnvironment environment,
+    private List<Diagnostic> print(boolean json, CliEnvironment environment,
                               List<Diagnostic> diagnostics, String summary,
                               Map<SourceId, SourceText> sources, Invocation invocation) {
         if (json) {
@@ -814,12 +932,16 @@ public final class DefaultCompilerCli implements CliApplication {
                     + "\",\"diagnostics\":" + new JsonDiagnosticWriter().write(diagnostics, invocation.language)
                     + rejectionJson(invocation.rejection)
                     + new RepositoryReportWriter().json(invocation.resolutionLock,invocation.repositorySteps) + "}");
-        } else {
+        } else if (!diagnostics.isEmpty()) {
             ConsoleDiagnosticRenderer renderer = new ConsoleDiagnosticRenderer();
-            for (Diagnostic diagnostic : new DiagnosticPresentation().project(diagnostics, new DiagnosticDisplayPolicy(true, Integer.MAX_VALUE)).visibleDiagnostics()) {
+            var visible = new DiagnosticPresentation().project(diagnostics,
+                    new DiagnosticDisplayPolicy(true, Integer.MAX_VALUE)).visibleDiagnostics();
+            for (Diagnostic diagnostic : visible) {
                 environment.err().println(renderer.render(diagnostic, sources, invocation.language, diagnosticOptions(invocation)));
             }
+            return visible;
         }
+        return List.of();
     }
 
     private static String rejectionJson(RejectionSummary rejection) {
@@ -882,6 +1004,8 @@ public final class DefaultCompilerCli implements CliApplication {
         RejectionSummary rejection;
 
         Invocation(RunContext context) { this.context = context; }
+
+        boolean textMode() { return command == null || !command.has("--json"); }
 
         void compiled(CompilationOutcome outcome) {
             switch (outcome) {

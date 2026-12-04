@@ -47,6 +47,15 @@ class RepositoryCliContractTest {
         String uri=repo.resolve("one.ili").toUri().toString(),sha=ContentDigest.sha256(Files.readAllBytes(repo.resolve("one.ili"))).value();
         var exact=run("check","--repository",base,"--root","Dep","--model-pin","Dep","1",uri,sha,"--json");
         assertEquals(0,exact.result().exitCode(),exact.result().output());
+        String indexUri = base + "ilimodels.xml";
+        String indexSha = ContentDigest.sha256(Files.readAllBytes(repo.resolve("ilimodels.xml"))).value();
+        var verbose = run("check", "--repository", base, "--root", "Dep", "--model-pin", "Dep", "1", uri, sha,
+                "--source-pin", indexUri, indexSha, "--verbose", "--diagnostic-language", "de");
+        assertEquals(0, verbose.result().exitCode(), verbose.stderr());
+        assertTrue(verbose.stderr().contains("INFO Verwende Modell-Pin <Dep>, Version 1"), verbose.stderr());
+        assertTrue(verbose.stderr().contains("INFO Verwende Quellen-Pin <" + RepositorySearchStep.safeUri(indexUri) + ">"),
+                verbose.stderr());
+        assertFalse(verbose.stderr().contains(sha) || verbose.stderr().contains(indexSha), verbose.stderr());
         var wrong=run("check","--repository",base,"--root","Dep","--model-pin","Dep","1",uri,"0".repeat(64),"--json");
         assertEquals(CliTermination.INPUT_UNRESOLVED,wrong.result().termination());assertTrue(wrong.output().contains("PIN_MISMATCH"));
         var index=run("check","--repository",base,"--root","Dep","--source-pin",base+"ilimodels.xml","0".repeat(64),"--json");
@@ -59,6 +68,19 @@ class RepositoryCliContractTest {
         String index=Files.readString(repo.resolve("ilimodels.xml"));
         assertEquals(CliTermination.USAGE_ERROR,run("check","--repository",repo.toString(),"--root","Dep","--write-lock",repo.resolve("ilimodels.xml").toString()).result().termination());
         assertEquals(index,Files.readString(repo.resolve("ilimodels.xml")));
+    }
+
+    @Test void lockIoFailuresExplainTheOperationOnStderr() throws Exception {
+        var repo = repository(false).toString();
+        var read = run("check", "--repository", repo, "--root", "Dep", "--read-lock", "missing.lock");
+        assertEquals(CliTermination.OPERATIONAL_FAILURE, read.result().termination());
+        assertEquals(List.of("ERROR Could not read resolution lock <missing.lock>."), read.stderr().lines().toList());
+        assertEquals("", read.output());
+        var write = run("check", "--repository", repo, "--root", "Dep", "--write-lock", "absent/closure.lock", "--verbose");
+        assertEquals(CliTermination.OPERATIONAL_FAILURE, write.result().termination());
+        assertTrue(write.stderr().contains("ERROR Could not write resolution lock <absent/closure.lock>."), write.stderr());
+        assertFalse(write.stderr().contains("INFO Wrote resolution lock"), write.stderr());
+        assertTrue(write.result().artifacts().isEmpty());
     }
     @Test void listSearchesDistinctIndexesInTheSameDirectoryAndReplaysTheSelectedIndex() throws Exception {
         Files.writeString(directory.resolve("first.xml"), "<TRANSFER>" + entry("1", "one.ili") + "</TRANSFER>");
@@ -98,8 +120,10 @@ class RepositoryCliContractTest {
         var local = run("check", "root.ili", "--offline", "--cache", "cache", "--write-lock", "local.xml", "--verbose");
         assertEquals(CliTermination.SUCCESS, local.result().termination(), local.result().output());
         assertTrue(local.result().repositorySteps().isEmpty());
-        String scan = "INFO Searching for models in local directory: <" + directory.toAbsolutePath().normalize() + "> [ILI-RES-0015]";
-        assertEquals(List.of(scan), local.stderr().lines().filter(line -> line.contains(" [ILI-RES-")).toList());
+        String scan = "INFO Searching for models in <" + directory.toAbsolutePath().normalize() + ">";
+        assertEquals(List.of(scan), local.stderr().lines().filter(line -> line.startsWith("INFO Searching")).toList());
+        assertTrue(local.stderr().contains("INFO Wrote resolution lock <local.xml>"), local.stderr());
+        assertFalse(local.stderr().contains("Using source pin"), local.stderr());
         assertTrue(local.result().diagnostics().isEmpty());
         assertFalse(Files.readString(directory.resolve("local.xml")).contains("ILI-RES-0015"));
         assertEquals(neighbour.toUri().toString(),
@@ -114,12 +138,13 @@ class RepositoryCliContractTest {
         assertEquals("https://models.interlis.ch/remote.ili",
                 remote.result().resolutionLock().orElseThrow().models().get("Dep").getFirst().source().value());
         assertEquals("https://models.interlis.ch/", remote.result().repositorySteps().getFirst().repository().toString());
-        var remoteLogs = remote.stderr().lines().filter(line -> line.contains(" [ILI-RES-")).toList();
+        var remoteLogs = remote.stderr().lines().filter(line -> line.startsWith("INFO Searching")).toList();
         assertEquals(scan, remoteLogs.getFirst());
-        assertTrue(remoteLogs.get(1).endsWith(" [ILI-RES-0011]"));
+        assertEquals("INFO Searching for model <Dep> in <https://models.interlis.ch/>", remoteLogs.get(1));
+        assertTrue(remote.stderr().contains("INFO Selected model <Dep>, version 2: <https://models.interlis.ch/remote.ili>"));
         var explicit = run("check", "root.ili", "--repository", repository(false).toString(), "--verbose");
         assertEquals(0, explicit.result().exitCode(), explicit.stderr());
-        assertFalse(explicit.stderr().contains("ILI-RES-0015"));
+        assertFalse(explicit.stderr().contains("Searching for models in"), explicit.stderr());
         var complete = run("check", "root.ili", "nested/different-filename.ili", "--verbose");
         assertEquals(0, complete.result().exitCode(), complete.stderr());
         assertEquals(2, complete.stderr().lines().count());
@@ -241,7 +266,8 @@ class RepositoryCliContractTest {
 
         var check = run("check", "root.ili", "explicit.ili", "--offline", "--no-cache");
         assertEquals(CliTermination.INPUT_UNRESOLVED, check.result().termination(), check.stderr());
-        assertTrue(check.stderr().contains("Dep") && check.stderr().contains("[ILI-RES-0002]"), check.stderr());
+        assertTrue(check.stderr().contains("The model 'Dep' is ambiguous"), check.stderr());
+        assertTrue(check.result().diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-RES-0002")));
 
         var pinned = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "pinned.xml",
                 "--model-pin", "Dep", "2", candidate.toUri().toString(),
@@ -273,7 +299,8 @@ class RepositoryCliContractTest {
         Files.writeString(directory.resolve("dep.ili"), model("1").replace("DOMAIN P=TEXT;", "DOMAIN P=;"));
         var check = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "invalid.xml");
         assertEquals(CliTermination.INCOMPLETE_ANALYSIS, check.result().termination(), check.stderr());
-        assertTrue(check.stderr().contains("dep.ili") && check.stderr().contains("[ILI-SYN-"), check.stderr());
+        assertTrue(check.stderr().contains("dep.ili>:1:"), check.stderr());
+        assertTrue(check.result().diagnostics().stream().anyMatch(d -> d.code().value().startsWith("ILI-SYN-")));
         assertFalse(Files.exists(directory.resolve("invalid.xml")));
     }
 
@@ -298,8 +325,9 @@ class RepositoryCliContractTest {
 
         assertEquals(CliTermination.INCOMPLETE_ANALYSIS, implicit.result().termination(), implicit.stderr());
         assertEquals(explicit.result().diagnostics(), implicit.result().diagnostics());
-        assertTrue(implicit.stderr().contains("root.ili") && implicit.stderr().contains("[ILI-SYN-"), implicit.stderr());
-        assertFalse(implicit.stderr().contains("[ILI-RES-0001]"), implicit.stderr());
+        assertTrue(implicit.stderr().contains("root.ili>:1:"), implicit.stderr());
+        assertTrue(implicit.result().diagnostics().stream().anyMatch(d -> d.code().value().startsWith("ILI-SYN-")));
+        assertFalse(implicit.result().diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-RES-0001")));
     }
 
     @Test void localTranslationSelectsTheExactOriginalVersion() throws Exception {
@@ -333,8 +361,10 @@ class RepositoryCliContractTest {
         assertEquals(CliTermination.INPUT_UNRESOLVED, missing.result().termination(), missing.stderr());
         assertEquals(1, missing.result().exitCode());
         assertTrue(missing.stderr().lines().anyMatch(line -> line.startsWith("ERROR ")
-                && line.contains("Dep") && line.contains("[ILI-RES-0001]")), missing.stderr());
-        assertFalse(missing.stderr().contains("ILI-RES-0003"), missing.stderr());
+                && line.contains("Dep") && line.contains("could not be found")), missing.stderr());
+        var codes = missing.result().diagnostics().stream().map(d -> d.code().value()).toList();
+        assertTrue(codes.contains("ILI-RES-0001"), missing.stderr());
+        assertFalse(codes.contains("ILI-RES-0003"), missing.stderr());
     }
 
     @Test void explicitlyPinnedNeighboursWithInvalidUtf8StillFail() throws Exception {
@@ -370,8 +400,8 @@ class RepositoryCliContractTest {
         assertEquals(CliTermination.OPERATIONAL_FAILURE, failed.result().termination(), failed.stderr());
         assertEquals(1, failed.result().exitCode());
         assertTrue(failed.stderr().lines().anyMatch(line -> line.startsWith("ERROR ")
-                && line.contains(source.getFileName().toString()) && line.contains("invalid UTF-8")
-                && line.contains("[ILI-RES-0003]")), failed.stderr());
+                && line.contains(source.getFileName().toString()) && line.contains("invalid UTF-8")), failed.stderr());
+        assertTrue(failed.result().diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-RES-0003")));
     }
 
     static void cache(Path root, String uri, String content) throws IOException {

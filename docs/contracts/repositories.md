@@ -449,6 +449,16 @@ heruntergeladene Bytes bleiben für den laufenden Zugriff verwendbar.
 Die CLI stellt eine operative Warnung dar und erhält die fachliche
 Gateentscheidung.
 
+Die menschliche CLI-Ausgabe zeigt mit `--verbose` tatsächlich ausgeführte
+lokale Suchen, Repositorysuchen, Modellauswahlen und Downloads in
+Ereignisreihenfolge. Eine Modellauswahl nennt Modellversion und bereinigte
+Quelladresse. Ein lokaler Suchhinweis erscheint einmal pro untersuchtem
+Verzeichnis. Übersprungene Nachbardateien mit ungültigem UTF-8 erhalten
+einen kurzen Ladegrund. Cachetreffer und gewöhnliche Cachefehlschläge stehen
+in der strukturierten Laufbeobachtung. Die CLI zeigt explizite Pins ohne
+Prüfsumme und meldet Lockoperationen. Historische Suchschritte eines Locks
+bleiben als strukturierte Provenienz verfügbar.
+
 <a id="quellenbezogene-cachebeobachtung"></a>
 ## Quellenbezogene Cachebeobachtung
 

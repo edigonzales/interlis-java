@@ -24,7 +24,10 @@ class DefaultRepositoryCacheTest {
     @AfterEach void stop() { if(server!=null)server.stop(0); }
     record Run(CliExecutionResult result,String out,String err) { }
     Run run(String...args) {
-        var out=new ByteArrayOutputStream();var err=new ByteArrayOutputStream();
+        return run(new ByteArrayOutputStream(), args);
+    }
+    Run run(ByteArrayOutputStream err, String...args) {
+        var out=new ByteArrayOutputStream();
         var services=new CompilerServices(events::add,ClockSource.system(),RunContextFactory.defaults());
         var environment=new CliEnvironment(directory,new ByteArrayInputStream(new byte[0]),new PrintStream(out,true,StandardCharsets.UTF_8),
                 new PrintStream(err,true,StandardCharsets.UTF_8),Map.of(),services,new TerminalCapabilities(false),home());
@@ -32,10 +35,14 @@ class DefaultRepositoryCacheTest {
         return new Run(result,out.toString(StandardCharsets.UTF_8),err.toString(StandardCharsets.UTF_8));
     }
     String repository() throws Exception {
+        return repository(ignored -> {});
+    }
+    String repository(java.util.function.Consumer<String> beforeResponse) throws Exception {
         Files.writeString(directory.resolve("Projekt.ili"),"INTERLIS 2.4; MODEL Projekt AT \"https://example.org\" VERSION \"1\" = IMPORTS Basis; END Projekt.");
         server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         server.createContext("/",exchange -> {
             requests.incrementAndGet();
+            beforeResponse.accept(exchange.getRequestURI().getPath());
             exchange.getResponseHeaders().set("Vary", "Accept-Encoding");
             String text=switch(exchange.getRequestURI().getPath()) {
                 case "/ilimodels.xml" -> "<TRANSFER><ModelMetadata><Name>Basis</Name><SchemaLanguage>ili2_4</SchemaLanguage><Version>1</Version><File>Basis.ili</File></ModelMetadata></TRANSFER>";

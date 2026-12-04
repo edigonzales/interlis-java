@@ -62,7 +62,7 @@ class DiagnosticSnippetRendererTest {
             String ansi=renderer.render(d,Map.of(ID,source),language,RenderOptions.defaults(true));
             assertEquals(plain,ColorOutputContractTest.stripSgr(ansi));
             assertTrue(ansi.contains("\u001b[36m<memory:/frame.ili>:2:1\u001b[0m"));
-            assertTrue(ansi.contains("\u001b[90mILI-SEM-0001\u001b[0m"));
+            assertFalse(ansi.contains("ILI-SEM-0001"));
             assertTrue(ansi.contains("^~~~~~~\u001b[0m"));
             assertEquals(plain,renderer.render(d,Map.of(ID,source),language));
         }

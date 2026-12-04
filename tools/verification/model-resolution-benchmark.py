@@ -16,6 +16,11 @@ import time
 import xml.etree.ElementTree as ET
 
 ARP = "SO_ARP_SEin_Konfiguration_20250115.ili"
+ARP_ERRORS = ((73, "Thema"), (84, "Gruppe"), (92, "Gemeinde"),
+              (115, "Gemeinde"), (121, "Gruppe"), (127, "Objektinfo"), (131, "Thema"))
+ARP_CODE = "ILI-SEM-0010"
+VERBOSE_VARIANTS = {"B3v": "B3", "B7v": "B7", "replayv": "replay"}
+DIAGNOSTIC_VARIANTS = {"B4context": "B4", "B4json": "B4"}
 ARP_CACHE_FILES = (
     "models.interlis.ch/ilimodels.xml",
     "models.interlis.ch/ilisite.xml",
@@ -61,6 +66,8 @@ def inputs(work, arp):
     cases["B4v"] = cases["B4"]
     for case in ("pin", "offline", "replay"):
         cases[case] = cases["B3"]
+    for variant, case in (VERBOSE_VARIANTS | DIAGNOSTIC_VARIANTS).items():
+        cases[variant] = cases[case]
     return cases
 
 
@@ -126,7 +133,8 @@ def run(command, env, output):
         pattern = r"(\d+\.\d+) (\d+\.\d+) (\d+\.\d+) (\d+)\s*$"
         rss_multiplier = 1024
     start = time.perf_counter()
-    result = subprocess.run(timer + ["/bin/sh", "-c", 'log=$1; shift; exec "$@" >"$log" 2>&1',
+    result = subprocess.run(timer + ["/bin/sh", "-c",
+                                     'log=$1; shift; exec "$@" >"$log.stdout" 2>"$log"',
                                      "benchmark", str(output), *command], env=env,
                             capture_output=True, text=True, timeout=120)
     elapsed = time.perf_counter() - start
@@ -137,6 +145,30 @@ def run(command, env, output):
             "peakRssBytes": int(measured[4]) * rss_multiplier, "exit": result.returncode}
 
 
+def arp_messages():
+    return [f"{line}:5: The local type name '{name}' conflicts with a name in the enclosing namespace."
+            for line, name in ARP_ERRORS]
+
+
+def check_arp_json(payload, source):
+    response = json.loads(payload)
+    diagnostics = response["diagnostics"]
+    utf16 = source.read_bytes().decode("utf-8").encode("utf-16-le")
+    positions = []
+    for diagnostic in diagnostics:
+        span = diagnostic["range"]
+        if (diagnostic["code"] != ARP_CODE or diagnostic["severity"] != "ERROR"
+                or span["source"] != source.as_uri() or not 0 <= span["startOffset"] < span["endOffset"] <= len(utf16) // 2):
+            raise ValueError(f"Unexpected structured ARP diagnostic: {diagnostic}")
+        prefix = utf16[:span["startOffset"] * 2].decode("utf-16-le").replace("\r\n", "\n").replace("\r", "\n")
+        line = prefix.count("\n") + 1
+        column = len(prefix.rsplit("\n", 1)[-1].encode("utf-16-le")) // 2 + 1
+        positions.append(f"{line}:{column}: {diagnostic['message']}")
+    if positions != arp_messages():
+        raise ValueError(f"Unexpected structured ARP diagnostics: {positions}")
+    return response
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("java", "reference", "baseline", "current", "arp", "arp-modern", "arp-reference", "out"):
@@ -144,15 +176,17 @@ def main():
                             required=name != "current")
     parser.add_argument("--warmups", type=int, default=3)
     parser.add_argument("--runs", type=int, default=10)
+    parser.add_argument("--no-reference", action="store_true", help="Measure only the interlis-compiler launchers.")
     special_cases = {"pin", "offline", "replay"}
-    order = ("B1", "B2", "B3", "B4", "B4v", "B5", "B6", "B7", "pin", "offline", "replay")
+    order = ("B1", "B2", "B3", "B4", "B4v", "B5", "B6", "B7", "pin", "offline", "replay",
+             *VERBOSE_VARIANTS, *DIAGNOSTIC_VARIANTS)
     parser.add_argument("--cases", nargs="+", choices=order)
     args = parser.parse_args()
     if args.runs < 1 or args.warmups < 0:
         parser.error("require at least one measured run and a nonnegative warmup count")
     selected = set(args.cases or order)
-    if selected & special_cases and ("B3" not in selected or args.warmups < 1):
-        parser.error("pin, offline, and replay require B3 with at least one warmup")
+    if selected & (special_cases | {"B3v", "replayv"}) and args.warmups < 1:
+        parser.error("warm HTTP, pin, offline, and replay require at least one warmup")
     work = args.out
     work.mkdir(parents=True)
     cases = inputs(work, args.arp)
@@ -182,15 +216,18 @@ def main():
         port = str(server.server_port)
         url = f"http://127.0.0.1:{port}/"
         proxy = ["--proxy", "127.0.0.1", "--proxyPort", port]
-        compilers = {"ili2c": args.reference, "baseline": args.baseline}
+        compilers = {"baseline": args.baseline}
+        if not args.no_reference:
+            compilers["ili2c"] = args.reference
         if args.current:
             compilers["current"] = args.current
         for name in compilers:
             (work / name).mkdir()
 
         def measure(case, compiler, trial, warmup):
-            cache = work / compiler / ("cold" if case == "B7" else "warm")
-            if case == "B7" and cache.exists():
+            scenario = (VERBOSE_VARIANTS | DIAGNOSTIC_VARIANTS).get(case, case)
+            cache = work / compiler / ("cold" if scenario == "B7" else "warm")
+            if scenario == "B7" and cache.exists():
                 shutil.rmtree(cache)
             env = {k: v for k, v in os.environ.items()
                    if k not in {"JAVA_OPTS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
@@ -198,7 +235,7 @@ def main():
             env.update(JAVA_HOME=str(args.java.parent.parent))
             input_file = str(cases[case])
             is_arp = case.startswith(("B4", "B5"))
-            repository_case = case in {"B3", "B7", "pin", "offline", "replay"}
+            repository_case = scenario in {"B3", "B7", "pin", "offline", "replay"}
             if compiler == "ili2c":
                 env["ILI_CACHE"] = str(legacy if is_arp else cache)
                 modeldir = "%ILI_DIR"
@@ -217,17 +254,21 @@ def main():
                     command += ["--repository", url, "--no-proxy"]
                 else:
                     command += proxy
-                if case == "B4v":
+                if case == "B4v" or case in VERBOSE_VARIANTS:
                     command += ["--verbose"]
+                if case == "B4context":
+                    command += ["--diagnostic-context"]
+                if case == "B4json":
+                    command += ["--json"]
                 lock = cache.parent / "closure.xml"
                 if case == "B3" and trial == 1:
                     command += ["--write-lock", str(lock)]
                 if case == "pin":
                     command += ["--model-pin", "RemoteBranch", "1", url + "RemoteBranch.ili",
                                 hashlib.sha256(content["/RemoteBranch.ili"]).hexdigest()]
-                if case in {"offline", "replay"}:
+                if scenario in {"offline", "replay"}:
                     command += ["--offline"]
-                if case == "replay":
+                if scenario == "replay":
                     command += ["--read-lock", str(lock)]
             command.append(input_file)
             pos = len(requests)
@@ -235,49 +276,62 @@ def main():
             result = run(command, env, log)
             row = dict(case=case, compiler=compiler, trial=trial, warmup=warmup,
                        command=command, javaHome=env["JAVA_HOME"], http=requests[pos:], **result)
-            output = log.read_text()
-            diagnostics = [line.split(ARP + ">:", 1)[-1] for line in output.splitlines()
-                           if line.startswith("ERROR ") and not line.startswith("ERROR ...compiler run failed ")]
+            stderr = log.read_text()
+            stdout = log.with_suffix(".log.stdout").read_text()
+            row["stderrBytes"] = log.stat().st_size
+            row["infoLines"] = sum(line.startswith("INFO ") for line in stderr.splitlines())
+            errors = [line for line in stderr.splitlines() if line.startswith("ERROR ")]
+            diagnostics = [line.split(ARP + ">:", 1)[1].removesuffix(f" [{ARP_CODE}]")
+                           for line in errors if ARP + ">:" in line]
             if diagnostics:
                 row["diagnostics"] = diagnostics
             raw.write(json.dumps(row) + "\n")
-            if case != "B7" and (case != "B3" or trial > 1):
-                if row["http"]:
-                    raise ValueError(f"Warm command accessed network: {row}")
-            if case == "B7" and not all(("GET", path) in row["http"] for path in content):
-                raise ValueError(f"Cold command did not fetch the complete closure: {row}")
-            expected = 0
-            if is_arp and compiler != "ili2c":
-                expected = 4 if compiler == "baseline" and case != "B5" else 1
+            if scenario == "B7":
+                if sorted(row["http"]) != sorted(("GET", path) for path in content):
+                    raise ValueError(f"Unexpected cold-cache HTTP requests: {row}")
+            elif not (case == "B3" and trial == 1) and row["http"]:
+                raise ValueError(f"Warm command accessed network: {row}")
+            expected = 1 if is_arp and compiler != "ili2c" else 0
             if row["exit"] != expected:
-                raise ValueError(f"Unexpected exit: {row}\n{output}")
-            if compiler == "ili2c" and "compiler run done" not in output:
-                raise ValueError(f"Incomplete ili2c run: {row}\n{output}")
-            if expected == 0 and diagnostics:
+                raise ValueError(f"Unexpected exit: {row}\n{stdout}{stderr}")
+            if compiler == "ili2c" and "compiler run done" not in stdout + stderr:
+                raise ValueError(f"Incomplete ili2c run: {row}\n{stdout}{stderr}")
+            if expected == 0 and errors:
                 raise ValueError(f"Successful run emitted errors: {row}")
-            if expected == 1:
-                if len(diagnostics) != 7 or any("[ILI-SEM-0010]" not in line for line in diagnostics):
-                    raise ValueError(f"Unexpected ARP diagnostics: {row}\n{output}")
+            if expected == 1 and case != "B4json":
+                footers = sum(line.startswith(("ERROR ...compiler run failed ", "ERROR Compiler run failed. "))
+                              for line in errors)
+                if diagnostics != arp_messages() or len(errors) != len(diagnostics) + footers:
+                    raise ValueError(f"Unexpected ARP diagnostics: {row}\n{stderr}")
+            if case == "B4json":
+                check_arp_json(stdout, cases[case])
+                if stderr:
+                    raise ValueError(f"ARP JSON run emitted stderr: {stderr}")
             return row
 
-        arp_diagnostics = None
+        text_controls = {}
         for case in order:
+            if case == "B3" and case not in selected and selected & (special_cases | {"B3v", "replayv"}):
+                for compiler in compilers:
+                    measure(case, compiler, 1, True)
+                continue
             if case not in selected:
                 continue
             input_file = cases[case]
-            names = [name for name in compilers if case.startswith("B") or name != "ili2c"]
+            names = [name for name in compilers if name != "ili2c" or case in
+                     {"B1", "B2", "B3", "B4", "B4v", "B5", "B6", "B7"}]
             print(f"{case} {input_file}", flush=True)
             rows = {name: [] for name in names}
             for index in range(args.warmups + args.runs):
                 warmup = index < args.warmups
-                offset = index % len(names)
-                for compiler in names[offset:] + names[:offset]:
+                pair = [name for name in names if name != "ili2c"]
+                if index % 2:
+                    pair.reverse()
+                sequence = pair + (["ili2c"] if "ili2c" in names else [])
+                for compiler in sequence:
                     row = measure(case, compiler, index + 1, warmup)
                     if case.startswith(("B4", "B5")) and row["exit"] == 1:
-                        if arp_diagnostics is None:
-                            arp_diagnostics = row["diagnostics"]
-                        if row["diagnostics"] != arp_diagnostics:
-                            raise ValueError(f"ARP diagnostics changed: {row}")
+                        text_controls.setdefault((input_file, compiler), row["command"])
                     if not warmup:
                         rows[compiler].append(row)
             for compiler, values in rows.items():
@@ -289,6 +343,23 @@ def main():
                           f"cpu={statistics.median(row['user'] + row['system'] for row in values):.3f} "
                           f"peak-MiB={max(row['peakRssBytes'] for row in values) / 2**20:.1f} "
                           f"exits={sorted({row['exit'] for row in values})}", flush=True)
+        # Keep machine validation separate from the measured text process.
+        controls = {}
+        for (source, compiler), command in text_controls.items():
+            command = [arg for arg in command[:-1] if arg not in {"--verbose", "--diagnostic-context", "--json"}]
+            env = dict(os.environ, JAVA_HOME=str(args.java.parent.parent))
+            for key in ("JAVA_OPTS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "INTERLIS_COMPILER_OPTS"):
+                env.pop(key, None)
+            pos = len(requests)
+            checked = subprocess.run([*command, "--json", str(source)], env=env,
+                                     capture_output=True, text=True, timeout=120)
+            if checked.returncode != 1 or checked.stderr or requests[pos:]:
+                raise ValueError(f"Unexpected ARP JSON control result: {checked}")
+            payload = check_arp_json(checked.stdout, source)
+            (work / compiler / f"arp-{source.parent.name}.json").write_text(checked.stdout)
+            if source in controls and payload != controls[source]:
+                raise ValueError(f"Structured ARP response changed: {source}")
+            controls[source] = payload
         server.shutdown()
 
 

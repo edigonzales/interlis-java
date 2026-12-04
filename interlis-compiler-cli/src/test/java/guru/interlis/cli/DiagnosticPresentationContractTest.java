@@ -84,11 +84,14 @@ class DiagnosticPresentationContractTest {
     @Test void anExplicitlyRequestedDamagedFileWithoutAModelStillExplainsItsRejection() throws Exception {
         Files.writeString(directory.resolve("NoModel.ili"), "INTERLIS 2.4;\r\nGARBAGE\r\n");
         var text = run("check", "NoModel.ili"); assertEquals(1, text.result.exitCode());
-        assertTrue(text.out.isEmpty()); assertTrue(text.err.contains("ILI-SYN-0004"), text.err);
+        assertTrue(text.out.isEmpty()); assertTrue(text.err.contains("NoModel.ili>:2:1:"), text.err);
+        assertFalse(text.err.contains("[ILI-"), text.err);
+        assertTrue(text.result.diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-SYN-0004")));
         var json = run("check", "--json", "NoModel.ili"); assertEquals(1, json.result.exitCode()); assertTrue(json.err.isEmpty());
         assertFalse(JsonParser.parseString(json.out).getAsJsonObject().getAsJsonArray("diagnostics").isEmpty());
         var diagram = run("diagram", "NoModel.ili"); assertEquals(1, diagram.result.exitCode());
-        assertTrue(diagram.out.isEmpty()); assertTrue(diagram.err.contains("ILI-SYN-0004"));
+        assertTrue(diagram.out.isEmpty()); assertEquals(text.err, diagram.err);
+        assertEquals(text.result.diagnostics(), diagram.result.diagnostics());
     }
 
     @Test void rendererUsesMatchingRevisionAndUtf16PositionsWithoutReadingFiles() {

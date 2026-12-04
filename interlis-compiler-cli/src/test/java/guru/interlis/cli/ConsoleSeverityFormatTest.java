@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConsoleSeverityFormatTest {
-    @Test void everySeverityPrecedesOptionalRevisionFaithfulLocationAndEndsWithCodeInBothLanguages() {
+    @Test void everySeverityPrecedesOptionalRevisionFaithfulLocationWithoutCodeInBothLanguages() {
         var id = new SourceId("memory:/😀.ili");
         var source = new SourceText(id, new SourceRevision(7), "😀\r\n  Missing");
         var range = new SourceRange(id, source.revision(), 6, 13);
@@ -23,7 +23,7 @@ class ConsoleSeverityFormatTest {
                             new RenderOptions(color, 0, 0, 160, false));
                     String plain = rendered.replaceAll("\u001b\\[[0-9;]*m", "");
                     assertTrue(plain.startsWith(severity.name() + " "), plain);
-                    assertTrue(plain.endsWith(" [ILI-SEM-0001]"), plain);
+                    assertFalse(plain.contains("ILI-SEM-0001"), plain);
                     if (position.isPresent()) assertTrue(plain.startsWith(severity.name() + " <memory:/😀.ili>:2:3: "), plain);
                     assertTrue(plain.contains("Missing\\u000a\\u001b"), plain);
                     assertEquals(color, rendered.contains("\u001b["));

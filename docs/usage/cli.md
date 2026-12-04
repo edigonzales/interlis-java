@@ -43,9 +43,9 @@ In `format --check` bezeichnet 1 auch einen Formatierungsbedarf.
 JSON-Ergebnis nach stdout. Textdiagnosen gehen nach stderr. Datenströme und
 Dateien bleiben UTF-8 und frei von automatisch eingefügten ANSI-Sequenzen.
 
-Fatale lokale Ladefehler erscheinen als `ILI-RES-0003` mit Quellen-URI und
-konkretem Ladegrund, etwa ungültigem UTF-8. Im JSON-Ergebnis stehen diese
-Angaben in den Diagnoseargumenten `source` und `reason`. Der Exitcode ist 1.
+Fatale lokale Ladefehler nennen die Quellen-URI und den konkreten Ladegrund,
+etwa ungültiges UTF-8. Das JSON-Ergebnis führt dafür den Code `ILI-RES-0003`
+und die Diagnoseargumente `source` und `reason`. Der Exitcode ist 1.
 
 Bei einer Ablehnung durch das Compiler-Gate enthält das JSON-Ergebnis von
 `check` und `compile` zusätzlich das Objekt `rejection`. `reasons`
@@ -56,26 +56,65 @@ Antwort mit `status` und `diagnostics`.
 
 ## Diagnosen und Farbe
 
-`--diagnostic-language de|en` wählt die Diagnoseprosa. Default ist Englisch.
+`--diagnostic-language de|en` wählt die Sprache der Diagnosen und
+Laufmeldungen. Standard ist Englisch. Die Textdiagnose enthält Schweregrad,
+Quellposition soweit verfügbar und Meldung. Diagnosecodes stehen in der
+strukturierten Ausgabe.
 `--diagnostic-context` ergänzt bei `check`, `compile`, `analyze`, `diagram` und
-`format` sichere Quellausschnitte, verwandte Fundstellen und Hinweise. Der
-Diagnosecode steht am Ende der ersten Zeile. Quellframes zeigen bis zu drei revisionstreue
+`format` sichere Quellausschnitte, verwandte Fundstellen und Hinweise.
+Quellframes zeigen bis zu drei revisionstreue
 Zeilen mit höchstens 160 sichtbaren Spalten. Bei unsicherer Unicodebreite
 ersetzt ein UTF-16-Hinweis das Caret. Steuerzeichen werden druckbar escaped.
 
-`--verbose` zeigt bei `check`, `compile`, `analyze` und `diagram` die lokale
-Suche, Repositorysuche, Modellauswahl und Cachezugriffe in der tatsächlichen
-Reihenfolge auf stderr. Der Schalter ist mit `--diagnostic-context`
-kombinierbar, hat bei `format` keine Wirkung und erzeugt bei `--json` keine
-Suchmeldungen.
+Erfolgreiche `check`- und `compile`-Aufrufe ohne Warnungen bleiben im
+normalen Textmodus still. `--verbose` zeigt bei `check`, `compile`, `analyze`
+und `diagram` die lokale Suche, Repositorysuche, Modellauswahl und tatsächliche
+Downloads laufend auf stderr. Die Auswahl nennt Modellversion und Quelle.
+Explizite Pins sowie das Lesen und erfolgreiche Schreiben von Locks
+erscheinen ebenfalls auf stderr. Der Schalter ist unabhängig von
+`--diagnostic-context` und hat bei `format` keine Wirkung.
 
 Bei diesen Modellbefehlen beginnt die Textausgabe mit `--verbose` auf stderr
 mit der Compilerversion und, wenn beim Build verfügbar, der Git-SHA von
 `HEAD`. Sie endet mit dem Laufstatus und der lokalen Uhrzeit
 im Format `yyyy-MM-dd HH:mm:ss`. Die Abschlussmeldung unterscheidet Erfolg,
-Fehler und Abbruch. `--json` und `--explain-config` schalten die Laufanzeige aus.
-Quellorte in Textdiagnosen und Adressen in der Such- und Cacheanzeige stehen
-in spitzen Klammern.
+Fehler und Abbruch. Der konkrete Abbruchgrund erscheint auch ohne `--verbose`.
+`--json` und `--explain-config` schalten die Laufanzeige aus.
+Quellorte und Adressen in der Suchanzeige stehen in spitzen Klammern.
+
+Beispiel für eine erfolgreiche Prüfung mit warmem HTTP-Cache
+
+```text
+INFO interlis-compiler 0.2.0-SNAPSHOT (git …)
+INFO Searching for models in </project/models>
+INFO Searching for model <Text> in <https://models.interlis.ch/>
+INFO Selected model <Text>, version 2018-11-19: <https://models.interlis.ch/refhb23/Text.ili>
+INFO Compiler run completed. 2026-12-04 14:30:00
+```
+
+Bei einem Download, einer expliziten Versionsvorgabe und Lockoperationen
+können diese Meldungen erscheinen. Ein Lock-Replay behandelt die hinterlegten
+Suchschritte als Provenienz.
+
+```text
+INFO Downloaded <https://models.interlis.ch/refhb23/Text.ili>
+INFO Using model pin <Text>, version 2018-11-19
+INFO Wrote resolution lock <project.lock>
+INFO Reading resolution lock <project.lock>
+```
+
+Fachliche Fehler und Ressourcenabbrüche im Textmodus
+
+```text
+ERROR <file:///models/MyModel.ili>:42:17: The name 'Parcel' cannot be resolved at this location.
+ERROR Compiler run cancelled: resource limit exceeded.
+```
+
+Auszug aus der entsprechenden strukturierten Diagnose eines Namensfehlers
+
+```json
+{"code":"ILI-SEM-0001","severity":"ERROR","message":"The name 'Parcel' cannot be resolved at this location."}
+```
 
 `--color=auto|always|never` oder `--color MODE` gilt für die fünf
 Diagnosebefehle. AUTO färbt nur sicher interaktives stderr. Umleitung,

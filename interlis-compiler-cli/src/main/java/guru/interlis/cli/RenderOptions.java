@@ -2,7 +2,7 @@ package guru.interlis.cli;
 
 /**
  * Pure text diagnostic presentation limits, in visible terminal columns.
- * Verbose presentation includes frames, related locations and hints; compact
+ * Detailed presentation includes frames, related locations and hints; compact
  * presentation includes only the diagnostic header. Frames include at most three
  * source lines; published options are immutable and null-free.
  * Limits include the frame gutter. No host or terminal state is consulted.

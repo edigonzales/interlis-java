@@ -76,6 +76,46 @@ class CliRunLifecycleContractTest {
         assertEquals(CancellationReason.DEADLINE_EXCEEDED, completion.reason());
     }
 
+    @Test void aCancellationReturnedByTheCompilerIsExplainedOnce() throws Exception {
+        var events = new ArrayList<RunEvent>();
+        var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        var services = new CompilerServices(event -> {
+            events.add(event);
+            if (event instanceof RunEvent.Started && event.header().parentRunId().isPresent()) cancelled.set(true);
+        }, ClockSource.system(), RunContextFactory.defaults());
+        var stderr = new ByteArrayOutputStream();
+        var environment = new CliEnvironment(directory, InputStream.nullInputStream(),
+                new PrintStream(OutputStream.nullOutputStream()), new PrintStream(stderr, true, StandardCharsets.UTF_8),
+                Map.of(), services);
+        var token = new CancellationToken() {
+            @Override public boolean isCancellationRequested() { return cancelled.get(); }
+            @Override public CancellationReason reason() { return CancellationReason.RESOURCE_LIMIT; }
+        };
+        var result = new DefaultCompilerCli().run(List.of("compile", "--verbose", model().toString()), environment, token);
+        assertEquals(CliTermination.CANCELLED, result.termination());
+        var lines = stderr.toString(StandardCharsets.UTF_8).lines().toList();
+        assertEquals(2, lines.size(), lines.toString());
+        assertTrue(lines.getLast().startsWith("ERROR Compiler run cancelled: resource limit exceeded."));
+        var finished = events.stream().filter(RunEvent.Finished.class::isInstance).map(RunEvent.Finished.class::cast).toList();
+        assertEquals(2, finished.size());
+        for (var event : finished) {
+            assertEquals(CancellationReason.RESOURCE_LIMIT, assertInstanceOf(RunCompletion.Cancelled.class, event.completion()).reason());
+        }
+    }
+
+    @Test void aBrokenStdoutStillExplainsTheFailureOnStderr() throws Exception {
+        var stderr = new ByteArrayOutputStream();
+        var broken = new PrintStream(new OutputStream() {
+            @Override public void write(int value) throws IOException { throw new IOException("private write detail"); }
+        });
+        var environment = new CliEnvironment(directory, InputStream.nullInputStream(),
+                broken, new PrintStream(stderr, true, StandardCharsets.UTF_8), Map.of());
+        var result = new DefaultCompilerCli().run(List.of("diagram", "--format", "json", model().toString()),
+                environment, CancellationToken.none());
+        assertEquals(CliTermination.OPERATIONAL_FAILURE, result.termination());
+        assertEquals(List.of("ERROR Could not write the command output."), stderr.toString(StandardCharsets.UTF_8).lines().toList());
+    }
+
     @Test void anAnalysisReportsCompletenessWithoutPublishingACompiledSchema() throws Exception {
         var events = new ArrayList<RunEvent>();
         var result = run(List.of("analyze", model().toString()), events,

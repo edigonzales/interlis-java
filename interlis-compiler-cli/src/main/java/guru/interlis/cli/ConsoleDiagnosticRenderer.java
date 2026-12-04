@@ -31,7 +31,7 @@ public final class ConsoleDiagnosticRenderer {
         return render(diagnostic, sources, language, RenderOptions.defaults(ansiEnabled));
     }
 
-    /** Renders safe diagnostic fields; verbose options add a bounded frame, related locations and hints. */
+    /** Renders safe diagnostic text. Context options add a bounded frame, related locations and hints. */
     public String render(Diagnostic diagnostic, Map<SourceId, SourceText> sources,
                          DiagnosticLanguage language, RenderOptions options) {
         Objects.requireNonNull(options, "options");
@@ -44,8 +44,7 @@ public final class ConsoleDiagnosticRenderer {
         var out = new StringBuilder();
         out.append(severityPrefix(diagnostic.severity(), ansiEnabled));
         diagnostic.primaryRange().ifPresent(range -> out.append(styler.style(AnsiStyler.Role.LOCATION, location(range, sources), ansiEnabled)).append(": "));
-        out.append(message.text()).append(" [")
-                .append(styler.style(AnsiStyler.Role.CODE, diagnostic.code().value(), ansiEnabled)).append(']');
+        out.append(message.text());
         if (!options.verbose()) return out.toString();
         new DiagnosticSnippetRenderer().renderPrimary(diagnostic, sources, options, styler)
                 .ifPresent(frame -> out.append('\n').append(frame));
@@ -68,7 +67,11 @@ public final class ConsoleDiagnosticRenderer {
     }
 
     static String delimitedLocation(String value) {
-        return "<" + DiagnosticMessageFormatter.safeText(value).replace("<", "\\u003c").replace(">", "\\u003e") + ">";
+        return "<" + safeLogValue(value) + ">";
+    }
+
+    static String safeLogValue(String value) {
+        return DiagnosticMessageFormatter.safeText(value).replace("<", "\\u003c").replace(">", "\\u003e");
     }
 
     private static String location(SourceRange range, Map<SourceId, SourceText> sources) {
