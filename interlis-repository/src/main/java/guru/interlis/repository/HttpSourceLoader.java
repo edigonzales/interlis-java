@@ -69,17 +69,19 @@ public final class HttpSourceLoader implements SourceLoader {
                 RepositoryCacheObservation.forSource(RepositoryCacheEvent.OFFLINE_MISS, id).publishTo(observer);
                 throw new SourceLoadException(SourceLoadException.Reason.OFFLINE, "verified content unavailable offline", null);
             }
-            var loaded = decode(id,content.orElseThrow().bytes(),policy,"verified-cache");
+            var verified = content.orElseThrow();
+            var loaded = new LoadedSource(id, decode(verified.bytes(), policy), verified.digest().value(), "verified-cache");
             RepositoryCacheObservation.forSource(RepositoryCacheEvent.OFFLINE_HIT, id).publishTo(observer);
             return loaded;
         }
         if (cached.filter(m -> fresh(m, request)).isPresent()) {
             var content = store.lookup(cached.orElseThrow().digest());
             if (content.isPresent()) {
-                byte[] bytes = content.orElseThrow().bytes();
+                var verified = content.orElseThrow();
+                byte[] bytes = verified.bytes();
                 if (bytes.length > policy.maxBytes()) throw new SourceLoadException(SourceLoadException.Reason.TOO_LARGE, "cached source exceeds byte limit", null);
                 if (request.matchesExpectedMd5(bytes)) {
-                    var loaded = decode(id, bytes, policy, "verified-cache");
+                    var loaded = new LoadedSource(id, decode(bytes, policy), verified.digest().value(), "verified-cache");
                     token.throwIfCancellationRequested();
                     RepositoryCacheObservation.forSource(RepositoryCacheEvent.FRESH_HIT, id).publishTo(observer);
                     return loaded;
@@ -129,12 +131,13 @@ public final class HttpSourceLoader implements SourceLoader {
                 throw new SourceLoadException(SourceLoadException.Reason.IO_FAILURE,"HTTP status "+response.statusCode(),null);
             requireIdentity(response);
             byte[] bytes=response.body();
-            var loaded=decode(id,bytes,policy,reusable?"http":"http-no-store");
+            String text = decode(bytes, policy);
+            var digest = ContentDigest.sha256(bytes);
+            var loaded = new LoadedSource(id, text, digest.value(), reusable ? "http" : "http-no-store");
             if (metadata != null && request.matchesExpectedMd5(bytes)) {
                 if (!reusable) {
                     metadata.remove(id);
                 } else {
-                    var digest=new ContentDigest("sha256",loaded.byteSha256());
                     if (store.publish(new VerifiedContent(id,digest,bytes))) {
                         metadata.put(id, digest, clock.instant());
                     }
@@ -173,12 +176,11 @@ public final class HttpSourceLoader implements SourceLoader {
                 "unsupported HTTP content coding", null);
     }
 
-    private static LoadedSource decode(SourceId id, byte[] bytes, FetchPolicy policy, String origin) {
+    private static String decode(byte[] bytes, FetchPolicy policy) {
         if(bytes.length>policy.maxBytes())throw new SourceLoadException(SourceLoadException.Reason.TOO_LARGE,"source exceeds configured byte limit",null);
         try {
-            String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
-            return new LoadedSource(id,text,ContentDigest.sha256(bytes).value(),origin);
         } catch(java.nio.charset.CharacterCodingException invalid) {
             throw new SourceLoadException(SourceLoadException.Reason.INVALID_ENCODING,"source is not valid UTF-8",invalid);
         }

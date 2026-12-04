@@ -1189,3 +1189,650 @@ bestätigte die Abgrenzung und die gepoolten CLI-Verhältnisse.
 | `f913d801` | Baseline und Charakterisierung der Indexverträge |
 | `03784456` | Direkte Veröffentlichung bei unveränderten IDs |
 | `9db6b0fb` | Messwerte, Reproduktion und Abschlussreview |
+
+## Prio 1d – Inhaltsverifikation im Repositorypfad
+
+Ausgangsbasis ist `origin/main` bei
+`b6a5c386b2ddc52fc001872038de7234968bbc14`, einschliesslich Prio 1c.
+Die Prio-1b-Messung bei `e4fa5fd30c2e288a0ddbca57c21be9d7b57df999`
+hat die SHA-256-Durchläufe, MD5-Prüfungen und UTF-8-Umwandlungen im
+Repositorypfad einzeln sichtbar gemacht. Zuständigkeiten und Dateiformat
+folgen dem [Repositoryvertrag](../contracts/repositories.md#cache-nach-ili2c).
+
+### Verifikationsgrenzen und Änderungsumfang
+
+| Prüfung | Aktueller Ort | Einordnung | Begründung | Änderung |
+|---|---|---|---|---|
+| SHA-256 von Dateibytes gegen den angeforderten Digest | `DirectoryContentStore.lookup`, danach `VerifiedContent` | Ein Nachweis erforderlich | Der Konstruktor prüft die defensive Kopie und hält genau diese unveränderlichen Bytes. | Konstruktor als alleinige Prüfung, nur seine Digestabweichung ergibt einen Miss. |
+| SHA-256 zur Bildung von `LoadedSource` | `HttpSourceLoader.decode` beim URL-Treffer | Redundant | Der URL-Verweis bestimmt den Digest im konkreten Directory-Store. Dessen `VerifiedContent` liefert Digest und defensive Kopie derselben Bytes. | Digest aus diesem Objekt verwenden. |
+| MD5 gegen den Index | `HttpSourceLoader.load` und `VerifiedLoader.load` | Beide erforderlich | HTTP entscheidet über erneute Beschaffung und Publikation. Die Closure prüft, was ihr Loader tatsächlich geliefert hat. | Bestehende Prüfstellen behalten. |
+| SHA-256 zur Ermittlung der Byteidentität, danach Verifikation der defensiven Kopie | HTTP-Download bzw. archivierende Closure und `VerifiedContent` | Erster Digest erforderlich, Folgedurchlauf lokal redundant | Der öffentliche Konstruktor prüft generell die eigene Kopie gegen den angegebenen Digest. Eine gemeinsame Erzeugung aus nicht verifizierten Bytes hätte einen zusätzlichen Konstruktionspfad zur Folge. | Bestehenden Konstruktionspfad beibehalten. |
+| UTF-8-Rekodierung, SHA-256 und Vergleich der behaupteten Quellenidentität | `VerifiedLoader.load` nach `SourceLoader` | Erforderlich | Der öffentliche `LoadedSource` prüft nur Nullfreiheit. Die Closure erhält Text und eine behauptete Originalbyteidentität. | Rekodierung und Prüfung an der Loader-Grenze beibehalten. |
+| Pin-/Lock-Nachweis für einen expliziten Digesttreffer | `VerifiedLoader.load` im Offlinepfad | Digestvergleich erforderlich, weiteres Hashen redundant | Ein eigener Store kann ein korrekt verifiziertes Objekt unter dem falschen angeforderten Digest liefern. Bei Gleichheit sind dessen unveränderliche Bytes der Nachweis. | Objekt- und Solldigest vergleichen, vorhandene Bytes auch für MD5 verwenden. |
+| SHA-256 für ausgewählte Workspacequellen bzw. Lockmodelle | `recordSelected` | Separater Identitätsvertrag | Der Pfad prüft auch Editor-/Workspacequellen ohne Loader-Ergebnis. Indexdigests werden bereits aus dem verifizierten Ergebnis übernommen. | Bestehende Lock-Erzeugung beibehalten. |
+
+Ein frischer HTTP-Treffer lädt das referenzierte Digestobjekt, prüft
+Grösse und gegebenenfalls Index-MD5 und dekodiert strikt UTF-8. Ein
+fehlender, beschädigter oder MD5-abweichender Treffer führt zum Download.
+Ein abgelaufener Eintrag wird online vor dem Inhaltslookup ausgesondert.
+Der kalte Download bezieht seinen Digest aus den empfangenen Bytes und
+publiziert nur vollständig empfangene, strikt dekodierbare Bytes mit
+passender MD5. Abweichende MD5 lässt den bisherigen URL-Stand bestehen
+und bleibt ein Fehler in der Closure. Bei `no-store` und gültiger MD5
+entfällt die Publikation und der bisherige URL-Verweis wird entfernt.
+HTTP ohne persistenten Cache erzeugt ebenfalls den Digest des Downloads.
+Die Closure kann für Locks archivieren, soweit Herkunft und
+Schreibzuständigkeit das vorsehen.
+
+Offline ohne Pin bezieht der Loader die Bytes aus seinem aktuellen
+URL-Verweis ohne Altersprüfung. Die Closure prüft weiterhin Ergebnis,
+Index-MD5 und Grenzen und kann fehlende Archivobjekte ergänzen. Offline
+mit Pin oder Lock liefert der Store direkt das Digestobjekt.
+Die Quellenidentität kommt aus dem angeforderten Locator, da dasselbe
+Digestobjekt mehreren Quellen gehören kann. Strikte Dekodierung,
+Byte-/Textgrenzen, Cancellation, MD5 und die Erkennung widersprüchlicher
+Ergebnisse gelten bei beiden Offlinepfaden.
+
+`RoutingSourceLoader` reicht den CacheRequest an HTTP weiter und
+`HostRepositories.Access` legt die Zuständigkeit für Schreibvorgänge fest.
+`CoalescingSourceLoader` teilt nur gleichzeitige Anfragen mit gleichem
+Request. Es gilt weiterhin die öffentliche Loader-Grenze. `ProjectSourceLoader`
+verwaltet lokale LSP-Projektdateien separat. Eigene Loader dürfen den
+CacheRequest über die Defaultmethode ignorieren. Eigene Stores liefern einen
+`VerifiedContent`, dessen Digest für genau seine defensiv kopierten Bytes
+gilt. Die Closure prüft zusätzlich die Übereinstimmung mit dem erwarteten
+Digest. Herkunftsstrings werden für die bestehende Archivierungsentscheidung
+verwendet. Der SHA-256 der Originalbytes, Index-MD5, der UTF-16-BE-Fingerprint
+von SourceText sowie Syntax-, Resolver- und Compilerfingerprints bleiben
+getrennte Verträge.
+
+### Baseline vor der Implementierung
+
+Die unveränderte, separat gebaute CLI wurde unter macOS ARM64 mit
+Temurin 25.0.3 und ili2c 5.6.8 gemessen. Je Fall liefen drei vorbereitende
+und zehn gemessene Prozesse pro verfügbarer CLI. Alle B3-Treffer nach
+der kalten Vorbereitung blieben ohne HTTP-Zugriff. B7 lud die vollständige
+kleine Closure auf dem lokalen Testserver. B4, B4v und B5 lieferten die
+bekannten sieben `ILI-SEM-0010`-Meldungen und Exit 1. Alle anderen
+interlis-compiler-Fälle lieferten Exit 0.
+
+Eine separate temporäre JPMS-Sonde mass die Originalbyteoperationen
+im Repositorymodul. Die Tabelle enthält feste Zähler und Mediane aus
+drei gemessenen Prozessen je Fall. Die Verifikationszeiten und
+-allokationen summieren SHA-256 und MD5 ohne überlappende Messfenster.
+Decoder, Rekodierungen, defensive Kopien und Dateilesen werden getrennt
+gezählt. Die Zahl der Kopien bezieht sich auf die expliziten defensiven
+Kopien von `VerifiedContent`.
+
+| Fall | SHA-256 Aufrufe / Bytes | MD5 Aufrufe / Bytes | UTF-8-Dekodierung / Loader-Rekodierung | Kopien | Hashallokation B | Hash-CPU / Wall ms |
+|---|---:|---:|---:|---:|---:|---:|
+| B3 | 15 / 4 949 | 4 / 394 | 3 / 3 | 6 | 390 696 | 14,37 / 16,88 |
+| B5 | 33 / 7 221 247 | 8 / 36 040 | 7 / 7 | 14 | 7 638 760 | 79,67 / 82,51 |
+| B7 | 12 / 3 785 | 4 / 394 | 3 / 3 | 6 | 28 784 | 1,80 / 1,83 |
+| Pin | 15 / 4 949 | 4 / 394 | 3 / 3 | 6 | 390 696 | 9,03 / 9,55 |
+| Offline | 15 / 4 949 | 2 / 197 | 3 / 3 | 6 | 389 688 | 10,17 / 10,39 |
+| Replay | 15 / 4 949 | 2 / 197 | 3 / 3 | 6 | 389 688 | 9,23 / 9,27 |
+
+Von den 33 B5-SHA-256-Aufrufen entfallen je sieben auf den
+Dateilookup, die unveränderliche Kopie, die HTTP-Ausgabe und die
+Resolververifikation. Fünf Aufrufe bilden die Digests ausgewählter
+Modelle. Die sieben HTTP-Quellen umfassen zusammen 1 799 660 Bytes,
+davon 1 780 081 Bytes in zwei Modellindizes. In B3 entfallen je drei
+Aufrufe auf diese vier Beschaffungsstellen sowie drei auf die
+ausgewählten Modelle. Erfolgreiche Cachetreffer kopieren nur für die
+Unveränderlichkeit des Objekts und bei Zugriff auf sein Bytearray.
+
+[CLI-Rohwerte](compiler-content-verification-cli.csv) und
+[Detailrohwerte](compiler-content-verification-detail.csv) enthalten die
+Einzelmessungen. Die gezielten Charakterisierungstests für Cachebytes,
+HTTP-Herkunft, veränderte Loader-Ergebnisse und einen Store mit fremdem
+Digest liefen erfolgreich auf der Ausgangsimplementierung.
+
+Das unabhängige Planreview mit OpenCode 2.0.28 und dem authentifizierten
+direkten Provider `deepseek/deepseek-flash` verlangte einen auf
+Digestabweichungen begrenzten Cachemiss, Bytegrössen- und MD5-Prüfung
+beim HTTP-Hit sowie originäre SHA-256-Berechnung für Downloads.
+Es bestätigte die getrennten MD5-Zuständigkeiten. Seine beiden
+Einwände zum Offlinepfad bezogen sich auf eine Auslegung ohne Vergleich
+mit dem angeforderten Digest bzw. auf das Entfernen der Prüfung externer
+Loader. Beide Prüfgrenzen bleiben Teil des Plans. Der Offlinepfad
+erhält ein eigenes Review des tatsächlichen Diffs.
+
+### Directory- und HTTP-Cache
+
+`DirectoryContentStore.lookup` prüft weiterhin die Dateigrösse. Bei einem
+Digestfehler der defensiven Konstruktor-Kopie liefert der Store einen
+Miss. Der eng begrenzte paketprivate Fehler bleibt ein
+`IllegalArgumentException` mit derselben Meldung. Der konkrete
+Exception-Untertyp ist bei einem direkten fehlerhaften Konstruktoraufruf
+beobachtbar. Ein beschädigter Eintrag wird jetzt vor der Ablehnung
+defensiv kopiert und erzeugt diese Exception.
+
+Der HTTP-Loader dekodiert bei URL-Treffern die Kopie des Digestobjekts
+und übernimmt dessen SHA-256. Der Store ist konkret und final
+(`DirectoryContentStore`), und HTTP nutzt dessen Lookup mit dem Digest
+aus der URL-Quittung. Die Möglichkeit eines eigenen ContentStore gilt
+am Offline-Archivzugriff der Closure. Download, SHA-256-Erzeugung und
+Prüfung der zur Publikation bestimmten Kopie bleiben getrennt.
+Das konkrete Cache-/HTTP-Review akzeptierte beide Entfernungen.
+Die im Planreview geforderte Grössenprüfung und der gezielte Miss sind
+im Diff enthalten. Eine HTTP-Prüfung auf abweichende Schlüssel eines
+kundenspezifischen Stores hat hier keinen entsprechenden Aufrufer.
+
+Der vollständige Repository-Testtask war erfolgreich. Die instrumentierte
+Zwischenmessung reduzierte B3 von 15 auf 9 und B5 von 33 auf 19
+SHA-256-Aufrufe. B7 blieb bei zwölf. Pro B5-Cachetreffer entfallen
+zwei Durchläufe über dieselben Bytes, auch über jeden der beiden grossen
+Modellindizes.
+
+### Offline-Pins und Lock-Replay
+
+Im Offlinepfad mit erwartetem Digest vergleicht die Closure diesen mit
+`VerifiedContent.digest()`. Das lehnt auch einen eigenen Store ab, der
+unter dem gefragten Schlüssel korrekt verifizierte Bytes eines anderen
+Inhalts liefert. Dieselbe defensive Bytekopie ist Eingabe für die
+Grössenprüfung, die strikte UTF-8-Dekodierung und die spätere MD5-Prüfung.
+Es entfällt damit neben dem direkten Neu-Hash auch die UTF-8-Rückkodierung
+mit SHA-256 im allgemeinen Ergebnispfad. Der abgelehnte Store-Treffer
+bleibt `PIN_MISMATCH`. Die Cachebeobachtung erfolgt weiterhin zum
+Zeitpunkt des Store-Lookups.
+
+Für Ergebnisse eines Loaders gelten die bisherige Rekodierung,
+SHA-256-Prüfung und Prüfung der angeforderten SourceId. So bleiben
+eigene Loader, ein ignorierter CacheRequest und verändernde Decorator
+abgesichert. Die getrennte Prüfung der Index-MD5 bleibt bestehen.
+`InMemoryContentStore` und `recordSelected` liegen ausserhalb der
+geänderten Nachweispfade.
+
+Das unabhängige Offline-Review akzeptierte beide SHA-256-Entfernungen
+und die entfallene Rückkodierung nach dem expliziten Digestvergleich.
+Der gemeldete Unterschied in der Reihenfolge der Cancellation-Prüfung
+liess sich im Diff nicht bestätigen. Die Prüfung steht in beiden Fassungen
+nach Erzeugung des Offline-Ergebnisses und vor der gemeinsamen
+Textbudget-, Konflikt- und MD5-Prüfung. Die gemeinsame Schreibbedingung
+schliesst den Offlinepfad mit bekanntem Digest weiterhin aus.
+
+Weitere Hinweise aus der Analyse betreffen bestehendes Verhalten.
+`String.getBytes(UTF_8)` ersetzt unpaarige UTF-16-Surrogate eigener Loader.
+Die Prüfung dort belegt die Konsistenz mit der UTF-8-Rekodierung des
+gelieferten Texts. Direkte Offline-HTTP-Aufrufe prüfen Abbruch vor dem
+Lookup. Die Closure prüft ihn erneut nach Rückkehr des Loaders.
+URL-Publikation kann vor einem späteren Pin-Fehler erfolgen. `no-store`
+entfernt den URL-Verweis, bereits archivierte Digestobjekte bleiben
+erreichbar. Datei-Loader ermöglichen keine ungepinnte Offlinebeschaffung.
+Herkunft und HTTP-Schreibzuständigkeit steuern die bisherige Archivierung.
+Die Index-MD5 bleibt eine Konsistenzprüfung mit dem bisherigen
+`PIN_MISMATCH` bei Abweichung. Redirectpolicy, Reihenfolge der
+Workspace-Revisionsprüfung und Fallback bei nicht unterstütztem atomarem
+Move folgen weiterhin ihren bestehenden Verträgen.
+
+### Detailvergleich und funktionale Abnahme
+
+Die gepaarte, instrumentierte Reihe enthält drei vorbereitende und zehn
+gemessene Prozesse je Stand und Fall. Die Summen in den beiden letzten
+Zeitspalten umfassen alle SHA-256- und MD5-Operationen der Sonde.
+Volumina sind Byteanzahlen pro Prozess, Zeiten sind Mediane in ms.
+Bei den Allokationen zählt der Thread-Zähler sämtliche während einer
+gemessenen Operation erzeugten Bytes, einschliesslich Hash-Arbeitsarrays.
+
+| Fall | SHA-256 vorher → neu | SHA-256 Bytes vorher → neu | MD5 Aufrufe / Bytes je Stand | UTF-8 Loader-Rekodierung vorher → neu | Defensive Kopien / Bytes je Stand | Hash-CPU vorher → neu | Hash-Wall vorher → neu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| B3 | 15 → 9 | 4 949 → 2 621 | 4 / 394 | 3 → 3 | 6 / 2 328 | 8,99 → 8,68 | 9,16 → 8,89 |
+| B5 | 33 → 19 | 7 221 247 → 3 621 927 | 8 / 36 040 | 7 → 7 | 14 / 3 599 320 | 72,55 → 36,34 | 72,95 → 37,85 |
+| B7 | 12 → 12 | 3 785 → 3 785 | 4 / 394 | 3 → 3 | 6 / 2 328 | 1,75 → 1,75 | 1,78 → 1,82 |
+| Pin | 15 → 9 | 4 949 → 2 621 | 4 / 394 | 3 → 3 | 6 / 2 328 | 8,86 → 8,29 | 8,97 → 8,45 |
+| Offline | 15 → 9 | 4 949 → 2 621 | 2 / 197 | 3 → 3 | 6 / 2 328 | 8,67 → 8,05 | 8,80 → 8,16 |
+| Replay | 15 → 6 | 4 949 → 1 457 | 2 / 197 | 3 → 0 | 6 / 2 328 | 8,62 → 7,69 | 8,75 → 7,88 |
+
+| Fall | Allokationen SHA-256 + MD5 vorher → neu, B | Allokationen aller gemessenen Hash-, UTF-8- und Kopieroperationen vorher → neu, B |
+|---|---:|---:|
+| B3 | 390 696 → 378 632 | 399 896 → 387 880 |
+| B5 | 7 638 760 → 4 016 584 | 27 181 880 → 23 559 752 |
+| B7 | 28 784 → 28 784 | 37 984 → 37 984 |
+| Pin | 390 696 → 378 632 | 399 896 → 387 880 |
+| Offline | 389 688 → 377 624 | 398 888 → 386 872 |
+| Replay | 389 688 → 371 592 | 399 944 → 380 680 |
+
+In Replay entfallen pro Digestobjekt drei Originalbyte-Hashdurchläufe.
+Der Store prüft seine unveränderliche Kopie. Die Closure vergleicht den
+Objektdigest mit dem Sollwert und verwendet die Bytes für die Index-MD5.
+Die drei Digests aus `recordSelected` bleiben in der Reihe enthalten.
+Die Zahl der Dekodierungen beträgt sieben je Stand für B5 und drei
+für jeden anderen Detailfall. Auch die separaten XML-Rekodierungen und
+defensiven Kopien sind im Detail-CSV ausgewiesen.
+
+Die fünf JVM-Tasks waren erfolgreich. Die nativen Reports enthalten
+119 Repository-, 159 CLI-, 901 Compiler-, 31 Workspace- und 100 LSP-Tests
+ohne Fehler oder Skips. Gradle verwendete die gültigen Compiler- und
+Workspace-Ergebnisse wieder. Codeberg lieferte 574 PASS und 19 erwartete
+XFAIL in 593 Fällen. Die installierten Prozesse meldeten 22 Cache-,
+17 Netzwerk- und 11 Redirectprüfungen sowie einen erfolgreichen
+LSP-Lifecycle mit Node 24.22.0.
+
+### Uninstrumentierte Performanceabnahme
+
+Verglichen wurden die installierten Distributionen von `b6a5c386`
+und `bb59834a`. Die beiden vollständigen A/B-Reihen umfassen zehn und
+20 gemessene Prozesse pro Stand. Die zweite Reihe tauscht die Rollen
+der Distributionen in der Rotation. Die Bestätigungsreihen ergänzen
+je 20 Prozesse für B6/B7 und B3/Pin. Die Tabelle verwendet alle A/B-Werte,
+also 50 Prozesse für diese vier Fälle und 30 für die übrigen.
+Die vorab gemessene Baseline-Reihe dokumentiert den Ausgangsstand
+und geht nicht in die zeitgleichen Verhältnisse ein.
+
+Wall-Clock-Angaben in ms zeigen Median [Minimum, Maximum, p90].
+CPU ist der Median aus User- und Systemzeit in ms. RSS zeigt den Median
+und den grössten Peak pro Stand in MiB.
+
+| Szenario | Baseline | Neu | Neu / Baseline | Abnahme | ili2c-Median | CPU Baseline / Neu | RSS-Median Baseline / Neu | RSS-Maximum Baseline / Neu |
+|---|---:|---:|---:|---|---:|---:|---:|---:|
+| B1 | 265.5 [252.5, 392.3, 313.3] | 263.6 [248.9, 297.1, 286.0] | 0.9926 | Soll erfüllt | 121.9 | 530 / 525 | 102.1 / 101.8 | 104.9 / 104.2 |
+| B2 | 305.4 [292.3, 351.9, 331.9] | 304.7 [291.0, 425.4, 334.2] | 0.9977 | Soll erfüllt | 123.4 | 605 / 605 | 110.2 / 109.9 | 111.2 / 112.3 |
+| B3 | 335.7 [309.9, 485.8, 370.4] | 333.1 [307.4, 761.3, 368.0] | 0.9921 | Soll erfüllt | 140.2 | 675 / 670 | 113.1 / 113.0 | 114.6 / 114.9 |
+| B4 | 999.7 [899.2, 1248.1, 1123.3] | 977.4 [851.3, 1479.1, 1045.1] | 0.9777 | Soll erfüllt | 1152.1 | 3215 / 3230 | 297.7 / 295.0 | 302.6 / 298.7 |
+| B4v | 1005.7 [947.3, 1124.2, 1061.3] | 986.6 [938.7, 1126.6, 1066.9] | 0.9811 | Soll erfüllt | 1155.4 | 3290 / 3240 | 297.6 / 295.1 | 301.1 / 298.6 |
+| B5 | 836.3 [779.9, 914.1, 879.3] | 796.1 [761.8, 1182.9, 855.8] | 0.9519 | Soll erfüllt | 324.0 | 2710 / 2590 | 214.4 / 208.6 | 219.8 / 218.1 |
+| B6 | 400.2 [376.7, 685.6, 435.4] | 402.0 [379.5, 509.8, 458.4] | 1.0045 | Soll verfehlt | 931.2 | 990 / 995 | 131.7 / 129.4 | 136.6 / 137.1 |
+| B7 | 444.1 [426.8, 538.6, 464.0] | 446.4 [428.9, 518.1, 460.5] | 1.0051 | Soll verfehlt | 159.1 | 980 / 985 | 146.1 / 146.6 | 149.5 / 151.0 |
+| Pin | 327.5 [314.8, 745.8, 355.0] | 328.9 [316.2, 492.4, 340.8] | 1.0042 | Soll verfehlt | | 660 / 660 | 113.1 / 112.7 | 114.7 / 114.4 |
+| Offline | 328.4 [316.3, 383.3, 342.6] | 324.2 [315.0, 463.6, 345.4] | 0.9872 | Soll erfüllt | | 660 / 650 | 113.2 / 112.8 | 114.1 / 115.2 |
+| Replay | 326.0 [315.9, 386.4, 350.6] | 324.7 [310.8, 411.7, 344.7] | 0.9960 | Soll erfüllt | | 650 / 650 | 112.8 / 112.9 | 114.6 / 114.3 |
+
+Das B5-Ziel von mindestens 10 ms ist belegt. Die beiden Reihen liefern
+Medianvorteile von 50.3 und rund 35 ms, gepoolt 40.3 ms. Der Median
+der gepaarten Differenzen beträgt −46.3 ms. Das 95%-Bootstrapintervall
+aus 5000 Stichproben der gepaarten Differenzen liegt bei
+[−65.8, −17.4] ms, als positiver Zeitgewinn ausgedrückt bei
+[17.4, 65.8] ms. Der Faktor zu ili2c bleibt in B5 bei rund 2.46.
+Die bekannten semantischen Abweichungen bleiben bei B4, B4v und B5
+gleich.
+
+Die formale Performanceabnahme bleibt offen. B6, B7 und Pin überschreiten
+das verbindliche Medianverhältnis 1.00 auch nach dem Zusammenfassen
+aller A/B-Reihen. Die Mediane der gepaarten Differenzen betragen
++0.20, +1.90 und +0.26 ms. Ihre 95%-Bootstrapintervalle sind
+[−2.67, +6.98], [−2.19, +5.38] und [−2.25, +3.73] ms.
+Die Richtungen der Einzellaufpaare und die CPU-Zeiten belegen keine
+reproduzierbare Laufzeitregression. B6 arbeitet mit lokalen Modellen.
+In B7 sind SHA-256-, MD5-, UTF-8- und Kopierarbeit in der Sonde gleich.
+Bei Pin entfallen sechs Originalbyte-Durchläufe. Aus den Prozess-RSS-Werten
+ergibt sich keine relevante reproduzierbare Speicherzunahme.
+Die formale Schranke wird unabhängig von diesen Befunden ausgewiesen.
+
+In einer getrennten A/A-Gegenprobe liefen beide Rollen mit derselben
+Baseline-Distribution. Bei je 20 Prozessen lag der Medianunterschied
+für B6 bei +12.54 ms und für B7 bei +2.04 ms. Die A/A-Werte quantifizieren
+die Messstreuung und gehen nicht in die A/B-Tabelle ein.
+
+Die A/B-Protokolle zeigen gleiche Exitcodes, Diagnosen, ausgewählte
+Modellversionen und HTTP-Beschaffung. Die kontrollierte Gegenstelle
+erhielt nach der B3-Vorbereitung keine warmen Requests und bei jedem
+B7-Lauf genau den Index und beide Modelle. Die B3-Resolution-Locks der
+beiden Stände waren in jeder Reihe bytegleich. Separate `analyze`-Läufe
+mit denselben ARP-Eingaben und Cachebytes erzeugten auch für B4 und B5
+bytegleiche Locks mit SHA-256
+`bce50525f48f0d3818b6436979242274898572003246bb7f58857cf33056ab79`.
+`javap -public` lieferte für alle vier geänderten Klassen identische
+öffentliche Signaturen.
+
+### Reproduktion
+
+Für die ARP-Eingaben und geprüften Cachebestände gelten die
+[Prio-1-Referenzen](compiler-model-resolution-performance.md#referenzen-und-wiederholung).
+Die Messung lief auf einem MacBook Air M1 (MacBookAir10,1, macOS 15.8.1)
+am Netzteil. Für beide Stände und ili2c diente dieselbe
+Temurin-Installation 25.0.3+9. Die Benchmarkkopie setzt die ARP-Erwartung
+für beide interlis-compiler-Stände auf Exit 1. Der Benchmark verwendet
+frische JVMs und rotiert
+die Startreihenfolge. Warm- und Kaltläufe prüfen die HTTP-Zugriffe
+auf der kontrollierten Gegenstelle.
+
+```sh
+export JAVA_HOME="$HOME/.sdkman/candidates/java/25.0.3-tem"
+export PATH="$JAVA_HOME/bin:$PATH"
+study="$PWD/build/repository-content-verification"
+base="$study/base-worktree"
+mkdir -p "$study"
+git worktree add --detach "$base" b6a5c386b2ddc52fc001872038de7234968bbc14
+"$base/gradlew" -p "$base" :interlis-compiler-cli:installDist
+./gradlew :interlis-compiler-cli:installDist
+base_dist="$base/interlis-compiler-cli/build/install/interlis-compiler"
+new_dist="$PWD/interlis-compiler-cli/build/install/interlis-compiler"
+sed 's/expected = 4 if compiler == "baseline" and case != "B5" else 1/expected = 1/' \
+  tools/verification/model-resolution-benchmark.py > "$study/benchmark.py"
+benchmark() {
+  python3 "$study/benchmark.py" --java "$JAVA_HOME/bin/java" \
+    --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" \
+    --arp build/model-resolution-benchmark/arp-source \
+    --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" "$@"
+}
+benchmark --baseline "$base_dist/bin/interlis-compiler" --out "$study/baseline"
+benchmark --baseline "$base_dist/bin/interlis-compiler" \
+  --current "$new_dist/bin/interlis-compiler" --out "$study/paired"
+cmp "$study/paired/baseline/closure.xml" "$study/paired/current/closure.xml"
+benchmark --baseline "$new_dist/bin/interlis-compiler" \
+  --current "$base_dist/bin/interlis-compiler" --runs 20 --out "$study/paired-reverse"
+cmp "$study/paired-reverse/baseline/closure.xml" "$study/paired-reverse/current/closure.xml"
+benchmark --baseline "$base_dist/bin/interlis-compiler" \
+  --current "$new_dist/bin/interlis-compiler" --runs 20 --cases B6 B7 --out "$study/paired-confirm"
+benchmark --baseline "$base_dist/bin/interlis-compiler" \
+  --current "$new_dist/bin/interlis-compiler" --runs 20 --cases B3 pin --out "$study/paired-confirm-pin"
+benchmark --baseline "$base_dist/bin/interlis-compiler" \
+  --current "$base_dist/bin/interlis-compiler" --runs 20 --cases B6 B7 --out "$study/baseline-control"
+
+python3 tools/verification/repository-content-probe.py "$base" "$base_dist" "$study/probe-baseline"
+python3 tools/verification/repository-content-probe.py "$PWD" "$new_dist" "$study/probe-current"
+benchmark --baseline "$study/probe-baseline/interlis-compiler" \
+  --cases B3 B5 B7 pin offline replay --runs 3 --out "$study/baseline-detail"
+benchmark --baseline "$study/probe-baseline/interlis-compiler" \
+  --current "$study/probe-current/interlis-compiler" \
+  --cases B3 B5 B7 pin offline replay --runs 10 --out "$study/paired-detail"
+
+python3 tools/verification/repository-content-evidence.py process "$study/cli.csv" \
+  "$study/baseline" "$study/paired" "$study/paired-reverse" \
+  "$study/paired-confirm" "$study/paired-confirm-pin" "$study/baseline-control"
+python3 tools/verification/repository-content-evidence.py detail "$study/detail.csv" \
+  "$study/baseline-detail" "$study/cache-detail" "$study/paired-detail"
+```
+
+Die Zwischenreihe `cache-detail` verwendete den Cache-/HTTP-Commit
+`ff9a7ead` mit derselben Sonde. Der Aufruf entspricht `baseline-detail`
+mit den Fällen `B3 B5 B7 offline replay` und dem Launcher dieses Stands.
+
+Die [Sonde](../../tools/verification/repository-content-probe.py) schreibt
+temporäre Javaquellen und Klassen unter `build/`. In der Installation
+bleiben die Gradle-Artefakte unverändert. Nur die Instrumentierungs-Launcher
+aktivieren das gepatchte Modul. Die Sonde misst auf dem aufrufenden Thread.
+`sha.selected` erfasst die Digests zur Modell-/Lockauswahl,
+`encode-lock-xml` die Dekodierung des Lock-Dokuments über seine XML-Bytes.
+`encode-index` und `encode-site` zählen eigene Rekodierungen der XML-Leser.
+Die Text-, Syntax-, Resolver- und Compilerfingerprints sind ausserhalb
+dieser Originalbyte-Messung. Die [CSV-Extraktion](../../tools/verification/repository-content-evidence.py)
+verdichtet `runs.jsonl` beziehungsweise die `CONTENT`-Zeilen der Prozesslogs.
+Die Variante `baseline` steht in `paired-reverse` wegen des
+Rollentauschs für den neuen Stand, in `cache-detail` für den Stand nach
+der Cache-/HTTP-Bereinigung. In den anderen Reihen steht sie für den
+Ausgangscommit. In `baseline-control` laufen auch die `current`-Prozesse
+mit der Baseline.
+
+Die funktionalen Abnahmebefehle sind direkt aufrufbar.
+
+```sh
+./gradlew :interlis-repository:test :interlis-compiler-cli:test \
+  :interlis-compiler:test :interlis-workspace:test :interlis-lsp:test
+./gradlew codebergConformance
+```
+
+Die [installierten Prozessprüfungen](../../tools/verification/README.md#installierte-prozesse)
+verwenden dieselben JVM-Distributionen.
+
+### Abschlussreview und Commits
+
+Das unabhängige Abschlussreview von `bb59834a` bestätigte die
+funktionale und architektonische Abnahme für die vier geänderten
+Produktionsdateien und die Charakterisierungstests. Es prüfte
+Quellenidentität, MD5, Store-Digest, Locks und Archivierung an den
+betroffenen Stellen und bestätigte die drei Überschreitungen des
+formalen Performance-Solls. Die bereits vorhandene Abbruchposition
+wird im Offline-Abschnitt erläutert. Die vorgeschlagene zusätzliche
+Negativprobe für verfälschte HTTP-Hits ist durch den Decorator-Test
+auf vorgewärmtem Cache sowie die Tests für beschädigte Cachebytes
+abgedeckt. Die Änderungen betreffen keine veröffentlichte
+Vertragsversion.
+
+Die Nachprüfung mit den Detailrohwerten bestätigte SHA-256-Anzahl und
+Bytevolumen für B3, B5 und Replay anhand eines gemessenen Prozesspaars
+pro Fall. In Replay zeigen die Einzelzeilen den Wegfall von
+`sha.directory`, `sha.offline-pin` und `sha.loader`. Eine separate
+Auswertung des CSV prüfte die Zähler aller 120 Detailprozesse der
+gepaarten Reihe. Die Nachprüfung bestätigte auch das Vorzeichen des
+B5-Intervalls und damit den gemessenen Vorteil von mehr als 10 ms.
+Die temporären Javaquellen, Klassen und Instrumentierungs-Launcher
+wurden entfernt. Die versionierten Rohdaten und Reproduktionsskripte
+bleiben verfügbar.
+
+| Commit | Geprüfter Inhalt |
+|---|---|
+| `98e50457` | Verifikationsanalyse, Baseline und Charakterisierungstests |
+| `ff9a7ead` | Redundante SHA-256-Durchläufe bei Directory- und HTTP-Treffern |
+| `bb59834a` | Vergleich des Offline-Archivdigests, Wiederverwendung der Originalbytes und funktionale Abnahme |
+| Abschlussdokumentation | Uninstrumentierte A/B- und A/A-Rohdaten, Vergleich und Abschlussreview |
+
+### Fortsetzung der Performanceabnahme
+
+Die Überschreitungen des Stands `bb59834a` wurden anhand der Einzelreihen
+untersucht. B6 lag bei 1.0017, 1.0111 und 1.0090, B7 bei 1.0086, 0.9931
+und 1.0036, Pin bei 1.0059, 0.9971 und 1.0049. In der A/A-Reihe lag B6
+bei 1.0315 und B7 bei 1.0046. Die gepoolten Medianunterschiede von
++1.81, +2.25 und +1.39 ms lassen sich aus diesen Daten keiner einzelnen
+Produktänderung zuordnen. Die Zahlen des früheren Stands bleiben
+als eigener Vergleich erhalten.
+
+Die Details führen zu zwei weiteren lokalen Bereinigungen im selben
+Repositorypfad. B6 benutzt die lokale Dateisuche und die Digestprüfung
+der ausgewählten Quellen. Die Sonde zeigt dort weder HTTP-Cachezugriff
+noch die Online-/Offline-Verifikation eines Repository-Loaders.
+Auf diesem Pfad wurden pro Prozess 118 Digestwerte geprüft
+und dafür je 118 identische reguläre Ausdrücke kompiliert. In B7 sind
+die Zahl der Prüfungen und das Bytevolumen der drei kalten Downloads
+im bisherigen Diff gleich geblieben. Pin nutzt drei warme HTTP-Treffer und spart gegenüber
+`main` bereits sechs Byte-Hashdurchläufe. In B7 und Pin erzeugte
+`recordSelected` danach je drei Digests mit zusammen 293 Eingabebytes.
+Zwei davon wiederholten die Loader-Verifikation für das Lock, der
+dritte war für die verworfene ungepinnte lokale Wurzel.
+
+Der Stand `c23a04a57486f26ccde8f6ea293495627dadac20` verwendet das
+bestehende Regex-Muster einmal pro JVM. `ContentDigest.matches`
+vergleicht den berechneten SHA-256-Hexwert direkt. Die einzige
+zulässige Digestart und die kanonische Darstellung sind bereits am
+Konstruktor erzwungen. `recordSelected` überspringt ungepinnte lokale
+Quellen vor der Berechnung und verwendet für eine ausgewählte Quelle
+den im selben Lauf verifizierten Digest, wenn die SourceId als Schlüssel
+vorliegt und der Java-Text exakt gleich ist. Die Closure berechnet den
+Digest für übrige Quellen weiterhin aus ihrem tatsächlichen Text.
+Die Pin- und Lock-Vergleiche folgen auf diese Digestwahl.
+
+In der folgenden instrumentierten Gegenüberstellung ist `vorher`
+der Stand `bb59834a`, `neu` der Stand `c23a04a5`. Vier gemessene
+Prozesse je Fall bestätigen die Zähler. Die SHA-Zeilen erfassen
+Aufrufe im Repositorymodul über `ContentDigest`. Die SHA-256-Berechnung
+des File-Loaders und die Compiler-Fingerprints liegen ausserhalb
+dieser Zähler. Zeit und Allokation der Formatvalidierung stammen
+aus ihrem eigenen, teilweise in einem SHA-Fenster liegenden Messpunkt.
+
+| Fall | SHA-256 Aufrufe / Eingabebytes vorher → neu | Formatprüfungen vorher → neu | Formatprüfung CPU ms vorher → neu | Formatprüfung Allokation B vorher → neu |
+|---|---:|---:|---:|---:|
+| B3 | 9 / 2621 → 6 / 2328 | 13 → 9 | 0.545 → 0.315 | 14048 → 1280 |
+| B5 | 19 / 3621927 → 14 / 3599320 | 29 → 21 | 0.907 → 0.484 | 31200 → 2912 |
+| B6 | 5 / 493 → 4 / 397 | 118 → 117 | 2.528 → 1.263 | 126608 → 15968 |
+| B7 | 12 / 3785 → 9 / 3492 | 13 → 9 | 0.289 → 0.095 | 14048 → 1280 |
+| Pin | 9 / 2621 → 6 / 2328 | 14 → 10 | 0.545 → 0.348 | 15176 → 1640 |
+| Offline | 9 / 2621 → 6 / 2328 | 13 → 9 | 0.498 → 0.320 | 14048 → 1280 |
+| Replay | 6 / 1457 → 3 / 1164 | 10 → 6 | 0.318 → 0.148 | 10832 → 1040 |
+
+Die fünf JVM-Testtasks waren erfolgreich. In der instrumentierten Reihe
+stimmen Exitcodes, Diagnosen, HTTP-Requests und der B3-Lock überein.
+Das unabhängige Lesereview mit OpenCode 2.0.28 und direktem
+`deepseek/deepseek-flash` bestätigte das wiederverwendete
+Validierungsmuster und den unveränderten Pin-/Lock-Vertrag. Sein Einwand
+zur SourceId und möglichen alternativen Originalbytes ist durch die
+bereits validierte SourceId am Map-Schlüssel und die beiden
+Einstiege in `VerifiedLoader.seen` abgegrenzt. Der externe
+Loader wird gegen die UTF-8-Bytes des gelieferten Texts geprüft.
+Im Offline-Archivzweig garantiert die strikte UTF-8-Dekodierung
+die eindeutige Zuordnung zu diesen Originalbytes. Der exakte
+Textvergleich gilt auch für Zeilenenden. Eine zusätzliche
+SourceId-Prüfung beim Lock hätte denselben Nachweis wiederholt.
+
+#### Messreihen und Einordnung der Überschreitungen
+
+Die installierten JVM-Distributionen von `b6a5c386` und `c23a04a5`
+wurden zunächst in 24 Prozessen je Stand für alle elf Fälle verglichen.
+Vorher liefen vier vorbereitende Prozesse je Stand. Innerhalb einer
+Reihe liefen Baseline und Kandidat abwechselnd zuerst, ili2c folgte
+jeweils separat. Eine auf B3, B6, B7, Pin, Offline und Replay
+begrenzte Wiederholung mit vertauschten Anfangsrollen brachte für
+diese Fälle je weitere 24 Prozesse. Beide Reihen stimmen in Exitcodes,
+Diagnosen, HTTP-Requests und Modellselektion überein.
+
+| Fall | Erste Reihe | Wiederholung | Pool beider Reihen | Median der gepaarten Differenzen, ms |
+|---|---:|---:|---:|---:|
+| B6 | 1.01243 | 1.00515 | 1.01034 | −0.11 |
+| B7 | 0.95695 | 0.95240 | 0.95562 | −12.43 |
+| Pin | 1.00832 | 0.99632 | 0.99852 | −1.77 |
+| Offline | 1.00043 | 0.99670 | 1.01439 | −1.43 |
+
+Die gepoolten Offline-Mediane lagen +4.45 ms auseinander. Der Abstand
+war damit grösser als in jeder Einzelreihe und hatte das umgekehrte
+Vorzeichen zum Median der gepaarten Differenzen. Bei B6 war die Zahl
+der langsameren und schnelleren neuen Läufe gleich. Eine separate
+instrumentierte B6-Reihe mit 20 Prozessen je Stand lokalisierte die
+Arbeit auf der CLI. Sie zeigte im aufrufenden Thread eine kürzere
+lokale Suche und fast gleiche Zeiten für die übrigen Fenster.
+Die Phasenmediane sind in ms angegeben und addieren sich nicht
+zur Prozesslaufzeit.
+
+| B6-Messfenster | Wall Baseline / Neu | Thread-CPU Baseline / Neu |
+|---|---:|---:|
+| Erster Workspace-Capture | 60.55 / 60.44 | 59.69 / 59.63 |
+| Lokale Modellsuche | 77.83 / 72.15 | 73.54 / 69.31 |
+| Repository-Closure | 28.12 / 27.79 | 27.75 / 27.43 |
+| Compileraufruf | 58.27 / 56.89 | 57.53 / 56.29 |
+
+Für B6 und Offline wurde vor der Messung ein zusammenhängender
+Direktvergleich mit 64 A/B-Paaren festgelegt. Die Rollen wechselten
+innerhalb direkt aufeinanderfolgender Paare. Für diese Klärung gab
+es keinen dritten Compilerprozess zwischen den Paaren. Eingaben,
+JVM, Fixture-Server, Messfunktion, Kalt- und Warmcache-Regeln
+entsprachen den bisherigen Reihen. B3 lieferte die Warmcache-
+Vorbereitung für Offline. Alle Rohwerte bleiben erhalten.
+
+#### Abnahme je Szenario
+
+Für die gezielt nachgemessenen Fälle B6 und Offline gilt die
+durchgehende 64er-Reihe. Für die übrigen Fälle gilt die vollständige
+rotierende Reihe zusammen mit den dort verfügbaren Wiederholungen.
+Der Wert ist jeweils der Median der vollständigen Prozesslaufzeiten
+des neuen Stands geteilt durch den Median der Baseline. Das Soll bleibt
+bei **höchstens 1.00**. Wall-Clock in ms ist als Median
+[Minimum, Maximum, p90] angegeben, CPU als Median in ms und RSS in MiB.
+Die Vergleichswerte von ili2c stammen aus den Reihen mit Referenzprozess.
+
+| Szenario | Prozesse je Stand | Baseline | Neu | Neu / Baseline | Abnahme | ili2c-Median | CPU Baseline / Neu | RSS-Median Baseline / Neu | RSS-Maximum Baseline / Neu |
+|---|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| B1 | 24 | 253.29 [240.73, 293.61, 279.78] | 250.07 [239.05, 316.98, 282.83] | 0.98727 | Soll erfüllt | 115.39 | 500 / 500 | 101.30 / 101.35 | 104.78 / 103.83 |
+| B2 | 24 | 296.08 [282.63, 317.78, 310.21] | 288.11 [282.35, 342.47, 313.59] | 0.97307 | Soll erfüllt | 120.47 | 600 / 570 | 109.52 / 109.38 | 111.66 / 110.61 |
+| B3 | 48 | 310.74 [299.60, 541.97, 334.56] | 309.65 [297.72, 359.86, 326.72] | 0.99650 | Soll erfüllt | 134.00 | 630 / 620 | 112.66 / 112.38 | 114.22 / 114.05 |
+| B4 | 24 | 882.61 [819.65, 1133.08, 927.06] | 849.14 [808.15, 948.48, 917.74] | 0.96208 | Soll erfüllt | 1039.22 | 2815 / 2800 | 298.18 / 293.84 | 301.47 / 297.12 |
+| B4v | 24 | 949.31 [870.69, 1043.94, 1008.90] | 892.25 [857.83, 966.28, 956.52] | 0.93989 | Soll erfüllt | 1084.34 | 3045 / 2945 | 298.52 / 294.46 | 306.28 / 298.73 |
+| B5 | 24 | 775.27 [740.75, 833.48, 806.61] | 729.20 [713.44, 822.28, 771.01] | 0.94058 | Soll erfüllt | 297.80 | 2525 / 2435 | 214.43 / 209.96 | 226.48 / 213.22 |
+| B6 | 64 | 381.83 [361.84, 554.47, 406.61] | 379.01 [360.22, 753.34, 412.23] | 0.99262 | Soll erfüllt | 867.70 | 940 / 940 | 131.90 / 131.64 | 137.36 / 139.70 |
+| B7 | 48 | 431.07 [404.21, 541.24, 460.23] | 411.93 [402.05, 720.54, 429.87] | 0.95562 | Soll erfüllt | 150.44 | 950 / 910 | 145.97 / 144.95 | 150.61 / 148.02 |
+| Pin | 48 | 311.75 [301.11, 579.20, 345.46] | 311.29 [300.50, 418.78, 339.51] | 0.99852 | Soll erfüllt |  | 630 / 630 | 112.52 / 112.80 | 115.31 / 114.47 |
+| Offline | 64 | 310.39 [300.87, 426.43, 328.48] | 309.58 [298.81, 445.06, 349.82] | 0.99739 | Soll erfüllt |  | 630 / 620 | 112.50 / 112.26 | 114.45 / 115.11 |
+| Replay | 48 | 314.95 [297.85, 583.73, 364.24] | 306.84 [297.22, 402.11, 328.87] | 0.97423 | Soll erfüllt |  | 620 / 610 | 112.49 / 112.62 | 115.45 / 114.61 |
+
+Der 64er-Direktvergleich ergibt für B6 0.99262 und für Offline
+0.99739. Über die anders angeordneten Reihen hinweg gepoolt wären
+es 1.00002 und 1.00141. Diese Sensitivitätsrechnung bleibt sichtbar.
+Sie ist mit der vorab auf beide Fälle begrenzten Direktmessung
+wegen der dazwischengeschalteten Referenzprozesse nicht dasselbe
+Messdesign. Das als Cachevorbereitung mitgemessene B3 erreichte
+im Direktvergleich 1.00462 und über alle drei Reihen 0.99668. Für B6 und Offline
+liegt der Median der gepaarten Direktdifferenzen bei +0.45 bzw.
++0.02 ms. Die Streuung ist grösser als diese Abstände. Eine
+reproduzierbare Verschlechterung ist damit aus den Messungen
+nicht ableitbar. Die RSS-Mediane von B6 und Offline waren im
+Direktvergleich 0.26 bzw. 0.24 MiB niedriger, bei grösseren Peaks
+in einzelnen neuen Prozessen.
+
+B5 liegt 46.07 ms unter der Baseline im Prozessmedian. Das
+95%-Bootstrapintervall der gepaarten Zeitdifferenz beträgt
+[−48.11, −18.62] ms. Die ARP-Diagnosen bleiben in allen B4- und
+B5-Varianten gegenüber dem Ausgangsstand gleich. Der bekannte
+Unterschied zu ili2c bleibt bestehen.
+
+Codeberg-Conformance lief mit 574 PASS und 19 erwarteten XFAIL in
+593 Fällen. Die installierten Tests prüften 22 Cache-, 17 Netzwerk-
+und 11 Redirectfälle sowie den LSP-Lifecycle mit Node 24.22.0.
+Die B3-Locks stimmen in jeder Prozessreihe bytegenau überein.
+Auch die ARP-Locks aus `analyze --write-lock` für B4 und B5
+sind bytegleich. Die fünf geänderten öffentlichen Klassen haben
+laut `javap -public` dieselben Signaturen wie im Ausgangsstand.
+
+#### Reproduktion der Fortsetzung
+
+Die Funktion und Variablen aus der obigen Reproduktion gelten
+weiter. Für die Fortsetzung wurde der vorhandene Benchmark
+mit einer Kopie für die Reihenfolge beider Java-Distributionen
+verwendet. Die zweite Kopie entfernt nur den dritten Prozess
+für die gezielte Direktmessung. Die Vergleiche verwenden den
+gleichen Launcher, dieselben Fixtures und dieselbe Auswertung
+der Prozesslaufzeiten.
+
+```sh
+follow="$study/followup"
+mkdir -p "$follow"
+cp -R "$base_dist" "$follow/base-dist"
+cp -R "$new_dist" "$follow/prod-dist"
+python3 - "$study/benchmark.py" "$follow" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1]).read_text()
+out = Path(sys.argv[2])
+old = """                offset = index % len(names)
+                for compiler in names[offset:] + names[:offset]:"""
+new = """                if args.current:
+                    pair = ["baseline", "current"]
+                    if index % 2:
+                        pair.reverse()
+                    sequence = pair + (["ili2c"] if "ili2c" in names else [])
+                else:
+                    sequence = names
+                for compiler in sequence:"""
+assert source.count(old) == 1
+balanced = source.replace(old, new)
+(out / "balanced-benchmark.py").write_text(balanced)
+(out / "direct-benchmark.py").write_text(balanced.replace(
+    'sequence = pair + (["ili2c"] if "ili2c" in names else [])', 'sequence = pair'))
+PY
+
+followup_benchmark() {
+  script=$1
+  shift
+  python3 "$follow/$script-benchmark.py" --java "$JAVA_HOME/bin/java" \
+    --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" \
+    --arp build/model-resolution-benchmark/arp-source \
+    --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" "$@"
+}
+followup_benchmark balanced --baseline "$follow/base-dist/bin/interlis-compiler" \
+  --current "$follow/prod-dist/bin/interlis-compiler" --warmups 4 --runs 24 --out "$follow/acceptance"
+followup_benchmark balanced --baseline "$follow/prod-dist/bin/interlis-compiler" \
+  --current "$follow/base-dist/bin/interlis-compiler" --warmups 4 --runs 24 \
+  --cases B3 B6 B7 pin offline replay --out "$follow/acceptance-reverse"
+followup_benchmark direct --baseline "$follow/base-dist/bin/interlis-compiler" \
+  --current "$follow/prod-dist/bin/interlis-compiler" --warmups 4 --runs 64 \
+  --cases B3 B6 offline --out "$follow/direct"
+```
+
+In den ergänzten CLI-Rohwerten stehen `acceptance` und
+`acceptance-reverse` für die beiden Reihen mit Referenzprozess.
+Die Bezeichnungen `baseline` und `current` sind in der
+Wiederholungsreihe vertauscht. `direct` bezeichnet den durchgehenden
+A/B-Vergleich. Die Detailrohwerte führen den Vergleich zwischen
+`main` und dem vorherigen Stand als `diagnose` und den Vergleich der
+beiden Branchstände als `changed-detail`. `cli-phase-detail` enthält
+die separaten B6-Fenster.
+
+Das unabhängige Abschlussreview von `c23a04a5` rechnete die Mediane
+aus den Einzelwerten nach. Es bestätigte den Grenzwert für die
+festgelegte Messreihe jedes Szenarios und bewertete den Unterschied
+bei B6 und Offline als klein gegenüber der Streuung. Die Abnahme
+bezieht sich auf die genannten Messreihen und belegt für diese
+beiden Fälle keinen stabilen Geschwindigkeitsgewinn. Das Review
+bestätigte auch die Digest- und Lock-Verträge.
+
+Die temporären Javaquellen, Klassen und Instrumentierungs-Launcher
+sind aus dem Messordner entfernt. Die Rohwerte und die funktionalen
+Protokolle bleiben verfügbar.
