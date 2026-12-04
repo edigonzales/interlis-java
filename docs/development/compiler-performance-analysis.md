@@ -1597,3 +1597,242 @@ bleiben verfügbar.
 | `ff9a7ead` | Redundante SHA-256-Durchläufe bei Directory- und HTTP-Treffern |
 | `bb59834a` | Vergleich des Offline-Archivdigests, Wiederverwendung der Originalbytes und funktionale Abnahme |
 | Abschlussdokumentation | Uninstrumentierte A/B- und A/A-Rohdaten, Vergleich und Abschlussreview |
+
+### Fortsetzung der Performanceabnahme
+
+Die Überschreitungen des Stands `bb59834a` wurden anhand der Einzelreihen
+untersucht. B6 lag bei 1.0017, 1.0111 und 1.0090, B7 bei 1.0086, 0.9931
+und 1.0036, Pin bei 1.0059, 0.9971 und 1.0049. In der A/A-Reihe lag B6
+bei 1.0315 und B7 bei 1.0046. Die gepoolten Medianunterschiede von
++1.81, +2.25 und +1.39 ms lassen sich aus diesen Daten keiner einzelnen
+Produktänderung zuordnen. Die Zahlen des früheren Stands bleiben
+als eigener Vergleich erhalten.
+
+Die Details führen zu zwei weiteren lokalen Bereinigungen im selben
+Repositorypfad. B6 benutzt die lokale Dateisuche und die Digestprüfung
+der ausgewählten Quellen. Die Sonde zeigt dort weder HTTP-Cachezugriff
+noch die Online-/Offline-Verifikation eines Repository-Loaders.
+Auf diesem Pfad wurden pro Prozess 118 Digestwerte geprüft
+und dafür je 118 identische reguläre Ausdrücke kompiliert. In B7 sind
+die Zahl der Prüfungen und das Bytevolumen der drei kalten Downloads
+im bisherigen Diff gleich geblieben. Pin nutzt drei warme HTTP-Treffer und spart gegenüber
+`main` bereits sechs Byte-Hashdurchläufe. In B7 und Pin erzeugte
+`recordSelected` danach je drei Digests mit zusammen 293 Eingabebytes.
+Zwei davon wiederholten die Loader-Verifikation für das Lock, der
+dritte war für die verworfene ungepinnte lokale Wurzel.
+
+Der Stand `c23a04a57486f26ccde8f6ea293495627dadac20` verwendet das
+bestehende Regex-Muster einmal pro JVM. `ContentDigest.matches`
+vergleicht den berechneten SHA-256-Hexwert direkt. Die einzige
+zulässige Digestart und die kanonische Darstellung sind bereits am
+Konstruktor erzwungen. `recordSelected` überspringt ungepinnte lokale
+Quellen vor der Berechnung und verwendet für eine ausgewählte Quelle
+den im selben Lauf verifizierten Digest, wenn die SourceId als Schlüssel
+vorliegt und der Java-Text exakt gleich ist. Die Closure berechnet den
+Digest für übrige Quellen weiterhin aus ihrem tatsächlichen Text.
+Die Pin- und Lock-Vergleiche folgen auf diese Digestwahl.
+
+In der folgenden instrumentierten Gegenüberstellung ist `vorher`
+der Stand `bb59834a`, `neu` der Stand `c23a04a5`. Vier gemessene
+Prozesse je Fall bestätigen die Zähler. Die SHA-Zeilen erfassen
+Aufrufe im Repositorymodul über `ContentDigest`. Die SHA-256-Berechnung
+des File-Loaders und die Compiler-Fingerprints liegen ausserhalb
+dieser Zähler. Zeit und Allokation der Formatvalidierung stammen
+aus ihrem eigenen, teilweise in einem SHA-Fenster liegenden Messpunkt.
+
+| Fall | SHA-256 Aufrufe / Eingabebytes vorher → neu | Formatprüfungen vorher → neu | Formatprüfung CPU ms vorher → neu | Formatprüfung Allokation B vorher → neu |
+|---|---:|---:|---:|---:|
+| B3 | 9 / 2621 → 6 / 2328 | 13 → 9 | 0.545 → 0.315 | 14048 → 1280 |
+| B5 | 19 / 3621927 → 14 / 3599320 | 29 → 21 | 0.907 → 0.484 | 31200 → 2912 |
+| B6 | 5 / 493 → 4 / 397 | 118 → 117 | 2.528 → 1.263 | 126608 → 15968 |
+| B7 | 12 / 3785 → 9 / 3492 | 13 → 9 | 0.289 → 0.095 | 14048 → 1280 |
+| Pin | 9 / 2621 → 6 / 2328 | 14 → 10 | 0.545 → 0.348 | 15176 → 1640 |
+| Offline | 9 / 2621 → 6 / 2328 | 13 → 9 | 0.498 → 0.320 | 14048 → 1280 |
+| Replay | 6 / 1457 → 3 / 1164 | 10 → 6 | 0.318 → 0.148 | 10832 → 1040 |
+
+Die fünf JVM-Testtasks waren erfolgreich. In der instrumentierten Reihe
+stimmen Exitcodes, Diagnosen, HTTP-Requests und der B3-Lock überein.
+Das unabhängige Lesereview mit OpenCode 2.0.28 und direktem
+`deepseek/deepseek-flash` bestätigte das wiederverwendete
+Validierungsmuster und den unveränderten Pin-/Lock-Vertrag. Sein Einwand
+zur SourceId und möglichen alternativen Originalbytes ist durch die
+bereits validierte SourceId am Map-Schlüssel und die beiden
+Einstiege in `VerifiedLoader.seen` abgegrenzt. Der externe
+Loader wird gegen die UTF-8-Bytes des gelieferten Texts geprüft.
+Im Offline-Archivzweig garantiert die strikte UTF-8-Dekodierung
+die eindeutige Zuordnung zu diesen Originalbytes. Der exakte
+Textvergleich gilt auch für Zeilenenden. Eine zusätzliche
+SourceId-Prüfung beim Lock hätte denselben Nachweis wiederholt.
+
+#### Messreihen und Einordnung der Überschreitungen
+
+Die installierten JVM-Distributionen von `b6a5c386` und `c23a04a5`
+wurden zunächst in 24 Prozessen je Stand für alle elf Fälle verglichen.
+Vorher liefen vier vorbereitende Prozesse je Stand. Innerhalb einer
+Reihe liefen Baseline und Kandidat abwechselnd zuerst, ili2c folgte
+jeweils separat. Eine auf B3, B6, B7, Pin, Offline und Replay
+begrenzte Wiederholung mit vertauschten Anfangsrollen brachte für
+diese Fälle je weitere 24 Prozesse. Beide Reihen stimmen in Exitcodes,
+Diagnosen, HTTP-Requests und Modellselektion überein.
+
+| Fall | Erste Reihe | Wiederholung | Pool beider Reihen | Median der gepaarten Differenzen, ms |
+|---|---:|---:|---:|---:|
+| B6 | 1.01243 | 1.00515 | 1.01034 | −0.11 |
+| B7 | 0.95695 | 0.95240 | 0.95562 | −12.43 |
+| Pin | 1.00832 | 0.99632 | 0.99852 | −1.77 |
+| Offline | 1.00043 | 0.99670 | 1.01439 | −1.43 |
+
+Die gepoolten Offline-Mediane lagen +4.45 ms auseinander. Der Abstand
+war damit grösser als in jeder Einzelreihe und hatte das umgekehrte
+Vorzeichen zum Median der gepaarten Differenzen. Bei B6 war die Zahl
+der langsameren und schnelleren neuen Läufe gleich. Eine separate
+instrumentierte B6-Reihe mit 20 Prozessen je Stand lokalisierte die
+Arbeit auf der CLI. Sie zeigte im aufrufenden Thread eine kürzere
+lokale Suche und fast gleiche Zeiten für die übrigen Fenster.
+Die Phasenmediane sind in ms angegeben und addieren sich nicht
+zur Prozesslaufzeit.
+
+| B6-Messfenster | Wall Baseline / Neu | Thread-CPU Baseline / Neu |
+|---|---:|---:|
+| Erster Workspace-Capture | 60.55 / 60.44 | 59.69 / 59.63 |
+| Lokale Modellsuche | 77.83 / 72.15 | 73.54 / 69.31 |
+| Repository-Closure | 28.12 / 27.79 | 27.75 / 27.43 |
+| Compileraufruf | 58.27 / 56.89 | 57.53 / 56.29 |
+
+Für B6 und Offline wurde vor der Messung ein zusammenhängender
+Direktvergleich mit 64 A/B-Paaren festgelegt. Die Rollen wechselten
+innerhalb direkt aufeinanderfolgender Paare. Für diese Klärung gab
+es keinen dritten Compilerprozess zwischen den Paaren. Eingaben,
+JVM, Fixture-Server, Messfunktion, Kalt- und Warmcache-Regeln
+entsprachen den bisherigen Reihen. B3 lieferte die Warmcache-
+Vorbereitung für Offline. Alle Rohwerte bleiben erhalten.
+
+#### Abnahme je Szenario
+
+Für die gezielt nachgemessenen Fälle B6 und Offline gilt die
+durchgehende 64er-Reihe. Für die übrigen Fälle gilt die vollständige
+rotierende Reihe zusammen mit den dort verfügbaren Wiederholungen.
+Der Wert ist jeweils der Median der vollständigen Prozesslaufzeiten
+des neuen Stands geteilt durch den Median der Baseline. Das Soll bleibt
+bei **höchstens 1.00**. Wall-Clock in ms ist als Median
+[Minimum, Maximum, p90] angegeben, CPU als Median in ms und RSS in MiB.
+Die Vergleichswerte von ili2c stammen aus den Reihen mit Referenzprozess.
+
+| Szenario | Prozesse je Stand | Baseline | Neu | Neu / Baseline | Abnahme | ili2c-Median | CPU Baseline / Neu | RSS-Median Baseline / Neu | RSS-Maximum Baseline / Neu |
+|---|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| B1 | 24 | 253.29 [240.73, 293.61, 279.78] | 250.07 [239.05, 316.98, 282.83] | 0.98727 | Soll erfüllt | 115.39 | 500 / 500 | 101.30 / 101.35 | 104.78 / 103.83 |
+| B2 | 24 | 296.08 [282.63, 317.78, 310.21] | 288.11 [282.35, 342.47, 313.59] | 0.97307 | Soll erfüllt | 120.47 | 600 / 570 | 109.52 / 109.38 | 111.66 / 110.61 |
+| B3 | 48 | 310.74 [299.60, 541.97, 334.56] | 309.65 [297.72, 359.86, 326.72] | 0.99650 | Soll erfüllt | 134.00 | 630 / 620 | 112.66 / 112.38 | 114.22 / 114.05 |
+| B4 | 24 | 882.61 [819.65, 1133.08, 927.06] | 849.14 [808.15, 948.48, 917.74] | 0.96208 | Soll erfüllt | 1039.22 | 2815 / 2800 | 298.18 / 293.84 | 301.47 / 297.12 |
+| B4v | 24 | 949.31 [870.69, 1043.94, 1008.90] | 892.25 [857.83, 966.28, 956.52] | 0.93989 | Soll erfüllt | 1084.34 | 3045 / 2945 | 298.52 / 294.46 | 306.28 / 298.73 |
+| B5 | 24 | 775.27 [740.75, 833.48, 806.61] | 729.20 [713.44, 822.28, 771.01] | 0.94058 | Soll erfüllt | 297.80 | 2525 / 2435 | 214.43 / 209.96 | 226.48 / 213.22 |
+| B6 | 64 | 381.83 [361.84, 554.47, 406.61] | 379.01 [360.22, 753.34, 412.23] | 0.99262 | Soll erfüllt | 867.70 | 940 / 940 | 131.90 / 131.64 | 137.36 / 139.70 |
+| B7 | 48 | 431.07 [404.21, 541.24, 460.23] | 411.93 [402.05, 720.54, 429.87] | 0.95562 | Soll erfüllt | 150.44 | 950 / 910 | 145.97 / 144.95 | 150.61 / 148.02 |
+| Pin | 48 | 311.75 [301.11, 579.20, 345.46] | 311.29 [300.50, 418.78, 339.51] | 0.99852 | Soll erfüllt |  | 630 / 630 | 112.52 / 112.80 | 115.31 / 114.47 |
+| Offline | 64 | 310.39 [300.87, 426.43, 328.48] | 309.58 [298.81, 445.06, 349.82] | 0.99739 | Soll erfüllt |  | 630 / 620 | 112.50 / 112.26 | 114.45 / 115.11 |
+| Replay | 48 | 314.95 [297.85, 583.73, 364.24] | 306.84 [297.22, 402.11, 328.87] | 0.97423 | Soll erfüllt |  | 620 / 610 | 112.49 / 112.62 | 115.45 / 114.61 |
+
+Der 64er-Direktvergleich ergibt für B6 0.99262 und für Offline
+0.99739. Über die anders angeordneten Reihen hinweg gepoolt wären
+es 1.00002 und 1.00141. Diese Sensitivitätsrechnung bleibt sichtbar.
+Sie ist mit der vorab auf beide Fälle begrenzten Direktmessung
+wegen der dazwischengeschalteten Referenzprozesse nicht dasselbe
+Messdesign. Das als Cachevorbereitung mitgemessene B3 erreichte
+im Direktvergleich 1.00462 und über alle drei Reihen 0.99668. Für B6 und Offline
+liegt der Median der gepaarten Direktdifferenzen bei +0.45 bzw.
++0.02 ms. Die Streuung ist grösser als diese Abstände. Eine
+reproduzierbare Verschlechterung ist damit aus den Messungen
+nicht ableitbar. Die RSS-Mediane von B6 und Offline waren im
+Direktvergleich 0.26 bzw. 0.24 MiB niedriger, bei grösseren Peaks
+in einzelnen neuen Prozessen.
+
+B5 liegt 46.07 ms unter der Baseline im Prozessmedian. Das
+95%-Bootstrapintervall der gepaarten Zeitdifferenz beträgt
+[−48.11, −18.62] ms. Die ARP-Diagnosen bleiben in allen B4- und
+B5-Varianten gegenüber dem Ausgangsstand gleich. Der bekannte
+Unterschied zu ili2c bleibt bestehen.
+
+Codeberg-Conformance lief mit 574 PASS und 19 erwarteten XFAIL in
+593 Fällen. Die installierten Tests prüften 22 Cache-, 17 Netzwerk-
+und 11 Redirectfälle sowie den LSP-Lifecycle mit Node 24.22.0.
+Die B3-Locks stimmen in jeder Prozessreihe bytegenau überein.
+Auch die ARP-Locks aus `analyze --write-lock` für B4 und B5
+sind bytegleich. Die fünf geänderten öffentlichen Klassen haben
+laut `javap -public` dieselben Signaturen wie im Ausgangsstand.
+
+#### Reproduktion der Fortsetzung
+
+Die Funktion und Variablen aus der obigen Reproduktion gelten
+weiter. Für die Fortsetzung wurde der vorhandene Benchmark
+mit einer Kopie für die Reihenfolge beider Java-Distributionen
+verwendet. Die zweite Kopie entfernt nur den dritten Prozess
+für die gezielte Direktmessung. Die Vergleiche verwenden den
+gleichen Launcher, dieselben Fixtures und dieselbe Auswertung
+der Prozesslaufzeiten.
+
+```sh
+follow="$study/followup"
+mkdir -p "$follow"
+cp -R "$base_dist" "$follow/base-dist"
+cp -R "$new_dist" "$follow/prod-dist"
+python3 - "$study/benchmark.py" "$follow" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1]).read_text()
+out = Path(sys.argv[2])
+old = """                offset = index % len(names)
+                for compiler in names[offset:] + names[:offset]:"""
+new = """                if args.current:
+                    pair = ["baseline", "current"]
+                    if index % 2:
+                        pair.reverse()
+                    sequence = pair + (["ili2c"] if "ili2c" in names else [])
+                else:
+                    sequence = names
+                for compiler in sequence:"""
+assert source.count(old) == 1
+balanced = source.replace(old, new)
+(out / "balanced-benchmark.py").write_text(balanced)
+(out / "direct-benchmark.py").write_text(balanced.replace(
+    'sequence = pair + (["ili2c"] if "ili2c" in names else [])', 'sequence = pair'))
+PY
+
+followup_benchmark() {
+  script=$1
+  shift
+  python3 "$follow/$script-benchmark.py" --java "$JAVA_HOME/bin/java" \
+    --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" \
+    --arp build/model-resolution-benchmark/arp-source \
+    --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" "$@"
+}
+followup_benchmark balanced --baseline "$follow/base-dist/bin/interlis-compiler" \
+  --current "$follow/prod-dist/bin/interlis-compiler" --warmups 4 --runs 24 --out "$follow/acceptance"
+followup_benchmark balanced --baseline "$follow/prod-dist/bin/interlis-compiler" \
+  --current "$follow/base-dist/bin/interlis-compiler" --warmups 4 --runs 24 \
+  --cases B3 B6 B7 pin offline replay --out "$follow/acceptance-reverse"
+followup_benchmark direct --baseline "$follow/base-dist/bin/interlis-compiler" \
+  --current "$follow/prod-dist/bin/interlis-compiler" --warmups 4 --runs 64 \
+  --cases B3 B6 offline --out "$follow/direct"
+```
+
+In den ergänzten CLI-Rohwerten stehen `acceptance` und
+`acceptance-reverse` für die beiden Reihen mit Referenzprozess.
+Die Bezeichnungen `baseline` und `current` sind in der
+Wiederholungsreihe vertauscht. `direct` bezeichnet den durchgehenden
+A/B-Vergleich. Die Detailrohwerte führen den Vergleich zwischen
+`main` und dem vorherigen Stand als `diagnose` und den Vergleich der
+beiden Branchstände als `changed-detail`. `cli-phase-detail` enthält
+die separaten B6-Fenster.
+
+Das unabhängige Abschlussreview von `c23a04a5` rechnete die Mediane
+aus den Einzelwerten nach. Es bestätigte den Grenzwert für die
+festgelegte Messreihe jedes Szenarios und bewertete den Unterschied
+bei B6 und Offline als klein gegenüber der Streuung. Die Abnahme
+bezieht sich auf die genannten Messreihen und belegt für diese
+beiden Fälle keinen stabilen Geschwindigkeitsgewinn. Das Review
+bestätigte auch die Digest- und Lock-Verträge.
+
+Die temporären Javaquellen, Klassen und Instrumentierungs-Launcher
+sind aus dem Messordner entfernt. Die Rohwerte und die funktionalen
+Protokolle bleiben verfügbar.
