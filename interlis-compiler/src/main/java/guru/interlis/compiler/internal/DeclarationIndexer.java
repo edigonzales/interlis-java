@@ -84,7 +84,11 @@ final class DeclarationIndexer {
                 walkModel(model, declaration, snapshot.source().id());
             }
         }
-        return reuseUnambiguous();
+        return previous.isEmpty() ? freeze() : reuseUnambiguous();
+    }
+
+    private IndexedDeclarations freeze() {
+        return new IndexedDeclarations(modelEntries, byId, children, byQualifiedName, modelOf);
     }
 
     private void walkEnumeration(DeclInfo declaration, EnumerationTypeSyntax enumeration) {
@@ -160,6 +164,7 @@ final class DeclarationIndexer {
         var counts=new HashMap<Anchor,Integer>();
         for(var declaration:byId.values())counts.merge(anchor(declaration),1,Integer::sum);
         var identities=new HashMap<SymbolId,SymbolId>();
+        boolean remapped = false;
         for(var declaration:byId.values()) {
             var current=declaration;boolean unique=true;
             while(true) {
@@ -167,7 +172,13 @@ final class DeclarationIndexer {
                 if(current.owner().isEmpty())break;
                 current=byId.get(current.owner().orElseThrow());
             }
-            identities.put(declaration.id(),unique?previous.getOrDefault(anchor(declaration),declaration.id()):declaration.id());
+            var previousId = unique ? previous.get(anchor(declaration)) : null;
+            identities.put(declaration.id(), previousId == null ? declaration.id() : previousId);
+            // Every previous ID was reserved before allocating the current IDs.
+            remapped |= previousId != null;
+        }
+        if (!remapped) {
+            return freeze();
         }
         var declarations=new LinkedHashMap<SymbolId,DeclInfo>();
         for(var d:byId.values())declarations.put(d.id(),new DeclInfo(identities.get(d.id()),d.kind(),d.name(),
