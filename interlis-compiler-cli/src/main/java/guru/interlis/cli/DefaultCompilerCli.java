@@ -257,7 +257,7 @@ public final class DefaultCompilerCli implements CliApplication {
                   check, compile  Resolve imports and check INTERLIS models for syntax and semantic errors.
                   analyze         Report analysis, including partial results on model errors.
                   diagram         Generate a class diagram.
-                  format          Format or check local model files.
+                  format          Format local model files or check their formatting.
                   version         Show version information.
                   help            Show this help.
 
