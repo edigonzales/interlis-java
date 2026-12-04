@@ -1836,3 +1836,73 @@ bestätigte auch die Digest- und Lock-Verträge.
 Die temporären Javaquellen, Klassen und Instrumentierungs-Launcher
 sind aus dem Messordner entfernt. Die Rohwerte und die funktionalen
 Protokolle bleiben verfügbar.
+
+## Prio 1e – Verarbeitung von XML-Modellindizes
+
+Die Basis `25226042f42bac427b6359009a7d4f2f7309118e` entspricht
+`origin/main` beim Start und enthält Prio 1c und 1d. Der Modellindexleser
+rekodiert den String als UTF-8, erstellt ein DOM, sucht alle Elemente und
+sucht danach für jedes der sieben Felder erneut unter den direkten
+Kindern. Die Repositoryauflösung verwendet gelesene Modellindizes bereits
+innerhalb eines Laufs wieder.
+
+### Ausgangsmessung und Charakterisierung
+
+Alle elf CLI-Fälle wurden vor dem Variantenversuch mit drei vorbereitenden
+und zehn gemessenen Prozessen je verfügbarem Compiler ausgeführt. B4, B4v
+und B5 lieferten die bekannten sieben Namespace-Diagnosen und Exit 1.
+Die übrigen interlis-compiler-Fälle lieferten Exit 0. Der kontrollierte
+Server registrierte keine Folgezugriffe im warmen Cache und sah die drei
+benötigten Ressourcen je B7-Prozess.
+
+Die Reader-Sonde misst Wall, Main-Thread-CPU und Allokation direkt um
+`read()`. Frisch bedeutet den ersten Indexzugriff in jeweils eigener
+JVM. Warm bedeutet 80 vorhergehende Aufrufe pro JVM. Die direkte
+Messung isoliert auch die Factory, während der CLI-Pfad bereits andere
+XML-Arbeit ausgeführt haben kann.
+
+| Index | Bytes | Elemente / Modelle / Ergebnisobjekte | Frisch Wall / CPU ms | Frisch MiB | Warm Wall / CPU ms | Warm MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| B3 | 967 | 21 / 2 / 2 | 18,93 / 18,55 | 0,81 | 0,43 / 0,43 | 0,12 |
+| models.interlis.ch | 55 800 | 1 019 / 85 / 85 | 34,29 / 33,93 | 1,33 | 0,95 / 0,96 | 0,63 |
+| models.geo.admin.ch | 1 724 281 | 28 237 / 1 575 / 1 575 | 116,70 / 114,26 | 17,98 | 16,56 / 16,53 | 17,09 |
+
+Eine getrennte Sonde erfasst die folgenden Wall-Mediane in ms. Die
+DOM-Spalte endet beim Rückgabewert von `parse()`. Der anschliessende
+Wildcarddurchlauf expandiert Teile des verzögert materialisierten DOM.
+Die Felder-Spalte enthält Kindersuche, XML-Textextraktion und
+Whitespacebehandlung zusammen. Die Sonde verschiebt die Extraktion
+optionaler Felder vor die URI-Prüfung und setzt Zeitmarken pro Eintrag.
+Ihre Teilmediane sind Näherungswerte.
+
+| Index / Modus | UTF-8 | Factory und Builder | DOM-Parse | Wildcard | Elementauswahl | Felder | URI | Ergebnisobjekte |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| B3 frisch | 0,07 | 14,10 | 2,95 | 0,43 | 0,38 | 0,07 | 0,79 | 0,32 |
+| interlis.ch frisch | 0,28 | 13,28 | 10,78 | 3,02 | 1,45 | 1,42 | 3,16 | 0,39 |
+| geo.admin.ch frisch | 5,77 | 13,73 | 44,58 | 12,07 | 10,50 | 6,67 | 17,58 | 1,01 |
+| B3 warm | <0,01 | 0,25 | 0,09 | 0,01 | 0,01 | <0,01 | 0,04 | <0,01 |
+| interlis.ch warm | 0,02 | 0,26 | 0,36 | 0,07 | 0,08 | 0,04 | 0,11 | <0,01 |
+| geo.admin.ch warm | 0,96 | 0,40 | 6,98 | 1,53 | 0,48 | 0,91 | 0,96 | 0,03 |
+
+Der frische Factorywert enthält die erstmalige JAXP- und
+Parserinitialisierung. Im CLI-Pfad liegt diese teilweise vor dem ersten
+Indexaufruf. Die isolierten Erstaufrufe beider ARP-Indizes finden in
+getrennten JVMs statt. Das B5-Fenster summiert dagegen die beiden
+`read()`-Aufrufe desselben CLI-Prozesses, ohne Laden und
+Inhaltsverifikation. Die warmen Werte zeigen den grössenabhängigen Anteil
+von DOM-Parse und Auswertung getrennt von den Erstkosten.
+
+Das Baseline-Review mit OpenCode 2.0.28 und direktem
+`deepseek/deepseek-flash` verlangte warme Teilzeiten, gepaarte
+CLI-Fenster, einen vollständigen Vergleich beider ARP-Indizes und
+weitere Randfälle. Die lokale JDK-Quelle bestätigt die verzögerte
+DOM-Materialisierung. `AbstractDOMParser` aktiviert
+`DEFER_NODE_EXPANSION` und baut `DeferredDocumentImpl` auf.
+
+Die 13 Reader-Tests liefen auf der Ausgangsimplementierung. Die
+ergänzten Charakterisierungen vergleichen vollständige Modelle beider
+Profile. Sie erfassen die erste direkte Feldinstanz, verschachtelte
+Metadaten in Dokumentreihenfolge, Textfragmente und Zeilenenden, leere
+Felder, BOM und Deklarationskodierung, späte Fehler und die Priorität von
+XML-Fehlern. Ein lokaler HTTP-Zähler prüft DOCTYPE-Ablehnung sowie das
+Ignorieren externer Schema- und XInclude-Hinweise.
