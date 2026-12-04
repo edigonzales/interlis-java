@@ -1324,3 +1324,141 @@ Zwischenmessung reduzierte B3 von 15 auf 9 und B5 von 33 auf 19
 SHA-256-Aufrufe. B7 blieb bei zwölf. Pro B5-Cachetreffer entfallen
 zwei Durchläufe über dieselben Bytes, auch über jeden der beiden grossen
 Modellindizes.
+
+### Offline-Pins und Lock-Replay
+
+Im Offlinepfad mit erwartetem Digest vergleicht die Closure diesen mit
+`VerifiedContent.digest()`. Das lehnt auch einen eigenen Store ab, der
+unter dem gefragten Schlüssel korrekt verifizierte Bytes eines anderen
+Inhalts liefert. Dieselbe defensive Bytekopie ist Eingabe für die
+Grössenprüfung, die strikte UTF-8-Dekodierung und die spätere MD5-Prüfung.
+Es entfällt damit neben dem direkten Neu-Hash auch die UTF-8-Rückkodierung
+mit SHA-256 im allgemeinen Ergebnispfad. Der abgelehnte Store-Treffer
+bleibt `PIN_MISMATCH`. Die Cachebeobachtung erfolgt weiterhin zum
+Zeitpunkt des Store-Lookups.
+
+Für Ergebnisse eines Loaders gelten die bisherige Rekodierung,
+SHA-256-Prüfung und Prüfung der angeforderten SourceId. So bleiben
+eigene Loader, ein ignorierter CacheRequest und verändernde Decorator
+abgesichert. Die getrennte Prüfung der Index-MD5 bleibt bestehen.
+`InMemoryContentStore` und `recordSelected` liegen ausserhalb der
+geänderten Nachweispfade.
+
+Das unabhängige Offline-Review akzeptierte beide SHA-256-Entfernungen
+und die entfallene Rückkodierung nach dem expliziten Digestvergleich.
+Der gemeldete Unterschied in der Reihenfolge der Cancellation-Prüfung
+liess sich im Diff nicht bestätigen. Die Prüfung steht in beiden Fassungen
+nach Erzeugung des Offline-Ergebnisses und vor der gemeinsamen
+Textbudget-, Konflikt- und MD5-Prüfung. Die gemeinsame Schreibbedingung
+schliesst den Offlinepfad mit bekanntem Digest weiterhin aus.
+
+Weitere Hinweise aus der Analyse betreffen bestehendes Verhalten.
+`String.getBytes(UTF_8)` ersetzt unpaarige UTF-16-Surrogate eigener Loader.
+Die Prüfung dort belegt die Konsistenz mit der UTF-8-Rekodierung des
+gelieferten Texts. Direkte Offline-HTTP-Aufrufe prüfen Abbruch vor dem
+Lookup. Die Closure prüft ihn erneut nach Rückkehr des Loaders.
+URL-Publikation kann vor einem späteren Pin-Fehler erfolgen. `no-store`
+entfernt den URL-Verweis, bereits archivierte Digestobjekte bleiben
+erreichbar. Datei-Loader ermöglichen keine ungepinnte Offlinebeschaffung.
+Herkunft und HTTP-Schreibzuständigkeit steuern die bisherige Archivierung.
+Der Auftrag erhält diese Abläufe einschliesslich der bestehenden
+Diagnose-, Beobachtungs- und IO-Verträge.
+
+### Detailvergleich und funktionale Abnahme
+
+Die gepaarte, instrumentierte Reihe enthält drei vorbereitende und zehn
+gemessene Prozesse je Stand und Fall. Die Summen in den beiden letzten
+Zeitspalten umfassen alle SHA-256- und MD5-Operationen der Sonde.
+Volumina sind Byteanzahlen pro Prozess, Zeiten sind Mediane in ms.
+Bei den Allokationen zählt der Thread-Zähler sämtliche während einer
+gemessenen Operation erzeugten Bytes, einschliesslich Hash-Arbeitsarrays.
+
+| Fall | SHA-256 vorher → neu | SHA-256 Bytes vorher → neu | MD5 Aufrufe / Bytes je Stand | UTF-8 Loader-Rekodierung vorher → neu | Defensive Kopien / Bytes je Stand | Hash-CPU vorher → neu | Hash-Wall vorher → neu |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| B3 | 15 → 9 | 4 949 → 2 621 | 4 / 394 | 3 → 3 | 6 / 2 328 | 8,99 → 8,68 | 9,16 → 8,89 |
+| B5 | 33 → 19 | 7 221 247 → 3 621 927 | 8 / 36 040 | 7 → 7 | 14 / 3 599 320 | 72,55 → 36,34 | 72,95 → 37,85 |
+| B7 | 12 → 12 | 3 785 → 3 785 | 4 / 394 | 3 → 3 | 6 / 2 328 | 1,75 → 1,75 | 1,78 → 1,82 |
+| Pin | 15 → 9 | 4 949 → 2 621 | 4 / 394 | 3 → 3 | 6 / 2 328 | 8,86 → 8,29 | 8,97 → 8,45 |
+| Offline | 15 → 9 | 4 949 → 2 621 | 2 / 197 | 3 → 3 | 6 / 2 328 | 8,67 → 8,05 | 8,80 → 8,16 |
+| Replay | 15 → 6 | 4 949 → 1 457 | 2 / 197 | 3 → 0 | 6 / 2 328 | 8,62 → 7,69 | 8,75 → 7,88 |
+
+| Fall | Allokationen SHA-256 + MD5 vorher → neu, B | Allokationen aller gemessenen Hash-, UTF-8- und Kopieroperationen vorher → neu, B |
+|---|---:|---:|
+| B3 | 390 696 → 378 632 | 399 896 → 387 880 |
+| B5 | 7 638 760 → 4 016 584 | 27 181 880 → 23 559 752 |
+| B7 | 28 784 → 28 784 | 37 984 → 37 984 |
+| Pin | 390 696 → 378 632 | 399 896 → 387 880 |
+| Offline | 389 688 → 377 624 | 398 888 → 386 872 |
+| Replay | 389 688 → 371 592 | 399 944 → 380 680 |
+
+In Replay entfallen pro Digestobjekt drei Originalbyte-Hashdurchläufe.
+Der Store prüft seine unveränderliche Kopie. Die Closure vergleicht den
+Objektdigest mit dem Sollwert und verwendet die Bytes für die Index-MD5.
+Die drei Digests aus `recordSelected` bleiben in der Reihe enthalten.
+Die Zahl der Dekodierungen beträgt sieben je Stand für B5 und drei
+für jeden anderen Detailfall. Auch die separaten XML-Rekodierungen und
+defensiven Kopien sind im Detail-CSV ausgewiesen.
+
+Die fünf JVM-Tasks waren erfolgreich. Die nativen Reports enthalten
+119 Repository-, 159 CLI-, 901 Compiler-, 31 Workspace- und 100 LSP-Tests
+ohne Fehler oder Skips. Gradle verwendete die gültigen Compiler- und
+Workspace-Ergebnisse wieder. Codeberg lieferte 574 PASS und 19 erwartete
+XFAIL in 593 Fällen. Die installierten Prozesse meldeten 22 Cache-,
+17 Netzwerk- und 11 Redirectprüfungen sowie einen erfolgreichen
+LSP-Lifecycle mit Node 24.22.0.
+
+### Reproduktion
+
+Für die ARP-Eingaben und geprüften Cachebestände gelten die
+[Prio-1-Referenzen](compiler-model-resolution-performance.md#referenzen-und-wiederholung).
+Die Messung lief auf einem MacBook Air M1 (MacBookAir10,1, macOS 15.8.1)
+am Netzteil. Für beide Stände und ili2c diente dieselbe
+Temurin-Installation 25.0.3+9. Die Benchmarkkopie passt einzig den
+historischen ARP-Exit für den als `baseline` bezeichneten Compiler an
+Prio 1 an. Der Benchmark verwendet frische JVMs und rotiert
+die Startreihenfolge. Warm- und Kaltläufe prüfen die HTTP-Zugriffe
+auf der kontrollierten Gegenstelle.
+
+```sh
+export JAVA_HOME="$HOME/.sdkman/candidates/java/25.0.3-tem"
+export PATH="$JAVA_HOME/bin:$PATH"
+study="$PWD/build/repository-content-verification"
+base="$study/base-worktree"
+mkdir -p "$study"
+git worktree add --detach "$base" b6a5c386b2ddc52fc001872038de7234968bbc14
+"$base/gradlew" -p "$base" :interlis-compiler-cli:installDist
+./gradlew :interlis-compiler-cli:installDist
+base_dist="$base/interlis-compiler-cli/build/install/interlis-compiler"
+new_dist="$PWD/interlis-compiler-cli/build/install/interlis-compiler"
+sed 's/expected = 4 if compiler == "baseline" and case != "B5" else 1/expected = 1/' \
+  tools/verification/model-resolution-benchmark.py > "$study/benchmark.py"
+benchmark() {
+  python3 "$study/benchmark.py" --java "$JAVA_HOME/bin/java" \
+    --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" \
+    --arp build/model-resolution-benchmark/arp-source \
+    --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" "$@"
+}
+benchmark --baseline "$base_dist/bin/interlis-compiler" --out "$study/baseline"
+benchmark --baseline "$base_dist/bin/interlis-compiler" \
+  --current "$new_dist/bin/interlis-compiler" --out "$study/paired"
+cmp "$study/paired/baseline/closure.xml" "$study/paired/current/closure.xml"
+
+python3 tools/verification/repository-content-probe.py "$base" "$base_dist" "$study/probe-baseline"
+python3 tools/verification/repository-content-probe.py "$PWD" "$new_dist" "$study/probe-current"
+benchmark --baseline "$study/probe-baseline/interlis-compiler" \
+  --cases B3 B5 B7 pin offline replay --runs 3 --out "$study/baseline-detail"
+benchmark --baseline "$study/probe-baseline/interlis-compiler" \
+  --current "$study/probe-current/interlis-compiler" \
+  --cases B3 B5 B7 pin offline replay --runs 10 --out "$study/paired-detail"
+```
+
+Die [Sonde](../../tools/verification/repository-content-probe.py) schreibt
+temporäre Javaquellen und Klassen unter `build/`. In der Installation
+bleiben die Gradle-Artefakte unverändert. Nur die Instrumentierungs-Launcher
+aktivieren das gepatchte Modul. Die Sonde misst auf dem aufrufenden Thread.
+`sha.selected` erfasst die Digests zur Modell-/Lockauswahl,
+`encode-lock-xml` die Dekodierung des Lock-Dokuments über seine XML-Bytes.
+`encode-index` und `encode-site` zählen eigene Rekodierungen der XML-Leser.
+Die Text-, Syntax-, Resolver- und Compilerfingerprints sind ausserhalb
+dieser Originalbyte-Messung. Die [CSV-Extraktion](../../tools/verification/repository-content-evidence.py)
+verdichtet `runs.jsonl` beziehungsweise die `CONTENT`-Zeilen der Prozesslogs.

@@ -464,36 +464,39 @@ public final class RepositoryClosureService {
                 if(!listed) reject(RepositoryProblem.Reason.LOCK_MISMATCH, "");
             }
             LoadedSource result;
-            if (policy.offline()) {
-                if (expected == null) {
-                    result = loader.loadCached(locator, policy, token);
-                } else {
-                    try {
-                        var hit = store.lookup(expected);
-                        RepositoryCacheObservation.forSource(
-                                hit.isPresent() ? RepositoryCacheEvent.OFFLINE_HIT : RepositoryCacheEvent.OFFLINE_MISS, id)
-                                .publishTo(cacheObserver);
-                        var cached = hit.orElseThrow(() -> new SourceLoadException(SourceLoadException.Reason.OFFLINE, "verified content unavailable offline", null));
-                        byte[] bytes = cached.bytes();
-                        if (!expected.matches(bytes)) reject(RepositoryProblem.Reason.PIN_MISMATCH, "");
-                        if (bytes.length > policy.maxBytes()) throw new SourceLoadException(SourceLoadException.Reason.TOO_LARGE, "cached source exceeds byte limit", null);
-                        String text;
-                        try { text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            byte[] bytes;
+            ContentDigest digest;
+            if (policy.offline() && expected != null) {
+                try {
+                    var hit = store.lookup(expected);
+                    RepositoryCacheObservation.forSource(
+                            hit.isPresent() ? RepositoryCacheEvent.OFFLINE_HIT : RepositoryCacheEvent.OFFLINE_MISS, id)
+                            .publishTo(cacheObserver);
+                    var cached = hit.orElseThrow(() -> new SourceLoadException(SourceLoadException.Reason.OFFLINE, "verified content unavailable offline", null));
+                    digest = cached.digest();
+                    if (!expected.equals(digest)) reject(RepositoryProblem.Reason.PIN_MISMATCH, "");
+                    bytes = cached.bytes();
+                    if (bytes.length > policy.maxBytes()) throw new SourceLoadException(SourceLoadException.Reason.TOO_LARGE, "cached source exceeds byte limit", null);
+                    String text;
+                    try { text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString(); }
-                        catch (java.nio.charset.CharacterCodingException invalid) { throw new SourceLoadException(SourceLoadException.Reason.INVALID_ENCODING, "invalid cached UTF-8", invalid); }
-                        result = new LoadedSource(id, text, expected.value(), "verified-cache");
-                    } catch(SourceLoadException failure) {
-                        throw new Rejection(new RepositoryProblem(RepositoryProblem.Reason.LOAD_FAILURE,"",List.of(),
-                                Optional.of(failure.reason()),Optional.of(id),List.of()));
-                    }
+                    catch (java.nio.charset.CharacterCodingException invalid) { throw new SourceLoadException(SourceLoadException.Reason.INVALID_ENCODING, "invalid cached UTF-8", invalid); }
+                    result = new LoadedSource(id, text, digest.value(), "verified-cache");
+                } catch (SourceLoadException failure) {
+                    throw new Rejection(new RepositoryProblem(RepositoryProblem.Reason.LOAD_FAILURE,"",List.of(),
+                            Optional.of(failure.reason()),Optional.of(id),List.of()));
                 }
-            } else result = loader.load(locator, policy, request, token);
-            token.throwIfCancellationRequested();
-            byte[] bytes = result.text().getBytes(StandardCharsets.UTF_8);
-            var digest = ContentDigest.sha256(bytes);
-            if (!id.equals(result.sourceId()) || !digest.value().equals(result.byteSha256())) reject(RepositoryProblem.Reason.INVALID_SOURCE, "");
-            if (bytes.length > policy.maxBytes()) throw new Rejection(new RepositoryProblem(RepositoryProblem.Reason.LOAD_FAILURE, "", List.of(), Optional.of(SourceLoadException.Reason.TOO_LARGE)));
-            if (expected != null && !expected.equals(digest)) reject(lock.isPresent() ? RepositoryProblem.Reason.LOCK_MISMATCH : RepositoryProblem.Reason.PIN_MISMATCH, "");
+                token.throwIfCancellationRequested();
+            } else {
+                result = policy.offline() ? loader.loadCached(locator, policy, token)
+                        : loader.load(locator, policy, request, token);
+                token.throwIfCancellationRequested();
+                bytes = result.text().getBytes(StandardCharsets.UTF_8);
+                digest = ContentDigest.sha256(bytes);
+                if (!id.equals(result.sourceId()) || !digest.value().equals(result.byteSha256())) reject(RepositoryProblem.Reason.INVALID_SOURCE, "");
+                if (bytes.length > policy.maxBytes()) throw new Rejection(new RepositoryProblem(RepositoryProblem.Reason.LOAD_FAILURE, "", List.of(), Optional.of(SourceLoadException.Reason.TOO_LARGE)));
+                if (expected != null && !expected.equals(digest)) reject(lock.isPresent() ? RepositoryProblem.Reason.LOCK_MISMATCH : RepositoryProblem.Reason.PIN_MISMATCH, "");
+            }
             if (!seen.containsKey(id)) {
                 totalText += result.text().length();
                 if (totalText > maxTotalText) throw new OperationCancelledException(CancellationReason.RESOURCE_LIMIT);
