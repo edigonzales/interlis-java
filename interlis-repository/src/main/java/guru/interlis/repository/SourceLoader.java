@@ -39,4 +39,15 @@ public interface SourceLoader {
         if(!policy.offline())throw new IllegalArgumentException("cached loading requires offline policy");
         throw new SourceLoadException(SourceLoadException.Reason.OFFLINE,"verified content unavailable offline",null);
     }
+
+    /**
+     * Loads only cached material with a null-free request describing the source.
+     * Existing implementations can continue to handle offline reads through the
+     * overload without a request.
+     */
+    default LoadedSource loadCached(SourceLocator locator, FetchPolicy policy, RepositoryCacheRequest request,
+                                    CancellationToken token) {
+        java.util.Objects.requireNonNull(request, "request");
+        return loadCached(locator, policy, token);
+    }
 }

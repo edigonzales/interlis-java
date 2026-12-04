@@ -16,7 +16,7 @@ let index = '<TRANSFER><ModelMetadata><Name>Basis</Name><SchemaLanguage>ili2_4</
 let mode = 'identity';
 const requests = [], cases = [];
 const server = http.createServer((req, res) => {
-    const body = req.url === '/ilimodels.xml' ? index : req.url === '/Basis.ili' ? model : null;
+    const body = ['/ilimodels.xml', '/custom-index.xml'].includes(req.url) ? index : req.url === '/Basis.ili' ? model : null;
     const tag = '"' + crypto.createHash('sha256').update(body || '').digest('hex') + '"';
     const status = body === null ? 404 : 200;
     requests.push({url: req.url, status, encoding: req.headers['accept-encoding'], condition: req.headers['if-none-match'] || null, modified: req.headers['if-modified-since'] || null});
@@ -43,11 +43,20 @@ async function run(name, args, exit = 0) {
     assert.ok(row.http.every(r => r.encoding === 'identity' && r.condition === null && r.modified === null), JSON.stringify(row.http));
     return row;
 }
-function ordered(row, miss = false) {
-    const infos = row.stderr.split('\n').filter(line => line.startsWith('INFO ') && / \[ILI-RES-\d+\]$/.test(line));
-    assert.deepEqual(infos.map(line => line.match(/ \[(ILI-RES-\d+)\]$/)[1]),
-        ['ILI-RES-0011', 'ILI-RES-0010', 'ILI-RES-0012', ...(miss ? ['ILI-RES-0010'] : []), 'ILI-RES-0010'], row.stderr);
-    assert.ok(infos[1].includes('ilimodels.xml')); assert.ok(infos[3].includes('Basis.ili'));
+function modelCacheFile() {
+    return path.join(home, '.interlis-cache', crypto.createHash('sha256').update(model).digest('hex'));
+}
+function ordered(row, base, downloads = []) {
+    const progress = row.stderr.split(/\r?\n/).filter(line =>
+        /^(?:Info: (?:lookup model|selected|downloaded|read cached model file) |      <)/.test(line));
+    assert.deepEqual(progress, [
+        'Info: lookup model <Basis> in <' + base + '>',
+        ...downloads.filter(file => file === 'ilimodels.xml').map(file => 'Info: downloaded <' + base + file + '>'),
+        'Info: selected <Basis> (1) from <' + base + 'Basis.ili>',
+        downloads.includes('Basis.ili') ? 'Info: downloaded <' + base + 'Basis.ili>'
+            : 'Info: read cached model file <' + modelCacheFile() + '>'
+    ], row.stderr);
+    assert.doesNotMatch(row.stderr, /Loaded from|Cache could not be used| \[ILI-/);
 }
 (async () => {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -55,64 +64,90 @@ function ordered(row, miss = false) {
     const common = [input, '--repository', base, '--no-proxy'];
     const lock = path.join(dir, 'project.lock');
     const cold = await run('cold', ['check', ...common, '--verbose', '--write-lock', lock]);
-    ordered(cold); assert.deepEqual(cold.http.map(r => r.status), [200, 200]); assert.equal(cold.stdout, '');
-    assert.ok(cold.stderr.includes('Source downloaded: <' + base + 'Basis.ili> [ILI-RES-0010]'));
+    ordered(cold, base, ["ilimodels.xml", "Basis.ili"]); assert.deepEqual(cold.http.map(r => r.status), [200, 200]); assert.equal(cold.stdout, '');
+    assert.ok(cold.stderr.includes('Info: wrote lock <' + lock + '>'));
     for (const command of ['check', 'compile', 'analyze', 'diagram']) {
         const hot = await run('warm-' + command, [command, ...common, '--verbose', '--warnings', 'reject', ...(command === 'diagram' ? ['--format', 'json'] : [])]);
-        ordered(hot); assert.deepEqual(hot.http.map(r => r.status), []); assert.ok(hot.stderr.includes('Loaded from local cache (within freshness period): <' + base + 'Basis.ili>'));
+        ordered(hot, base); assert.deepEqual(hot.http.map(r => r.status), []);
         if (command === 'diagram') assert.ok(JSON.parse(hot.stdout)); else assert.equal(hot.stdout, '');
     }
     const de = await run('german', ['compile', ...common, '--verbose', '--diagnostic-language', 'de']);
-    ordered(de); assert.ok(de.stderr.includes('INFO Modellsuche:')); assert.ok(!de.stderr.includes('ILI-RES-0013')); assert.ok(de.stderr.includes('Gültigkeitsfrist'));
+    assert.ok(de.stderr.includes('Info: suche Modell <Basis> in <' + base + '>'));
+    assert.ok(de.stderr.includes('Info: ausgewählt <Basis> (1) aus <' + base + 'Basis.ili>'));
+    assert.doesNotMatch(de.stderr, /Gültigkeitsfrist| \[ILI-/);
     const compact = await run('compact', ['check', ...common]); assert.equal(compact.stderr, ''); assert.equal(compact.stdout, '');
     const json = await run('json', ['check', ...common, '--json']);
     const jsonVerbose = await run('json-verbose', ['check', ...common, '--json', '--verbose']);
     assert.deepEqual(JSON.parse(json.stdout), JSON.parse(jsonVerbose.stdout)); assert.equal(jsonVerbose.stderr, '');
     for (const locked of [false, true]) {
         const row = await run('offline-' + locked, ['compile', ...common, '--offline', '--verbose', ...(locked ? ['--read-lock', lock] : [])]);
-        assert.equal(row.http.length, 0); assert.ok(row.stderr.includes('Loaded from cache offline: <' + base + 'Basis.ili>')); assert.ok(!row.stderr.includes('ILI-RES-0013'));
-        if (locked) assert.ok(!row.stderr.includes('ILI-RES-0011') && !row.stderr.includes('ILI-RES-0012'));
+        assert.equal(row.http.length, 0);
+        if (locked) {
+            assert.ok(row.stderr.includes('Info: reading lock <' + lock + '>'));
+            assert.doesNotMatch(row.stderr, /lookup model|selected|downloaded|Loaded from/);
+            assert.ok(row.stderr.includes('Info: read cached model file <' + modelCacheFile() + '>\n      source: <' + base + 'Basis.ili>'));
+            assert.equal(row.stderr.split(/\r?\n/).filter(line => line.startsWith('Info: read cached model file ')).length, 1);
+        } else ordered(row, base);
     }
+    assert.equal(fs.readFileSync(modelCacheFile(), 'utf8'), model);
+    fs.writeFileSync(modelCacheFile(), 'damaged model bytes');
+    const damaged = await run('offline-corrupt-model', ['compile', ...common, '--offline', '--read-lock', lock, '--verbose'], 1);
+    assert.equal(damaged.http.length, 0);
+    assert.doesNotMatch(damaged.stderr, /Info: read cached model file /);
+    assert.match(damaged.stderr, /verified content is unavailable offline/);
+    fs.writeFileSync(modelCacheFile(), model);
+
+    const explicitIndex = [input, '--repository', base + 'custom-index.xml', '--no-proxy', '--verbose'];
+    const explicitCold = await run('explicit-index-first', ['check', ...explicitIndex]);
+    assert.deepEqual(explicitCold.http.map(r => r.url), ['/custom-index.xml']);
+    const explicitWarm = await run('explicit-index-warm', ['check', ...explicitIndex]);
+    ordered(explicitWarm, base);
+    assert.equal(explicitWarm.http.length, 0);
+    assert.doesNotMatch(explicitWarm.stderr, /custom-index\.xml/);
     const local = path.join(dir, 'Local.ili'); fs.writeFileSync(local, 'INTERLIS 2.4; MODEL Local AT "x" VERSION "1" = END Local.');
     const noWork = await run('no-work', ['check', local, '--repository', base, '--verbose']);
     assert.equal(noWork.http.length, 0);
-    assert.match(noWork.stderr, /^INFO interlis-compiler [^\r\n]+\r?\nINFO \.\.\.compiler run done \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\r?\n$/);
+    assert.match(noWork.stderr, /^Info: interlis-compiler [^\r\n]+\r?\nInfo: \.\.\.compiler run done \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\r?\n$/);
     const missing = await run('missing', ['check', '--root', 'Absent', '--repository', base, '--offline', '--verbose'], 1);
-    assert.ok(missing.stderr.indexOf(' [ILI-RES-0011]') >= 0);
-    assert.ok(missing.stderr.indexOf(' [ILI-RES-0011]') < missing.stderr.indexOf('ERROR ')); assert.equal(missing.http.length, 0);
-    assert.match(missing.stderr.trimEnd().split('\n').at(-1), /^ERROR \.\.\.compiler run failed \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    const lookup = missing.stderr.indexOf('Info: lookup model <Absent>');
+    assert.ok(lookup >= 0 && lookup < missing.stderr.indexOf('Error: ')); assert.equal(missing.http.length, 0);
+    assert.match(missing.stderr.trimEnd().split('\n').at(-1), /^Error: \.\.\.compiler run failed \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     fs.writeFileSync(input, project.replace('END Projekt.', 'TOPIC T = CLASS C = value : Missing; END C; END T; END Projekt.'));
     const bad = await run('compiler-error', ['compile', ...common, '--verbose', '--diagnostic-language', 'de'], 1);
-    assert.ok(bad.stderr.indexOf(' [ILI-RES-0011]') < bad.stderr.indexOf('ERROR ')); assert.ok(!bad.stderr.includes('ILI-RES-0013'));
-    assert.ok(bad.stderr.split('\n').some(line => /^ERROR .*Projekt\.ili>:\d+:\d+: .* \[ILI-SEM-\d+\]$/.test(line)), bad.stderr);
+    const badLookup = bad.stderr.indexOf('Info: suche Modell <Basis>');
+    assert.ok(badLookup >= 0 && badLookup < bad.stderr.indexOf('Error: '));
+    assert.match(bad.stderr, /^Error: .*Projekt\.ili:\d+:\d+: .*'Missing'.*nicht aufgelöst/m);
+    assert.doesNotMatch(bad.stderr, / \[ILI-/);
+    const badJson = await run('compiler-error-json', ['compile', ...common, '--json'], 1);
+    assert.ok(JSON.parse(badJson.stdout).diagnostics.some(d => d.code === 'ILI-SEM-0001' && d.range.source.endsWith('/Projekt.ili')));
     assert.equal(bad.stdout, ''); fs.writeFileSync(input, project);
     const disabled = await run('no-cache', ['check', ...common, '--no-cache', '--verbose']);
-    ordered(disabled); assert.deepEqual(disabled.http.map(r => r.status), [200, 200]);
+    ordered(disabled, base, ["ilimodels.xml", "Basis.ili"]); assert.deepEqual(disabled.http.map(r => r.status), [200, 200]);
     mode = 'no-store';
     const privateRun = await run('no-store', ['check', ...common, '--cache', path.join(dir, 'private-cache'), '--verbose']);
-    ordered(privateRun); assert.deepEqual(privateRun.http.map(r => r.status), [200, 200]);
+    ordered(privateRun, base, ["ilimodels.xml", "Basis.ili"]); assert.deepEqual(privateRun.http.map(r => r.status), [200, 200]);
     mode = 'gzip';
     const compressed = await run('unexpected-compression', ['check', ...common, '--cache', path.join(dir, 'gzip-cache'), '--verbose'], 1);
-    assert.ok(compressed.stderr.includes('ILI-RES-0003') && compressed.stderr.includes('input/output failure while loading'));
-    assert.ok(!fs.existsSync(path.join(dir, 'gzip-cache', 'by-url'))); assert.ok(!compressed.stderr.includes('Source downloaded'));
+    assert.match(compressed.stderr, /^Error: .*input\/output failure while loading/m);
+    assert.ok(!fs.existsSync(path.join(dir, 'gzip-cache', 'by-url'))); assert.ok(!compressed.stderr.includes('Info: downloaded '));
     mode = 'identity';
     const color = await run('color-always', ['check', ...common, '--verbose', '--color', 'always']);
-    assert.ok(color.stderr.startsWith('\x1b[36mINFO\x1b[0m')); assert.ok(color.stderr.includes('\x1b[90mILI-RES-0012\x1b[0m'));
+    assert.ok(color.stderr.startsWith('\x1b[36mInfo:\x1b[0m')); assert.ok(color.stderr.includes('\x1b[36mInfo:\x1b[0m selected <Basis>'));
     const plain = await run('color-never', ['check', ...common, '--verbose', '--color', 'never']);
-    assert.ok(!plain.stderr.includes('\x1b')); ordered(plain);
+    assert.ok(!plain.stderr.includes('\x1b')); ordered(plain, base);
     // Expire only the index: same model MD5 avoids a model download.
     const indexEntry = path.join(home, '.interlis-cache', 'by-url', 'http',
         '127.0.0.1~p' + server.address().port, 'ilimodels.xml', '.current.xml');
     const expireIndex = () => fs.writeFileSync(indexEntry, fs.readFileSync(indexEntry, 'utf8').replace(/downloaded-at="[^"]+"/, 'downloaded-at="2000-01-01T00:00:00Z"'));
     expireIndex();
     const expired = await run('expired-index', ['check', ...common, '--verbose']);
-    ordered(expired); assert.deepEqual(expired.http.map(r => r.url), ['/ilimodels.xml']);
+    ordered(expired, base, ["ilimodels.xml"]); assert.deepEqual(expired.http.map(r => r.url), ['/ilimodels.xml']);
     // New index MD5 requires an immediate model refresh despite its seven-day TTL.
     model += '\n!! changed model bytes';
     index = index.replace(/<md5>[^<]+<\/md5>/, '<md5>' + crypto.createHash('md5').update(model).digest('hex') + '</md5>');
     expireIndex();
     const changed = await run('changed-model-md5', ['check', ...common, '--verbose']);
-    ordered(changed, true); assert.ok(changed.stderr.includes('Cache could not be used')); assert.deepEqual(changed.http.map(r => r.url), ['/ilimodels.xml', '/Basis.ili']);
+    ordered(changed, base, ["ilimodels.xml", "Basis.ili"]); assert.deepEqual(changed.http.map(r => r.url), ['/ilimodels.xml', '/Basis.ili']);
     const version = await run('version', ['version', '--json']);
     assert.equal(JSON.parse(version.stdout).diagnosticCatalogVersion, 'interlis-diagnostics/v4');
     const lib = path.resolve(path.dirname(launcher), '../lib');

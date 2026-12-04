@@ -430,8 +430,10 @@ Die Konstruktion erzeugt keine Dateien. Es gibt keinen globalen Cache oder Lauf.
 `SourceLoader.loadCached(locator,offlinePolicy,token)` ist der explizite sichere
 Offlineport: die Defaultmethode lehnt ohne Aufruf von `load` ab. Dadurch bleiben
 bestehende funktionale eigene Loader offline frei von impliziten Hostzugriffen.
-Nur cachefähige HTTP-Hosts überschreiben diesen Port; RoutingSourceLoader reicht
-HTTP(S) entsprechend weiter. Ein nicht-offline FetchPolicy ist ein API-Fehler.
+Die Überladung mit `RepositoryCacheRequest` delegiert standardmässig an
+diesen Port. Cachefähige HTTP-Hosts übernehmen den Anfragekontext für
+die Beobachtung, der Routing-Loader reicht ihn für HTTP(S) weiter.
+Eine Online-Policy ist an diesem Port ein API-Fehler.
 `new HttpSourceLoader()` verwendet keinen persistenten Cache.
 
 Offline führt der Host denselben konfigurierten Suchpfad anhand der lokal
@@ -449,20 +451,46 @@ heruntergeladene Bytes bleiben für den laufenden Zugriff verwendbar.
 Die CLI stellt eine operative Warnung dar und erhält die fachliche
 Gateentscheidung.
 
+Die menschliche CLI-Ausgabe zeigt mit `--verbose` tatsächlich ausgeführte
+lokale Suchen, Repositorysuchen, Modellauswahlen und Downloads in
+Ereignisreihenfolge. Eine Modellauswahl nennt Modellname, Version und
+bereinigte Quelladresse auf einer Zeile. Ein lokaler Suchhinweis erscheint einmal pro untersuchtem
+Verzeichnis. Übersprungene Nachbardateien mit ungültigem UTF-8 erhalten
+einen kurzen Ladegrund. Die CLI meldet mit `read cached model file` den Pfad der
+tatsächlich gelesenen persistenten Modellcachedatei. Beim Lock-Replay
+steht die ursprüngliche Quelle auf der Fortsetzungszeile. Treffer auf
+Metadaten und gewöhnliche Cachefehlschläge stehen in der strukturierten
+Laufbeobachtung. Die CLI zeigt explizite Pins ohne
+Prüfsumme und meldet Lockoperationen. Historische Suchschritte eines Locks
+bleiben als strukturierte Provenienz verfügbar.
+
 <a id="quellenbezogene-cachebeobachtung"></a>
 ## Quellenbezogene Cachebeobachtung
 
 RES-013 / LOG-005/008: `RepositoryCacheObservation(RepositoryCacheEvent event,
-Optional<String> safeSource)` gehört zum JVM-Repositorymodul. Beide Komponenten
-sind nullfrei und immutable. Die Anzeigeadresse entfernt Benutzerinformationen,
-Query und Fragment vor Veröffentlichung; sie ist keine Loader- oder
-Cacheidentität. Globale Schreibprobleme dürfen ohne Quelle beobachtet werden.
+Optional<String> safeSource, Optional<Path> modelCacheFile)` gehört zum
+JVM-Repositorymodul. Die Komponenten sind nullfrei und immutable. Der
+zweistellige Konstruktor bleibt für Ereignisse ohne Modellcachedatei
+verfügbar. Die Anzeigeadresse entfernt Benutzerinformationen, Query und
+Fragment vor Veröffentlichung. Sie dient der Darstellung. Globale
+Schreibprobleme dürfen ohne Quelle beobachtet werden.
 `HostRepositories.createObserved` und der Konstruktor von
 `RepositoryClosureService` können einen `Consumer<RepositoryCacheObservation>`
 erhalten. Jeder tatsächliche Zugriff veröffentlicht sein Ereignis einmal.
 Ein Observerfehler beeinflusst die Beschaffung nicht.
 HTTP- und beide Offlinepfade liefern bei jedem tatsächlichen Zugriff die
 angefragte Quelle. Optionale Sites, Pins und Locks behalten ihre Herkunft.
+Ein erfolgreicher persistenter Modellread kann den absoluten Pfad des
+gelesenen und per Digest geprüften Inhalts tragen. Die Quelleigenschaft
+stammt aus `RepositoryCacheRequest.model`. Sie bleibt bei Offline-Reads
+und dem direkten Digestzugriff für Pins und Locks verfügbar. Eine
+Cachedatei steht für den tatsächlich ausgeführten Lesevorgang und seine
+UTF-8-Dekodierung. Beim direkten Offline-Archivzugriff bezeichnet
+`OFFLINE_HIT` bereits das Auffinden digestgeprüfter Bytes. Bei einer
+anschliessenden Ladeablehnung bleibt die optionale Dateiangabe leer.
+Die Kompilierentscheidung folgt im Compiler-Gate.
+`RunEvent.CacheLookup` bleibt bei den Statusdaten der bestehenden
+Laufbeobachtung.
 
 <a id="http-netzwerkpolicy-res-009-arch-005"></a>
 ## HTTP-Netzwerkpolicy (RES-009, ARCH-005)
@@ -555,12 +583,15 @@ behält den bisherigen URL-Stand. SHA-256, Pins und Locks werden zusätzlich
 geprüft. HTTP lädt ohne Validator-Header. Ein 304 wird nicht als Cachetreffer verwendet. Die Auflösung führt auch mit Lock keine zweite Online-Abschlussprüfung aus.
 Onlinefehler bleiben Fehler, nur --offline verwendet alte verifizierte Inhalte.
 
-RepositoryCacheRequest(Duration maxAge,Optional<String> expectedMd5) ist immutable
-und nullfrei, Dauer nichtnegativ;0 bedeutet unbedingt laden. Fabriken metadata()
-(24h), model(md5)(7Tage) und unconditional(). Neue SourceLoader.load-Überladung
-mit Request vor CancellationToken; Default delegiert auf den bisherigen
-abstrakten Einstieg. Routing-/HTTP-/verifizierender Loader reichen den Request
-weiter, alle Repositoryverbraucher wählen Fristen explizit, ohne URL-Heuristik.
+`RepositoryCacheRequest(Duration maxAge, Optional<String> expectedMd5,
+boolean modelSource)` ist unveränderlich und nullfrei. Die Dauer ist
+nichtnegativ, null Sekunden bedeuten unbedingt laden. Die Fabriken
+`metadata()` (24 Stunden), `model(md5)` (sieben Tage) und `unconditional()`
+wählen die Cachepolicy. Die Modellfabrik kennzeichnet den fachlichen
+Beschaffungskontext. Der bisherige zweistellige Konstruktor verwendet
+den allgemeinen Kontext. Die `SourceLoader.load`-Überladung mit Request
+delegiert standardmässig an den bisherigen abstrakten Einstieg.
+Routing-, HTTP- und verifizierende Loader reichen den Request weiter.
 HTTP ohne Request lädt online unbedingt. Uhr ist explizit injizierbar.
 Der HTTP-Loader mit persistentem Cache veröffentlicht die Bytes eines HTTP-Downloads
 und danach den aktuellen URL-Verweis. Treffer lesen Cache und Archiv, ohne sie

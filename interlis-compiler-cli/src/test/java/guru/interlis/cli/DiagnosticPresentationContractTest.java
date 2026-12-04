@@ -40,7 +40,7 @@ class DiagnosticPresentationContractTest {
         assertEquals(0, foreign.result.exitCode()); assertTrue(foreign.err.isEmpty());
         assertEquals(CliTermination.WARNINGS_REJECTED, run("check", "--warnings", "reject", "--root", "Other", "warnings.ili").result.termination());
         var diagram = run("diagram", "--root", "Other", "--diagnostic-language", "de", "warnings.ili");
-        assertEquals(0, diagram.result.exitCode()); assertTrue(diagram.err.contains("WARNING")); assertFalse(diagram.out.isBlank());
+        assertEquals(0, diagram.result.exitCode()); assertTrue(diagram.err.contains("Warning:")); assertFalse(diagram.out.isBlank());
     }
 
     @Test void languageIsExplicitPerInvocationAndValidatedBeforeLoading() throws Exception {
@@ -84,11 +84,49 @@ class DiagnosticPresentationContractTest {
     @Test void anExplicitlyRequestedDamagedFileWithoutAModelStillExplainsItsRejection() throws Exception {
         Files.writeString(directory.resolve("NoModel.ili"), "INTERLIS 2.4;\r\nGARBAGE\r\n");
         var text = run("check", "NoModel.ili"); assertEquals(1, text.result.exitCode());
-        assertTrue(text.out.isEmpty()); assertTrue(text.err.contains("ILI-SYN-0004"), text.err);
+        assertTrue(text.out.isEmpty()); assertTrue(text.err.contains("NoModel.ili:2:1:"), text.err);
+        assertFalse(text.err.contains("[ILI-"), text.err);
+        assertTrue(text.result.diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-SYN-0004")));
         var json = run("check", "--json", "NoModel.ili"); assertEquals(1, json.result.exitCode()); assertTrue(json.err.isEmpty());
         assertFalse(JsonParser.parseString(json.out).getAsJsonObject().getAsJsonArray("diagnostics").isEmpty());
         var diagram = run("diagram", "NoModel.ili"); assertEquals(1, diagram.result.exitCode());
-        assertTrue(diagram.out.isEmpty()); assertTrue(diagram.err.contains("ILI-SYN-0004"));
+        assertTrue(diagram.out.isEmpty()); assertEquals(text.err, diagram.err);
+        assertEquals(text.result.diagnostics(), diagram.result.diagnostics());
+    }
+
+    @Test void fileLocationsUseTheWorkingDirectoryAndKeepEqualBasenamesDistinct() throws Exception {
+        var inside = Files.createDirectory(directory.resolve("models"));
+        var work = Files.createDirectory(directory.resolve("outside"));
+        var first = Files.writeString(inside.resolve("Grüezi Ort.ili"), "INTERLIS 2.4;\n" + BAD);
+        var second = Files.writeString(work.resolve(first.getFileName()), "INTERLIS 2.4;\n" + BAD.replace("Bad", "Other"));
+        var run = run("analyze", "--diagnostic-context", first.toString(), second.toString());
+        assertTrue(run.err.contains(directory.relativize(first) + ":2:"), run.err);
+        assertTrue(run.err.contains(directory.relativize(second) + ":2:"), run.err);
+        assertFalse(run.err.contains(first.toUri().toString()), run.err);
+
+        var stderr = new ByteArrayOutputStream();
+        var foreign = new CliEnvironment(inside, InputStream.nullInputStream(), new PrintStream(OutputStream.nullOutputStream()),
+                new PrintStream(stderr, true, StandardCharsets.UTF_8), Map.of());
+        var result = new DefaultCompilerCli().run(List.of("check", second.toString()), foreign, CancellationToken.none());
+        var diagnostic = result.diagnostics().getFirst();
+        String displayed = stderr.toString(StandardCharsets.UTF_8);
+        assertTrue(displayed.startsWith("Error: " + second + ":2:"), displayed);
+        assertEquals(second.toUri().toString(), diagnostic.primaryRange().orElseThrow().source().value());
+    }
+
+    @Test void httpPositionsRedactSecretsAndEscapeControls() {
+        var id = new SourceId("https://user:password@example.org/models/Basis%E2%80%AE.ili?token=secret#private");
+        var source = new SourceText(id, new SourceRevision(1), "Missing");
+        var range = new SourceRange(id, source.revision(), 0, source.length());
+        var diagnostic = new Diagnostic(new DiagnosticId("remote"), new DiagnosticCode("ILI-SEM-0001"),
+                Severity.ERROR, Phase.BINDING, "diagnostic.semantics.unresolved",
+                List.of(new DiagnosticArgument.IdentifierArgument("name", "Missing")), Optional.of(range), List.of(),
+                Optional.empty(), List.of(), Optional.empty(), Optional.empty(), List.of());
+        String text = new ConsoleDiagnosticRenderer().render(diagnostic, Map.of(id, source));
+        assertTrue(text.startsWith("Error: <https://example.org/models/Basis\\u202e.ili>:1:1:"), text);
+        for (String secret : List.of("user", "password", "token", "secret", "private")) {
+            assertFalse(text.contains(secret), text);
+        }
     }
 
     @Test void rendererUsesMatchingRevisionAndUtf16PositionsWithoutReadingFiles() {

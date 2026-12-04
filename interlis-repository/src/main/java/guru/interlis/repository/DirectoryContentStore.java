@@ -24,9 +24,14 @@ public final class DirectoryContentStore implements ContentStore {
         if (maxEntryBytes <= 0 || maxEntryBytes == Integer.MAX_VALUE) throw new IllegalArgumentException("cache limit must be positive");
         this.maxEntryBytes = maxEntryBytes;
     }
+    // This only derives a location. A successful lookup supplies proof of use.
+    Path contentPath(ContentDigest digest) {
+        return directory.resolve(digest.value());
+    }
+
     @Override public Optional<VerifiedContent> lookup(ContentDigest digest) {
         Objects.requireNonNull(digest, "digest");
-        Path file = directory.resolve(digest.value());
+        Path file = contentPath(digest);
         try (var input = Files.newInputStream(file)) {
             byte[] bytes = input.readNBytes(maxEntryBytes + 1);
             if (bytes.length > maxEntryBytes) return Optional.empty();
@@ -46,7 +51,7 @@ public final class DirectoryContentStore implements ContentStore {
             Files.createDirectories(directory);
             temporary = Files.createTempFile(directory, ".content-", ".tmp");
             Files.write(temporary, bytes);
-            Path target = directory.resolve(content.digest().value());
+            Path target = contentPath(content.digest());
             try { Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
             catch (AtomicMoveNotSupportedException fallback) { Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING); }
             return true;

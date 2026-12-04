@@ -59,7 +59,9 @@ class CliApplicationTest {
         Run negative = run("check", TESTDATA.resolve("models/broken24.ili").toString());
         assertEquals(1, negative.result().exitCode());
         assertEquals(CliTermination.SOURCE_REJECTED, negative.result().termination());
-        assertTrue(negative.err().contains("ILI-"));
+        assertTrue(negative.err().startsWith("Error: "), negative.err());
+        assertFalse(negative.err().contains("[ILI-"), negative.err());
+        assertFalse(negative.result().diagnostics().isEmpty());
     }
 
     @Test
@@ -94,7 +96,8 @@ class CliApplicationTest {
         Run run = run("check", "--root", "Survey", "--repository", index.toString(), "--no-cache",
                 TESTDATA.resolve("models/survey24.ili").toString());
         assertEquals(1, run.result().exitCode());
-        assertTrue(run.err().contains("missing") || run.err().contains("ILI-RES"));
+        assertTrue(run.err().contains("could not be found"), run.err());
+        assertTrue(run.result().diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-RES-0001")));
     }
 
     @Test

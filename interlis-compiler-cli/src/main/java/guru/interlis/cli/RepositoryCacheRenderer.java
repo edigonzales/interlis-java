@@ -1,28 +1,40 @@
 package guru.interlis.cli;
 
-import guru.interlis.diagnostics.*;
-import guru.interlis.repository.*;
-import java.util.*;
+import guru.interlis.diagnostics.DiagnosticLanguage;
+import guru.interlis.diagnostics.Severity;
+import guru.interlis.repository.RepositoryCacheEvent;
+import guru.interlis.repository.RepositoryCacheObservation;
 
-/**
- * Pure host presentation. The temporary diagnostic value is never published in
- * compiler results, snapshots or the gate. Actual repeated accesses are rendered
- * independently, even if their display identities match. No source text is loaded.
- */
+import java.util.Objects;
+import java.util.Optional;
+
+/** Pure host presentation of repository downloads and persistent model reads. */
 public final class RepositoryCacheRenderer {
-    /** Existing WRITE_UNAVAILABLE warning is rendered by its owner, not duplicated as INFO here. */
+    /** Renders actual downloads and model cache files. Cache write warnings have their own diagnostic. */
     public Optional<String> render(RepositoryCacheObservation observation, DiagnosticLanguage language, boolean ansiEnabled) {
-        Objects.requireNonNull(observation,"observation"); Objects.requireNonNull(language,"language");
-        if (observation.event()==RepositoryCacheEvent.WRITE_UNAVAILABLE) return Optional.empty();
-        var code=new DiagnosticCode("ILI-RES-0010");
-        var key="diagnostic.resolution.cache";
-        List<DiagnosticArgument> arguments=List.of(new DiagnosticArgument.TextArgument("event",observation.event().name()),
-                new DiagnosticArgument.TextArgument("source", observation.safeSource()
-                        .map(ConsoleDiagnosticRenderer::delimitedLocation).orElse("?")));
-        var diagnostic=new Diagnostic(DiagnosticIds.create(code,Phase.SOURCE_RESOLUTION,Optional.empty(),key,arguments),
-                code,Severity.INFO,Phase.SOURCE_RESOLUTION,key,arguments,Optional.empty(),List.of(),Optional.empty(),
-                List.of(),Optional.empty(),Optional.empty(),List.of());
-        return Optional.of(new ConsoleDiagnosticRenderer().render(diagnostic,Map.of(),language,
-                new RenderOptions(ansiEnabled,0,0,160,false)));
+        return render(observation, language, ansiEnabled, false);
+    }
+
+    Optional<String> render(RepositoryCacheObservation observation, DiagnosticLanguage language,
+                            boolean ansiEnabled, boolean replay) {
+        Objects.requireNonNull(observation, "observation");
+        Objects.requireNonNull(language, "language");
+        boolean german = language == DiagnosticLanguage.DE;
+        if (observation.event() == RepositoryCacheEvent.DOWNLOAD) {
+            String source = observation.safeSource().map(ConsoleDiagnosticRenderer::delimitedLocation).orElse("<?>");
+            return Optional.of(ConsoleDiagnosticRenderer.renderLog(Severity.INFO,
+                    (german ? "heruntergeladen " : "downloaded ") + source, ansiEnabled));
+        }
+        if (observation.modelCacheFile().isEmpty()
+                || (observation.event() != RepositoryCacheEvent.FRESH_HIT
+                    && observation.event() != RepositoryCacheEvent.OFFLINE_HIT)) return Optional.empty();
+        String path = ConsoleDiagnosticRenderer.delimitedLocation(observation.modelCacheFile().orElseThrow().toString());
+        String label = german ? "Modellcachedatei gelesen " : "read cached model file ";
+        String line = ConsoleDiagnosticRenderer.renderLog(Severity.INFO, label + path, ansiEnabled);
+        if (replay && observation.safeSource().isPresent()) {
+            line += (german ? "\n      Quelle: " : "\n      source: ")
+                    + ConsoleDiagnosticRenderer.delimitedLocation(observation.safeSource().orElseThrow());
+        }
+        return Optional.of(line);
     }
 }

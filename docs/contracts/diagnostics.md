@@ -135,7 +135,15 @@ Namenskonflikte tragen die tatsächliche kollidierende Deklaration als `RelatedL
 
 `ConsoleDiagnosticRenderer.render(Diagnostic diagnostic, Map<SourceId, SourceText> sources, DiagnosticLanguage language)` gehört zu `interlis-compiler-cli/guru.interlis.cli`, liefert einen String und verändert keinen Diagnosezustand. Der Komfortaufruf ohne Sprache verwendet EN. Alle Eingaben sind nullfrei; Quellen bleiben im Besitz des Aufrufers und werden nur bei passender Revision zur Positionsberechnung verwendet. Der Renderer hat keine Zugriffsmöglichkeiten auf Dateisystem, Repository oder Datenbank.
 
-Das Compiler-CLI verwendet ausschliesslich ConsoleDiagnosticRenderer und JsonDiagnosticWriter mit kanonischen Diagnosedaten; LegacyCliProfile und LegacyDiagnosticRenderer entfallen. Externe Sprachreferenzprozesse bleiben eigenständige Tests.
+Die Compiler-CLI verwendet `ConsoleDiagnosticRenderer` für menschliche
+Diagnosen und `JsonDiagnosticWriter` für kanonische Diagnosedaten.
+Die Textdiagnose enthält das farblich darstellbare Schweregradpräfix
+`Error:`, `Warning:`, `Info:` oder `Hint:`, die Quellposition soweit
+verfügbar und die Meldung. Die CLI stellt Dateiidentitäten im
+Arbeitsverzeichnis lexikalisch relativ dar. Ausserhalb davon verwendet
+sie absolute Pfade. HTTP-Quellen zeigen die bereinigte Adresse.
+Diagnosecodes, -identitäten und vollständige Quellenidentitäten stehen
+in den strukturierten Schnittstellen. Externe Sprachreferenzprozesse bleiben eigenständige Tests.
 
 `JsonDiagnosticWriter.write(List<Diagnostic> diagnostics, DiagnosticLanguage language)` liegt im selben CLI-Adapter und liefert ein JSON-Array ohne IO. Der Komfortaufruf `write(List<Diagnostic>)` verwendet EN. Nullfreie Eingaben, immutable kanonische Werte und ihre Listenreihenfolge bleiben erhalten; Strings werden korrekt escaped, Severity und Codes bleiben maschinenlesbar, exakte Zahlen behalten ihre bestehende Stringkodierung. CLI-Ergebnisobjekt und Streams regelt [CLI-Vertrag](../usage/cli.md). Die fachliche Klassifikation entspricht dem [WASM-Vertrag](bridge-protocol.md); dessen Protokoll wird nicht umbenannt.
 
@@ -368,26 +376,19 @@ verändert keine Compiler-Gateentscheidung. Die kanonischen Suchwarnungen bleibe
 weiterhin am Gate wirksam. Observerfehler ändern kein Ladeergebnis.
 
 <a id="cacheinformationen-im-gemeinsamen-meldungsstil"></a>
-## Cacheinformationen im gemeinsamen Meldungsstil
+## Menschliche Laufmeldungen
 
-Cacheinformationen (`ILI-RES-0010`) beschreiben die tatsächliche Beschaffung.
-Die Darstellung nennt zuerst den Cachezustand, etwa einen lokalen Online-Treffer
-innerhalb der Frist, und danach den sicheren angefragten Ursprung in DE oder EN.
-`ILI-RES-0013` bleibt reserviert. Die [Repositoryregeln](repositories.md#cache-nach-ili2c)
-definieren Fristen, Inhaltsprüfung und Offlinezugriffe.
+`--verbose` zeigt auf stderr die Produktversion mit abgekürzter Buildrevision,
+lokale Verzeichnissuchen, Repositorysuchen, Modellauswahlen, tatsächliche
+Downloads, gelesene Modellcachedateien und den Laufabschluss mit lokaler
+Uhrzeit. Die CLI erzeugt diese Meldungen direkt bei den beobachteten
+Vorgängen. Strukturierte Cachebeobachtungen erfassen auch Treffer und Fehlschläge.
+Explizite Pins und Lockoperationen erscheinen als Laufmeldungen. Die
+[Repositoryregeln](repositories.md#cache-nach-ili2c) beschreiben den Cache.
 
-Mit `--verbose` meldet die CLI lokale Verzeichnissuche (`ILI-RES-0015`),
-Modelllookup, Auswahl, Download, Treffer und Cachefehler in der Reihenfolge
-des tatsächlichen Zugriffs. Der lokale Suchhinweis erscheint einmal pro
-tatsächlich gelesenem Verzeichnis; er gehört weder zum Diagnoseergebnis
-noch zum Lock. Provenienz aus einem gelesenen Lock ist keine neue Suchmeldung.
-Für optionale Nachbardateien mit ungültigem UTF-8 erscheint die übersprungene
-Datei mit dem Ladegrund als Suchinformation in der Verbose-Textausgabe.
 Fatale lokale Ladefehler verwenden `ILI-RES-0003` mit Quellen-URI und
-typisiertem Ladegrund.
-Der Diagnosekatalog v4 bleibt die Quelle für Codes und Argumente. In der
-CLI-Textausgabe steht der Code am Ende der ersten Zeile; `--diagnostic-context`
-ergänzt davon unabhängig Quellausschnitte, verwandte Fundstellen und Hinweise.
-Die CLI umrahmt Modellläufe mit `--verbose` auf stderr mit der Produktversion
-und einer Abschlusszeile mit Laufstatus und lokaler Zeit. Diese Zeilen sind
-Laufmeldungen. Sie gehören weder zum Diagnosekatalog noch zum JSON-Ergebnis.
+typisiertem Ladegrund. Der Diagnosekatalog v4 definiert die strukturierten
+Codes und Argumente. `--diagnostic-context` ergänzt Quellausschnitte,
+verwandte Fundstellen und Hinweise unabhängig von `--verbose`.
+Bei einem Abbruch erhält der Textmodus den typisierten Abbruchgrund als
+lokalisierte Meldung, auch wenn der Compiler keine Diagnosen liefert.

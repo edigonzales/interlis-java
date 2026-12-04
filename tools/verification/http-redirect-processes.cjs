@@ -23,7 +23,7 @@ async function run(name,command,expected,reason){
  });
  cases.push({name,command:[launcher,...args],...result});fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({passed:false,cases},null,2));
  assert.equal(result.signal,null,name);assert.equal(result.exitCode,expected,name+': '+result.stderr);
- const text=result.stdout+result.stderr;if(reason)assert.ok(text.includes(command==='diagram'?'ILI-RES-0003':reason),text);
+ const text=result.stdout+result.stderr;if(reason)assert.ok(text.includes(command==='diagram'?'input/output failure while loading':reason),text);
  assert.ok(!text.includes('marked-secret'),text);assert.ok(!text.includes('IllegalArgumentException'),text);
 }
 (async()=>{

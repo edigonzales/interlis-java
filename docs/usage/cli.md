@@ -28,13 +28,12 @@ dar. Assoziationen mit eigenen Attributen oder mehr als zwei Rollen erscheinen
 weiterhin als Knoten. `version --json` unterscheidet Projekt-, API-, Protokoll-,
 Diagnosekatalog-, Format- und Diagrammversion.
 
-`version` zeigt in der ersten Zeile dieselbe Buildrevision wie
-`check --verbose`. In `version --json` und im daraus erzeugten
-SDK-Versionsmanifest steht sie im optionalen Stringfeld `gitCommit`.
-Der vollständige SHA bezeichnet `HEAD` zum Buildzeitpunkt. Lokale Änderungen
-sind darin nicht erfasst. Ohne gültige eingebettete Revision entfällt die
-Git-Angabe. Die Textausgabe nennt zur Fehlersuche auch die laufende JVM
-und die Parserherkunft.
+`version` zeigt in der ersten Zeile die vollständige Buildrevision.
+In `version --json` und im SDK-Versionsmanifest steht sie im optionalen
+Stringfeld `gitCommit`. Der SHA bezeichnet den committeten Stand zum
+Buildzeitpunkt. Das Banner von `check --verbose` verwendet die ersten acht
+Hexzeichen. Die Ausgabe von `version` nennt auch die laufende JVM und
+die Parserherkunft.
 
 Exitcodes sind 0 für den erfolgreichen Befehl, 1 für fachliche Ablehnung
 oder Betriebsfehler, 2 für Bedienfehler, 3 für interne Fehler und 4 für Abbruch.
@@ -43,9 +42,9 @@ In `format --check` bezeichnet 1 auch einen Formatierungsbedarf.
 JSON-Ergebnis nach stdout. Textdiagnosen gehen nach stderr. Datenströme und
 Dateien bleiben UTF-8 und frei von automatisch eingefügten ANSI-Sequenzen.
 
-Fatale lokale Ladefehler erscheinen als `ILI-RES-0003` mit Quellen-URI und
-konkretem Ladegrund, etwa ungültigem UTF-8. Im JSON-Ergebnis stehen diese
-Angaben in den Diagnoseargumenten `source` und `reason`. Der Exitcode ist 1.
+Fatale lokale Ladefehler nennen die Quellen-URI und den konkreten Ladegrund,
+etwa ungültiges UTF-8. Das JSON-Ergebnis führt dafür den Code `ILI-RES-0003`
+und die Diagnoseargumente `source` und `reason`. Der Exitcode ist 1.
 
 Bei einer Ablehnung durch das Compiler-Gate enthält das JSON-Ergebnis von
 `check` und `compile` zusätzlich das Objekt `rejection`. `reasons`
@@ -56,26 +55,71 @@ Antwort mit `status` und `diagnostics`.
 
 ## Diagnosen und Farbe
 
-`--diagnostic-language de|en` wählt die Diagnoseprosa. Default ist Englisch.
+`--diagnostic-language de|en` wählt die Sprache der Diagnosen und
+Laufmeldungen. Standard ist Englisch. Die Textdiagnose beginnt mit
+`Error:`, `Warning:`, `Info:` oder `Hint:`, gefolgt von der Quellposition
+soweit verfügbar und der Meldung. Dateipfade im Arbeitsverzeichnis
+erscheinen relativ, externe Dateipfade absolut. HTTP-Adressen werden
+bereinigt. Diagnosecodes stehen in der strukturierten Ausgabe.
 `--diagnostic-context` ergänzt bei `check`, `compile`, `analyze`, `diagram` und
-`format` sichere Quellausschnitte, verwandte Fundstellen und Hinweise. Der
-Diagnosecode steht am Ende der ersten Zeile. Quellframes zeigen bis zu drei revisionstreue
+`format` sichere Quellausschnitte, verwandte Fundstellen und Hinweise.
+Quellframes zeigen bis zu drei revisionstreue
 Zeilen mit höchstens 160 sichtbaren Spalten. Bei unsicherer Unicodebreite
 ersetzt ein UTF-16-Hinweis das Caret. Steuerzeichen werden druckbar escaped.
 
-`--verbose` zeigt bei `check`, `compile`, `analyze` und `diagram` die lokale
-Suche, Repositorysuche, Modellauswahl und Cachezugriffe in der tatsächlichen
-Reihenfolge auf stderr. Der Schalter ist mit `--diagnostic-context`
-kombinierbar, hat bei `format` keine Wirkung und erzeugt bei `--json` keine
-Suchmeldungen.
+Erfolgreiche `check`- und `compile`-Aufrufe ohne Warnungen bleiben im
+normalen Textmodus still. `--verbose` zeigt bei `check`, `compile`, `analyze`
+und `diagram` die lokale Suche, Repositorysuche, Modellauswahl und tatsächliche
+Downloads laufend auf stderr. Die Auswahl nennt Modellname, Version und
+bereinigte Quelladresse auf einer Zeile. `read cached model file` zeigt den
+vollständigen Pfad einer tatsächlich gelesenen
+persistenten Modellcachedatei. Beim Lock-Replay folgt die ursprüngliche
+Quelladresse. Metadatentreffer werden über die strukturierte Laufbeobachtung
+erfasst. Explizite Pins sowie das Lesen und erfolgreiche Schreiben von
+Locks erscheinen ebenfalls auf stderr. Der Schalter ist unabhängig von
+`--diagnostic-context` und hat bei `format` keine Wirkung.
 
 Bei diesen Modellbefehlen beginnt die Textausgabe mit `--verbose` auf stderr
-mit der Compilerversion und, wenn beim Build verfügbar, der Git-SHA von
-`HEAD`. Sie endet mit dem Laufstatus und der lokalen Uhrzeit
+mit der Compilerversion und, wenn beim Build verfügbar, der Kurzform
+der Buildrevision. Sie endet mit dem Laufstatus und der lokalen Uhrzeit
 im Format `yyyy-MM-dd HH:mm:ss`. Die Abschlussmeldung unterscheidet Erfolg,
-Fehler und Abbruch. `--json` und `--explain-config` schalten die Laufanzeige aus.
-Quellorte in Textdiagnosen und Adressen in der Such- und Cacheanzeige stehen
-in spitzen Klammern.
+Fehler und Abbruch. Der konkrete Abbruchgrund erscheint auch ohne `--verbose`.
+`--json` und `--explain-config` schalten die Laufanzeige aus.
+Adressen und Pfade in der Suchanzeige stehen in spitzen Klammern.
+
+Beispiel für eine erfolgreiche Suche und Prüfung
+
+```text
+Info: interlis-compiler 0.2.0-SNAPSHOT (150b2c4b)
+Info: lookup models in </project/models>
+Info: lookup model <Text> in <https://models.interlis.ch/>
+Info: selected <Text> (2018-11-19) from <https://models.interlis.ch/refhb23/Text.ili>
+Info: ...compiler run done 2026-12-04 14:30:00
+```
+
+Bei einem Download, einer expliziten Versionsvorgabe und Lockoperationen
+können diese Meldungen erscheinen. Ein Lock-Replay behandelt die hinterlegten
+Suchschritte als Provenienz.
+
+```text
+Info: downloaded <https://models.interlis.ch/refhb23/Text.ili>
+Info: model pin <Text> (2018-11-19)
+Info: wrote lock <project.lock>
+Info: reading lock <project.lock>
+```
+
+Fachliche Fehler und Ressourcenabbrüche im Textmodus
+
+```text
+Error: models/MyModel.ili:42:17: The name 'Parcel' cannot be resolved at this location.
+Error: compiler run cancelled: resource limit exceeded
+```
+
+Auszug aus der entsprechenden strukturierten Diagnose eines Namensfehlers
+
+```json
+{"code":"ILI-SEM-0001","severity":"ERROR","message":"The name 'Parcel' cannot be resolved at this location."}
+```
 
 `--color=auto|always|never` oder `--color MODE` gilt für die fünf
 Diagnosebefehle. AUTO färbt nur sicher interaktives stderr. Umleitung,

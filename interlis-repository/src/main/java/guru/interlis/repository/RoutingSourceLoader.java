@@ -41,4 +41,10 @@ public final class RoutingSourceLoader implements SourceLoader {
         if(isHttp(location))return http.loadCached(locator,policy,token);
         return SourceLoader.super.loadCached(locator,policy,token);
     }
+    @Override public LoadedSource loadCached(SourceLocator locator, FetchPolicy policy, RepositoryCacheRequest request,
+                                             CancellationToken token) {
+        Objects.requireNonNull(request, "request");
+        if (isHttp(locator.location())) return http.loadCached(locator, policy, request, token);
+        return SourceLoader.super.loadCached(locator, policy, token);
+    }
 }

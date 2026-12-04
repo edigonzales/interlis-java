@@ -8,25 +8,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RepositoryCacheRendererTest {
     final RepositoryCacheRenderer renderer=new RepositoryCacheRenderer();
-    @Test void messagesUseTheCommonLocalizedInfoHeaderColorAndNeutralMissWording() {
-        for(var event:RepositoryCacheEvent.values()) {
-            var o=new RepositoryCacheObservation(event,Optional.of("https://example.org/model.ili"));
-            if(event==RepositoryCacheEvent.WRITE_UNAVAILABLE) {assertTrue(renderer.render(o,DiagnosticLanguage.EN,false).isEmpty());continue;}
-            String en=renderer.render(o,DiagnosticLanguage.EN,false).orElseThrow(),de=renderer.render(o,DiagnosticLanguage.DE,false).orElseThrow();
-            for (String line : List.of(en, de)) {
-                assertTrue(line.startsWith("INFO "), line);
-                assertTrue(line.endsWith(": <https://example.org/model.ili> [ILI-RES-0010]"), line);
+    @Test void onlyDownloadsAreShownInEitherLanguage() {
+        for (var event : RepositoryCacheEvent.values()) {
+            var observation = new RepositoryCacheObservation(event, Optional.of("https://example.org/model.ili"));
+            for (var language : DiagnosticLanguage.values()) {
+                var rendered = renderer.render(observation, language, false);
+                if (event == RepositoryCacheEvent.DOWNLOAD) {
+                    String action = language == DiagnosticLanguage.DE ? "heruntergeladen" : "downloaded";
+                    assertEquals(Optional.of("Info: " + action + " <https://example.org/model.ili>"), rendered);
+                } else {
+                    assertTrue(rendered.isEmpty(), event.name());
+                }
             }
-            assertTrue(en.contains("https://example.org/model.ili"));assertFalse(en.contains(event.name()));assertFalse(en.contains("\u001b"));
-            assertTrue(renderer.render(o,DiagnosticLanguage.DE,true).orElseThrow().contains("\u001b[36mINFO\u001b[0m"));
-            if(event==RepositoryCacheEvent.CACHE_MISS) {assertFalse(de.contains("fehlt"));assertFalse(de.contains("erneut"));}
-            if(event==RepositoryCacheEvent.DOWNLOAD)assertFalse(de.contains("gespeichert"));
         }
     }
-    @Test void addressCredentialsQueriesFragmentsAndTerminalControlsAreNeverRendered() {
-        var o=new RepositoryCacheObservation(RepositoryCacheEvent.OFFLINE_HIT,Optional.of("https://user:password@example.org/😀\u202e.ili?token=secret#fragment"));
-        String text=renderer.render(o,DiagnosticLanguage.DE,false).orElseThrow();
-        for(String secret:List.of("user","password","token","secret","fragment","\u202e"))assertFalse(text.contains(secret),text);
-        assertTrue(text.contains("\\u202e"));assertTrue(text.contains("😀"));
+
+    @Test void downloadAddressesRemainSafeWithColor() {
+        var observation = new RepositoryCacheObservation(RepositoryCacheEvent.DOWNLOAD,
+                Optional.of("https://user:password@example.org/😀\u202e.ili?token=secret#fragment"));
+        String text = renderer.render(observation, DiagnosticLanguage.EN, true).orElseThrow();
+        assertEquals("\u001b[36mInfo:\u001b[0m downloaded <https://example.org/😀\\u202e.ili>", text);
     }
 }

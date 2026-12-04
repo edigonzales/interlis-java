@@ -259,9 +259,11 @@ final class DistributionChecks {
         var diagnostic = run(folder, List.of(cli, "check", "--json", "--color=always", "Ungültig.ili"));
         diagnostic.requireExit(1);
         var payload = (Map<?, ?>) JSON.fromJson(diagnostic.stdout(), Map.class);
+        var diagnostics = (List<?>) payload.get("diagnostics");
         require(diagnostic.stderr().isEmpty() && !diagnostic.stdout().contains("\u001b")
                 && ((String) payload.get("status")).contains("SOURCE_ERRORS")
-                && !((List<?>) payload.get("diagnostics")).isEmpty(), "Expected clean JSON source diagnostics");
+                && diagnostics.stream().anyMatch(item -> item instanceof Map<?, ?> fields
+                        && "ILI-SYN-0002".equals(fields.get("code"))), "Expected clean JSON source diagnostics");
         checkTerminal(folder, launcher);
         var usage = run(folder, List.of(cli, "check", "--no-such-option", "Ungültig.ili"));
         usage.requireExit(2);
@@ -355,7 +357,8 @@ final class DistributionChecks {
                     Map.of("NO_COLOR", "", "TERM", "xterm"));
             result.requireExit(0);
             String text = Files.readString(redirect ? error : capture);
-            require(text.contains("ILI-") && text.contains("\u001b[31mERROR\u001b[0m") != redirect,
+            require(text.contains("Unexpected token 'END'") && !text.contains("ILI-SYN-0002")
+                            && text.contains("\u001b[31mError:\u001b[0m") != redirect,
                     "Wrong diagnostic or auto color for stderr terminal");
         }
     }

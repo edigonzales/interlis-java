@@ -117,6 +117,24 @@ class AtomicFileOutputContractTest {
         assertEquals(source, Files.readString(file));
     }
 
+    @Test void formatterCancellationExplainsItsReasonWithoutProducingOutput() throws Exception {
+        Path file = Files.writeString(directory.resolve("Model.ili"), RepositoryCliContractTest.model("1"));
+        var stdout = new ByteArrayOutputStream();
+        var stderr = new ByteArrayOutputStream();
+        var environment = new CliEnvironment(directory, ByteArrayInputStream.nullInputStream(),
+                new PrintStream(stdout), new PrintStream(stderr, true, StandardCharsets.UTF_8), Map.of());
+        var cli = new DefaultCompilerCli(new CliOutputWriter(), (input, options, token) ->
+                new guru.interlis.format.FormatOutcome.Cancelled(CancellationReason.DEADLINE_EXCEEDED));
+        var result = cli.run(List.of("format", "--diagnostic-language", "de", file.toString()),
+                environment, CancellationToken.none());
+        assertEquals(4, result.exitCode());
+        assertEquals("cancelled: DEADLINE_EXCEEDED", result.output());
+        assertEquals(0, stdout.size());
+        assertTrue(result.artifacts().isEmpty());
+        assertEquals(List.of("Error: Formatierung abgebrochen: Zeitlimit überschritten"),
+                stderr.toString(StandardCharsets.UTF_8).lines().toList());
+    }
+
     @Test void aliasesOfOneExistingSourceAreRejectedBeforeAnyOutput() throws Exception {
         Path first = directory.resolve("Case.ili"), hardlink = directory.resolve("Hardlink.ili");
         String original = "INTERLIS 2.4; MODEL F AT \"x\" VERSION \"1\" = END F.";

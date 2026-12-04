@@ -115,9 +115,13 @@ class RepositoryClosureContractTest {
         } finally { server.stop(0); }
         var offline = new RepositoryConfig(List.of(source(base)), new FetchPolicy(true, 100_000, Duration.ofSeconds(1), Duration.ofSeconds(1), java.util.Optional.of(Duration.ofSeconds(1))));
         try (var w = workspace(model("Root", "1", "IMPORTS Middle; DOMAIN D EXTENDS Middle.D=TEXT*7;"))) {
-            var update = prepared(new RepositoryClosureService((l,p,t) -> { fail("offline provider called"); return null; }, cache)
+            var observations = new ArrayList<RepositoryCacheObservation>();
+            var update = prepared(new RepositoryClosureService((l,p,t) -> fail("offline provider called"), cache, observations::add)
                     .resolve(w, request(w), new RepositoryResolveOptions(offline, Map.of(), Map.of(), Optional.of(lock)), TOKEN));
             assertEquals(lock, update.lock()); update.apply(w); compile(w, "Root");
+            assertEquals(3, observations.size());
+            assertTrue(observations.stream().allMatch(event -> event.event() == RepositoryCacheEvent.OFFLINE_HIT
+                    && event.modelCacheFile().isEmpty()));
         }
         try (var w = workspace(model("Root", "1", "IMPORTS Middle;"))) {
             var rejected = problem(new RepositoryClosureService((l,p,t) -> { fail("offline provider called"); return null; }, new InMemoryContentStore())
