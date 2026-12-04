@@ -1,12 +1,14 @@
 package guru.interlis.repository;
 
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
 
 import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.IOException;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -22,8 +24,6 @@ import java.util.Optional;
  * escape the base hierarchy or use a non-http(s)/file scheme are rejected.</p>
  */
 public final class RepositoryIndexReader {
-    private static final String MODEL_METADATA = "ModelMetadata";
-
     /**
      * Reads one index document.
      *
@@ -35,44 +35,68 @@ public final class RepositoryIndexReader {
     public RepositoryIndex read(IndexPayload payload, RepositoryBase base) {
         Objects.requireNonNull(payload, "payload");
         Objects.requireNonNull(base, "base");
-        Document document = parse(payload.content());
-        List<RepositoryModelMetadata> models = new ArrayList<>();
-        boolean indexProfile = false;
-        NodeList all = document.getElementsByTagName("*");
-        for (int i = 0; i < all.getLength(); i++) {
-            Node node = all.item(i);
-            if (node instanceof Element element && (localName(element).equals("RepositoryIndex")
-                    || localName(element).equals("IliRepository09.RepositoryIndex")
-                    || localName(element).equals("IliRepository20.RepositoryIndex"))) indexProfile = true;
-            if (node instanceof Element element
-                    && (MODEL_METADATA.equals(localName(element))
-                    || localName(element).endsWith("." + MODEL_METADATA))) {
-                models.add(readModel(element, base));
-            }
+
+        IndexHandler index = new IndexHandler();
+        try {
+            SAXParserFactory factory = SAXParserFactory.newDefaultInstance();
+            factory.setNamespaceAware(true);
+            var parser = factory.newSAXParser().getXMLReader();
+            parser.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            parser.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            parser.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            parser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            parser.setContentHandler(index);
+            parser.parse(new InputSource(new ByteArrayInputStream(payload.content().getBytes(StandardCharsets.UTF_8))));
+        } catch (ParserConfigurationException | SAXException | IOException failure) {
+            throw new RepositoryIndexException(RepositoryIndexException.Reason.MALFORMED,
+                    "repository index is not well-formed XML", failure);
         }
-        if (models.isEmpty() && !indexProfile) {
+        // Interpret entries in document order after checking the entire XML document.
+        if (index.entries.isEmpty() && !index.indexProfile) {
             throw new RepositoryIndexException(RepositoryIndexException.Reason.MISSING_METADATA,
                     "repository index contains no ModelMetadata entries", null);
         }
+        String baseText = base.uri().normalize().toString();
+        URI root = URI.create(baseText.endsWith("/") ? baseText : baseText + "/");
+        List<RepositoryModelMetadata> models = new ArrayList<>(index.entries.size());
+        for (Entry entry : index.entries) models.add(readModel(entry.values, root));
         return new RepositoryIndex(base, models);
     }
 
-    private RepositoryModelMetadata readModel(Element element, RepositoryBase base) {
-        String name = text(element, "Name");
-        String schemaLanguage = text(element, "SchemaLanguage");
-        String file = text(element, "File");
-        String version = text(element, "Version");
-        if (name == null || schemaLanguage == null || file == null || version == null) {
+
+    private static int fieldIndex(String name) {
+        return switch (name) {
+            case "Name" -> 0;
+            case "SchemaLanguage" -> 1;
+            case "File" -> 2;
+            case "Version" -> 3;
+            case "precursorVersion" -> 4;
+            case "md5" -> 5;
+            case "browseOnly" -> 6;
+            default -> -1;
+        };
+    }
+
+    private static RepositoryModelMetadata readModel(String[] fields, URI root) {
+        String name = value(fields[0], false);
+        String language = value(fields[1], false);
+        String file = value(fields[2], false);
+        String version = value(fields[3], true);
+        if (name == null || language == null || file == null || version == null) {
             throw new RepositoryIndexException(RepositoryIndexException.Reason.MISSING_METADATA,
                     "ModelMetadata requires Name, SchemaLanguage, File and Version", null);
         }
-        URI location = resolve(base, file);
-        return new RepositoryModelMetadata(name, schemaLanguage, location, version,
-                Optional.ofNullable(text(element, "precursorVersion")),
-                Optional.ofNullable(text(element, "md5")), Boolean.parseBoolean(text(element, "browseOnly")));
+        return new RepositoryModelMetadata(name, language, resolve(root, file), version,
+                Optional.ofNullable(value(fields[4], true)), Optional.ofNullable(value(fields[5], false)),
+                Boolean.parseBoolean(value(fields[6], false)));
     }
 
-    private static URI resolve(RepositoryBase base, String file) {
+    private static String value(String text, boolean preserveWhitespace) {
+        return text == null || text.isBlank() ? null : preserveWhitespace ? text : text.trim();
+    }
+
+    private static URI resolve(URI root, String file) {
         URI candidate;
         try {
             candidate = URI.create(file);
@@ -88,9 +112,6 @@ public final class RepositoryIndexReader {
                         "model file URI scheme is not allowed", null);
             }
         }
-        String baseText = base.uri().normalize().toString();
-        if (!baseText.endsWith("/")) baseText += "/";
-        URI root = URI.create(baseText);
         URI resolved = root.resolve(candidate).normalize();
         String path = resolved.getPath();
         boolean dotSegment = path == null || java.util.Arrays.stream(path.split("/", -1))
@@ -112,36 +133,63 @@ public final class RepositoryIndexReader {
         return resolved;
     }
 
-    private static Document parse(String content) {
-        try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-            return factory.newDocumentBuilder().parse(new ByteArrayInputStream(
-                    content.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception failure) {
-            throw new RepositoryIndexException(RepositoryIndexException.Reason.MALFORMED,
-                    "repository index is not well-formed XML", failure);
-        }
-    }
+    private static final class IndexHandler extends DefaultHandler {
+        private final List<Entry> entries = new ArrayList<>();
+        private final StringBuilder text = new StringBuilder();
+        private Entry current;
+        private int depth;
+        private int openFields;
+        private boolean indexProfile;
 
-    private static String text(Element parent, String localName) {
-        for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child instanceof Element element && localName.equals(localName(element))) {
-                String value = element.getTextContent();
-                return value == null || value.isBlank() ? null
-                        : ("Version".equals(localName) || "precursorVersion".equals(localName)) ? value : value.trim();
+        @Override
+        public void startElement(String uri, String name, String qualifiedName, Attributes attributes) {
+            depth++;
+            if (name.equals("RepositoryIndex") || name.equals("IliRepository09.RepositoryIndex")
+                    || name.equals("IliRepository20.RepositoryIndex")) {
+                indexProfile = true;
+            }
+            if (name.equals("ModelMetadata") || name.endsWith(".ModelMetadata")) {
+                current = new Entry(current, depth);
+                entries.add(current);
+            } else if (current != null && depth == current.depth + 1) {
+                int index = fieldIndex(name);
+                if (index >= 0 && current.values[index] == null) {
+                    current.field = index;
+                    current.offset = text.length();
+                    openFields++;
+                }
             }
         }
-        return null;
+
+        @Override
+        public void characters(char[] characters, int start, int length) {
+            if (openFields > 0) text.append(characters, start, length);
+        }
+
+        @Override
+        public void endElement(String uri, String name, String qualifiedName) {
+            if (current != null && depth == current.depth) {
+                current = current.parent;
+            } else if (current != null && depth == current.depth + 1 && current.field >= 0) {
+                // Nested models share the text buffer with any enclosing field.
+                current.values[current.field] = text.substring(current.offset);
+                current.field = -1;
+                if (--openFields == 0) text.setLength(0);
+            }
+            depth--;
+        }
     }
 
-    private static String localName(Element element) {
-        String local = element.getLocalName();
-        return local == null ? element.getTagName() : local;
+    private static final class Entry {
+        private final Entry parent;
+        private final int depth;
+        private final String[] values = new String[7];
+        private int field = -1;
+        private int offset;
+
+        Entry(Entry parent, int depth) {
+            this.parent = parent;
+            this.depth = depth;
+        }
     }
 }
