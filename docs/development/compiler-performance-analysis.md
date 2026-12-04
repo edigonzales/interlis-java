@@ -1906,3 +1906,52 @@ Metadaten in Dokumentreihenfolge, Textfragmente und Zeilenenden, leere
 Felder, BOM und Deklarationskodierung, späte Fehler und die Priorität von
 XML-Fehlern. Ein lokaler HTTP-Zähler prüft DOCTYPE-Ablehnung sowie das
 Ignorieren externer Schema- und XInclude-Hinweise.
+
+### Variantenentscheidung
+
+Die DOM-Gegenprobe verwendet einen direkten Knotendurchlauf,
+sichtet die direkten Kinder je Eintrag einmal und bereitet die
+normalisierte Auflösungsbasis einmal vor. In B5 spart sie 11,5 ms.
+Sie baut weiterhin den DOM-Bestand für 29 256 Elemente und deren
+Attribute und Texte auf. Der StAX-Cursor und der SAX-Handler
+verarbeiten das gleiche Dokument vollständig und halten nur die
+sieben ausgewählten Feldtexte vor.
+
+| Versuch im B5-CLI-Fenster | Wall ms | Main-Thread-CPU ms | Allokation MiB |
+|---|---:|---:|---:|
+| DOM-Ausgangsstand | 101,00 | 93,95 | 18,01 |
+| DOM mit einem Kinderdurchlauf | 89,47 | 82,45 | 17,17 |
+| StAX-Cursor | 63,08 | 59,93 | 7,62 |
+| SAX-Handler | 64,79 | 60,95 | 7,55 |
+
+Die Werte sind Mediane der Summen beider Readeraufrufe pro Prozess,
+mit je drei vorbereitenden und zehn gemessenen, rotierten Prozessen.
+StAX war im isolierten B3-Erstaufruf 2,60 ms schneller als SAX.
+Beide verbessern den DOM-Ausgangswert von 18,91 ms. SAX verwendet den
+JDK-Xerces-Parser mit denselben direkten Einstellungen für DOCTYPE
+und externe Zugriffe wie bisher. Er erhält auch die bisherigen
+Fatal-Error-Ausgaben. Beide Streaming-Experimente benötigen denselben
+fachlichen Zustand für überlappende Textfelder in verschachtelten
+Metadaten. Der kompakte SAX-Handler besitzt je offenem Eintrag
+einen Tiefenwert und einen Feldanfang im gemeinsamen Textpuffer.
+Null unterscheidet ein fehlendes Feld von einem bereits gelesenen,
+leeren Feld.
+
+Der SAX-Handler erfasst Einträge in Präorder und wertet sie nach dem
+vollständigen Parse fachlich aus. Damit hat XML-Syntax Vorrang, und
+bei XML-gültigen Dokumenten bestimmt die Dokumentreihenfolge den
+ersten Metadatenfehler. Die Bytezufuhr bleibt erforderlich, damit
+XML-Deklarationen, BOM und das Verhalten der UTF-8-Rekodierung
+gleich bleiben. Alle sieben Feldwerte, Modellreihenfolge und die
+URI-Prüfungen folgen den Ausgangsregeln. Die Auflösungsbasis wird
+pro Index vorbereitet. Der Diff betrifft produktiv eine Java-Klasse
+und belässt ihre öffentliche Signatur und die Modulabhängigkeiten.
+
+Das Variantenreview akzeptierte SAX für die Produktgegenprobe und
+forderte den Nachweis der Parserausgaben sowie die Prüfung der direkten
+JDK-25-StAX-Option `jdk.xml.dtd.support=deny`. Die Gegenprobe konnte damit
+DOCTYPE direkt ablehnen und beide externen Zugriffsproperties setzen.
+Die fachlichen Ausgaben blieben gleich. Die acht Fatal-Error-Zeilen
+der DOM- und SAX-Gegenprobe stimmten byteweise überein. StAX lieferte
+die typisierten Fehler mit leerem Standardfehlerkanal. Der
+SAX-Reader behält die vorhandenen Meldungen über den JDK-Fehlerpfad.
