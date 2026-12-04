@@ -69,6 +69,16 @@ public record DiagramOptions(DiagramSelection selection, DiagramScope scope,
     }
 
     /**
+     * Creates options for Mermaid and PlantUML text exports.
+     *
+     * @param selection non-null diagram selection
+     * @return immutable projection options with compact binary associations
+     */
+    public static DiagramOptions textExportDefaults(DiagramSelection selection) {
+        return defaults(selection, AssociationPresentation.COMPACT_BINARY);
+    }
+
+    /**
      * Creates default options with the requested association presentation.
      *
      * @param selection non-null diagram selection

@@ -26,6 +26,8 @@ export interface DiagramNodeDto {
   readonly status: string; readonly symbol: SymbolRefDto | null; readonly compartments: readonly DiagramCompartmentDto[]; readonly anchor: SourceAnchorDto | null;
   /** Absent only in older 1.0 producers; current producer always supplies the declaration flags. */
   readonly modifiers?: readonly string[];
+  /** Declared type family for a domain, including DOMAIN_REFERENCE for an alias. */
+  readonly declaredTypeKind?: string;
 }
 export interface DiagramContainerDto {
   readonly id: string; readonly kind: string; readonly parentId: string | null; readonly label: string; readonly canonicalName: string;

@@ -81,7 +81,7 @@ Defaults sind in der einzigen öffentlichen Fabrik `DiagramOptions.defaults(Diag
 | DTO | Erforderliche Felder |
 |---|---|
 | `DiagramContainer` | ID, Kind MODEL/TOPIC, optionaler Parent, Label, kanonischer qualifizierter Name, optionaler SymbolRef, Herkunft/SourceAnchor. |
-| `DiagramNode` | ID, Kind, Container-ID, Label, kanonischer Name, Status, SymbolRef oder expliziter Stubbezug, unveränderliche `Set<Modifier> modifiers` aus dem gemeinsamen Symbolheader, Compartments, SourceAnchor. |
+| `DiagramNode` | ID, Kind, Container-ID, Label, kanonischer Name, Status, SymbolRef oder expliziter Stubbezug, unveränderliche `Set<Modifier> modifiers` aus dem gemeinsamen Symbolheader, optionale deklarierte Typfamilie, Compartments, SourceAnchor. |
 | `DiagramCompartment` | ID, Kind ATTRIBUTES/ROLES/CONSTRAINTS/ENUM_VALUES/DETAILS, geordnete Mitglieder. |
 | `DiagramMember` | ID, Kind, Label, optionale Typ-/Kardinalitätsdarstellung, Ursprungssymbol, deklariert-in-Symbol, geerbt/überschrieben, SourceAnchor. |
 | `DiagramEdge` | ID, Beziehungskind, Source-/Target-Endpoint, semantischer Ursprungsref, Endinformationen, Label, SourceAnchor. |
@@ -100,6 +100,12 @@ ohne Modifikatoren bleibt als explizite Fabrik für eine leere Menge verfügbar;
 der Standardprojektor übergibt immer die tatsächlichen Headerwerte.
 Ältere DiagramDocument-1.0-Nachrichten ohne dieses additive Feld bleiben
 strukturell lesbar, belegen aber keine verfügbare Modifikatordarstellung.
+
+Das optionale Feld `declaredTypeKind` enthält bei Domänen die deklarierte
+Typfamilie aus `TypeKind`. `ENUMERATION` bezeichnet eine direkt deklarierte
+Aufzählung, `DOMAIN_REFERENCE` einen Alias. Die Angabe bleibt bei
+ausgeblendeten Typtexten und gekürzten Wertelisten erhalten. Ältere
+DiagramDocument-1.0-Nachrichten können das Feld auslassen.
 
 Kardinalitäten werden als `minimum`-Dezimalstring und `maximum` als getaggte Variante `bounded(value)` oder `unbounded` serialisiert. Dadurch gibt es weder `-1` als verstecktes Unendlich noch Rundungsverlust bei grossen Werten. Anzeigeformen wie `0..*` erzeugt ein gemeinsamer Formatter. Fachlich genaue Dezimalwerte folgen dem Wire-Vertrag aus [Bridge-Vertrag](bridge-protocol.md).
 
@@ -146,9 +152,10 @@ Domänen zeigen ihren deklarierten Typ und bei Bedarf dessen aufgelöste Bedeutu
 <a id="assoziationen-und-rollen"></a>
 ### Assoziationen und Rollen
 
-Die Standardprojektion stellt jede Assoziation als eigenes Element dar. Ihre Rollen erscheinen als gerichtete Beziehungen zur jeweiligen Zielklasse und behalten Rollenname, Kardinalität, Aggregationsart und Quellbezug. Eine Assoziation mit Attributen erhält eigene Attribute; drei oder mehr Rollen bleiben vollständig sichtbar.
+Die allgemeine Standardprojektion stellt jede Assoziation als eigenes Element dar.
+Mermaid- und PlantUML-Exporte von CLI und LSP wählen standardmässig COMPACT_BINARY. Ihre Rollen erscheinen als gerichtete Beziehungen zur jeweiligen Zielklasse und behalten Rollenname, Kardinalität, Aggregationsart und Quellbezug. Eine Assoziation mit Attributen erhält eigene Attribute; drei oder mehr Rollen bleiben vollständig sichtbar.
 
-Eine spätere kompakte Darstellung einer binären Assoziation ist nur erlaubt, wenn beide Enden und alle anzuzeigenden Informationen verlustfrei auf eine Kante abgebildet werden. Assoziationsidentität, Rollenidentitäten und SourceAnchors müssen trotzdem erhalten bleiben. Bei Attributen, zusätzlichen Rollen oder nicht darstellbaren semantischen Eigenschaften muss die Darstellung auf ENTITY zurückfallen und den Grund als Projektionshinweis liefern.
+Die kompakte Darstellung einer binären Assoziation setzt voraus, dass beide Enden und alle anzuzeigenden Informationen verlustfrei auf eine Kante abgebildet werden können. Die Kante behält die Assoziationsidentität, die Endinformationen und den Quellanker. Bei Attributen, zusätzlichen Rollen oder weiteren nicht kompakt darstellbaren Eigenschaften bleibt der Assoziationsknoten erhalten.
 
 Diamanten für Aggregation/Komposition werden aus den semantischen Endinformationen abgeleitet. Der Agent darf ihre Seite nicht aus der Reihenfolge zweier Klassennamen oder einer zufälligen Source-/Target-Konvention raten. Ein gezieltes Fixture prüft beide Richtungen und explizite Rollenkardinalitäten.
 
