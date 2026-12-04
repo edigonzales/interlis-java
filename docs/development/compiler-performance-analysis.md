@@ -915,12 +915,274 @@ Das geschieht auch im frischen CLI-Lauf mit leerer Altzuordnung.
 
 Die Ausgangsmessung mit Temurin 25.0.3+9 auf dem MacBook Air M1
 umfasst drei vorbereitende und zehn gemessene Prozesse je Fall.
-B5 erzeugt 324 Deklarationen, dieselben 324 Deklarationen erneut
-und baut den vollständigen Index einmal neu auf. Die Allokation in
-`DeclarationIndexer.index()` beträgt im Median 2'301'568 Bytes.
+Die separate B5-Sondenreihe vor der Implementierung umfasst zehn
+Prozesse der Baseline. Sie zählt 324 ursprüngliche und 324 erneut
+erzeugte Deklarationen sowie einen Index-Neuaufbau pro Lauf. Ihr
+Allokationsmedian beträgt 2'301'568 Bytes. Die spätere alternierende
+Sondenreihe ergibt für die Baseline 2'300'840 Bytes.
 Die grössere gültige Fixture `IlisMeta16.ili` enthält 469 indizierte
 Deklarationen. Die neuen internen Charakterisierungstests bestehen
 bereits auf der Ausgangsbasis. Sie prüfen reservierte IDs bei
 mehrdeutigen Modellwurzeln, identische Indexeinträge bei tatsächlicher
 Wiederverwendung, eine Altzuordnung ohne aktuelle Treffer sowie
 Modellreihenfolge, Querverweise und unveränderliche verschachtelte Listen.
+
+### Implementierung
+
+Der Indexer bereitet frühere Anker vor der ID-Vergabe vor und reserviert
+dabei sämtliche alten deklarierten IDs. Nach der Registrierung der aktuellen
+Deklarationen veröffentlicht er die vorhandenen Indizes direkt, wenn die
+Altzuordnung leer ist. Eine frühere Analyse mit mehrdeutigen Ankern kann
+dabei weiterhin reservierte IDs beitragen.
+
+Bei einer gefüllten Altzuordnung zählt der Indexer wie bisher aktuelle Anker
+und prüft die Besitzerketten. Er merkt sich im bestehenden Durchlauf, ob
+eine frühere ID ausgewählt wurde. Das kann auch bei gefüllter Altzuordnung
+ausbleiben, etwa nach dem Wechsel auf eine andere Quelle. Jede ausgewählte
+frühere ID ändert die vorläufige ID, weil die Vergabe die reservierten IDs
+überspringt. Erst bei einer solchen Zuordnung werden Deklarationen und
+Indizes mit dem bestehenden Algorithmus neu aufgebaut.
+
+Der Produktionsdiff umfasst 13 hinzugefügte und zwei entfernte Zeilen
+in `DeclarationIndexer.java`. Beide Pfade verwenden denselben
+`IndexedDeclarations`-Konstruktor mit seinen defensiven Kopien.
+Die Änderung liegt innerhalb des Compilermoduls und erfordert keine
+öffentliche Vertragsversion.
+
+### CLI-Prozesse
+
+Die Tabelle fasst alle direkten Vergleichsreihen zusammen, je
+30 gemessene Prozesse pro Stand und 50 für B4v, B6 und B7. Wall-Clock
+in ms als Median [Minimum, Maximum, p90 nach Nearest Rank]. CPU ist der
+Median aus User plus System in ms. Peak-RSS ist das Maximum in MiB.
+
+| Szenario | Baseline | Neu | Neu / Baseline | Abnahme | ili2c-Median | CPU Baseline / Neu | Peak-RSS Baseline / Neu |
+|---|---:|---:|---:|---|---:|---:|---:|
+| B1 | 257.7 [250.2, 336.4, 267.6] | 254.8 [248.8, 264.8, 262.1] | 0.9886 | Soll erfüllt | 118.1 | 510 / 510 | 104.0 / 103.2 |
+| B2 | 302.6 [293.4, 364.6, 330.8] | 298.2 [291.6, 586.9, 315.3] | 0.9853 | Soll erfüllt | 122.0 | 605 / 590 | 111.9 / 112.1 |
+| B3 | 324.4 [311.1, 578.6, 371.1] | 321.6 [312.4, 392.3, 342.5] | 0.9913 | Soll erfüllt | 137.6 | 650 / 640 | 116.2 / 114.5 |
+| B4 | 949.7 [906.3, 1234.0, 1020.1] | 949.2 [902.4, 2004.9, 1063.2] | 0.9994 | Soll erfüllt | 1100.1 | 3120 / 3085 | 301.8 / 301.0 |
+| B4v | 979.4 [930.0, 1213.0, 1089.8] | 982.6 [925.1, 1368.2, 1116.2] | 1.0032 | Messstreuung | 1131.3 | 3215 / 3190 | 304.3 / 302.5 |
+| B5 | 814.2 [764.4, 2095.2, 932.0] | 795.0 [764.4, 1375.7, 848.8] | 0.9764 | Soll erfüllt | 307.8 | 2630 / 2585 | 218.7 / 223.3 |
+| B6 | 395.1 [372.6, 762.6, 429.4] | 392.4 [370.3, 852.3, 505.3] | 0.9932 | Soll erfüllt | 908.5 | 980 / 980 | 136.5 / 136.7 |
+| B7 | 443.9 [429.4, 579.5, 485.5] | 446.2 [425.3, 607.9, 506.3] | 1.0050 | Messstreuung | 159.9 | 990 / 980 | 152.4 / 151.8 |
+| pin | 333.5 [312.7, 523.7, 374.4] | 333.1 [314.2, 801.1, 362.6] | 0.9989 | Soll erfüllt | – | 660 / 660 | 116.0 / 114.9 |
+| offline | 330.7 [312.9, 396.4, 361.9] | 325.0 [309.1, 390.0, 337.7] | 0.9827 | Soll erfüllt | – | 655 / 650 | 114.1 / 114.6 |
+| replay | 322.2 [307.6, 407.0, 340.3] | 317.3 [310.1, 345.2, 336.0] | 0.9847 | Soll erfüllt | – | 650 / 640 | 114.9 / 114.3 |
+
+B4v wechselte zwischen 0.9784, 1.0196 und 1.00003. Der letzte
+Medianausschlag betrug 0.033 ms und neun von 20 Paaren waren mit
+der Änderung langsamer. B7 lag bei 1.0114, 1.0068 und 0.9953,
+zuletzt mit sieben langsameren Paaren. B6 lag bei 1.0208, 1.0037
+und 0.9835. Die gepaarten Medianunterschiede in der letzten Reihe
+betrugen −2.2 ms, −1.8 ms und −8.1 ms für B4v, B7 und B6.
+Die zusammengefassten Mediane überschreiten den Sollwert bei B4v
+um 0.32 % und bei B7 um 0.50 %. Die Wiederholungen liefern für diese
+Ausschläge kein reproduzierbares Laufzeitsignal. Der einzelne höhere
+B5-RSS-Peak in der 20er-Reihe trat in der 10er-Reihe mit
+218.1 / 216.8 MiB für Baseline / Neu in Gegenrichtung auf.
+
+B4, B4v und B6 bleiben unter Faktor 1.10 gegenüber ili2c.
+B1–B3, B5 und B7 liegen weiterhin darüber. Bei B4, B4v und B5
+vergleicht das Verhältnis unterschiedliche fachliche Ausgänge.
+
+### Java-API mit IlisMeta16
+
+Wall-Clock in ms als Median [Minimum, Maximum, p90]. CPU ist die
+mediane Zeit des aufrufenden Threads in ms. Peak-RSS ist der höchste
+Prozesswert in MiB. Jede Analyse liefert alle 469 erwarteten
+Deklarationen und dieselben Symbol-IDs innerhalb ihres Modus.
+
+| Szenario | Baseline | Neu | Neu / Baseline | CPU Baseline / Neu | Peak-RSS Baseline / Neu |
+|---|---:|---:|---:|---:|---:|
+| Kalte Erstanalyse | 391.67 [367.97, 435.43, 413.46] | 386.73 [371.37, 439.73, 418.98] | 0.9874 | 379.37 / 374.83 | 146.5 / 150.5 |
+| Frisch, aufgewärmt | 23.26 [19.39, 39.78, 30.73] | 20.73 [16.85, 28.35, 24.32] | 0.8913 | 22.37 / 20.49 | 440.0 / 453.9 |
+| Frisch, Zusatzreihe | 21.98 [18.99, 46.89, 25.63] | 21.66 [18.42, 28.47, 25.08] | 0.9855 | 21.62 / 21.20 | 460.7 / 455.6 |
+| Inkrementell, gleiche Quelle | 12.37 [10.26, 28.53, 17.40] | 12.36 [10.21, 63.83, 18.71] | 0.9994 | 12.05 / 12.08 | 319.2 / 320.6 |
+| Inkrementell, editierte Quelle | 22.18 [19.12, 112.44, 29.01] | 22.77 [19.86, 100.25, 40.74] | 1.0266 | 21.70 / 22.09 | 522.5 / 504.5 |
+| Editierte Quelle, Zusatzreihe | 21.43 [18.21, 52.67, 26.06] | 20.85 [17.05, 42.45, 24.06] | 0.9727 | 21.02 / 20.60 | 532.1 / 545.8 |
+
+Die Edit-Gegenprobe kehrt den Laufzeitunterschied der ersten Reihe um.
+Bei frischen aufgewärmten Analysen schrumpfte der Unterschied des
+medianen Prozess-Peak-RSS von +11.3 auf +1.5 MiB, und der höchste
+Prozesswert fiel in der Zusatzreihe um 5.1 MiB. In der Edit-Zusatzreihe
+stieg der Median um 5.7 MiB bei rund 527 MiB Baseline. Der höchste
+Prozesswert wechselte zwischen den Reihen die Richtung. Die Reihen
+zeigen keine reproduzierbare Laufzeit- oder relevante Speicherregression.
+Desktop-Last sowie JIT- und GC-Aktivität begrenzen die Auflösung
+kleiner Unterschiede.
+
+### Deklarationsphase mit Sonde
+
+B5 umfasst zehn instrumentierte Prozesse je Stand nach drei
+vorbereitenden Paaren in alternierender Reihenfolge. Bei IlisMeta16
+zeigt die Tabelle die letzten 30 von 90 Analysen in je einer JVM.
+Zeiten und Allokationen sind Mediane.
+
+| Fall | Messgrösse | Baseline | Neu | Differenz |
+|---|---|---:|---:|---:|
+| B5 | Ursprüngliche `DeclInfo`-Objekte | 324 | 324 | 0 |
+| B5 | Redundant erzeugte `DeclInfo`-Objekte | 324 | 0 | −324 |
+| B5 | Redundante Index-Neuaufbauten | 1 | 0 | −1 |
+| B5 | Durchläufe für die Identitätszuordnung | 1 | 0 | −1 |
+| B5 | Allokationsvolumen | 2'300'840 B | 1'609'560 B | −691'280 B (−30.0 %) |
+| B5 | CPU-Zeit | 19.64 ms | 13.45 ms | −6.19 ms |
+| B5 | Wall-Clock | 20.49 ms | 13.93 ms | −6.56 ms |
+| IlisMeta16 frisch | Ursprüngliche `DeclInfo`-Objekte | 469 | 469 | 0 |
+| IlisMeta16 frisch | Redundant erzeugte `DeclInfo`-Objekte | 469 | 0 | −469 |
+| IlisMeta16 frisch | Redundante Index-Neuaufbauten | 1 | 0 | −1 |
+| IlisMeta16 frisch | Durchläufe für die Identitätszuordnung | 1 | 0 | −1 |
+| IlisMeta16 frisch | Allokationsvolumen | 1'125'288 B | 641'216 B | −484'072 B (−43.0 %) |
+| IlisMeta16 frisch | CPU-Zeit | 1.080 ms | 0.817 ms | −0.263 ms |
+| IlisMeta16 frisch | Wall-Clock | 1.091 ms | 0.830 ms | −0.262 ms |
+
+Bei beiden inkrementellen IlisMeta16-Varianten bleiben alle 469 Anker
+wiederverwendbar. Je Analyse bleiben 469 vorläufige und 469 neu
+zugeordnete Deklarationen sowie ein Index-Neuaufbau erforderlich.
+Mit unveränderter Quelle lagen CPU und Wall-Clock bei 1.558 / 1.564 ms
+auf der Baseline und 1.522 / 1.529 ms mit der Änderung. Bei der editierten
+Quelle waren es 1.595 / 1.609 ms und 1.550 / 1.573 ms. Die Allokation
+betrug 1'410'456 / 1'410'656 B beziehungsweise beidseits 1'394'080 B.
+
+### Messgrenzen und Wiederholung
+
+Die CLI-Reihen starten für jede Messung eine JVM mit den regulären
+Launcheroptionen. Die beiden Distributionen und ili2c 5.6.8 wechseln
+sich pro Szenario ab. Der Vergleich verwendet je drei vorbereitende
+Läufe und eine 10er- sowie eine 20er-Reihe mit vertauschten
+Compilerpositionen. Beide Compiler verwenden pro Reihe identische
+Quellen und Cacheinhalte. Die erste, vor der Änderung erhobene Reihe
+dokumentiert den Ausgangsstand separat. Das System lief mit macOS
+15.8.1 (24H32), 16 GiB RAM und Netzstrom. Die beiden gemessenen
+Distributionen unterscheiden sich bei den JAR-Einträgen nur in
+`DeclarationIndexer.class` und dem CLI-Git-Stempel. Die neue
+Distribution enthält den Produktdiff von `03784456` vor dessen Commit.
+
+Das Deklarationsfenster reicht vom Eintritt in
+`DeclarationIndexer.index()` bis zur Rückgabe des eingefrorenen Indexes.
+Es enthält Vorbereitung, ID-Vergabe und defensive Kopien. Das breitere
+Prio-1b-Fenster umfasst zusätzlich Modellindex und Import-Closure.
+Die Sonde zählt Erzeugungen und Durchläufe und erfasst Wall-Clock,
+CPU-Zeit und Allokationen des aufrufenden Threads. Ihre Binärdateien
+entstehen temporär unter `build/` und wurden nach der Messung entfernt.
+Die uninstrumentierten Prozess- und API-Zeiten
+stammen aus separaten Läufen.
+
+Für die CLI-Reihen die ARP-Eingaben und beide Caches nach
+[Prio 1](compiler-model-resolution-performance.md#referenzen-und-wiederholung)
+bereitstellen. Das Beispiel setzt voraus, dass der Arbeitsbranch
+ausgecheckt ist. Die lokale Skriptkopie übernimmt ausschliesslich
+die bereits dokumentierte Anpassung der ARP-Exit-Erwartung.
+
+```sh
+export JAVA_HOME="$HOME/.sdkman/candidates/java/25.0.3-tem"
+export PATH="$JAVA_HOME/bin:$PATH"
+study="$PWD/build/declaration-index-simplification"
+mkdir -p "$study"
+git worktree add --detach "$study/base-worktree" e4fa5fd30c2e288a0ddbca57c21be9d7b57df999
+"$study/base-worktree/gradlew" -p "$study/base-worktree" :interlis-compiler-cli:installDist
+./gradlew :interlis-compiler-cli:installDist
+base="$study/base-worktree/interlis-compiler-cli/build/install/interlis-compiler"
+new="$PWD/interlis-compiler-cli/build/install/interlis-compiler"
+sed 's/expected = 4 if compiler == "baseline" and case != "B5" else 1/expected = 1/' \
+  tools/verification/model-resolution-benchmark.py > "$study/benchmark.py"
+benchmark() {
+  python3 "$study/benchmark.py" --java "$JAVA_HOME/bin/java" \
+    --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" \
+    --arp build/model-resolution-benchmark/arp-source \
+    --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" "$@"
+}
+benchmark --baseline "$base/bin/interlis-compiler" --out "$study/repro-base"
+benchmark --baseline "$base/bin/interlis-compiler" --current "$new/bin/interlis-compiler" \
+  --out "$study/repro-paired"
+benchmark --baseline "$new/bin/interlis-compiler" --current "$base/bin/interlis-compiler" \
+  --runs 20 --out "$study/repro-reverse"
+benchmark --baseline "$base/bin/interlis-compiler" --current "$new/bin/interlis-compiler" \
+  --runs 20 --cases B4v B6 B7 --out "$study/repro-confirm"
+```
+
+Die API-Probe verwendet die vollständig aufgelöste `IlisMeta16`-Quelle
+aus dem Testbestand. `fresh` übergibt keine Wiederverwendung.
+`unchanged` verwendet Vorgängersnapshot und Syntax. `edited` fügt
+der Quelle einen Kommentar hinzu und prüft die stabilen Symbol-IDs
+bei neu geparster Syntax. Für eine kalte Analyse verwende `fresh 0 1`
+in zehn getrennten JVMs je Stand. Verwende für die aufgewärmten
+API-Reihen `80 40` je Modus in vier alternierenden Prozesspaaren.
+Die zusätzlichen Reihen messen `edited 100 50` in acht und `fresh 80 40`
+in sechs Prozesspaaren.
+
+```sh
+javac --module-path "$base/lib" --add-modules guru.interlis.compiler \
+  -d "$study/core" tools/verification/DeclarationIndexStudy.java
+fixture=testdata/conformance/metamodel/IlisMeta16.ili
+# Für den neuen Stand dist=$new und tree=$PWD setzen.
+dist="$base"
+tree="$study/base-worktree"
+/usr/bin/time -l -p java --module-path "$dist/lib" --add-modules guru.interlis.compiler \
+  -cp "$study/core" DeclarationIndexStudy "$fixture" fresh 80 40
+
+source="$tree/interlis-compiler/src/main/java/guru/interlis/compiler/internal/DeclarationIndexer.java"
+probe="$study/probe"
+python3 tools/verification/declaration-index-probe.py "$source" "$dist/lib" "$probe"
+set -- --add-modules jdk.management --add-reads guru.interlis.compiler=java.management \
+  --add-reads guru.interlis.compiler=jdk.management \
+  --patch-module "guru.interlis.compiler=$probe/classes"
+java "$@" --module-path "$dist/lib" -cp "$study/core" \
+  DeclarationIndexStudy "$fixture" fresh 60 30
+JAVA_OPTS="$*" "$dist/bin/interlis-compiler" check --cache "$study/repro-base/arp-modern" \
+  --proxy 127.0.0.1 --proxyPort 9 \
+  "$study/repro-base/B5/SO_ARP_SEin_Konfiguration_20250115.ili"
+```
+
+Die gemessenen Einzelwerte liegen als [CLI-Reihen](compiler-declaration-index-cli.csv),
+[API-Zeiten](compiler-declaration-index-api.csv),
+[API-Prozessdaten](compiler-declaration-index-api-process.csv) und
+[Deklarationssonde](compiler-declaration-index-detail.csv) bei.
+Die vollständigen lokalen Rohprotokolle, einschliesslich Aufwärmung,
+und die Prüfberichte liegen unter `build/declaration-index-simplification/`
+bzw. den regulären Gradle-Ausgabepfaden.
+
+### Funktionale Prüfung und Reviews
+
+- Die fünf JVM-Modultests liefen erfolgreich mit 901 Compiler-, 159 CLI-,
+  31 Workspace-, 117 Repository- und 100 LSP-Tests. Die
+  Charakterisierungstests liefen zusätzlich vor der Implementierung.
+- `./gradlew codebergConformance` prüfte 593 Fälle. 574 bestanden,
+  19 waren erwartete Abweichungen. Die Suite meldete keine neuen
+  Fehler oder unerwarteten Erfolge.
+- `./gradlew "-PnodeExecutable=$INTERLIS_NODE" :interlis-wasm-teavm:teavmJsTest :interlis-wasm-teavm:teavmWasmTest`
+  prüfte mit Node 24.22.0 je acht Fälle in den generierten
+  JavaScript- und WasmGC-Laufzeiten, einschliesslich deklarations-
+  und dokumentübergreifender Bindung.
+- Der CLI-Vergleich prüfte Exitcodes, Diagnosen samt Positionen,
+  HTTP-Requests und bytegleiche Locks. Für den Vergleich der
+  Textausgaben wurden Git-Stempel und Abschlusszeiten normalisiert.
+  B4, B4v und B5 lieferten bei beiden Ständen Exit 1 mit den sieben
+  bekannten `ILI-SEM-0010`-Meldungen. Ili2c 5.6.8 lieferte dort Exit 0.
+- Die Linkprüfung der versionierten Dateien prüfte 43 Dokumente
+  und 549 Links erfolgreich. Der zusätzlich ausgeführte Standardaufruf
+  fand defekte Links in unversionierten GraalVM-Dateien unter `target/`.
+
+OpenCode 2.0.28 verwendete in den unabhängigen Lesereviews den
+authentifizierten direkten Provider `deepseek` mit Modell
+`deepseek-flash`. Das Ursachenreview verlangte eine Gegenprobe
+für eine gefüllte Altzuordnung ohne Treffer. Der Test mit zwei
+verschiedenen Quellen deckt sie ab. Der bereits vorhandene
+`IdentityReuseContractTest` prüft den Übergang von einer eindeutigen
+Deklaration zu einem Duplikat samt Kind. Das Implementierungsreview
+bestätigte Identitätsvergabe, Besitzerketten, defensive Kopien und
+Abbruchprüfungen ohne blockierenden Befund.
+
+Das Abschlussreview berechnete die B5-Mediane aus den Einzelwerten
+nach und bestätigte 30.04 % weniger Allokation. Es bestätigte die
+Abnahme nach dem Kriterium der reproduzierbaren Regression und hielt
+die nominalen CLI-Medianüberschreitungen bei B4v und B7 sowie die
+wechselnden RSS-Spitzen ausdrücklich fest. Auf seinen Hinweis sind
+die zwei B5-Baseline-Messreihen oben benannt. Die Nachprüfung
+bestätigte die Abgrenzung und die gepoolten CLI-Verhältnisse.
+
+| Commit | Inhalt |
+|---|---|
+| `f913d801` | Baseline und Charakterisierung der Indexverträge |
+| `03784456` | Direkte Veröffentlichung bei unveränderten IDs |
+| Abschlusscommit | Messwerte, Reproduktion und Gesamtabnahme |
