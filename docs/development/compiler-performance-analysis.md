@@ -1836,3 +1836,402 @@ bestätigte auch die Digest- und Lock-Verträge.
 Die temporären Javaquellen, Klassen und Instrumentierungs-Launcher
 sind aus dem Messordner entfernt. Die Rohwerte und die funktionalen
 Protokolle bleiben verfügbar.
+
+## Prio 1e – Verarbeitung von XML-Modellindizes
+
+Die Basis `25226042f42bac427b6359009a7d4f2f7309118e` entspricht
+`origin/main` beim Start und enthält Prio 1c und 1d. Der Modellindexleser
+rekodiert den String als UTF-8, erstellt ein DOM, sucht alle Elemente und
+sucht danach für jedes der sieben Felder erneut unter den direkten
+Kindern. Die Repositoryauflösung verwendet gelesene Modellindizes bereits
+innerhalb eines Laufs wieder.
+
+### Ausgangsmessung und Charakterisierung
+
+Alle elf CLI-Fälle wurden vor dem Variantenversuch mit drei vorbereitenden
+und zehn gemessenen Prozessen je verfügbarem Compiler ausgeführt. B4, B4v
+und B5 lieferten die bekannten sieben Namespace-Diagnosen und Exit 1.
+Die übrigen interlis-compiler-Fälle lieferten Exit 0. Der kontrollierte
+Server registrierte keine Folgezugriffe im warmen Cache und sah die drei
+benötigten Ressourcen je B7-Prozess.
+
+Die Reader-Sonde misst Wall, Main-Thread-CPU und Allokation direkt um
+`read()`. Frisch bedeutet den ersten Indexzugriff in jeweils eigener
+JVM. Warm bedeutet 80 vorhergehende Aufrufe pro JVM. Die direkte
+Messung isoliert auch die Factory, während der CLI-Pfad bereits andere
+XML-Arbeit ausgeführt haben kann.
+
+| Index | Bytes | Elemente / Modelle / Ergebnisobjekte | Frisch Wall / CPU ms | Frisch MiB | Warm Wall / CPU ms | Warm MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| B3 | 967 | 21 / 2 / 2 | 18,93 / 18,55 | 0,81 | 0,43 / 0,43 | 0,12 |
+| models.interlis.ch | 55 800 | 1 019 / 85 / 85 | 34,29 / 33,93 | 1,33 | 0,95 / 0,96 | 0,63 |
+| models.geo.admin.ch | 1 724 281 | 28 237 / 1 575 / 1 575 | 116,70 / 114,26 | 17,98 | 16,56 / 16,53 | 17,09 |
+
+Eine getrennte Sonde erfasst die folgenden Wall-Mediane in ms. Die
+DOM-Spalte endet beim Rückgabewert von `parse()`. Der anschliessende
+Wildcarddurchlauf expandiert Teile des verzögert materialisierten DOM.
+Die Felder-Spalte enthält Kindersuche, XML-Textextraktion und
+Whitespacebehandlung zusammen. Die Sonde verschiebt die Extraktion
+optionaler Felder vor die URI-Prüfung und setzt Zeitmarken pro Eintrag.
+Ihre Teilmediane sind Näherungswerte.
+
+| Index / Modus | UTF-8 | Factory und Builder | DOM-Parse | Wildcard | Elementauswahl | Felder | URI | Ergebnisobjekte |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| B3 frisch | 0,07 | 14,10 | 2,95 | 0,43 | 0,38 | 0,07 | 0,79 | 0,32 |
+| interlis.ch frisch | 0,28 | 13,28 | 10,78 | 3,02 | 1,45 | 1,42 | 3,16 | 0,39 |
+| geo.admin.ch frisch | 5,77 | 13,73 | 44,58 | 12,07 | 10,50 | 6,67 | 17,58 | 1,01 |
+| B3 warm | <0,01 | 0,25 | 0,09 | 0,01 | 0,01 | <0,01 | 0,04 | <0,01 |
+| interlis.ch warm | 0,02 | 0,26 | 0,36 | 0,07 | 0,08 | 0,04 | 0,11 | <0,01 |
+| geo.admin.ch warm | 0,96 | 0,40 | 6,98 | 1,53 | 0,48 | 0,91 | 0,96 | 0,03 |
+
+Der frische Factorywert enthält die erstmalige JAXP- und
+Parserinitialisierung. Im CLI-Pfad liegt diese teilweise vor dem ersten
+Indexaufruf. Die isolierten Erstaufrufe beider ARP-Indizes finden in
+getrennten JVMs statt. Das B5-Fenster summiert dagegen die beiden
+`read()`-Aufrufe desselben CLI-Prozesses, ohne Laden und
+Inhaltsverifikation. Die warmen Werte zeigen den grössenabhängigen Anteil
+von DOM-Parse und Auswertung getrennt von den Erstkosten.
+
+Das Baseline-Review mit OpenCode 2.0.28 und direktem
+`deepseek/deepseek-flash` verlangte warme Teilzeiten, gepaarte
+CLI-Fenster, einen vollständigen Vergleich beider ARP-Indizes und
+weitere Randfälle. Die lokale JDK-Quelle bestätigt die verzögerte
+DOM-Materialisierung. `AbstractDOMParser` aktiviert
+`DEFER_NODE_EXPANSION` und baut `DeferredDocumentImpl` auf.
+
+Die 13 Reader-Tests liefen auf der Ausgangsimplementierung. Die
+ergänzten Charakterisierungen vergleichen vollständige Modelle beider
+Profile. Sie erfassen die erste direkte Feldinstanz, verschachtelte
+Metadaten in Dokumentreihenfolge, Textfragmente und Zeilenenden, leere
+Felder, BOM und Deklarationskodierung, späte Fehler und die Priorität von
+XML-Fehlern. Ein lokaler HTTP-Zähler prüft DOCTYPE-Ablehnung sowie das
+Ignorieren externer Schema- und XInclude-Hinweise.
+
+### Variantenentscheidung
+
+Die DOM-Gegenprobe verwendet einen direkten Knotendurchlauf,
+sichtet die direkten Kinder je Eintrag einmal und bereitet die
+normalisierte Auflösungsbasis einmal vor. In B5 spart sie 11,5 ms.
+Sie baut weiterhin den DOM-Bestand für 29 256 Elemente und deren
+Attribute und Texte auf. Der StAX-Cursor und der SAX-Handler
+verarbeiten das gleiche Dokument vollständig und halten nur die
+sieben ausgewählten Feldtexte vor.
+
+| Versuch im B5-CLI-Fenster | Wall ms | Main-Thread-CPU ms | Allokation MiB |
+|---|---:|---:|---:|
+| DOM-Ausgangsstand | 101,00 | 93,95 | 18,01 |
+| DOM mit einem Kinderdurchlauf | 89,47 | 82,45 | 17,17 |
+| StAX-Cursor | 63,08 | 59,93 | 7,62 |
+| SAX-Handler | 64,79 | 60,95 | 7,55 |
+
+Die Werte sind Mediane der Summen beider Readeraufrufe pro Prozess,
+mit je drei vorbereitenden und zehn gemessenen, rotierten Prozessen.
+StAX war im isolierten B3-Erstaufruf 2,60 ms schneller als SAX.
+Beide verbessern den DOM-Ausgangswert von 18,91 ms. SAX verwendet den
+JDK-Xerces-Parser mit denselben direkten Einstellungen für DOCTYPE
+und externe Zugriffe wie bisher. Er erhält auch die bisherigen
+Fatal-Error-Ausgaben. Beide Streaming-Experimente benötigen denselben
+fachlichen Zustand für überlappende Textfelder in verschachtelten
+Metadaten. Der kompakte SAX-Handler besitzt je offenem Eintrag
+einen Tiefenwert und einen Feldanfang im gemeinsamen Textpuffer.
+Null unterscheidet ein fehlendes Feld von einem bereits gelesenen,
+leeren Feld.
+
+Der SAX-Handler erfasst Einträge in Dokumentreihenfolge und wertet sie nach dem
+vollständigen Parse fachlich aus. Damit hat XML-Syntax Vorrang, und
+bei XML-gültigen Dokumenten bestimmt die Dokumentreihenfolge den
+ersten Metadatenfehler. Die Bytezufuhr erhält die Semantik von
+XML-Deklarationen, BOM und UTF-8-Rekodierung. Alle sieben
+Feldwerte, Modellreihenfolge und URI-Prüfungen folgen den
+Ausgangsregeln. Die Auflösungsbasis wird pro Index vorbereitet.
+Der produktive Diff betrifft die private Implementierung
+einer Readerklasse.
+
+Das Variantenreview akzeptierte SAX für die Produktgegenprobe und
+forderte den Nachweis der Parserausgaben sowie die Prüfung der direkten
+JDK-25-StAX-Option `jdk.xml.dtd.support=deny`. Die Gegenprobe konnte damit
+DOCTYPE direkt ablehnen und beide externen Zugriffsproperties setzen.
+Die fachlichen Ausgaben blieben gleich. Die acht Fatal-Error-Zeilen
+der DOM- und SAX-Gegenprobe stimmten byteweise überein. StAX lieferte
+die typisierten Fehler mit leerem Standardfehlerkanal. Der
+SAX-Reader behält die vorhandenen Meldungen über den JDK-Fehlerpfad.
+
+### Direkter Vergleich des produktiven Readers
+
+Die geprüften Eingabebytes und die vollständigen Ergebnisfingerprints
+stimmen zwischen beiden Ständen überein. Die Ergebnissonde schreibt
+Basis-URI, Modellanzahl und alle sieben Felder in Dokumentreihenfolge.
+Strings werden mit Länge und UTF-16-Codeeinheiten geschrieben.
+Optionale Werte haben ein eigenes Anwesenheitsbit. Jede aufgewärmte
+Iteration vergleicht zusätzlich den vollständigen Index mit dem ersten
+Ergebnis desselben Prozesses.
+
+| Eingabe | SHA-256 der XML-Datei | SHA-256 des geordneten Ergebnisses |
+|---|---|---|
+| B3 | `a1edfdd93094431e9602e77a5758c9dea0233337a6d1a14fa0eb586e60208f02` | `08aba3d0c03f817f8ae9e3cdda205ec3f32d9b553e6ca70544dd27866e64798c` |
+| models.interlis.ch | `2defccf0152978dd2a5b46bc4fa95ca818bb3a66813f5fb99d89c1fb54507853` | `20dbcec38b08297247a240cf8cef190c2cadf033df8c08f88409be4f51d98f4f` |
+| models.geo.admin.ch | `b47109c25296ca66149aed62e62a408c61ef0000f18cb5b6752fca7ff59187ad` | `9d0d9b31fca53b2830ddb7bf84988d4ace7b7674db49e57b96c524834f2e0560` |
+
+Je Index wurden 20 frische JVMs nach drei Vorläufen gemessen. Die
+warm gemessenen 60 Aufrufe stammen aus drei JVMs mit jeweils 80
+Aufwärmaufrufen. Jeder Aufruf liest den vorhandenen XML-String erneut.
+Alle Zeiten sind Mediane, Allokationen in MiB.
+
+| Index / Modus | Baseline ms | Neu ms | CPU vorher / nachher ms | Allokationen vorher | Allokationen nachher |
+|---|---:|---:|---:|---:|---:|
+| B3 frisch | 18,628 | 13,631 | 18,495 / 13,533 | 0,810 | 0,622 |
+| interlis.ch frisch | 35,340 | 23,567 | 34,839 / 23,255 | 1,332 | 0,778 |
+| geo.admin.ch frisch | 132,417 | 82,899 | 127,936 / 80,341 | 17,984 | 7,587 |
+| B3 warm | 0,433 | 0,223 | 0,427 / 0,225 | 0,118 | 0,036 |
+| interlis.ch warm | 1,128 | 0,562 | 1,130 / 0,563 | 0,633 | 0,191 |
+| geo.admin.ch warm | 16,673 | 7,229 | 16,616 / 7,227 | 17,087 | 6,768 |
+
+Die SAX-Ausführung entfernt DOM, Wildcard-`NodeList`, die zweite
+Auswertung des Elementbestands sowie bis zu sieben Kindersuchen
+pro Eintrag. Sie liefert wie die Baseline genau 2, 85 und 1 575
+`RepositoryModelMetadata`-Objekte und liest alle XML-Ereignisse.
+Nur für erkannte Feldinhalte speichert der Handler eigene Strings.
+Die UTF-8-Bytekopie pro Index erhält die Deklarationssemantik.
+
+### Funktionale Abnahme
+
+Die Gradle-Suiten für Repository, Compiler-CLI, Compiler, Workspace
+und LSP meldeten zusammen 1 316 erfolgreiche Tests. Die
+Reader-Charakterisierung wurde nach der Ergänzung um einen langen
+Feldinhalt gezielt wiederholt. Codeberg-Conformance meldete 574 PASS
+und 19 erwartete XFAIL bei 593 Fällen. Die installierten Prozesse
+meldeten 22 Cache-, 17 Netzwerk- und 11 Redirectfälle sowie einen
+erfolgreichen LSP-Lebenszyklus.
+
+Die beiden Distributionen lieferten in separaten CLI-Vergleichen
+identische JSON-Ausgänge und byteidentische Locks für lokale Fälle,
+ARP, warme und kalte HTTP-Closure, Pin und Offlinebetrieb. Im Replay
+stimmten die JSON-Ausgänge und die Exitcodes überein. Bei den
+ARP-`check`-Prozessen blieben beide Stände bei Exit 1 mit den
+sieben erwarteten Meldungen. Der Vergleich der 221 synthetischen
+XML-Ergebnisse deckt unter anderem Deklarationskodierung, XML 1.1,
+Namespacepräfixe, Fragmentierung und die typisierten Fehler ab.
+Acht JDK-Fehlerausgaben für die abgelehnten XML-Eingaben stimmten
+byteweise überein. Der `javap -public`-Vergleich bestätigt dieselbe
+Reader-API. Die öffentliche Signatur und die geprüften Datenverträge
+entsprechen der bestehenden Vertragsversion.
+
+Ein separater Prozessvergleich gegen ein kontrolliertes HTTP-Repository
+lieferte für neun Fehlerfälle identisches CLI-JSON, identische
+Standardfehlerausgaben und Exit 1. Er umfasst abgeschnittenes XML,
+ein zweites Wurzelelement, Kodierungsdeklaration, BOM, ein ungültiges
+Zeichen, fehlende Metadaten, einen Pfad ausserhalb der Basis, DOCTYPE und
+eine externe DTD. Die Gegenstelle registrierte die
+Index-/Site-Anfragen und keinen DTD-Zugriff.
+
+### CLI-Performanceabnahme
+
+Das instrumentierte B5-Indexfenster sinkt im Median von **107,24 auf
+61,00 ms**. Main-Thread-CPU sinkt von 101,07 auf 60,19 ms und
+Allokation von 18,01 auf 7,28 MiB. Der Zeitgewinn von **46,24 ms**
+übertrifft das Ziel von 20 ms. Alle 20 Prozesspaare zeigen einen
+Vorteil. Das Fenster summiert je zwei erfolgreiche Readeraufrufe
+für zusammen 1 660 Modelle. Die neu gemessene Baseline von
+107,24 ms liegt in der Grössenordnung der 102,6 ms aus Prio 1b.
+
+Die folgende Tabelle enthält die uninstrumentierte
+Bestätigungsreihe mit je 24 gemessenen Prozessen. ili2c 5.6.8
+stammt aus der gemeinsamen ersten Vergleichsreihe mit zehn
+gemessenen Prozessen. Zeiten in Millisekunden.
+
+| Szenario | Baseline | Neu | Neu / Baseline | ili2c 5.6.8 | Abnahme |
+|---|---:|---:|---:|---:|---:|---|
+| B1 | 252,49 | 253,42 | 1,0037 | 118 | Messstreuung |
+| B2 | 299,24 | 299,42 | 1,0006 | 122 | Gegenserie 0,9945 |
+| B3 | 315,41 | 315,05 | 0,9988 | 141 | erfüllt |
+| B4 | 929,34 | 896,63 | 0,9648 | 1 058 | erfüllt |
+| B4v | 1 157,99 | 1 101,75 | 0,9514 | 1 098 | erfüllt |
+| B5 | 808,29 | 763,02 | 0,9440 | 297 | erfüllt |
+| B6 | 404,28 | 395,10 | 0,9773 | 886 | erfüllt |
+| B7 | 449,67 | 445,34 | 0,9904 | 155 | erfüllt |
+| Pin | 330,68 | 329,82 | 0,9974 | | erfüllt |
+| Offline | 322,74 | 324,49 | 1,0054 | | Gegenserie 0,9959 |
+| Replay | 323,60 | 320,57 | 0,9906 | | erfüllt |
+
+B5 bestätigt den Effekt in der Gegenserie mit vertauschten
+Rollen. Der Median sinkt von 818 auf 742 ms. CPU-Median und
+maximaler Peak-RSS sinken in beiden 24er-Reihen. In der ersten
+sind es 2,69 auf 2,50 s und 222 auf 197 MiB, in der Gegenserie
+2,68 auf 2,41 s und 217 auf 196 MiB. Die erste Zehnerreihe hatte
+bei B5 einen Vorteil von 3 ms gezeigt. In den beiden
+Bestätigungsreihen waren 18 bzw. 22 von 24 Prozesspaaren schneller.
+
+B1, B2 und Offline überschreiten den Sollwert 1,00 in der
+tabellierten Reihe um 0,37 %, 0,06 % und 0,54 %. Die A/A-Serie
+mit identischem Baseline-Launcher streut in diesen Fällen um
++1,04 %, +0,40 % und −0,70 %. Bei B1 wechselt der gepaarte
+Median in der Gegenserie sein Vorzeichen. Ihr unpaariges
+Medianverhältnis beträgt 1,0004. Bei B2 und Offline
+wechseln auch die unpaarigen Medianverhältnisse auf unter 1,00.
+Die Reihen zeigen daher keine reproduzierbare Verschlechterung.
+Kontrollprozesse für B1, B2 und B6 ergaben auf beiden Ständen
+null Modellindexaufrufe.
+Die Quellvergleiche und Cacheproben stimmen auch hier überein.
+Peak-RSS und CPU zeigen keinen reproduzierbaren Mehrverbrauch.
+Minimum, Maximum, p90, CPU und Peak-RSS je Prozessreihe stehen
+in den Rohdaten und den lokalen Zusammenfassungen.
+
+Die Referenzspalte dokumentiert den Abstand zu ili2c. Die
+bekannte fachliche Abweichung bei den drei ARP-Fällen begrenzt
+diesen Vergleich. B1, B2, B3 und B7 liegen weiterhin über
+dem langfristigen Ziel von Faktor 1,10.
+
+Im B3-Indexfenster lagen die Mediane zuerst bei 2,449 ms für DOM
+und 2,512 ms für SAX. Der gepaarte Median begünstigte SAX um
+0,049 ms. Die Wiederholung mit 24 Prozessen und vertauschten
+Rollen ergab 2,521 ms für DOM und 2,459 ms für SAX. Damit
+bleibt die zuerst beobachtete Abweichung innerhalb der
+Messstreuung. Der kleine Index gewinnt sowohl beim
+isolierten Erstaufruf als auch nach der Aufwärmung.
+
+### Reproduktion und Rohwerte
+
+Die Messung lief auf einem MacBook Air M1 (MacBookAir10,1, macOS
+15.8.1) am Netzteil mit Temurin 25.0.3+9 auf beiden Ständen und
+ili2c 5.6.8 als Referenz. Die CLI-Prozesse verwenden unveränderte
+Distributionen für die Wall-, CPU- und Peak-RSS-Werte. Eine zweite
+Reihe instrumentiert ausschliesslich die Zeit in `read()`. Die
+Daten liegen in [CLI-Rohwerten](compiler-repository-index-cli.csv)
+und [Reader-Rohwerten](compiler-repository-index-reader.csv).
+Unter `build/repository-index-performance/` liegen im
+Messarbeitsbaum auch die Prozesslogs, JSONL, Vergleichsausgaben
+und Reviewtranskripte. Die Rohwerte enthalten sämtliche Messläufe der
+ausgewiesenen Reihen. Der ursprüngliche Benchmark prüft erwartete
+Exits, ARP-Diagnosen und HTTP-Zugriffe. In allen warmen Fällen nach
+der Vorbereitung gab es null Requests. B7 lud je den Index und
+die zwei Modelle.
+
+Die [ARP- und Cache-Eingaben](compiler-model-resolution-performance.md#referenzen-und-wiederholung)
+werden für beide Stände durch den vorhandenen Benchmark geprüft.
+Seine temporäre Kopie unten setzt den bekannten ARP-Exit beider
+interlis-compiler-Distributionen auf 1 und wechselt bei Paaren
+die Startreihenfolge. Der B3-Cache entsteht aus `repository()` im
+Benchmark. Für die Kontrollserie wird derselbe Baseline-Launcher in
+beiden Rollen übergeben.
+
+```sh
+export JAVA_HOME="$HOME/.sdkman/candidates/java/25.0.3-tem"
+export PATH="$JAVA_HOME/bin:$PATH"
+study="$PWD/build/repository-index-performance"
+base="$study/repro-base"
+mkdir -p "$study"
+git worktree add --detach "$base" 25226042f42bac427b6359009a7d4f2f7309118e
+(cd "$base" && ./gradlew :interlis-compiler-cli:installDist)
+./gradlew :interlis-compiler-cli:installDist
+base_dist="$base/interlis-compiler-cli/build/install/interlis-compiler"
+new_dist="$PWD/interlis-compiler-cli/build/install/interlis-compiler"
+python3 - tools/verification/model-resolution-benchmark.py "$study/repro-benchmark.py" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+text = text.replace('expected = 4 if compiler == "baseline" and case != "B5" else 1', 'expected = 1')
+text = text.replace('    parser.add_argument("--cases",',
+    '    parser.add_argument("--direct", action="store_true")\n    parser.add_argument("--cases",')
+text = text.replace('''                offset = index % len(names)
+                for compiler in names[offset:] + names[:offset]:''', '''                sequence = names
+                if args.current:
+                    sequence = ["baseline", "current"]
+                    if index % 2:
+                        sequence.reverse()
+                    if "ili2c" in names and not args.direct:
+                        sequence.append("ili2c")
+                for compiler in sequence:''')
+Path(sys.argv[2]).write_text(text)
+PY
+benchmark() {
+  python3 "$study/repro-benchmark.py" --java "$JAVA_HOME/bin/java" \
+    --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" \
+    --arp build/model-resolution-benchmark/arp-source \
+    --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" "$@"
+}
+benchmark --baseline "$base_dist/bin/interlis-compiler" --out "$study/repro-baseline"
+benchmark --baseline "$base_dist/bin/interlis-compiler" --current "$new_dist/bin/interlis-compiler" \
+  --out "$study/repro-paired"
+benchmark --baseline "$base_dist/bin/interlis-compiler" --current "$new_dist/bin/interlis-compiler" \
+  --direct --warmups 4 --runs 24 --out "$study/repro-confirm"
+benchmark --baseline "$new_dist/bin/interlis-compiler" --current "$base_dist/bin/interlis-compiler" \
+  --direct --warmups 4 --runs 24 --cases B1 B2 B3 B5 pin offline --out "$study/repro-reverse"
+```
+
+Für das Indexfenster zwei temporäre Launcher mit
+[`repository-index-probe.py`](../../tools/verification/repository-index-probe.py)
+bauen und damit `benchmark` wie folgt aufrufen. Ein `INDEX`-Datensatz
+enthält Zeichen- und Modellzahl, Wall/CPU in ns und Allokation in Bytes.
+Für B5 beide Zeitfenster je Prozess summieren.
+
+```sh
+reader=interlis-repository/src/main/java/guru/interlis/repository/RepositoryIndexReader.java
+python3 tools/verification/repository-index-probe.py "$base/$reader" "$base_dist" "$study/repro-probe-base"
+python3 tools/verification/repository-index-probe.py "$reader" "$new_dist" "$study/repro-probe-new"
+benchmark --baseline "$study/repro-probe-base/interlis-compiler" \
+  --current "$study/repro-probe-new/interlis-compiler" \
+  --direct --runs 20 --cases B3 B5 --out "$study/repro-window"
+```
+
+Die direkte Sonde
+[`RepositoryIndexTiming.java`](../../tools/verification/RepositoryIndexTiming.java)
+wird gegen das Repository-JAR kompiliert. Die Argumente sind Anzahl
+Aufwärmaufrufe, Anzahl Messaufrufe und Paare aus XML-Datei und Basis-URI.
+Für frische Messungen `0 1` je Start, für warme Messungen `80 20`
+je Start wählen. Beide Repository-JARs abwechselnd im Klassenpfad
+verwenden. Die beiden ARP-Indizes stammen aus `arp-reference` der
+ersten Benchmarkreihe. Für B3 die Bytes von `repository()["/ilimodels.xml"]`
+aus dem Benchmark verwenden und mit Basis `http://127.0.0.1:14444/`
+lesen. Die Basis dient dabei allein zur URI-Auflösung. Für die
+Teilzeiten erzeugt
+[`repository-index-baseline-phases.py`](../../tools/verification/repository-index-baseline-phases.py)
+eine temporäre Kopie des Ausgangsreaders. Diese lässt sich mit
+`javac -cp "$repo_jar" -d "$phase_classes" RepositoryIndexReader.java`
+übersetzen und auf dem Klassenpfad vor dem Repository-JAR einsetzen.
+`PHASES` enthält die Spalten der Baseline-Tabelle.
+
+```sh
+./gradlew :interlis-repository:test :interlis-compiler-cli:test :interlis-compiler:test \
+  :interlis-workspace:test :interlis-lsp:test
+./gradlew codebergConformance
+./gradlew :interlis-compiler-cli:installDist :interlis-lsp:installDist
+launcher=interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler
+node tools/verification/repository-cache-processes.cjs "$launcher"
+node tools/verification/http-network-processes.cjs "$launcher"
+node tools/verification/http-redirect-processes.cjs "$launcher"
+node tools/verification/lsp-lifecycle.cjs interlis-lsp/build/install/interlis-lsp
+```
+
+### Reviews und Commits
+
+OpenCode 2.0.28 verwendete den authentifizierten direkten Provider
+`deepseek` mit Modell-ID `deepseek-flash`. Baseline- und
+Variantenreviews führten zu den ergänzten Randfällen, warmen
+Teilzeiten, vollständigen Ergebnisfingerprints und separaten
+Gegenproben für StAX und SAX. Die Produktreviews bestätigten
+Feld- und Fehlerreihenfolge, verschachtelte Textaufnahme und
+den sicheren JDK-Parser. Der feste JDK-SAX-Provider ist eine
+bewusste Implementierungsentscheidung. Der Reader verwendet
+damit die XML-Implementierung des Java-25-JDK für diese
+Sicherheitseinstellungen.
+
+Das Abschlussreview akzeptierte den B5-Nachweis und ordnete die
+kleinen CLI-Abweichungen anhand der Gegen- und A/A-Reihen als
+Messstreuung ein. Es verlangte den expliziten B1-Wert aus der
+Gegenserie. Die mathematische Grenze von 1,00 ist bei B1 in
+einzelnen Reihen überschritten, auch bei null Modellindexaufrufen.
+Die Abnahme unterscheidet diese Messwerte vom Kriterium der
+reproduzierbaren Verschlechterung.
+
+Ein abgebrochener zusätzlicher Reviewversuch erzeugte zwei
+Hilfsdateien im temporären OpenCode-Verzeichnis. Sie wurden
+entfernt. Der Versuch zählt ausserhalb der Reviewbelege.
+Die Folge- und Abschlussreviews verwendeten den
+[OpenCode-V2-Agenten mit gesperrten Werkzeugrechten](https://opencode.ai/docs/agents#permissions).
+
+| Commit | Inhalt |
+|---|---|
+| `a2c24df2` | Ausgangsmessung und Charakterisierungstests |
+| `844e8e51` | Vergleich der DOM- und Streamingvarianten |
+| `5a6044de` | Produktiver SAX-Reader |
+| `Record repository index reader acceptance evidence` | Abnahme, Rohdaten, Messprogramme und Langtexttest |
