@@ -2507,3 +2507,423 @@ erneut gebauten CLI-JARs belegt die Zuordnung zum Produktcommit.
 Die Reviewprotokolle und der JAR-Vergleich liegen unter
 `build/cli-logging-simplification/`. Die Hygieneprüfung der
 versionierten Dateien erfasste 43 Dokumente und 565 lokale Links.
+
+## Prio 2b – Kompakte CLI-Ausgabe
+
+Ausgangsstand auf PR #51 war `150b2c4b7ad315ded2c14d24d328b175fde6e5de`.
+Für die B1-Gegenprobe vor Prio 2 diente zusätzlich
+`3b0bb999ff3c852c5e3fd4a3e6e387c9133ff65a`. Die Textform orientiert sich an
+der Such- und Dateianzeige von [ili2c 5.6.8](https://github.com/claeis/ili2c/tree/e6f7ab6dd5cdba29afc9b24866ecb98c057d82b2).
+Der produktive Diff umfasst elf Dateien mit 187 hinzugefügten und
+71 entfernten Zeilen. Die Darstellungsphase ist in `0a200e8b`, die
+Cachephase in `028193ab` committet.
+
+Die CLI rendert die vorhandenen Schweregrade mit denselben ANSI-Farben als
+`Info:`, `Warning:`, `Error:` und `Hint:`. Das Banner kürzt die eingebettete
+Revision für den Verbose-Lauf auf acht Hexzeichen. Die Modellversion bleibt
+in der Auswahlzeile sichtbar, die bereinigte Quelle folgt mit sechs
+Leerzeichen Einzug. Diagnosepfade im Arbeitsverzeichnis erscheinen lexikalisch
+relativ. Externe Dateien erscheinen absolut, HTTP-Positionen mit bereinigter
+Adresse. Zeile, UTF-16-Spalte, Quellrevision und kanonische Quellenidentität
+stammen aus den bestehenden Diagnosedaten.
+
+Die Modellbeschaffung kennzeichnet ihren bestehenden Cache-Request fachlich
+als Modellquelle. Der Dateipfad stammt aus der persistenten Ablage und dem
+Digest des erfolgreichen Reads. Der HTTP-Lader und der direkte Offline-Read
+erweitern das vorhandene Trefferereignis nach erfolgreicher Dekodierung um diese
+optionale Anzeigeinformation. Der CLI-Host zeigt sie unmittelbar. Beim
+Lock-Replay steht die bereinigte Modellquelle auf der Fortsetzungszeile.
+Die Pfadbildung erfolgt aus dem normalisierten Cacheverzeichnis und dem
+bereits geprüften Digest. Die Produktänderung fügt keinen Lesezugriff,
+Cachelookup, Digestvergleich, HTTP-Aufruf, Resolverdurchlauf oder Modellparse
+hinzu. Metadatentreffer und Laufstatus bleiben über die lauflokale
+Beobachtung verfügbar. In-Memory-Treffer haben keinen Dateipfad.
+Downloads werden als Downloads gemeldet. Eine Bestätigung der Speicherung
+(`cached as`) ist für die Anzeige nicht erforderlich.
+
+Die Cachebeobachtung und der Beschaffungsrequest erhalten additive
+Komponenten. Ihre bisherigen Konstruktoren bleiben aufrufbar.
+Die neue Offline-Überladung delegiert bei bestehenden eigenen Loadern an
+deren bisherigen Offline-Einstieg. SDK-API 0.12, Diagnosekatalog v4,
+`interlis.compiler/2.0`, Format 2.0 und Diagrammschema 1.0 gelten weiter.
+Die Felder von `RunEvent.CacheLookup` stammen weiterhin aus Ereignistyp und
+Trefferstatus. Der Dateipfad dient ausschliesslich der Darstellung.
+
+### Funktionale Prüfung
+
+Die fokussierte Darstellungsphase bestand die CLI-Suite und 23 installierte
+Cachefälle. Im Gesamtstand bestanden 167 CLI-, 126 Repository-, 901
+Compiler-, 31 Workspace- und 100 LSP-Tests sowie sechs Pakettests,
+26 Cache-, 17 HTTP- und 11 Redirect-Prozesstests und der Lifecycle
+des installierten LSP. Codeberg meldete 574 PASS und
+19 erwartete XFAIL bei 593 Fällen. Der Prozessvergleich verwendete
+dieselben Quellen und einen lokalen HTTP-Server. JSON für warmen Betrieb,
+Offline-Replay und fachliche Ablehnung sowie beide Lockinhalte stimmten
+bytegenau überein. Die bestehenden Paket- und CLI-Tests prüfen auch Format-,
+Diagramm- und Versionsausgaben.
+
+```sh
+./gradlew :interlis-compiler-cli:test :interlis-repository:test :interlis-compiler:test \
+  :interlis-workspace:test :interlis-lsp:test
+./gradlew codebergConformance
+./gradlew packageTest
+./gradlew :interlis-compiler-cli:installDist :interlis-lsp:installDist
+launcher=interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler
+for probe in repository-cache-processes http-network-processes http-redirect-processes; do
+  node "tools/verification/$probe.cjs" "$launcher"
+done
+node tools/verification/lsp-lifecycle.cjs interlis-lsp/build/install/interlis-lsp
+```
+
+### Reproduktion
+
+Die Messung verwendet die bestehende Benchmark-Infrastruktur und Temurin
+25.0.3 auf einem Apple M1. Zuerst wurde der Ausgangsstand gebaut und in allen
+16 Szenarien gemessen. Die Vergleiche verwenden pro Szenario und Stand
+mindestens drei vorbereitende und zehn gemessene JVM-Prozesse in wechselnder
+Startreihenfolge. Für die Gegenproben gelten vier vorbereitende und 24
+gemessene Prozesse. Die Zeitnehmer erfassen Wandzeit, Benutzer- und
+Systemzeit sowie Peak-RSS. Aus den Rohwerten lassen sich Median, Minimum,
+Maximum und p90 bestimmen. Die sieben ARP-Diagnosen werden weiterhin
+separat über die vollständige JSON-Antwort geprüft. Der Textvergleich
+prüft ihre Meldungen und Quellpositionen in beiden Darstellungsformen.
+
+```sh
+export JAVA_HOME="$HOME/.sdkman/candidates/java/25.0.3-tem"
+export PATH="$JAVA_HOME/bin:$PATH"
+study="$PWD/build/cli-output-refinement"
+mkdir -p "$study"
+git worktree add --detach "$study/repro-base" 150b2c4b7ad315ded2c14d24d328b175fde6e5de
+git worktree add --detach "$study/repro-before" 3b0bb999ff3c852c5e3fd4a3e6e387c9133ff65a
+(cd "$study/repro-base" && ./gradlew :interlis-compiler-cli:installDist)
+(cd "$study/repro-before" && ./gradlew :interlis-compiler-cli:installDist)
+./gradlew :interlis-compiler-cli:installDist
+base="$study/repro-base/interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler"
+before="$study/repro-before/interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler"
+candidate="$PWD/interlis-compiler-cli/build/install/interlis-compiler/bin/interlis-compiler"
+bench() {
+  python3 tools/verification/model-resolution-benchmark.py --java "$JAVA_HOME/bin/java" \
+    --reference "$HOME/apps/ili2c-5.6.8/ili2c.jar" --arp build/model-resolution-benchmark/arp-source \
+    --arp-modern "$HOME/.interlis-cache" --arp-reference "$HOME/.ilicache" "$@"
+}
+bench --baseline "$base" --out "$study/repro-baseline"
+bench --baseline "$base" --current "$candidate" --out "$study/repro-paired"
+bench --baseline "$candidate" --current "$base" --no-reference --warmups 4 --runs 24 \
+  --cases B1 B3v B4v B4context offline replayv --out "$study/repro-reverse"
+bench --baseline "$before" --current "$base" --no-reference --warmups 4 --runs 24 \
+  --cases B1 --out "$study/repro-b1-prio2"
+bench --baseline "$before" --current "$candidate" --no-reference --warmups 4 --runs 24 \
+  --cases B1 --out "$study/repro-b1-original"
+bench --baseline "$before" --current "$before" --no-reference --warmups 4 --runs 24 \
+  --cases B1 --out "$study/repro-b1-control"
+bench --baseline "$candidate" --current "$base" --no-reference --warmups 4 --runs 24 \
+  --cases B2 B4 B6 pin replay B7v --out "$study/repro-reverse-extra"
+bench --baseline "$base" --current "$base" --no-reference --warmups 4 --runs 24 \
+  --cases B6 B7v B4context --out "$study/repro-aa-extra"
+bench --baseline "$base" --current "$candidate" --no-reference --warmups 4 --runs 24 \
+  --cases B3v B4context --out "$study/repro-targeted"
+bench --baseline "$base" --current "$base" --no-reference --warmups 4 --runs 24 \
+  --cases B3v --out "$study/repro-aa-warm"
+```
+
+Die ARP- und Cache-Eingaben stammen aus den
+[bestehenden Benchmarkreferenzen](compiler-model-resolution-performance.md#referenzen-und-wiederholung).
+
+### Unabhängige Reviews
+
+OpenCode 2.0.28 verwendete den authentifizierten direkten DeepSeek-Provider
+mit der Modell-ID `deepseek/deepseek-flash` und gesperrten Werkzeugrechten.
+Die Rückprüfung der Darstellungsphase ordnete die Ellipsen den wörtlich
+vorgegebenen Abschlussmeldungen zu. Die Pfadverkürzung betrifft
+Diagnosepositionen. Such- und Lockmeldungen folgen ihrem jeweiligen
+Darstellungsvertrag. Die Buildaufgabe schreibt einen bereits getrimmten
+SHA, der vor der Kürzung auf 40 oder 64 Hexzeichen geprüft wird. Die
+Kombination mit der Cachephase wurde danach mit den JVM- und
+Prozesstests geprüft.
+
+Das Cachereview genehmigte die Nutzung der vorhandenen Beobachtung.
+Der Standardhost übergibt den konkreten persistenten Store. Für fremde
+oder umhüllende Stores ohne belastbare lokale Herkunft bleibt die
+optionale Dateiangabe leer. Der Reviewhinweis zur Bedeutung eines
+direkten `OFFLINE_HIT` ist im Repositoryvertrag präzisiert. Das
+Abspeichern eines Locks löst keine Replay-Ausgabe aus. Ein eingelesener
+Lock liefert die Modellprovenienz für den Replay-Fall. Die erweiterten
+Recordkomponenten gehören zur jeweiligen Wertgleichheit, etwa beim
+Coalescing von Quellenanfragen. Die bisherigen Methoden, Konstruktoren
+und Cacheentscheidungen sind weiter verfügbar.
+
+Das Abschlussreview bestätigte die funktionale Abnahme. Für die
+Laufzeit verlangte es eine getrennte Bewertung der numerischen
+Überschreitungen und der Wiederholbarkeit. Die Nachprüfung mit 24
+weiteren Paaren bestätigte den ursprünglichen B4context-Ausschlag
+nicht. Bei B3v bleibt ein schwaches Laufzeitsignal: Der direkte
+Paarmedian lag in der letzten Reihe um 1,47 % höher, in der
+vertauschten Reihe um 0,43 % niedriger. Das Review wertete die Daten
+ohne Nachweis einer stabilen Regression. Die numerische Grenze von
+1,00 bleibt als eigenes Ergebnis ausgewiesen. Die Reviewprotokolle
+liegen unter `build/cli-output-refinement/`.
+
+### Gepaarte Laufzeit und B1-Gegenprobe
+
+Die erste gepaarte Reihe misst beide interlis-compiler-Stände und
+führt ili2c in den bisherigen Referenzfällen mit. Die Tabelle zeigt
+Wandzeitmediane in Sekunden. Die Abnahmespalte markiert die numerische
+Grenze in dieser Reihe. Die Gegenproben untersuchen die Wiederholbarkeit.
+
+| Szenario | Prio 2 | Prio 2b | Neu / Basis | Abnahme der ersten Reihe |
+|---|---:|---:|---:|---|
+| B1 | 0,274 | 0,281 | 1,028 | Gegenprobe |
+| B2 | 0,303 | 0,304 | 1,003 | Gegenprobe |
+| B3 | 0,327 | 0,324 | 0,990 | Grenze erreicht |
+| B4 | 0,878 | 0,892 | 1,015 | Gegenprobe |
+| B4v | 0,946 | 0,940 | 0,994 | Grenze erreicht |
+| B5 | 1,054 | 1,031 | 0,979 | Grenze erreicht |
+| B6 | 0,441 | 0,490 | 1,111 | Gegenprobe |
+| B7 | 0,591 | 0,567 | 0,958 | Grenze erreicht |
+| Pin | 0,372 | 0,374 | 1,006 | Gegenprobe |
+| Offline | 0,356 | 0,367 | 1,031 | Gegenprobe |
+| Replay | 0,351 | 0,355 | 1,012 | Gegenprobe |
+| B3v | 0,379 | 0,381 | 1,005 | Gegenprobe |
+| B7v | 0,514 | 0,608 | 1,181 | Gegenprobe |
+| Replay verbose | 0,340 | 0,336 | 0,986 | Grenze erreicht |
+| B4context | 0,997 | 1,046 | 1,049 | Gegenprobe |
+| B4json | 0,999 | 0,963 | 0,964 | Grenze erreicht |
+
+Für B1 ergaben sich folgende Werte. Der Median der Paardifferenzen
+verwendet jeweils direkt benachbarte Läufe.
+
+| Reihe | Gemessene Paare | Quotient der Wandzeitmediane | Median der Paardifferenzen |
+|---|---:|---:|---:|
+| Prio 2b / Prio 2 | 10 | 1,0276 | +1,86 ms |
+| Prio 2b / Prio 2, Rollen vertauscht | 24 | 1,0005 | −1,04 ms |
+| Prio 2 / Stand vor Prio 2 | 24 | 0,9943 | −3,01 ms |
+| Prio 2b / Stand vor Prio 2 | 24 | 1,0003 | −1,36 ms |
+| A/A, zweimal Stand vor Prio 2 | 24 | 0,9960 | −6,01 ms |
+
+Die 24er-Reihen liegen für B1 nahe beieinander. Die CPU-Mediane
+des vertauschten Vergleichs betrugen jeweils 0,540 s. Gegen den Stand
+vor Prio 2 betrugen sie für Prio 2b jeweils 0,530 s. Der höhere
+B1-Median der ersten Reihe wurde in den gezielten Gegenproben nicht
+in vergleichbarer Grössenordnung reproduziert. Damit bleibt die
+Aussage auf Unterschiede oberhalb der beobachteten Streuung begrenzt.
+
+### Weitere Gegenproben
+
+Auch die weiteren auffälligen Szenarien liefen mit vertauschten
+Startrollen. Die Quotienten in der Tabelle geben wieder Prio 2b geteilt
+durch Prio 2 an. A/A verwendet dieselbe Prio-2-Distribution in beiden Rollen.
+
+| Szenario | 10 Paare | 24 Paare, Rollen vertauscht | A/A, 24 Paare |
+|---|---:|---:|---:|
+| B2 | 1,003 | 0,975 | |
+| B4 | 1,015 | 0,988 | |
+| B4v | 0,994 | 1,009 | |
+| B6 | 1,111 | 1,002 | 0,994 |
+| Pin | 1,006 | 0,996 | |
+| Offline | 1,031 | 0,951 | |
+| Replay | 1,012 | 1,001 | |
+| B3v | 1,005 | 1,017 | |
+| B7v | 1,181 | 0,980 | 0,980 |
+| Replay verbose | 0,986 | 1,027 | |
+| B4context | 1,049 | 0,995 | 1,019 |
+
+Die drei grössten Ausschläge der ersten Reihe waren B6, B7v und der
+Diagnosekontext. In der vertauschten Serie blieb bei B6 ein Unterschied
+der separaten Mediane von rund 0,7 ms. Der Median der direkt gepaarten
+Differenzen lag bei −1,6 ms, in der A/A-Reihe bei −1,7 ms. B7v und
+B4context wechselten das Vorzeichen. Bei B3v lagen beide separat
+ermittelten Medianquotienten leicht über 1,00. Der Median der direkten
+Paarquotienten in der 24er-Reihe betrug 0,996 bei gleichen CPU-Medianen
+von 0,715 s.
+
+Nach dem Abschlussreview wurden B3v und B4context noch einmal mit 24
+alternierenden Paaren gemessen. B3v erreichte einen Quotienten der
+separaten Mediane von 1,011 und einen direkten Paarquotienten von 1,015.
+Der anschliessende A/A-Lauf ergab 1,002 und 1,002. In der Wiederholung
+betrugen die B3v-CPU-Mediane wie in A/A 0,660 s und 0,670 s. Bei
+B4context erreichte die neue Reihe 1,020 und 1,007. Die mediane
+Paardifferenz lag bei +6,1 ms, in A/A bei +14,5 ms.
+
+Die numerische Grenze von 1,00 ist für die gemessenen Einzelmediane
+nicht durchgehend erreicht. Die Grössenordnung und Richtung der
+Paarunterschiede schwanken zwischen den Reihen. Für B3v und B4context
+bleibt die Aussage über kleine Unterschiede durch diese Streuung
+begrenzt. Die Gegenproben ergeben keinen belastbaren Nachweis einer
+reproduzierbaren Laufzeit- oder Speicherregression.
+
+Die [Rohdaten](compiler-cli-output-benchmark.csv) enthalten 1 648
+Messprozesse und 368 Vorbereitungsprozesse. Im CSV gibt die Spalte
+`compiler` die tatsächliche Startrolle an, also bei `reverse` und
+`reverse-extra` den Kandidaten als `baseline`. `b1-control` vergleicht
+den Stand vor Prio 2 mit sich selbst. `aa-extra` und `aa-warm` vergleichen
+Prio 2 mit sich selbst. Die zusammengefassten Mediane, Minima, Maxima, p90,
+CPU-Mediane und RSS-Spitzen liegen zusätzlich in den Prozessprotokollen
+unter `build/cli-output-refinement/`.
+
+Die Messdistributionen wurden vor den beiden Produktcommits gebaut und
+trugen denselben eingebetteten Ausgangs-SHA. Beim erneuten Build aus
+`028193abd33bba6a6b0f85d2c4a132a21ba9cd44` unterschied sich
+ausschliesslich die Datei mit der eingebetteten Buildrevision im CLI-JAR.
+Der Signaturvergleich mit `javap -public` behielt alle geprüften
+öffentlichen Deklarationen bei. Direkte Vergleiche bestätigten zudem
+bytegleiche Ausgabe für die Formatierung, Mermaid, Diagramm-JSON und
+`version --json` aus den beiden Messdistributionen.
+
+### Reale Konsolenausgaben
+
+Die folgenden Ausgaben stammen aus einem Loopback-Repository mit
+`Root.ili`, das `RemoteBranch` importiert. `RemoteBranch` importiert
+`RemoteBase`. Alle drei Modelle verwenden INTERLIS 2.3 und Modellversion 1.
+Der Fall verwendet die Modelle und den Index aus `repository()` und
+`model()` im [Benchmarkskript](../../tools/verification/model-resolution-benchmark.py).
+ili2c meldet in der Suche die Sprachversion. Prio 2b meldet die
+Modellversion in der Auswahl.
+
+Für die Reproduktion dient die erste Prüfung zum Füllen der Caches.
+Der zweite Aufruf verwendet dieselben Dateien und dieselbe Adresse.
+
+```sh
+fixture="$study/repro-console"
+mkdir -p "$fixture/http"
+python3 - "$fixture" <<'PYTHON'
+from pathlib import Path
+from runpy import run_path
+import sys
+
+fixture = Path(sys.argv[1])
+benchmark = run_path("tools/verification/model-resolution-benchmark.py")
+(fixture / "Root.ili").write_text(benchmark["model"]("Root", "IMPORTS RemoteBranch;"))
+for path, content in benchmark["repository"]().items():
+    (fixture / "http" / path.lstrip("/")).write_bytes(content)
+PYTHON
+cd "$fixture"
+python3 -m http.server 58933 --bind 127.0.0.1 --directory http &
+server_pid=$!
+trap 'kill "$server_pid"' EXIT
+repo=http://127.0.0.1:58933/
+export ILI_CACHE="$PWD/ili2c-cache"
+for attempt in cold warm; do
+  java -jar "$HOME/apps/ili2c-5.6.8/ili2c.jar" --trace --modeldir "%ILI_DIR;$repo" Root.ili
+done
+for release in base candidate; do
+  case "$release" in
+    base) launcher="$base" ;;
+    candidate) launcher="$candidate" ;;
+  esac
+  "$launcher" check Root.ili --color=never --no-proxy --repository "$repo" \
+    --cache "$release-cache" --verbose --write-lock "$release.lock"
+  "$launcher" check Root.ili --color=never --no-proxy --repository "$repo" \
+    --cache "$release-cache" --verbose
+  "$launcher" check Root.ili --color=never --no-proxy --repository "$repo" \
+    --cache "$release-cache" --verbose --offline --read-lock "$release.lock"
+done
+```
+
+Für den Fehlerfall wird `DOMAIN Value = Missing;` nach dem Import in
+`Root.ili` ergänzt. Die beiden modernen Fehleraufrufe laufen im Textmodus
+ohne `--verbose`, ili2c mit `--trace`. Die vollständigen Streams sind
+unter `build/cli-output-refinement/comparison-public/` aufgezeichnet.
+
+#### Warmer HTTP-Cache
+
+ili2c 5.6.8
+
+```text
+Info: ili2c-5.6.8-e6f7ab6dd5cdba29afc9b24866ecb98c057d82b2
+Info: setRepositories(): uri </private/tmp/interlis-prio2b-09iosrqj> (IliManager.java:94)
+Info: setRepositories(): uri <http://127.0.0.1:58933/> (IliManager.java:94)
+Info: lookup model <RemoteBranch> 2.3 in repository </private/tmp/interlis-prio2b-09iosrqj/>
+Info: getIliFiles(): scan ili-files in folder </private/tmp/interlis-prio2b-09iosrqj/>... (RepositoryAccess.java:109)
+Info: lookup model <RemoteBranch> 2.3 in repository <http://127.0.0.1:58933/>
+Info: getIliFiles(): read ilimodels.xml from <http://127.0.0.1:58933/>... (RepositoryAccess.java:123)
+Info: lookup model <RemoteBase> 2.3 in repository </private/tmp/interlis-prio2b-09iosrqj/>
+Info: lookup model <RemoteBase> 2.3 in repository <http://127.0.0.1:58933/>
+Info: ilifile </tmp/interlis-prio2b-09iosrqj/ili2c-cache/127.0.0.1&003a58933/RemoteBase.ili>
+Info: ilifile </tmp/interlis-prio2b-09iosrqj/ili2c-cache/127.0.0.1&003a58933/RemoteBranch.ili>
+Info: ilifile <Root.ili>
+Info: ...compiler run done 2026-12-04 15:50:46
+```
+
+interlis-java nach Prio 2
+
+```text
+INFO interlis-compiler 0.2.0-SNAPSHOT (git 150b2c4b7ad315ded2c14d24d328b175fde6e5de)
+INFO Searching for model <RemoteBranch> in <http://127.0.0.1:58933/>
+INFO Selected model <RemoteBranch>, version 1: <http://127.0.0.1:58933/RemoteBranch.ili>
+INFO Searching for model <RemoteBase> in <http://127.0.0.1:58933/>
+INFO Selected model <RemoteBase>, version 1: <http://127.0.0.1:58933/RemoteBase.ili>
+INFO Compiler run completed. 2026-12-04 15:50:47
+```
+
+interlis-java nach Prio 2b
+
+```text
+Info: interlis-compiler 0.2.0-SNAPSHOT (150b2c4b)
+Info: lookup model <RemoteBranch> in <http://127.0.0.1:58933/>
+Info: selected <RemoteBranch> (1)
+      <http://127.0.0.1:58933/RemoteBranch.ili>
+Info: ilifile </private/tmp/interlis-prio2b-09iosrqj/candidate-cache/05c4ab5133c1fc04ab345c251aa8eedad5265a6b13c9ed710fd1f61f0f230222>
+Info: lookup model <RemoteBase> in <http://127.0.0.1:58933/>
+Info: selected <RemoteBase> (1)
+      <http://127.0.0.1:58933/RemoteBase.ili>
+Info: ilifile </private/tmp/interlis-prio2b-09iosrqj/candidate-cache/f2f6b6a50632157aaf1632789511a835d83a86e77978cc19d99f051e6df075c2>
+Info: ...compiler run done 2026-12-04 15:50:48
+```
+
+#### Fehlerfall
+
+Ausschnitte aus den drei stderr-Streams.
+
+ili2c 5.6.8
+
+```text
+Root.ili:4:unexpected token: Missing
+```
+
+interlis-java nach Prio 2
+
+```text
+ERROR <file:///private/tmp/interlis-prio2b-09iosrqj/Root.ili>:4:16: Unexpected token 'Missing'; expected '(', '+', '-', 'ALL', 'AREA', 'ATTRIBUTE', 'BLACKBOX', 'BOOLEAN', 'CLASS', 'COORD', 'DATE', 'DATETIME', 'DIRECTED', 'FORMAT', 'HALIGNMENT', 'MANDATORY', 'MTEXT', 'MULTIAREA', 'MULTICOORD', 'MULTIPOLYLINE', 'MULTISURFACE', 'NAME', 'NUMERIC', 'OID', 'POLYLINE', 'STRUCTURE', 'SURFACE', 'TEXT', 'TIMEOFDAY', 'URI', 'UUIDOID', 'VALIGNMENT', DecimalNumber, PosNumber, STRING.
+```
+
+interlis-java nach Prio 2b
+
+```text
+Error: Root.ili:4:16: Unexpected token 'Missing'; expected '(', '+', '-', 'ALL', 'AREA', 'ATTRIBUTE', 'BLACKBOX', 'BOOLEAN', 'CLASS', 'COORD', 'DATE', 'DATETIME', 'DIRECTED', 'FORMAT', 'HALIGNMENT', 'MANDATORY', 'MTEXT', 'MULTIAREA', 'MULTICOORD', 'MULTIPOLYLINE', 'MULTISURFACE', 'NAME', 'NUMERIC', 'OID', 'POLYLINE', 'STRUCTURE', 'SURFACE', 'TEXT', 'TIMEOFDAY', 'URI', 'UUIDOID', 'VALIGNMENT', DecimalNumber, PosNumber, STRING.
+```
+
+#### Offline-Lock-Replay
+
+ili2c 5.6.8 bietet für dieses Lockformat keinen Replay-Befehl. Die beiden
+interlis-compiler-Läufe verwendeten bytegleiche Locks.
+
+interlis-java nach Prio 2
+
+```text
+INFO interlis-compiler 0.2.0-SNAPSHOT (git 150b2c4b7ad315ded2c14d24d328b175fde6e5de)
+INFO Reading resolution lock <base.lock>
+INFO Compiler run completed. 2026-12-04 15:50:47
+```
+
+interlis-java nach Prio 2b
+
+```text
+Info: interlis-compiler 0.2.0-SNAPSHOT (150b2c4b)
+Info: reading lock <candidate.lock>
+Info: ilifile </private/tmp/interlis-prio2b-09iosrqj/candidate-cache/05c4ab5133c1fc04ab345c251aa8eedad5265a6b13c9ed710fd1f61f0f230222>
+      source: <http://127.0.0.1:58933/RemoteBranch.ili>
+Info: ilifile </private/tmp/interlis-prio2b-09iosrqj/candidate-cache/f2f6b6a50632157aaf1632789511a835d83a86e77978cc19d99f051e6df075c2>
+      source: <http://127.0.0.1:58933/RemoteBase.ili>
+Info: ...compiler run done 2026-12-04 15:50:48
+```
+
+Die HTTP-Anfragen aller drei warmen Läufe und beider Replays waren leer.
+Für die Kaltläufe der beiden modernen Distributionen wurden jeweils
+der Index und beide Modelle geladen.
+
+| Fall | INFO-Zeilen Prio 2 | INFO-Zeilen Prio 2b | Textzeilen Prio 2 / Prio 2b | stderr-Bytes Prio 2 / Prio 2b |
+|---|---:|---:|---:|---:|
+| Kalt mit Lock-Schreiben | 10 | 10 | 10 / 12 | 652 / 587 |
+| Warm | 6 | 8 | 6 / 10 | 444 / 651 |
+| Offline-Replay | 3 | 5 | 3 / 7 | 175 / 513 |
+| Fehler ohne Verbose | 0 | 0 | 4 / 4 | 1019 / 835 |
