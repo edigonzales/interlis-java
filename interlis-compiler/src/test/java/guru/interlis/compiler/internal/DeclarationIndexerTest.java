@@ -1,0 +1,128 @@
+package guru.interlis.compiler.internal;
+
+import guru.interlis.compiler.AnalysisSnapshot;
+import guru.interlis.compiler.CompilationRequest;
+import guru.interlis.compiler.CompilerEngines;
+import guru.interlis.compiler.CompilerOptions;
+import guru.interlis.compiler.ModelSelector;
+import guru.interlis.compiler.SourceSet;
+import guru.interlis.execution.CancellationToken;
+import guru.interlis.model.Origin;
+import guru.interlis.source.SourceId;
+import guru.interlis.source.SourceRevision;
+import guru.interlis.source.SourceText;
+import org.junit.jupiter.api.Test;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DeclarationIndexerTest {
+    private static final CancellationToken TOKEN = CancellationToken.none();
+
+    @Test
+    void ambiguousPreviousModelsReserveIdsEvenWithoutReusableAnchors() {
+        var source = source("duplicate", """
+                MODEL M AT "https://example.org" VERSION "1" =
+                  STRUCTURE A = name: TEXT; END A;
+                END M.
+                MODEL M AT "https://example.org" VERSION "2" =
+                  STRUCTURE B = flag: BOOLEAN; END B;
+                END M.
+                """);
+        var previous = analyze(Map.of(source.id(), source));
+        var syntax = List.of(previous.syntaxSnapshots().get(source.id()));
+        var fresh = new DeclarationIndexer().index(syntax, Optional.empty(), TOKEN);
+        var reused = new DeclarationIndexer().index(syntax, Optional.of(previous), TOKEN);
+
+        var reserved = previous.semanticGraph().symbols().stream()
+                .filter(symbol -> symbol.origin() instanceof Origin.DeclaredOrigin)
+                .map(symbol -> symbol.id()).toList();
+        assertEquals(2, fresh.byQualifiedName("M").size());
+        assertEquals(Set.copyOf(fresh.all().stream().map(DeclInfo::id).toList()), Set.copyOf(reserved));
+        assertEquals(ordered(fresh).stream().map(DeclInfo::qualifiedName).toList(),
+                ordered(reused).stream().map(DeclInfo::qualifiedName).toList());
+        assertTrue(reused.all().stream().noneMatch(declaration -> reserved.contains(declaration.id())));
+        assertConsistent(reused);
+    }
+
+    @Test
+    void freshAndRemappedIndexesPublishTheSameOrderedDeclarationsAcrossSources() {
+        var first = source("a", """
+                MODEL A AT "https://example.org" VERSION "1" =
+                  STRUCTURE Row = name: TEXT; flag: BOOLEAN; END Row;
+                END A.
+                """);
+        var second = source("b", """
+                MODEL B AT "https://example.org" VERSION "1" =
+                  DOMAIN Label = TEXT;
+                END B.
+                """);
+        var previous = analyze(Map.of(first.id(), first, second.id(), second));
+        var syntax = List.of(previous.syntaxSnapshots().get(second.id()), previous.syntaxSnapshots().get(first.id()));
+        var fresh = new DeclarationIndexer().index(syntax, Optional.empty(), TOKEN);
+        var reused = new DeclarationIndexer().index(syntax, Optional.of(previous), TOKEN);
+
+        assertEquals(List.of("A", "B"), fresh.models().stream().map(entry -> entry.model().name()).toList());
+        assertEquals(List.of("A", "A.Row", "A.Row.name", "A.Row.flag", "B", "B.Label"),
+                ordered(fresh).stream().map(DeclInfo::qualifiedName).toList());
+        assertEquals(ordered(fresh), ordered(reused));
+        assertEquals(fresh.models(), reused.models());
+        for (var index : List.of(fresh, reused)) {
+            assertConsistent(index);
+            var row = index.byQualifiedName("A.Row").getFirst();
+            assertEquals(List.of("name", "flag"), index.children(row.id()).stream().map(DeclInfo::name).toList());
+            assertThrows(UnsupportedOperationException.class, () -> index.models().clear());
+            assertThrows(UnsupportedOperationException.class, () -> index.qualifiedNames().clear());
+            assertThrows(UnsupportedOperationException.class, () -> index.byQualifiedName("A.Row").clear());
+            assertThrows(UnsupportedOperationException.class, () -> index.children(row.id()).clear());
+        }
+
+        var earlier = analyze(Map.of(first.id(), first));
+        var withoutMatches = new DeclarationIndexer().index(List.of(syntax.getFirst()), Optional.of(earlier), TOKEN);
+        var secondOnly = new DeclarationIndexer().index(List.of(syntax.getFirst()), Optional.empty(), TOKEN);
+        assertEquals(ordered(secondOnly), ordered(withoutMatches));
+        assertConsistent(withoutMatches);
+    }
+
+    private static SourceText source(String name, String models) {
+        return new SourceText(new SourceId("memory:/" + name + ".ili"), new SourceRevision(1),
+                "INTERLIS 2.4;\n" + models);
+    }
+
+    private static AnalysisSnapshot analyze(Map<SourceId, SourceText> sources) {
+        var roots = sources.keySet().stream().sorted(Comparator.comparing(SourceId::value))
+                .<ModelSelector>map(ModelSelector.BySource::new).toList();
+        return CompilerEngines.create().analyze(
+                new CompilationRequest(roots, SourceSet.of(sources), CompilerOptions.defaults()), TOKEN);
+    }
+
+    private static List<DeclInfo> ordered(IndexedDeclarations index) {
+        return index.all().stream().sorted(Comparator.comparingInt(DeclInfo::order)).toList();
+    }
+
+    private static void assertConsistent(IndexedDeclarations index) {
+        for (var entry : index.models()) {
+            assertSame(entry.declaration(), index.byId(entry.id()).orElseThrow());
+            assertEquals(Optional.of(entry.id()), index.findModelId(entry.model().name(),
+                    entry.model().declarationOffset(), entry.model().sourceId()));
+        }
+        for (var declaration : index.all()) {
+            assertSame(declaration, index.byId(declaration.id()).orElseThrow());
+            var names = index.byQualifiedName(declaration.qualifiedName());
+            assertSame(declaration, names.stream().filter(candidate -> candidate.id().equals(declaration.id()))
+                    .findFirst().orElseThrow());
+            if (declaration.owner().isPresent()) {
+                var owner = declaration.owner().orElseThrow();
+                assertTrue(index.children(owner).stream().anyMatch(child -> child == declaration));
+                assertEquals(index.modelOfSymbol(owner), index.modelOfSymbol(declaration.id()));
+            } else {
+                assertEquals(Optional.of(declaration.id()), index.modelOfSymbol(declaration.id()));
+            }
+        }
+    }
+}

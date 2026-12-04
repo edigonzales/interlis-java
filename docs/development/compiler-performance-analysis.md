@@ -903,3 +903,24 @@ liegen unter `build/compiler-performance-analysis/review-final*.jsonl`.
 
 Der Arbeitsbranch ist `codex/compiler-performance-analysis`.
 Die Veröffentlichung bleibt ausserhalb dieses Auftrags.
+
+## Prio 1c – Deklarationsindex
+
+Ausgangsbasis ist `e4fa5fd30c2e288a0ddbca57c21be9d7b57df999`,
+der am 4. Dezember 2026 lokal und auf `origin/main` geprüfte Stand.
+`DeclarationIndexer.index()` füllt die Modellliste und vier Indizes.
+Anschliessend zählt `reuseUnambiguous()` die aktuellen Anker, prüft
+die Besitzerketten und baut alle Deklarationen und Indizes neu auf.
+Das geschieht auch im frischen CLI-Lauf mit leerer Altzuordnung.
+
+Die Ausgangsmessung mit Temurin 25.0.3+9 auf dem MacBook Air M1
+umfasst drei vorbereitende und zehn gemessene Prozesse je Fall.
+B5 erzeugt 324 Deklarationen, dieselben 324 Deklarationen erneut
+und baut den vollständigen Index einmal neu auf. Die Allokation in
+`DeclarationIndexer.index()` beträgt im Median 2'301'568 Bytes.
+Die grössere gültige Fixture `IlisMeta16.ili` enthält 469 indizierte
+Deklarationen. Die neuen internen Charakterisierungstests bestehen
+bereits auf der Ausgangsbasis. Sie prüfen reservierte IDs bei
+mehrdeutigen Modellwurzeln, identische Indexeinträge bei tatsächlicher
+Wiederverwendung, eine Altzuordnung ohne aktuelle Treffer sowie
+Modellreihenfolge, Querverweise und unveränderliche verschachtelte Listen.
