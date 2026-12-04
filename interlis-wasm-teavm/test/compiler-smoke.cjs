@@ -5,12 +5,16 @@ const {before, test} = require('node:test');
 
 function protocol(api) {
   assert.equal(typeof api.handle, 'function');
+  const protocol = 'interlis.compiler';
+  const protocolVersion = '3.0';
   let sequence = 0;
   return (operation, params = {}, sessionId) => {
     const requestId = 'smoke-' + ++sequence;
     const response = JSON.parse(api.handle(JSON.stringify({
-      protocol: 'interlis.compiler', protocolVersion: '2.0', requestId, operation, params, sessionId
+      protocol, protocolVersion, requestId, operation, params, sessionId
     })));
+    assert.equal(response.protocol, protocol);
+    assert.equal(response.protocolVersion, protocolVersion);
     assert.equal(response.requestId, requestId);
     return response;
   };
@@ -25,6 +29,7 @@ function withSession(call, sources, check) {
   const opened = ok(call('openSession', {sources}));
   const request = (operation, params) => call(operation, params, opened.sessionId);
   try {
+    if (process.env.INTERLIS_PRODUCT_VERSION) assert.equal(opened.toolVersion, process.env.INTERLIS_PRODUCT_VERSION);
     check(request, opened.workspaceRevision);
   } finally {
     ok(request('closeSession'));
@@ -46,10 +51,6 @@ function registerCompilerTests(load) {
   });
 
   test('compiles, exposes exact decimal precision and recovers from source errors', () => {
-    const capabilities = ok(call('capabilities'));
-    assert.equal(capabilities.protocolVersion, '2.0');
-    assert.deepEqual(capabilities.languages, ['2.3', '2.4']);
-    if (process.env.INTERLIS_PRODUCT_VERSION) assert.equal(capabilities.toolVersion, process.env.INTERLIS_PRODUCT_VERSION);
     const sourceId = 'memory:/precision.ili';
     const text = [
       '/* Grüezi 🧭 /* nested */ comment */',

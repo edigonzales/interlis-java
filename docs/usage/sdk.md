@@ -36,15 +36,16 @@ mit SDK 0.4 eingeführt.
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
 | Öffentliche Java-API | `0.13` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
-| Bridge | `interlis.compiler/2.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
+| Bridge | `interlis.compiler/3.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
+| Browser-Buildmanifest | `4.0` | Produktversionen, Commit und Ressourcen des Browserpakets |
 | Quellformatierung | `2.0` | Formatierungsoptionen und Ergebnisvertrag |
 | Diagramm und Diagrammoptionen | `1.0` | Diagrammstruktur, Identitäten und Optionsschema |
 | Sprachprofile | INTERLIS 2.3 und 2.4 | [Geltende Sprachauslegung](../contracts/norm-decisions.md) |
 
-`version --json`, Bridge-Capabilities und das mitgelieferte
-Versionsmanifest stimmen in den gemeinsamen Feldern überein. Snapshot-
-und Schemahandles gehören zu ihrer Sitzung und Generation. Sie werden
-weder persistiert noch zwischen Clients übertragen.
+`version --json` und das mitgelieferte SDK-Versionsmanifest melden die
+Werkzeug- und Protokollversion, die auch die Bridge beim Öffnen einer Sitzung
+zurückgibt. Snapshot- und Schemahandles gehören zu ihrer Sitzung und Generation.
+Sie werden weder persistiert noch zwischen Clients übertragen.
 
 
 Die Validator-CLI kann dem bestehenden Datensatzplan primäre Modellwurzeln
@@ -70,7 +71,7 @@ Objekte und gebündelte Referenzziele. Bestehende Aufrufer bleiben kompatibel.
 Die Workspace-API übergibt `SourceInventory` direkt an den Resolver und
 `CacheLimits` begrenzt die behaltenen Syntaxsnapshots und deren Textlänge.
 `WorkspaceCapture` bindet die Übernahme an Herkunft, Workspace-Revision
-und den Fingerprint des Compilerrequests. Bridge 2.0 verwendet dieselben
+und den Fingerprint des Compilerrequests. Die Bridge verwendet dieselben
 beiden Cachegrenzen.
 
 Java-API 0.11 verwendet `HostRepositories.createObserved` und

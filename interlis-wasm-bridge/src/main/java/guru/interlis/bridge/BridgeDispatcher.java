@@ -52,9 +52,6 @@ public final class BridgeDispatcher {
         }
         Optional<String> sessionId = request.sessionId();
         try {
-            if ("capabilities".equals(request.operation())) {
-                return codec.success(request, Optional.empty(), codec.capabilities());
-            }
             if ("openSession".equals(request.operation())) {
                 if(requestJson.length()>SessionLimits.read(request.params()).maxMessageUtf16Length())
                     throw new BridgeException("LIMIT_EXCEEDED","session opening message UTF-16 limit reached");

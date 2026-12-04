@@ -37,7 +37,7 @@ class ColorOutputContractTest {
                 assertFalse(run.err.contains("loading")); assertTrue(run.out.isEmpty());
             }
         }
-        for (var command : List.of("help", "version", "capabilities"))
+        for (var command : List.of("help", "version"))
             assertEquals(2, run(List.of(command, "--color=always"), Map.of(), true).result.exitCode());
         assertTrue(run(List.of("help"), Map.of(), false).out.contains("--color=auto|always|never"));
         assertInstanceOf(CliParseOutcome.InvalidCommandLine.class, new DefaultCommandLineParser().parse(

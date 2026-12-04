@@ -121,7 +121,7 @@ class VerboseDiagnosticsContractTest {
             assertEquals(2, run(command, "--diagnostic-context", "--diagnostic-context", "missing.ili").result.exitCode());
             assertEquals(2, run(command, "--diagnostic-context=true", "missing.ili").result.exitCode());
         }
-        for (String command : List.of("help", "version", "capabilities")) assertEquals(2, run(command,"--verbose").result.exitCode());
+        for (String command : List.of("help", "version")) assertEquals(2, run(command,"--verbose").result.exitCode());
         assertEquals(2, run("format","--repository","missing","missing.ili").result.exitCode());
     }
 

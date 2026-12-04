@@ -109,40 +109,6 @@ public final class BridgeCodec {
         return new JsonValue.JsonObject(object);
     }
 
-    /**
-     * Returns the {@code capabilities} value.
-     *
-     * @return the value
-     */
-    JsonValue.JsonObject capabilities() {
-        return JsonValues.object(
-                "protocol", JsonValues.string(PROTOCOL),
-                "protocolVersion", JsonValues.string(PROTOCOL_VERSION),
-                "toolVersion", JsonValues.string(TOOL_VERSION),
-                "runtime", JsonValues.string("teavm-wasm-gc"),
-                "languages", JsonValues.strings(List.of("2.3", "2.4")),
-                "operations", JsonValues.strings(List.of("capabilities", "openSession",
-                        "updateSource", "updateSources", "removeSource", "setConfiguration",
-                        "analyze", "compile", "query", "diagram", "releaseSnapshot",
-                        "closeSession")),
-                "queries", JsonValues.strings(List.of("symbolAt", "definition", "semanticProperties", "hover",
-                        "completion")),
-                "features", JsonValues.strings(List.of("MODEL", "TOPIC", "CLASS", "STRUCTURE",
-                        "DOMAIN", "ATTRIBUTE", "INHERITANCE", "ASSOCIATION_ROLE",
-                        "MANDATORY_CONSTRAINT", "IMPORTS", "COORD", "MULTICOORD")),
-                "diagramOptions", JsonValues.object("schemaVersion",JsonValues.string("1.0"),
-                        "scopes",JsonValues.strings(List.of("SELECTED","WITH_DEPENDENCIES","NEIGHBOURHOOD")),
-                        "labelPolicies",JsonValues.strings(List.of("CANONICAL","TRANSLATED")),
-                        "associationPresentations",JsonValues.strings(List.of("ENTITY","COMPACT_BINARY"))),
-                "limits", JsonValues.object("maxSourceUtf16Length",
-                        JsonValues.number(2_097_152),
-                        "maxTotalSourceUtf16Length", JsonValues.string("8388608"),
-                        "maxSources", JsonValues.number(128),
-                        "maxRetainedSnapshots", JsonValues.number(32),
-                        "maxMessageUtf16Length", JsonValues.number(4_194_304),
-                        "maxConcurrentSessions", JsonValues.number(8)));
-    }
-
     static String kind(DiagnosticArgument argument) {
         return switch (argument) {
             case DiagnosticArgument.TextArgument ignored -> "TEXT";

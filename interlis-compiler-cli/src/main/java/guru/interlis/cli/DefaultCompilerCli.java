@@ -178,8 +178,6 @@ public final class DefaultCompilerCli implements CliApplication {
             return switch (command) {
                 case "help" -> help(arguments, environment);
                 case "version" -> version(arguments, environment);
-                case "capabilities" -> arguments.size() == 1 ? capabilities(environment)
-                        : usage(environment, "capabilities accepts no arguments");
                 case "check", "compile", "analyze", "diagram" -> semantic(environment, token, invocation);
                 case "format" -> format(environment, token, invocation);
                 default -> usage(environment, "unknown command: " + command);
@@ -259,9 +257,8 @@ public final class DefaultCompilerCli implements CliApplication {
                   check, compile  Resolve imports and check INTERLIS models for syntax and semantic errors.
                   analyze         Report analysis, including partial results on model errors.
                   diagram         Generate a class diagram.
-                  format          Format or check local model files.
+                  format          Format local model files or check their formatting.
                   version         Show version information.
-                  capabilities    List supported features as JSON.
                   help            Show this help.
 
                 Examples
@@ -371,30 +368,6 @@ public final class DefaultCompilerCli implements CliApplication {
                 + "diagram: " + manifest.diagramSchemaVersion() + "\n"
                 + "java: " + Runtime.version() + "\n"
                 + "grammar: antlr-4.13.2 / geostandards-f8f9723";
-        environment.out().println(output);
-        return result(CliTermination.SUCCESS, List.of(), output);
-    }
-
-    private CliExecutionResult capabilities(CliEnvironment environment) {
-        VersionManifest manifest = VersionManifest.current();
-        String output = "{\"tool\":\"interlis-compiler\",\"version\":\"" + manifest.toolVersion() + "\","
-                + "\"apiVersion\":\"" + manifest.apiVersion() + "\","
-                + "\"diagnosticCatalogVersion\":\"" + manifest.diagnosticCatalogVersion() + "\","
-                + "\"formatVersion\":\"" + manifest.formatVersion() + "\","
-                + "\"diagramSchemaVersion\":\"" + manifest.diagramSchemaVersion() + "\","
-                + "\"formatOptions\":{\"maxLineWidth\":{\"min\":40,\"max\":240,\"default\":"
-                + FormatOptions.DEFAULT_MAX_LINE_WIDTH + "}},"
-                + "\"languageProfiles\":[\"2.3\",\"2.4\"],"
-                + "\"languages\":[\"2.3\",\"2.4\"],"
-                + "\"features\":[\"MODEL\",\"TOPIC\",\"CLASS\",\"STRUCTURE\",\"DOMAIN\",\"FORMAT\","
-                + "\"ATTRIBUTE\",\"INHERITANCE\",\"ASSOCIATION_ROLE\",\"MANDATORY_CONSTRAINT\","
-                + "\"IMPORTS\",\"COORD\",\"MULTICOORD\",\"FUNCTION\",\"TRANSLATION\","
-                + "\"DEFERRED_GENERICS\",\"VIEW_SCHEMA\",\"GRAPHIC\",\"CONTEXT\","
-                + "\"METADATA_BASKET\",\"RUNTIME_PARAMETER\",\"LINE_FORM\","
-                + "\"FUNCTION_ARGUMENT_TYPE\",\"BUILTIN_SIGNATURE\"],"
-                + "\"qualification\":\"P3_OPEN\","
-                + "\"partialFeatures\":[],\"notImplemented\":[],"
-                + "\"protocol\":\"" + manifest.protocolIdentifier() + "\"}";
         environment.out().println(output);
         return result(CliTermination.SUCCESS, List.of(), output);
     }

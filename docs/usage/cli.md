@@ -29,6 +29,9 @@ sichtbar. Aufzählungsdomänen, abstrakte Klassen, Strukturen und übrige Domän
 werden mit Stereotypen gekennzeichnet. `version --json` unterscheidet Projekt-,
 API-, Protokoll-, Diagnosekatalog-, Format- und Diagrammversion.
 
+Skripte, die Versionsangaben bisher über `capabilities` gelesen haben,
+verwenden `version --json`. Der bisherige Befehl wurde entfernt.
+
 `version` zeigt in der ersten Zeile die vollständige Buildrevision.
 In `version --json` und im SDK-Versionsmanifest steht sie im optionalen
 Stringfeld `gitCommit`. Der SHA bezeichnet den committeten Stand zum

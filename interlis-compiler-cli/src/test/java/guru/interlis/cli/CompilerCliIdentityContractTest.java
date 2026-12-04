@@ -25,10 +25,7 @@ class CompilerCliIdentityContractTest {
         for (String option : List.of("-o0", "--no-auto", "--modeldir")) usage("check", option, "missing.ili");
     }
     @Test void invalidOptionIsRejectedBeforeIo() { usage("check", "--invalid", "missing.ili"); }
-    @Test void capabilitiesUseNewIdentity() {
-        var run = run("capabilities"); assertEquals(0, run.result.exitCode());
-        assertTrue(run.out.contains("\"tool\":\"interlis-compiler\""));
-    }
+    @Test void removedCapabilitiesCommandIsUsage() { usage("capabilities"); }
     @Test void explicitImportAndNeighbourIsolationRemainAvailable() throws IOException {
         Files.writeString(directory.resolve("Base.ili"), "INTERLIS 2.4; MODEL Base AT \"x\" VERSION \"1\" = DOMAIN Name = TEXT*20; END Base.");
         Files.writeString(directory.resolve("Root.ili"), "INTERLIS 2.4; MODEL Root AT \"x\" VERSION \"1\" = IMPORTS Base; DOMAIN Name EXTENDS Base.Name = TEXT*10; END Root.");
@@ -61,6 +58,7 @@ class CompilerCliIdentityContractTest {
             assertTrue(result.out.contains("Diagram output (diagram)"));
             assertTrue(result.out.contains("--format mermaid|plantuml|json"));
             assertTrue(result.out.contains("interlis-compiler diagram --format json"));
+            assertFalse(result.out.contains("capabilities"));
             assertTrue(result.out.contains("JSON output (check, compile, analyze, version)"));
             assertEquals(1, result.out.lines().filter(line -> line.stripLeading().startsWith("--json ")).count());
             assertTrue(result.out.contains("--model-pin NAME VERSION SOURCE SHA256"));

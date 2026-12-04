@@ -67,6 +67,7 @@ public final class SessionRegistry {
         sessions.put(id, facade);
         Map<String, JsonValue> result = new LinkedHashMap<>();
         result.put("sessionId", JsonValues.string(id));
+        result.put("toolVersion", JsonValues.string(BridgeCodec.TOOL_VERSION));
         result.put("workspaceRevision", JsonValues.string(Long.toString(
                 workspace.currentRevision().value())));
         result.put("limits", limits.encode());
