@@ -8,6 +8,7 @@ import guru.interlis.transfer.TransferReader;
 import guru.interlis.xtf23.Xtf23Reader;
 import guru.interlis.xtf24.Xtf24Reader;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
@@ -29,6 +30,116 @@ import static guru.interlis.validation.ValidationPlannerTest.transfer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class XtfDatasetIntegrationTest {
+    @ParameterizedTest
+    @CsvSource({
+            "2.3, 1, 1.1, 1.2", "2.4, 1, 1.1, 1.2",
+            "2.3, 2, 1.5, 1.6", "2.4, 2, 1.5, 1.6",
+            "2.3, -1, -1.5, -1.4", "2.4, -1, -1.5, -1.4"
+    })
+    void usesTheEffectiveRasterForStoredUniqueKeys(String version, String exactValue, String first, String second) {
+        var plan = DatasetRuleTestSupport.plan(version, """
+                CLASS Item =
+                  value : -0.9e1..0.9e2;
+                  exact : 0.1e-1..0.9e0;
+                  UNIQUE value;
+                END Item;
+                """);
+        var token = CancellationToken.none();
+        byte[] exactKey = null;
+        for (var input : List.of(List.of(exactValue, exactValue), List.of(first, second))) {
+            var basket = version.equals("2.3") ? "Checks.Data" : "Data";
+            var type = version.equals("2.3") ? "Checks.Data.Item" : "Item";
+            var bid = version.equals("2.3") ? "BID" : "i:bid";
+            var tid = version.equals("2.3") ? "TID" : "i:tid";
+            var data = """
+                    <%1$s %2$s="b">
+                      <%3$s %4$s="first"><value>%5$s</value><exact>0.2e-1</exact></%3$s>
+                      <%3$s %4$s="second"><value>%6$s</value><exact>0.2e-1</exact></%3$s>
+                    </%1$s>
+                    """.formatted(basket, bid, type, tid, input.getFirst(), input.getLast());
+            for (boolean rounding : List.of(false, true)) {
+                boolean duplicate = rounding || input.getFirst().equals(input.getLast());
+                var options = new DatasetOptions(ValidationOptions.defaults().withNumericRounding(rounding), DatasetScope.SUPPLIED_DATASET);
+                try (var storage = new InMemoryValidationStorage();
+                     var session = DatasetValidator.session(plan, options, storage);
+                     var reader = DatasetRuleTestSupport.reader(plan, data)) {
+                    session.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
+                    assertTrue(reader.readNext(token).isEmpty());
+                    var report = session.finish(token);
+                    assertEquals(2, report.inspectedObjects());
+                    assertEquals(duplicate ? List.of(DATASET_UNIQUE_DUPLICATE) : List.of(),
+                            report.examples().stream().map(ValidationDiagnostic::code).toList());
+                    var coverage = report.coverage().datasetRules().getFirst();
+                    assertEquals(2, coverage.candidates());
+                    assertEquals(2, coverage.evaluations());
+                    try (var keys = storage.table(StorageArea.RULE_KEYS).scan(new byte[0], Optional.empty())) {
+                        var key = keys.next().orElseThrow().key();
+                        if (exactKey == null) {
+                            exactKey = key;
+                        }
+                        if (duplicate) {
+                            assertArrayEquals(exactKey, key);
+                            assertTrue(keys.next().isEmpty());
+                            var diagnostic = report.examples().getFirst();
+                            assertEquals("first", diagnostic.data().tid().orElseThrow().value());
+                            assertEquals(List.of("primary", "b", "second", "2"), diagnostic.arguments());
+                        } else {
+                            assertFalse(java.util.Arrays.equals(exactKey, key));
+                            assertTrue(keys.next().isPresent());
+                            assertTrue(keys.next().isEmpty());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Coarse, true", "Fine, false"})
+    void usesEachBasketsScaledGenericCoordinateInTheStoredUniqueKey(String binding, boolean duplicate) {
+        var schema = compile("""
+                INTERLIS 2.4;
+                MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
+                  DOMAIN G (GENERIC) = COORD NUMERIC, NUMERIC;
+                         Coarse = COORD 0.00e1..0.10e2, 0.00e1..0.10e2;
+                         Fine = COORD 0.000e1..0.100e2, 0.000e1..0.100e2;
+                  CONTEXT Choice = G = Coarse OR Fine;
+                  TOPIC Data =
+                    DEFERRED GENERICS G;
+                    CLASS Item = point : G; UNIQUE point; END Item;
+                  END Data;
+                END Checks.
+                """);
+        var plan = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(transfer(schema), ValidationProfile.DATASET)).plan();
+        var token = CancellationToken.none();
+        var data = """
+                <Data i:bid="one" i:domains="Checks.G=Checks.%s">
+                  <Item i:tid="first"><point><g:coord><g:c1>1.24</g:c1><g:c2>4</g:c2></g:coord></point></Item>
+                </Data>
+                <Data i:bid="two" i:domains="Checks.G=Checks.Fine">
+                  <Item i:tid="second"><point><g:coord><g:c1>1.20</g:c1><g:c2>4</g:c2></g:coord></point></Item>
+                </Data>
+                """.formatted(binding);
+        try (var storage = new InMemoryValidationStorage();
+             var session = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reader = DatasetRuleTestSupport.reader(plan, data)) {
+            session.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
+            var report = session.finish(token);
+            assertEquals(2, report.inspectedObjects());
+            assertEquals(duplicate ? List.of(DATASET_UNIQUE_DUPLICATE) : List.of(),
+                    report.examples().stream().map(ValidationDiagnostic::code).toList());
+            assertEquals(2, report.coverage().datasetRules().getFirst().evaluations());
+            try (var keys = storage.table(StorageArea.RULE_KEYS).scan(new byte[0], Optional.empty())) {
+                assertTrue(keys.next().isPresent());
+                assertEquals(!duplicate, keys.next().isPresent());
+                if (!duplicate) {
+                    assertTrue(keys.next().isEmpty());
+                }
+            }
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"23", "24"})
     void distinguishesForwardReferenceDuplicateAndMissingTarget(String version) throws IOException {

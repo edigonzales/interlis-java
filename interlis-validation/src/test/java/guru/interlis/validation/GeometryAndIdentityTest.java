@@ -167,6 +167,46 @@ class GeometryAndIdentityTest {
     }
 
     @Test
+    void scaledNumericPreparationKeepsExactValuesAndRoundsHalfValuesUp() {
+        var fixture = new Fixture(HEADER + """
+                TOPIC T =
+                  CLASS Item =
+                    coarse : -0.9e2..0.9e2;
+                    fine : -0.9e-1..0.9e-1;
+                    plain : -1.0..1.0;
+                  END Item;
+                END T;
+                END Checks.
+                """);
+        var basket = fixture.basket("basket", List.of(), Optional.empty(), TransferEvent.Consistency.COMPLETE);
+        var context = ValidationSession.BasketContext.of(basket, fixture.plan);
+        var item = fixture.ref("Checks", "T", "Item");
+        var coarse = fixture.field("coarse");
+        var fine = fixture.field("fine");
+        var plain = fixture.field("plain");
+        var exact = object(basket, item, Map.of(coarse, number("-90.0"), fine, number("0.2e-1"),
+                plain, number("0.50")), Optional.empty(), Optional.empty());
+        var options = ValidationOptions.defaults();
+        assertSame(exact, NumericRounding.prepare(exact, fixture.plan, context, options, RUN));
+
+        var positive = object(basket, item, Map.of(coarse, number("15"), fine, number("0.025"),
+                plain, number("0.55")), Optional.empty(), Optional.empty());
+        var negative = object(basket, item, Map.of(coarse, number("-15"), fine, number("-0.025"),
+                plain, number("-0.55")), Optional.empty(), Optional.empty());
+        var roundedPositive = NumericRounding.prepare(positive, fixture.plan, context, options, RUN);
+        var roundedNegative = NumericRounding.prepare(negative, fixture.plan, context, options, RUN);
+        assertEquals(Map.of(coarse, number("2E+1"), fine, number("0.03"), plain, number("0.6")),
+                roundedPositive.object().data().values());
+        assertEquals(Map.of(coarse, number("-1E+1"), fine, number("-0.02"), plain, number("-0.5")),
+                roundedNegative.object().data().values());
+        assertEquals(number("-15"), negative.object().value(coarse).orElseThrow());
+        assertEquals(number("0.025"), positive.object().value(fine).orElseThrow());
+        assertSame(negative, NumericRounding.prepare(negative, fixture.plan, context,
+                options.withNumericRounding(false), RUN));
+        assertSame(roundedNegative, NumericRounding.prepare(roundedNegative, fixture.plan, context, options, RUN));
+    }
+
+    @Test
     void preparesSharedValuesWithEachBasketsGenericPrecision() {
         var fixture = new Fixture(GENERICS.replace("200.00..300.00", "200.0..300.0"));
         var a = fixture.basket("basket", List.of(fixture.binding("A")), Optional.empty(), TransferEvent.Consistency.COMPLETE);
