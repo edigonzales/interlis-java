@@ -445,7 +445,12 @@ class GeometryAndIdentityTest {
             session.accept(new TransferEvent.EndBasket(b.id()), RUN);
             var report = finish(session);
             assertEquals(List.of(INVALID_OID, VALUE_OUT_OF_RANGE, INVALID_OID, INVALID_OID,
-                    REQUIRED_TID_MISSING, REQUIRED_OID_MISSING), codes(report));
+                    REQUIRED_VALUE_MISSING, REQUIRED_VALUE_MISSING, REQUIRED_TID_MISSING, REQUIRED_OID_MISSING),
+                    codes(report));
+            assertEquals(List.of(new DataLocation.Slot(fixture.ref("Checks", "T", "Link", "left"))),
+                    report.examples().get(4).data().path());
+            assertEquals(List.of(new DataLocation.Slot(fixture.ref("Checks", "T", "Link", "right"))),
+                    report.examples().get(5).data().path());
             assertTrue(report.examples().getFirst().data().objectType().isEmpty());
         }
     }

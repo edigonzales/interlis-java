@@ -2,6 +2,7 @@ package guru.interlis.validation;
 
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.SymbolRef;
+import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.xtf23.Xtf23Reader;
@@ -20,6 +21,7 @@ import static guru.interlis.validation.ValidationCode.INVALID_TEMPORAL_VALUE;
 import static guru.interlis.validation.ValidationCode.MALFORMED_TRANSFER_VALUE;
 import static guru.interlis.validation.ValidationCode.MANDATORY_CONSTRAINT_FALSE;
 import static guru.interlis.validation.ValidationCode.REFERENCE_TARGET_MISSING;
+import static guru.interlis.validation.ValidationCode.REQUIRED_VALUE_MISSING;
 import static guru.interlis.validation.ValidationCode.VALUE_OUT_OF_RANGE;
 import static guru.interlis.validation.ValidationPlannerTest.compile;
 import static guru.interlis.validation.ValidationPlannerTest.transfer;
@@ -178,6 +180,124 @@ class XtfDatasetIntegrationTest {
         assertEquals(orderWire.line() + 1, refWire.line());
         assertEquals(1, constraintOccurrences(plan, report, "Link", 0, ValidationCoverage.ConstraintStatus.CHECKED));
         assertEquals(1, constraintOccurrences(plan, report, "Link", 0, ValidationCoverage.ConstraintStatus.INCOMPLETE_CONTEXT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"23", "24"})
+    void checksTheSameLocalLinkRulesWithOrWithoutAnAttributeEnvelope(String version) {
+        var declarations = """
+                CLASS Parent = END Parent;
+                CLASS Item = END Item;
+                ASSOCIATION Link =
+                  parent -- {0..1} Parent;
+                  items -- {0..*} Item;
+                  note: %s TEXT*20;
+                  %s
+                END Link;
+                """;
+        var plan = DatasetRuleTestSupport.plan("2." + version.charAt(1),
+                declarations.formatted("MANDATORY", "MANDATORY CONSTRAINT DEFINED(note);"));
+        var optional = DatasetRuleTestSupport.plan("2." + version.charAt(1), declarations.formatted("", ""));
+        boolean legacy = version.equals("23");
+        var bare = linkWithEnvelope(legacy, "");
+        var empty = linkWithEnvelope(legacy, legacy ? "<Checks.Data.Link/>" : "<Link/>");
+        var valid = linkWithEnvelope(legacy,
+                legacy ? "<Checks.Data.Link><note>ok</note></Checks.Data.Link>" : "<Link><note>ok</note></Link>");
+        var report = validateLinks(plan, DatasetScope.SUPPLIED_DATASET, bare);
+        assertEquals(2, report.inspectedObjects());
+        assertEquals(List.of(MANDATORY_CONSTRAINT_FALSE, REQUIRED_VALUE_MISSING),
+                report.examples().stream().map(ValidationDiagnostic::code).toList());
+        var parent = slot(plan, "Link", "parent");
+        var note = slot(plan, "Link", "note");
+        assertEquals(List.of(parent), report.examples().getFirst().data().path());
+        assertEquals(List.of(parent, note), report.examples().getLast().data().path());
+        assertTrue(report.examples().stream().allMatch(example -> example.rule().range().isPresent()
+                && example.data().tid().orElseThrow().value().equals("i")));
+        assertEquals(note.symbol(), report.examples().getLast().rule().declaration());
+        assertEquals(1, constraintOccurrences(plan, report, "Link", 0, ValidationCoverage.ConstraintStatus.CHECKED));
+        assertEquals(1, definedChecks(report, note));
+        assertEquals(report, validateLinks(plan, DatasetScope.SUPPLIED_DATASET, empty));
+        assertEquals(0, validateLinks(plan, DatasetScope.SUPPLIED_DATASET, valid).detectedViolations());
+        assertEquals(0, validateLinks(optional, DatasetScope.SUPPLIED_DATASET, bare).detectedViolations());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"23", "24"})
+    void requiresBothEndsOfACompleteStandaloneLinkEvenInPartialScope(String version) {
+        var plan = DatasetRuleTestSupport.plan("2." + version.charAt(1), """
+                CLASS A = END A;
+                CLASS B = END B;
+                ASSOCIATION Link = aa -- {0..*} A; bb -- {0..*} B; END Link;
+                """);
+        boolean legacy = version.equals("23");
+        String complete = legacy ? """
+                <Checks.Data BID="b">
+                  <Checks.Data.A TID="a"/><Checks.Data.B TID="target-b"/>
+                  <Checks.Data.Link><aa REF="a"/><bb REF="target-b"/></Checks.Data.Link>
+                </Checks.Data>
+                """ : """
+                <Data i:bid="b"><A i:tid="a"/><B i:tid="target-b"/>
+                  <Link><aa i:ref="a"/><bb i:ref="target-b"/></Link>
+                </Data>
+                """;
+        var missing = complete.replace(legacy ? "<bb REF=\"target-b\"/>" : "<bb i:ref=\"target-b\"/>", "");
+        var end = slot(plan, "Link", "bb");
+        var withoutLink = complete.replaceFirst(legacy ? "<Checks[.]Data[.]Link>.*?</Checks[.]Data[.]Link>"
+                : "<Link>.*?</Link>", "");
+        for (var scope : DatasetScope.values()) {
+            var unlinked = validateLinks(plan, scope, withoutLink);
+            assertEquals(2, unlinked.inspectedObjects());
+            assertEquals(0, unlinked.detectedViolations());
+            var report = validateLinks(plan, scope, missing);
+            assertEquals(3, report.inspectedObjects());
+            assertEquals(1, report.detectedViolations(), report.examples().toString());
+            var failure = report.examples().getFirst();
+            assertEquals(REQUIRED_VALUE_MISSING, failure.code());
+            assertEquals(List.of(end), failure.data().path());
+            assertEquals("b", failure.data().basket().orElseThrow().value());
+            assertEquals(end.symbol(), failure.rule().declaration());
+            assertTrue(failure.rule().range().isPresent());
+            assertEquals(1, definedChecks(report, end));
+            assertEquals(0, validateLinks(plan, scope, complete).detectedViolations());
+        }
+        var token = CancellationToken.none();
+        try (var reader = DatasetRuleTestSupport.reader(plan, missing)) {
+            assertInstanceOf(TransferEvent.StartTransfer.class, reader.readNext(token).orElseThrow());
+            var basket = assertInstanceOf(TransferEvent.StartBasket.class, reader.readNext(token).orElseThrow());
+            assertInstanceOf(TransferEvent.ObjectEvent.class, reader.readNext(token).orElseThrow());
+            assertInstanceOf(TransferEvent.ObjectEvent.class, reader.readNext(token).orElseThrow());
+            var link = assertInstanceOf(TransferEvent.ObjectEvent.class, reader.readNext(token).orElseThrow());
+            var incomplete = new TransferEvent.ObjectEvent(link.object(), link.operation(),
+                    TransferEvent.Consistency.INCOMPLETE);
+            var local = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                    ValidationPlanner.plan(plan.transferPlan(), ValidationProfile.LOCAL_ONLY)).plan();
+            var report = LocalValidator.validateObject(local, basket, incomplete, ValidationOptions.defaults(), token);
+            assertEquals(1, report.inspectedObjects());
+            assertEquals(0, report.detectedViolations());
+            assertEquals(0, definedChecks(report, end));
+        }
+    }
+
+    private static long definedChecks(ValidationReport report, DataLocation.Slot slot) {
+        return report.coverage().checked().stream().filter(check -> check.slot().equals(slot.symbol())
+                && check.family() == ValidationCoverage.RuleFamily.DEFINED_VALUE)
+                .mapToLong(ValidationCoverage.RuleCount::occurrences).sum();
+    }
+
+    private static String linkWithEnvelope(boolean legacy, String envelope) {
+        return (legacy ? """
+                <Checks.Data BID="b"><Checks.Data.Parent TID="p"/>
+                  <Checks.Data.Item TID="i"><parent REF="p">%s</parent></Checks.Data.Item>
+                </Checks.Data>
+                """ : """
+                <Data i:bid="b"><Parent i:tid="p"/>
+                  <Item i:tid="i"><parent i:ref="p">%s</parent></Item>
+                </Data>
+                """).formatted(envelope);
+    }
+
+    private static ValidationReport validateLinks(ValidationPlan plan, DatasetScope scope, String contents) {
+        return DatasetRuleTestSupport.validate(plan, scope, DatasetRuleTestSupport.primary("links", contents));
     }
 
     private static DataLocation.Slot slot(ValidationPlan plan, String owner, String name) {

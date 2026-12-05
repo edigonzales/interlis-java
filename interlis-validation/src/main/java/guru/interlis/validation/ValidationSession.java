@@ -65,6 +65,8 @@ public final class ValidationSession implements AutoCloseable {
 
     private final ValidationPlan plan;
     private final ValidationOptions options;
+    private final RelationProjector relations;
+    private final boolean bareLinkRules;
     private final List<ValidationDiagnostic> examples = new ArrayList<>();
     private final Map<SlotKey, Counter> checked = new LinkedHashMap<>();
     private final Map<SlotKey, Counter> incomplete = new LinkedHashMap<>();
@@ -85,6 +87,11 @@ public final class ValidationSession implements AutoCloseable {
     ValidationSession(ValidationPlan plan, ValidationOptions options) {
         this.plan = plan;
         this.options = options;
+        this.relations = new RelationProjector(plan);
+        this.bareLinkRules = plan.transferPlan().objects().stream()
+                .filter(type -> type.kind() == SymbolKind.ASSOCIATION && type.transferable())
+                .map(type -> plan.object(type.symbol()))
+                .anyMatch(object -> object != null && (!object.fields().isEmpty() || !object.constraints().isEmpty()));
     }
 
     /**
@@ -353,15 +360,23 @@ public final class ValidationSession implements AutoCloseable {
         boolean partial = event.consistency() == TransferEvent.Consistency.INCOMPLETE
                 || basket.start().consistency() == TransferEvent.Consistency.INCOMPLETE;
         for (var entry : object.data().values().entrySet()) {
-            if (entry.getValue() instanceof TransferValue.Structured payload
-                    && plan.symbol(entry.getKey().symbol()).orElse(null) instanceof RoleSymbol) {
-                var association = plan.object(payload.type());
-                if (association != null && association.descriptor().kind() == SymbolKind.ASSOCIATION) {
-                    objectContext.checkCancellation();
-                    var path = new ValuePath(null, new DataLocation.Slot(entry.getKey()));
-                    checkObjectConstraints(object, association, payload, path, delete, partial, basket, objectContext);
-                    stack.push(fields(association, payload, path, List.of(object.data())).iterator());
-                }
+            var value = entry.getValue();
+            if (!(value instanceof TransferValue.Structured || bareLinkRules && value instanceof TransferValue.Reference)
+                    || !(plan.symbol(entry.getKey().symbol()).orElse(null) instanceof RoleSymbol)) {
+                continue;
+            }
+            var payload = value instanceof TransferValue.Structured structured ? structured
+                    : relations.barePayload(objectPlan.descriptor(), entry.getKey(), (TransferValue.Reference) value,
+                            basket.start()).orElse(null);
+            if (payload == null) {
+                continue;
+            }
+            var association = plan.object(payload.type());
+            if (association != null && association.descriptor().kind() == SymbolKind.ASSOCIATION) {
+                objectContext.checkCancellation();
+                var path = new ValuePath(null, new DataLocation.Slot(entry.getKey()));
+                checkObjectConstraints(object, association, payload, path, delete, partial, basket, objectContext);
+                stack.push(fields(association, payload, path, List.of(object.data())).iterator());
             }
         }
         while (!stack.isEmpty()) {
@@ -390,8 +405,11 @@ public final class ValidationSession implements AutoCloseable {
             objectContext.checkCancellation();
             var value = object.value(role.symbol());
             if (value.isEmpty() || value.orElseThrow() == TransferValue.Undefined.INSTANCE) {
-                if (!incomplete && plan.transferPlan().model(objectPlan.descriptor().model()).orElseThrow()
-                        .languageVersion() == guru.interlis.model.LanguageVersion.ILI23) {
+                // INTERLIS 2.4 §3.7.1 requires each end of a supplied link.
+                // Role cardinality counts links per participant.
+                if (!incomplete && (objectPlan.descriptor().kind() == SymbolKind.ASSOCIATION
+                        || plan.transferPlan().model(objectPlan.descriptor().model()).orElseThrow()
+                                .languageVersion() == guru.interlis.model.LanguageVersion.ILI23)) {
                     count(checked, object.type(), role.symbol().symbol(), DEFINED_VALUE);
                     violation(object, new ValuePath(null, new DataLocation.Slot(role.symbol())), role.role(),
                             value.isEmpty() ? REQUIRED_VALUE_MISSING : REQUIRED_VALUE_UNDEFINED, List.of());
