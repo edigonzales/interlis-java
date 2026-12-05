@@ -2,6 +2,7 @@ package guru.interlis.validation;
 
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.SymbolId;
+import guru.interlis.transfer.TransferIdentity.BasketId;
 import guru.interlis.transfer.TransferIdentity.ObjectOid;
 import guru.interlis.transfer.TransferIdentity.TransferId;
 import guru.interlis.transfer.TransferValue.Reference;
@@ -11,6 +12,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 
 import java.util.List;
+
+import static guru.interlis.transfer.TransferReader.XtfEncoding.XTF23;
 
 /** Resolves a reference against the sealed occurrence index. */
 final class ReferenceResolver {
@@ -64,12 +67,25 @@ final class ReferenceResolver {
             }
         }
         if (targetBid != null) {
-            var basket = sameBasket ? sourceBasket : metadata.basket(target.basket()).event();
-            if (!targetBid.value().equals(basket.id().value())) {
+            var basket = sameBasket ? source : metadata.basket(target.basket());
+            if (!matchesBasket(source, targetBid, basket)) {
                 return new InvalidTarget(handle, Reason.BASKET);
             }
         }
         return new Found(handle);
+    }
+
+    private static boolean matchesBasket(DatasetMetadata.Basket source, BasketId requested,
+                                         DatasetMetadata.Basket target) {
+        var expected = requested.value();
+        var actual = target.event().id().value();
+        if (source.input().xtfEncoding().orElse(null) == XTF23
+                && expected.indexOf(':') >= 0 && actual.indexOf(':') >= 0) {
+            return source.handle().input() == target.handle().input() && expected.equals(actual)
+                    || StableIdentity.bind(source.input().namespaces(), expected)
+                            .equals(StableIdentity.bind(target.input().namespaces(), actual));
+        }
+        return expected.equals(actual);
     }
 
     private boolean topicReachable(StartBasket source, SymbolRef target) {

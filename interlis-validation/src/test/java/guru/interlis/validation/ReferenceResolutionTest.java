@@ -7,9 +7,11 @@ import guru.interlis.model.CollectionKind;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.transfer.TransferIdentity;
 import guru.interlis.transfer.TransferValue;
+import guru.interlis.xtf23.Xtf23Reader;
 import guru.interlis.xtf24.Xtf24Reader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
@@ -102,6 +104,105 @@ class ReferenceResolutionTest {
                 }
             }
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "CatalogBasket, p:cat, p:cat, id:target, Target, false, ''",
+            "CatalogBasket, p:cat, q:cat, id:target, Target, false, ''",
+            "MainBasket, p:cat, p:cat, id:target, Target, false, REFERENCE_TARGET_BASKET",
+            "CatalogBasket, p:cat, p:other, id:target, Target, false, REFERENCE_TARGET_BASKET",
+            "CatalogBasket, p:cat, q:cat, id:missing, Target, false, REFERENCE_TARGET_MISSING",
+            "CatalogBasket, p:cat, q:cat, id:target, Other, false, REFERENCE_TARGET_TYPE",
+            "CatalogBasket, cat, cat, id:target, Target, false, ''",
+            "CatalogBasket, cat, cat, target, Target, true, ''",
+            "CatalogBasket, cat, cat, target, Target, false, REFERENCE_TARGET_MISSING"
+    })
+    void resolvesExplicitXtf23BasketIdsInTheirInputContext(String requestedDomain, String requestedBasket,
+                                                            String actualBasket, String objectReference, String targetType,
+                                                            boolean sameInput, String expectedCode) {
+        var schema = compile("""
+                INTERLIS 2.3;
+                MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
+                  DOMAIN
+                    Id = OID TEXT*20;
+                    CatalogBasket = OID TEXT*20;
+                    MainBasket = OID TEXT*20;
+                  TOPIC Catalog =
+                    BASKET OID AS CatalogBasket;
+                    CLASS Target = OID AS Id; END Target;
+                    CLASS Other = OID AS Id; END Other;
+                  END Catalog;
+                  TOPIC Data =
+                    BASKET OID AS MainBasket;
+                    DEPENDS ON Catalog;
+                    STRUCTURE Pointer = peer: REFERENCE TO (EXTERNAL) Catalog.Target; END Pointer;
+                    CLASS Item = link: Pointer; END Item;
+                  END Data;
+                END Checks.
+                """);
+        var transfer = transfer(schema);
+        var plan = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(transfer, ValidationProfile.DATASET)).plan();
+        var source = """
+                <Checks.Data BID="main:primary"><Checks.Data.Item TID="item"><link><Checks.Data.Pointer>
+                  <peer REF="%s" BID="%s"/>
+                </Checks.Data.Pointer></link></Checks.Data.Item></Checks.Data>
+                """.formatted(objectReference, requestedBasket);
+        var target = """
+                <Checks.Catalog BID="%1$s"><Checks.Catalog.%2$s TID="%3$s"/></Checks.Catalog>
+                """.formatted(actualBasket, targetType, objectReference.contains(":") ? "oid:target" : "target");
+        var originSpaces = """
+                <OIDSPACE NAME="id" OIDDOMAIN="Checks.Id"/>
+                <OIDSPACE NAME="oid" OIDDOMAIN="Checks.Id"/>
+                <OIDSPACE NAME="main" OIDDOMAIN="Checks.MainBasket"/>
+                <OIDSPACE NAME="p" OIDDOMAIN="Checks.%s"/>
+                """.formatted(requestedDomain);
+        var targetSpaces = """
+                <OIDSPACE NAME="oid" OIDDOMAIN="Checks.Id"/>
+                <OIDSPACE NAME="p" OIDDOMAIN="Checks.CatalogBasket"/>
+                <OIDSPACE NAME="q" OIDDOMAIN="Checks.CatalogBasket"/>
+                """;
+        var token = CancellationToken.none();
+        try (var store = new InMemoryValidationStorage();
+             var session = DatasetValidator.session(plan, DatasetOptions.defaults(), store);
+             var primary = xtf23(transfer, originSpaces, sameInput ? source + target : source);
+             var reference = xtf23(transfer, targetSpaces, target)) {
+            session.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), primary, token);
+            assertTrue(primary.readNext(token).isEmpty());
+            if (!sameInput) {
+                session.readInput(new InputDescriptor(new InputId("reference"), InputRole.REFERENCE), reference, token);
+                assertTrue(reference.readNext(token).isEmpty());
+            }
+            var targetHeader = DatasetRuleTestSupport.objectStore(plan, store).getHeader(new ObjectHandle(2));
+            assertFalse(targetHeader.hasPayload());
+            var report = session.finish(token);
+            assertEquals(expectedCode.isEmpty() ? List.of() : List.of(ValidationCode.valueOf(expectedCode)), codes(report));
+            assertEquals(sameInput ? 2 : 1, report.inspectedObjects());
+            assertTrue(report.coverage().missingRuntimeContext().isEmpty());
+            if (!expectedCode.isEmpty()) {
+                var data = report.examples().getFirst().data();
+                assertEquals("main:primary", data.basket().orElseThrow().value());
+                assertEquals("item", data.tid().orElseThrow().value());
+                var itemSlot = slot(plan, type(plan, "Item"), 0);
+                var peerSlot = slot(plan, type(plan, "Pointer"), 0);
+                assertEquals(List.of(new DataLocation.Slot(itemSlot), new DataLocation.Slot(peerSlot)), data.path());
+            }
+        }
+    }
+
+    private static Xtf23Reader xtf23(guru.interlis.transfer.TransferPlan plan, String oidSpaces, String data) {
+        var xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">
+                  <HEADERSECTION VERSION="2.3" SENDER="test">
+                    <MODELS><MODEL NAME="Checks" VERSION="1" URI="https://example.org/checks"/></MODELS>
+                    <OIDSPACES>%s</OIDSPACES>
+                  </HEADERSECTION>
+                  <DATASECTION>%s</DATASECTION>
+                </TRANSFER>
+                """.formatted(oidSpaces, data);
+        return new Xtf23Reader(plan, new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
     @ParameterizedTest
