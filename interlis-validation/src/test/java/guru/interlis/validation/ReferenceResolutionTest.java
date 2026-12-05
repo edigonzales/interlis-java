@@ -1,12 +1,28 @@
 package guru.interlis.validation;
 
+import guru.interlis.execution.CancellationReason;
 import guru.interlis.execution.CancellationToken;
+import guru.interlis.execution.OperationCancelledException;
+import guru.interlis.model.CollectionKind;
+import guru.interlis.model.SymbolRef;
+import guru.interlis.transfer.TransferIdentity;
+import guru.interlis.transfer.TransferValue;
 import guru.interlis.xtf24.Xtf24Reader;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static guru.interlis.validation.DatasetRuleTestSupport.neutralReader;
+import static guru.interlis.validation.DatasetRuleTestSupport.type;
 
 import static guru.interlis.validation.ValidationCode.*;
 import static guru.interlis.validation.ValidationPlannerTest.*;
@@ -86,6 +102,143 @@ class ReferenceResolutionTest {
                 }
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {32, 1800})
+    void completesDeepNeutralReferencesWithTheIndependentRangeViolation(int depth) {
+        var plan = deepReferencePlan();
+        var item = type(plan, "Item");
+        var node = type(plan, "Node");
+        var tree = slot(plan, item, 0);
+        var number = slot(plan, item, 1);
+        var children = slot(plan, node, 1);
+        var peer = slot(plan, node, 0);
+        var token = CancellationToken.none();
+        try (var storage = new InMemoryValidationStorage();
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reader = neutralReader(plan, "deep", deepItem(plan, depth))) {
+            run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
+            assertTrue(reader.readNext(token).isEmpty());
+            assertEquals(1, run.findings().detectedViolations());
+
+            var report = run.finish(token);
+            assertEquals(ValidationReport.Result.FAILED_CHECKED_SCOPE, report.result());
+            assertEquals(Optional.of(DatasetScope.SUPPLIED_DATASET), report.datasetScope());
+            assertEquals(1, report.inspectedBaskets());
+            assertEquals(1, report.inspectedObjects());
+            assertEquals(2, report.detectedViolations());
+            assertEquals(List.of(VALUE_OUT_OF_RANGE, REFERENCE_TARGET_MISSING), codes(report));
+            assertEquals(List.of(new DataLocation.Slot(number)), report.examples().getFirst().data().path());
+
+            var referencePath = new ArrayList<DataLocation.Step>();
+            referencePath.add(new DataLocation.Slot(tree));
+            for (int i = 0; i < depth; i++) {
+                referencePath.add(new DataLocation.Slot(children));
+                referencePath.add(new DataLocation.Index(1));
+            }
+            referencePath.add(new DataLocation.Slot(peer));
+            assertEquals(referencePath, report.examples().getLast().data().path());
+            for (var diagnostic : report.examples()) {
+                assertEquals("deep", diagnostic.data().basket().orElseThrow().value());
+                assertEquals("row1", diagnostic.data().tid().orElseThrow().value());
+                assertEquals(Optional.of(item), diagnostic.data().objectType());
+            }
+            var references = report.coverage().checked().stream()
+                    .filter(count -> count.family() == ValidationCoverage.RuleFamily.REFERENTIAL_INTEGRITY)
+                    .toList();
+            assertEquals(1, references.size());
+            assertEquals(peer, references.getFirst().slot());
+            assertEquals(1, references.getFirst().occurrences());
+            assertTrue(report.coverage().missingRuntimeContext().isEmpty());
+        }
+    }
+
+    @Test
+    void visitsNestedReferencesBeforeTheirSiblings() {
+        var plan = DatasetRuleTestSupport.plan("""
+                CLASS Target = END Target;
+                STRUCTURE Node =
+                  peer: REFERENCE TO Target;
+                  children: LIST {0..1} OF Node;
+                END Node;
+                CLASS Item = nodes: LIST {0..*} OF Node; after: REFERENCE TO Target; END Item;
+                """);
+        var report = DatasetRuleTestSupport.validate(plan, DatasetScope.SUPPLIED_DATASET,
+                DatasetRuleTestSupport.primary("primary", basket("tree", """
+                        <Item i:tid="item">
+                          <nodes><Node><children><Node><peer i:ref="first"/></Node></children></Node></nodes>
+                          <nodes><Node><peer i:ref="second"/></Node></nodes>
+                          <after i:ref="third"/>
+                        </Item>
+                        """)));
+        var item = type(plan, "Item");
+        var node = type(plan, "Node");
+        var nodes = new DataLocation.Slot(slot(plan, item, 0));
+        var peer = new DataLocation.Slot(slot(plan, node, 0));
+        var children = new DataLocation.Slot(slot(plan, node, 1));
+        var first = new DataLocation.Index(1);
+        assertEquals(List.of(REFERENCE_TARGET_MISSING, REFERENCE_TARGET_MISSING, REFERENCE_TARGET_MISSING),
+                codes(report));
+        assertEquals(List.of(List.of(nodes, first, children, first, peer),
+                        List.of(nodes, new DataLocation.Index(2), peer),
+                        List.of(new DataLocation.Slot(slot(plan, item, 1)))),
+                report.examples().stream().map(example -> example.data().path()).toList());
+    }
+
+    @Test
+    void cancellationDuringDeepReferenceTraversalIsTerminal() {
+        var plan = deepReferencePlan();
+        var token = CancellationToken.none();
+        try (var storage = new InMemoryValidationStorage();
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reader = neutralReader(plan, "deep", deepItem(plan, 32))) {
+            run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
+            var visits = new AtomicInteger();
+            var stack = StackWalker.getInstance();
+            var traversal = DatasetReferences.class.getName() + "$Traversal";
+            CancellationToken cancelDuringTraversal = () -> stack.walk(frames -> frames.anyMatch(frame ->
+                    frame.getClassName().equals(traversal) && frame.getMethodName().equals("value")))
+                    && visits.incrementAndGet() == 12;
+            var cancelled = assertThrows(OperationCancelledException.class, () -> run.finish(cancelDuringTraversal));
+            assertEquals(CancellationReason.USER_REQUESTED, cancelled.reason());
+            assertEquals(12, visits.get());
+            assertEquals(List.of(VALUE_OUT_OF_RANGE), run.findings().examples().stream()
+                    .map(ValidationDiagnostic::code).toList());
+            assertThrows(ValidationStreamException.class, () -> run.finish(token));
+        }
+    }
+
+    private static ValidationPlan deepReferencePlan() {
+        return DatasetRuleTestSupport.plan("""
+                CLASS Target = END Target;
+                STRUCTURE Node =
+                  peer: REFERENCE TO Target;
+                  children: LIST {0..1} OF Node;
+                END Node;
+                CLASS Item = tree: Node; n: 0..1; END Item;
+                """);
+    }
+
+    private static TransferValue.Structured deepItem(ValidationPlan plan, int depth) {
+        var node = type(plan, "Node");
+        var peer = slot(plan, node, 0);
+        var children = slot(plan, node, 1);
+        var missing = new TransferValue.Reference(
+                new TransferIdentity.TransferId("missing", TransferIdentity.IdOrigin.SOURCE),
+                Optional.empty(), false, Optional.empty());
+        var tree = new TransferValue.Structured(node, Map.of(peer, missing));
+        for (int i = 0; i < depth; i++) {
+            tree = new TransferValue.Structured(node, Map.of(children,
+                    new TransferValue.Repeated(CollectionKind.LIST, List.of(tree))));
+        }
+        var item = type(plan, "Item");
+        return new TransferValue.Structured(item, Map.of(slot(plan, item, 0), tree,
+                slot(plan, item, 1), new TransferValue.NumberValue("9", BigDecimal.valueOf(9))));
+    }
+
+    private static SymbolRef slot(ValidationPlan plan, SymbolRef type, int index) {
+        return plan.object(type).fields().get(index).slot().symbol();
     }
 
     private static ValidationReport validate(boolean external, String data) {
