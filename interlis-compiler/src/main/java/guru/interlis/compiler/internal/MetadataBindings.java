@@ -84,11 +84,26 @@ final class MetadataBindings {
         Set<SymbolId> seen = new HashSet<>();
         while (actual != null && seen.add(actual)) {
             work.checkpoint(); if (actual.equals(expected)) return true;
-            var declaration = index.byId(actual).orElseThrow();
-            actual = ((TopicSyntax)declaration.syntax()).baseTopic().flatMap(name ->
-                    resolver.resolve(declaration.id(), name, Set.of(SymbolKind.TOPIC)).target()).orElse(null);
+            actual = baseTopic(actual).orElse(null);
         }
         return false;
+    }
+
+    private Optional<SymbolId> baseTopic(SymbolId topic) {
+        if (state.symbol(topic) instanceof TopicSymbol bound) return bound.baseTopic();
+        // Basket binding can reach a source topic whose symbol is still being built.
+        return index.byId(topic).flatMap(declaration -> ((TopicSyntax) declaration.syntax()).baseTopic()
+                .flatMap(name -> resolver.resolve(topic, name, Set.of(SymbolKind.TOPIC)).target()));
+    }
+
+    private Optional<SymbolId> objectClass(SymbolId topic, String name) {
+        if (state.symbol(topic) instanceof TopicSymbol bound && bound.origin() instanceof Origin.PredefinedOrigin origin) {
+            String key = origin.key() + "." + name;
+            return bound.members().stream().filter(member -> state.symbol(member) instanceof ClassSymbol cls
+                    && cls.origin() instanceof Origin.PredefinedOrigin memberOrigin && memberOrigin.key().equals(key)).findFirst();
+        }
+        return index.children(topic).stream().filter(member -> member.kind() == SymbolKind.CLASS && member.name().equals(name))
+                .map(DeclInfo::id).findFirst();
     }
 
     MetaObjectSymbol object(DeclInfo decl) {
@@ -100,9 +115,8 @@ final class MetadataBindings {
         Set<SymbolId> seen = new HashSet<>();
         while (topic != null && seen.add(topic) && target.isEmpty()) {
             work.checkpoint();
-            target = index.children(topic).stream().filter(d -> d.kind() == SymbolKind.CLASS && d.name().equals(syntax.objectClass().text())).map(DeclInfo::id).findFirst();
-            var topicDecl = index.byId(topic).orElseThrow();
-            topic = ((TopicSyntax)topicDecl.syntax()).baseTopic().flatMap(name -> resolver.resolve(topicDecl.id(), name, Set.of(SymbolKind.TOPIC)).target()).orElse(null);
+            target = objectClass(topic, syntax.objectClass().text());
+            topic = baseTopic(topic).orElse(null);
         }
         references.recordReference(decl, syntax.objectClass(), target.orElse(null), ReferenceUsage.TYPE_USE);
         if (target.isEmpty()) diagnostics.emitRule(decl, "metadata object class is not declared in the basket topic", "METAOBJECT_CLASS");

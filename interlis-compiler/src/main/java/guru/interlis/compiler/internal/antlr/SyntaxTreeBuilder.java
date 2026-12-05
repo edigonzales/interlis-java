@@ -355,7 +355,7 @@ final class SyntaxTreeBuilder {
         return new guru.interlis.syntax.MetadataBasketDeclarationSyntax(nextId(), range(context), context.Name()==null?"<missing-basket>":context.Name().getText(),
                 context.Name()==null?Optional.empty():Optional.of(tokenRange(context.Name().getSymbol())), context.FINAL() == null ? Set.of() : Set.of(Modifier.FINAL),
                 context.REFSYSTEM() != null ? guru.interlis.model.MetadataBasketSymbol.Kind.REFSYSTEM : guru.interlis.model.MetadataBasketSymbol.Kind.SIGN,
-                nameFromContext(context.topicRef()), Optional.ofNullable(context.metaDataBasketRef()).map(this::nameFromContext), objects);
+                nameFromContext(context.metaDataBasketTopicRef()), Optional.ofNullable(context.metaDataBasketRef()).map(this::nameFromContext), objects);
     }
 
     private SyntaxNode buildExternalConstraints(InterlisParser.ConstraintsDefContext context) {

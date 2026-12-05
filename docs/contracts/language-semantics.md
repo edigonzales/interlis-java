@@ -163,8 +163,9 @@ Deklarationsreihenfolge; geerbte Objekte behalten ihre ursprüngliche Identität
 `topic` und `objectClass` sind nur bei fehlgeschlagener Bindung leer; solche
 Analysen erzeugen kein gültiges Schema. `baseBasket` ist optional. Basketbasen
 müssen hinsichtlich Art, FINAL und Topic-Vererbung verträglich sein. Objektklassen
-binden im referenzierten Topic einschliesslich dessen Vererbung. Unauflösbare
-oder mehrdeutige Objektbezüge sind Sprachfehler. Übersetzungen vergleichen
+binden im referenzierten Topic einschliesslich dessen Vererbung. Ein Korb kann
+das vordefinierte Topic `INTERLIS.TIMESYSTEMS` und dessen Klassen referenzieren.
+Unauflösbare oder mehrdeutige Objektbezüge sind Sprachfehler. Übersetzungen vergleichen
 gebundene Ziele und die unveränderten externen Metaobjektnamen.
 
 `NumericRange.referenceSystem()` liefert `Optional<NumericRange.ReferenceSystem>`

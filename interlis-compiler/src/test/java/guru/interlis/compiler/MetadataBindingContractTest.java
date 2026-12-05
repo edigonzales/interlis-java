@@ -15,17 +15,20 @@ class MetadataBindingContractTest {
     private static String model(String version, String body) {
         return "INTERLIS " + version + "; MODEL M AT \"https://example.org\" VERSION \"1\" = " + body + " END M.";
     }
-    private static CompilationRequest request(String text) {
+    private static CompilationRequest request(String modelName, String text) {
         var source = CompilerTestSupport.source("memory:/metadata.ili", text);
-        return CompilerTestSupport.request(List.of("M"), Map.of(source.id(), source), List.of(), CompilerOptions.defaults());
+        return CompilerTestSupport.request(List.of(modelName), Map.of(source.id(), source), List.of(), CompilerOptions.defaults());
     }
     private static CompilationOutcome.Succeeded ok(String text) {
-        var result = CompilerEngines.create().compile(request(text), TOKEN);
+        return ok("M", text);
+    }
+    private static CompilationOutcome.Succeeded ok(String modelName, String text) {
+        var result = CompilerEngines.create().compile(request(modelName, text), TOKEN);
         return assertInstanceOf(CompilationOutcome.Succeeded.class, result,
                 () -> result instanceof CompilationOutcome.Rejected r ? r.analysis().diagnostics().toString() : result.toString());
     }
     private static void bad(String text, String reason) {
-        var result = assertInstanceOf(CompilationOutcome.Rejected.class, CompilerEngines.create().compile(request(text), TOKEN));
+        var result = assertInstanceOf(CompilationOutcome.Rejected.class, CompilerEngines.create().compile(request("M", text), TOKEN));
         assertTrue(result.analysis().diagnostics().toString().contains(reason), result.analysis().diagnostics()::toString);
         assertFalse(result.rejection().reasons().contains(RejectionReason.INCOMPLETE_SUPPORT));
     }
@@ -43,6 +46,39 @@ class MetadataBindingContractTest {
             var source = result.analysis().syntaxSnapshots().values().iterator().next().source();
             int offset = source.text().indexOf("CS: A");
             assertEquals(named(graph, "CS").id(), LanguageQueries.create().symbolAt(result.analysis(), source.range(offset,offset), TOKEN).known().orElseThrow().symbol());
+        }
+    }
+
+    @Test void typeModelBasketBindsPredefinedTimeSystemTopicAndClass() {
+        String text = """
+                INTERLIS 2.4;
+
+                TYPE MODEL Zeitbeispiel AT "https://example.org"
+                  VERSION "2026-12-05" =
+
+                  IMPORTS UNQUALIFIED INTERLIS;
+
+                  REFSYSTEM BASKET AhlandZeit ~ INTERLIS.TIMESYSTEMS
+                    OBJECTS OF TIMEOFDAYSYS: AZ;
+
+                END Zeitbeispiel.
+                """;
+        for (var version : List.of(LanguageVersion.ILI24, LanguageVersion.ILI23)) {
+            String source = text.replace("INTERLIS 2.4;", "INTERLIS " + version.literal() + ";");
+            var graph = ok("Zeitbeispiel", source).schema().semanticGraph();
+
+            var basket = assertInstanceOf(MetadataBasketSymbol.class, named(graph, "AhlandZeit"));
+            assertEquals(MetadataBasketSymbol.Kind.REFSYSTEM, basket.basketKind());
+            var topic = assertInstanceOf(TopicSymbol.class, graph.symbol(basket.topic().orElseThrow()).orElseThrow());
+            assertEquals(new Origin.PredefinedOrigin(version, "INTERLIS.TIMESYSTEMS"), topic.origin());
+            assertEquals(named(graph, "INTERLIS").id(), topic.owner().orElseThrow());
+
+            var object = assertInstanceOf(MetaObjectSymbol.class, named(graph, "AZ"));
+            assertEquals(List.of(object.id()), basket.objects());
+            assertEquals(basket.id(), object.owner().orElseThrow());
+            var objectClass = assertInstanceOf(ClassSymbol.class, graph.symbol(object.objectClass().orElseThrow()).orElseThrow());
+            assertEquals(new Origin.PredefinedOrigin(version, "INTERLIS.TIMESYSTEMS.TIMEOFDAYSYS"), objectClass.origin());
+            assertEquals(topic.id(), objectClass.owner().orElseThrow());
         }
     }
 

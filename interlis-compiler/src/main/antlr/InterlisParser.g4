@@ -364,8 +364,10 @@ unitRef
 metaDataBasketDef : (SIGN | REFSYSTEM) BASKET Name
            (LPAR FINAL RPAR)?
            (EXTENDS metaDataBasketRef)?
-           TILDE topicRef
+           TILDE metaDataBasketTopicRef
            (SEMI | metaObjectGroup+);
+
+metaDataBasketTopicRef : topicRef | INTERLIS DOT Name;
 
 metaObjectGroup : OBJECTS OF Name COLON Name (COMMA Name)* SEMI?;
 

@@ -37,13 +37,14 @@ final class PredefinedTemporal {
             case "XMLDate", "XMLTime", "XMLDateTime", "GregorianYear" -> SymbolKind.DOMAIN;
             case "TimeOfDay", "UTC", "GregorianDate", "GregorianDateTime" -> SymbolKind.STRUCTURE;
             case "h", "min", "d", "M", "Y" -> SymbolKind.UNIT;
+            case "TIMESYSTEMS" -> SymbolKind.TOPIC;
             case "TIMESYSTEMS.CALENDAR", "TIMESYSTEMS.TIMEOFDAYSYS" -> SymbolKind.CLASS;
             default -> null;
         };
         if (kind == null || !kinds.contains(kind)) return Optional.empty();
         SymbolId id = id(context, name);
         if (state.hasSymbol(id)) return Optional.of(id);
-        if (kind == SymbolKind.CLASS) timeSystem(context, "UTC");
+        if (kind == SymbolKind.TOPIC || kind == SymbolKind.CLASS) ensureTimeSystems(context);
         else if (kind == SymbolKind.UNIT) unit(context, name);
         else if (kind == SymbolKind.STRUCTURE) structure(context, name);
         else domain(context, name);
@@ -81,8 +82,12 @@ final class PredefinedTemporal {
     }
 
     private SymbolId timeSystem(DeclInfo context, String name) {
-        var object = id(context, "BaseTimeSystems." + name);
-        if (state.hasSymbol(object)) return object;
+        ensureTimeSystems(context);
+        return id(context, "BaseTimeSystems." + name);
+    }
+
+    private void ensureTimeSystems(DeclInfo context) {
+        if (state.hasSymbol(id(context, "TIMESYSTEMS"))) return;
         var topic = header(context, "TIMESYSTEMS", SymbolKind.TOPIC, Optional.empty(), 0, Set.of());
         var base = metadata.predefined(context, "INTERLIS.SCALSYSTEM", Set.of(SymbolKind.CLASS)).orElseThrow();
         var classes = new ArrayList<SymbolId>();
@@ -113,7 +118,6 @@ final class PredefinedTemporal {
         }
         state.defineSymbol(new MetadataBasketSymbol(basket, MetadataBasketSymbol.Kind.REFSYSTEM,
                 Optional.of(topic.id()), Optional.empty(), objects));
-        return object;
     }
 
     private void structure(DeclInfo context, String name) {
