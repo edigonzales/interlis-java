@@ -225,6 +225,101 @@ class GeometryAndIdentityTest {
     }
 
     @Test
+    void countsLocalProviderFindingsBeyondTheExampleLimitAndContinues() {
+        var tested = new java.util.concurrent.atomic.AtomicInteger();
+        var fixture = geometryFixture((input, control) -> {
+            tested.incrementAndGet();
+            control.findings().accept(new GeometryEngine.Finding(input.location(), List.of(),
+                    GEOMETRY_SELF_INTERSECTION, "Segments cross"));
+            return GeometryEngine.Check.INVALID;
+        });
+        var item = fixture.ref("Checks", "T", "Item");
+        var number = fixture.field("number");
+        var shape = fixture.field("shape");
+        for (int limit : List.of(1, 3)) {
+            tested.set(0);
+            try (var reader = DatasetRuleTestSupport.neutralReader(fixture.plan, "basket",
+                    new TransferValue.Structured(item, Map.of(number, number("11"))),
+                    new TransferValue.Structured(item, Map.of(shape, crossedSurface())),
+                    new TransferValue.Structured(item, Map.of(number, number("12"))))) {
+                var report = LocalValidator.validate(fixture.plan, reader, new ValidationOptions(limit, true), RUN);
+                assertEquals(1, tested.get());
+                assertEquals(3, report.inspectedObjects());
+                assertEquals(3, report.detectedViolations());
+                assertEquals(ValidationReport.Result.FAILED_CHECKED_SCOPE, report.result());
+                assertEquals(limit == 1 ? List.of(VALUE_OUT_OF_RANGE)
+                        : List.of(VALUE_OUT_OF_RANGE, GEOMETRY_SELF_INTERSECTION, VALUE_OUT_OF_RANGE), codes(report));
+                assertTrue(reader.readNext(RUN).isEmpty());
+            }
+        }
+    }
+
+    @Test
+    void requiresAFindingFromEachInvalidLocalProviderCall() {
+        for (boolean previousFinding : List.of(false, true)) {
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            var fixture = geometryFixture((input, control) -> {
+                if (calls.getAndIncrement() == 0 && previousFinding) {
+                    control.findings().accept(new GeometryEngine.Finding(input.location(), List.of(),
+                            GEOMETRY_SELF_INTERSECTION, "Segments cross"));
+                }
+                return GeometryEngine.Check.INVALID;
+            });
+            var row = new TransferValue.Structured(fixture.ref("Checks", "T", "Item"),
+                    Map.of(fixture.field("shape"), crossedSurface()));
+            try (var reader = DatasetRuleTestSupport.neutralReader(fixture.plan, "basket",
+                    previousFinding ? new TransferValue.Structured[]{row, row} : new TransferValue.Structured[]{row});
+                 var session = LocalValidator.session(fixture.plan, new ValidationOptions(1, true))) {
+                var failure = assertThrows(ValidationStreamException.class, () -> {
+                    for (var event = reader.readNext(RUN); event.isPresent(); event = reader.readNext(RUN)) {
+                        session.accept(event.orElseThrow(), RUN);
+                    }
+                });
+                assertEquals("Geometry provider returned INVALID without a finding", failure.getMessage());
+                assertEquals(previousFinding ? 2 : 1, calls.get());
+                assertEquals("Session is FAILED", assertThrows(ValidationStreamException.class, session::finish).getMessage());
+                session.close();
+                assertEquals("Session is CLOSED", assertThrows(ValidationStreamException.class, session::finish).getMessage());
+            }
+        }
+    }
+
+    private static Fixture geometryFixture(
+            java.util.function.BiFunction<GeometryEngine.Input, GeometryEngine.Control, GeometryEngine.Check> localCheck) {
+        var schema = compile(HEADER + """
+                DOMAIN Point = COORD 0.00..10.00, 0.00..10.00;
+                TOPIC T =
+                  CLASS Item =
+                    number : 0..10;
+                    shape : SURFACE WITH (STRAIGHTS) VERTEX Point WITHOUT OVERLAPS > 0.01;
+                  END Item;
+                END T;
+                END Checks.
+                """);
+        var engine = new GeometryEngine() {
+            @Override public Check checkValue(Input input, Control control) {
+                return localCheck.apply(input, control);
+            }
+
+            @Override public Measurement measure(Measure operation, Input input, Control control) {
+                throw new AssertionError("Unexpected measurement");
+            }
+
+            @Override public Check checkCoverage(Source source, CoveragePurpose purpose, Control control) {
+                throw new AssertionError("Unexpected dataset coverage");
+            }
+        };
+        return new Fixture(schema, RuntimeBindings.empty().withGeometry(engine));
+    }
+
+    private static Surface crossedSurface() {
+        var start = coord("0", "0");
+        var part = new CurvePart(start, List.of(new Straight(coord("4", "4")), new Straight(coord("0", "4")),
+                new Straight(coord("4", "0")), new Straight(start)));
+        return new Surface(new Ring(List.of(new Polyline(List.of(part)))), List.of());
+    }
+
+    @Test
     void checksNestedGeometryOnceAfterLocalValuesPass() {
         var calls = new java.util.ArrayList<GeometryEngine.Input>();
         var engine = new GeometryEngine() {

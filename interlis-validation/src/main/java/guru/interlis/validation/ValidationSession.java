@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -101,7 +102,7 @@ public final class ValidationSession implements AutoCloseable {
      * Hosts that obtain events from a reader must confirm EOF before publishing
      * the report. Failure makes this session terminal; close remains available.
      *
-     * @throws ValidationStreamException if the validation context or event order is invalid
+     * @throws ValidationStreamException if the context, event order, or local geometry provider contract is invalid
      * @throws ValidationLimitException if a remaining value or evaluation limit is exceeded
      * @throws guru.interlis.execution.OperationCancelledException on cancellation
      */
@@ -943,10 +944,23 @@ public final class ValidationSession implements AutoCloseable {
             return;
         }
         var input = GeometryParameters.input(value, type, location, attribute.languageVersion(), coordinates, partial);
-        var control = new GeometryEngine.Control(visit, finding -> geometryFinding(attribute, independentSegment
-                ? new GeometryEngine.Finding(finding.location(), List.of(), finding.code(), finding.detail(),
-                        finding.relatedLocations(), finding.witness()) : finding));
-        switch (engine.orElseThrow().checkValue(input, control)) {
+        var findings = new Consumer<GeometryEngine.Finding>() {
+            private boolean reported;
+
+            @Override
+            public void accept(GeometryEngine.Finding finding) {
+                Objects.requireNonNull(finding, "finding");
+                geometryFinding(attribute, independentSegment
+                        ? new GeometryEngine.Finding(finding.location(), List.of(), finding.code(), finding.detail(),
+                                finding.relatedLocations(), finding.witness()) : finding);
+                reported = true;
+            }
+        };
+        var check = engine.orElseThrow().checkValue(input, new GeometryEngine.Control(visit, findings));
+        if (check == GeometryEngine.Check.INVALID && !findings.reported) {
+            throw new ValidationStreamException("Geometry provider returned INVALID without a finding");
+        }
+        switch (check) {
             case VALID, INVALID -> count(checked, owner, slot, TOPOLOGY);
             case MISSING_PARAMETERS -> count(partial ? incomplete : missingRuntime, owner, slot, TOPOLOGY);
             case UNSUPPORTED, NUMERICALLY_UNDETERMINED -> count(unsupported, owner, slot, TOPOLOGY);
