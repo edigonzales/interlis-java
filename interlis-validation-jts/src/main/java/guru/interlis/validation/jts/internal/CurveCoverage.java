@@ -16,8 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static guru.interlis.validation.GeometryEngine.Check.*;
+import static guru.interlis.validation.jts.internal.CurvePointLocation.PreparedRing.finite;
 import static guru.interlis.validation.jts.internal.CurveSegment.Point;
 import static guru.interlis.validation.jts.internal.CurveValidity.Span;
 import static guru.interlis.validation.jts.internal.ExactCircle.Rational;
@@ -52,6 +54,7 @@ final class CurveCoverage {
         var orientations = new IdentityHashMap<Ring, Integer>();
         var inputOrientations = new IdentityHashMap<Ring, Integer>();
         var index = new STRtree();
+        boolean indexed = true;
         var status = VALID;
         boolean complete = true;
         Optional<guru.interlis.model.TypeId> domain = null;
@@ -91,30 +94,27 @@ final class CurveCoverage {
                 }
                 orientations.putAll(inputOrientations);
                 for (var surface : validity.checkedSurfaces()) {
-                    var bounds = new Envelope();
-                    for (var segment : CurveValidity.flat(surface.shell())) {
-                        control.visit().run();
-                        bounds.expandToInclude(segment.curve().envelope());
-                    }
-                    if (!bounds.isNull()) {
+                    var bounds = faceBounds(surface, control.visit());
+                    indexed &= bounds != null;
+                    if (indexed) {
                         index.insert(bounds, faces.size());
-                        faces.add(new Face(provenance(input), surface, bounds));
                     }
+                    faces.add(new Face(provenance(input), surface, bounds));
                 }
             }
         }
-        complete &= source.complete();
-        // In an incomplete population, remaining faces can independently prove overlaps.
-        if (status == INVALID && complete) {
-            return INVALID;
-        }
-        boolean traceBoundary = purpose == GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS && complete;
+        boolean withoutGaps = purpose == GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS;
+        complete &= source.complete() && (!withoutGaps || indexed);
+        // Bounds can rule out pairs only when every face has a usable envelope.
+        var unfiltered = indexed ? List.<Integer>of() : IntStream.range(0, faces.size()).boxed().toList();
+        boolean traceBoundary = withoutGaps && complete && status == VALID;
         var submerged = new IdentityHashMap<Segment, List<Span>>();
         for (int i = 0; i < faces.size(); i++) {
             var first = faces.get(i);
             // Keep at most the first face's prepared rings across comparisons.
             CurveValidity.SurfaceLocator firstLocator = null;
-            for (Object candidate : index.query(first.bounds())) {
+            var candidates = indexed ? index.query(first.bounds()) : unfiltered;
+            for (Object candidate : candidates) {
                 control.visit().run();
                 int j = (Integer) candidate;
                 if (j <= i) {
@@ -140,6 +140,31 @@ final class CurveCoverage {
             return MISSING_PARAMETERS;
         }
         return traceBoundary ? gaps(faces, orientations, submerged, origin, control) : VALID;
+    }
+
+    private static Envelope faceBounds(Surface surface, Runnable visit) {
+        var bounds = new Envelope();
+        if (!expandBounds(bounds, surface.shell(), visit)) {
+            return null;
+        }
+        for (var hole : surface.holes()) {
+            if (!expandBounds(bounds, hole, visit)) {
+                return null;
+            }
+        }
+        return bounds.isNull() ? null : bounds;
+    }
+
+    private static boolean expandBounds(Envelope bounds, Ring ring, Runnable visit) {
+        for (var segment : CurveValidity.flat(ring)) {
+            visit.run();
+            var envelope = segment.curve().envelope();
+            if (envelope.isNull() || !finite(envelope)) {
+                return false;
+            }
+            bounds.expandToInclude(envelope);
+        }
+        return true;
     }
 
     private static Position coverageOrigin(GeometryEngine.Source source, GeometryEngine.Control control, Runnable visit) {

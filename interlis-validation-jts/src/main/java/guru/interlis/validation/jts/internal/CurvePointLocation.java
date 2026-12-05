@@ -139,7 +139,7 @@ final class CurvePointLocation {
             hasArcs = arcs;
         }
 
-        private static boolean finite(Envelope envelope) {
+        static boolean finite(Envelope envelope) {
             return Double.isFinite(envelope.getMinX()) && Double.isFinite(envelope.getMaxX())
                     && Double.isFinite(envelope.getMinY()) && Double.isFinite(envelope.getMaxY());
         }

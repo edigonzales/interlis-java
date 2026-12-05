@@ -36,6 +36,87 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CurveCoverageTest {
     @Test
+    void testsTheProtrudingHoleArcAgainstTheNeighbour() {
+        var start = point("20", "0");
+        var hole = new Ring(List.of(new Polyline(List.of(new CurvePart(start, List.of(
+                new Arc(point("24", "8"), point("14", "18"), Optional.empty()),
+                new Straight(point("12", "8")), new Straight(start)))))));
+        for (var language : List.of(LanguageVersion.ILI23, LanguageVersion.ILI24)) {
+            var frame = input("frame", rectangle("0", "0", "20", "20"), language, "4", hole);
+            var neighbour = input("neighbour", rectangle("21", "2", "26", "14"), language, "4");
+            var findings = new ArrayList<GeometryEngine.Finding>();
+            assertEquals(GeometryEngine.Check.INVALID, checkCoverage(List.of(frame, neighbour),
+                    GeometryEngine.CoveragePurpose.AREA, findings));
+            assertEquals(2, findings.size());
+            for (int i = 0; i < findings.size(); i++) {
+                var finding = findings.get(i);
+                assertEquals(ValidationCode.GEOMETRY_AREA_OVERLAP, finding.code());
+                assertEquals("neighbour", tid(finding.location()));
+                assertEquals(path(1, 2 * i + 1), finding.path());
+                var related = finding.relatedLocations().getFirst();
+                assertEquals("frame", tid(related));
+                assertEquals(path(2, 1), related.path());
+                var witness = finding.witness().orElseThrow();
+                assertEquals(GeometryWitness.Kind.INTERSECTION, witness.kind());
+                assertEquals(0, new BigDecimal("22").compareTo(witness.x()));
+                assertEquals(0, BigDecimal.valueOf(2 + 12L * i).compareTo(witness.y()));
+            }
+            var outsideArc = input("outsideArc", rectangle("23.8", "13", "25", "14"), language, "4");
+            findings.clear();
+            assertEquals(GeometryEngine.Check.VALID, checkCoverage(List.of(frame, outsideArc),
+                    GeometryEngine.CoveragePurpose.AREA, findings));
+            assertTrue(findings.isEmpty());
+        }
+    }
+
+    @Test
+    void comparesUnindexableFacesWithoutClaimingGapFreeCoverage() {
+        var maximum = BigDecimal.valueOf(Double.MAX_VALUE).toPlainString();
+        var wide = input("wide", rectangle("0", "0", maximum, "16"));
+        var inside = input("inside", rectangle("2", "2", "4", "4"));
+        var findings = new ArrayList<GeometryEngine.Finding>();
+        assertEquals(GeometryEngine.Check.VALID,
+                checkCoverage(List.of(wide), GeometryEngine.CoveragePurpose.AREA, findings));
+        assertTrue(findings.isEmpty());
+        assertEquals(GeometryEngine.Check.MISSING_PARAMETERS,
+                checkCoverage(List.of(wide), GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS, findings));
+        assertTrue(findings.isEmpty());
+        assertEquals(GeometryEngine.Check.INVALID,
+                checkCoverage(List.of(wide, inside), GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS, findings));
+        assertEquals(List.of(ValidationCode.GEOMETRY_AREA_OVERLAP),
+                findings.stream().map(GeometryEngine.Finding::code).toList());
+    }
+
+    @Test
+    void keepsIndependentOverlapsAndSkipsGapsWhenAThirdRingIsOpen() {
+        var outer = input("outer", rectangle("0", "0", "20", "20"));
+        var inner = input("inner", rectangle("4", "4", "7", "7"));
+        var open = new CurvePart(point("40", "40"), List.of(new Straight(point("48", "40")),
+                new Straight(point("48", "48")), new Straight(point("40", "48"))));
+        var broken = input("broken", new Ring(List.of(new Polyline(List.of(open)))));
+        var findings = new ArrayList<GeometryEngine.Finding>();
+        assertEquals(GeometryEngine.Check.INVALID, checkCoverage(List.of(outer, inner),
+                GeometryEngine.CoveragePurpose.AREA, findings));
+        assertEquals(List.of(ValidationCode.GEOMETRY_AREA_OVERLAP),
+                findings.stream().map(GeometryEngine.Finding::code).toList());
+        var independent = findings.getFirst();
+        findings.clear();
+        assertEquals(GeometryEngine.Check.INVALID, checkCoverage(List.of(outer, inner, broken),
+                GeometryEngine.CoveragePurpose.AREA, findings));
+        assertEquals(List.of(independent), findings);
+
+        var frame = input("outer", rectangle("0", "0", "20", "20"), rectangle("4", "4", "7", "7"));
+        findings.clear();
+        assertEquals(GeometryEngine.Check.INVALID, checkCoverage(List.of(frame),
+                GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS, findings));
+        assertEquals(List.of(ValidationCode.GEOMETRY_GAP), findings.stream().map(GeometryEngine.Finding::code).toList());
+        findings.clear();
+        assertEquals(GeometryEngine.Check.INVALID, checkCoverage(List.of(frame, broken),
+                GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS, findings));
+        assertTrue(findings.isEmpty());
+    }
+
+    @Test
     void reportsTheInnerBoundariesOfEachGapWithoutIncludingOtherGaps() {
         // INTERLIS 2.4 section 3.14. Each bounded free face has a separate outer contour.
         var inputs = List.of(
@@ -148,12 +229,17 @@ class CurveCoverageTest {
     }
 
     private static GeometryEngine.Input input(String tid, Ring shell, Ring... holes) {
-        var type = new GeometryType(new TypeId("surface"), new Origin.PredefinedOrigin(LanguageVersion.ILI24, "surface"),
+        return input(tid, shell, LanguageVersion.ILI24, "0.001", holes);
+    }
+
+    private static GeometryEngine.Input input(String tid, Ring shell, LanguageVersion language,
+                                               String overlap, Ring... holes) {
+        var type = new GeometryType(new TypeId("surface"), new Origin.PredefinedOrigin(language, "surface"),
                 GeometryKind.SURFACE, List.of(), Optional.empty(), Optional.empty(), false, true, Optional.empty());
         var location = new DataLocation(Optional.empty(), new BasketId("basket", IdOrigin.SOURCE),
                 Optional.of(new TransferId(tid, IdOrigin.SOURCE)), Optional.empty(), Optional.empty(), List.of());
-        return new GeometryEngine.Input(new Surface(shell, List.of(holes)), type, location, LanguageVersion.ILI24,
-                Optional.of(new BigDecimal("0.001")), Optional.of(new BigDecimal("0.001")), false);
+        return new GeometryEngine.Input(new Surface(shell, List.of(holes)), type, location, language,
+                Optional.of(new BigDecimal("0.001")), Optional.of(new BigDecimal(overlap)), false);
     }
 
     private static Ring rectangle(String lowX, String lowY, String highX, String highY) {
