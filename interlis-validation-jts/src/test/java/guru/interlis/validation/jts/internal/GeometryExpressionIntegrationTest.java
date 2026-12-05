@@ -522,6 +522,32 @@ class GeometryExpressionIntegrationTest {
     }
 
     @Test
+    void reportsTheNativeSinglePartPolylineCrossingInBothXtfVersions() {
+        var model = """
+                CLASS Item =
+                  line : POLYLINE WITH (STRAIGHTS) VERTEX Point WITHOUT OVERLAPS > 0.001;
+                END Item;
+                """;
+        var legacy = """
+                <Checks.Data.Item TID="one"><line><POLYLINE>
+                  <COORD><C1>0</C1><C2>0</C2></COORD><COORD><C1>4</C1><C2>4</C2></COORD>
+                  <COORD><C1>0</C1><C2>4</C2></COORD><COORD><C1>4</C1><C2>0</C2></COORD>
+                </POLYLINE></line></Checks.Data.Item>
+                """;
+        var current = "<Item i:tid='one'><line><g:polyline>" + point(0, 0) + point(4, 4)
+                + point(0, 4) + point(4, 0) + "</g:polyline></line></Item>";
+        for (var report : List.of(validate23(model, legacy), validate24(model, current, true))) {
+            assertEquals(1, report.inspectedObjects());
+            assertEquals(List.of(ValidationCode.GEOMETRY_SELF_INTERSECTION), codes(report));
+            var finding = report.examples().getFirst();
+            assertEquals("one", finding.data().tid().orElseThrow().value());
+            var witness = finding.geometryEvidence().orElseThrow().witness();
+            assertEquals(0, java.math.BigDecimal.TWO.compareTo(witness.x()));
+            assertEquals(0, java.math.BigDecimal.TWO.compareTo(witness.y()));
+        }
+    }
+
+    @Test
     void measuresStraightAreasExactlyBeforeConvertingTheExpressionResult() {
         var model = """
                 DOMAIN Wide = COORD -2000000000.000..2000000000.000, -2000000000.000..2000000000.000;

@@ -92,13 +92,16 @@ final class CurveValidity {
         if (value.check() != VALID) {
             return value.check();
         }
+        var connected = !input.partial() && input.value() instanceof guru.interlis.transfer.TransferGeometry.Polyline
+                && input.type().withoutOverlaps() && value.lines().size() > 1
+                ? connectedSegments(value.lines()) : List.<Segment>of();
         for (Part part : value.lines()) {
             control.visit().run();
             if (part.segments().isEmpty() && !input.partial()) {
                 invalid(part.path(), GEOMETRY_DEGENERATE_SEGMENT, "Line has no segments", part.start());
             }
             var segments = part.segments();
-            if (segments.size() > 1) {
+            if (connected.isEmpty() && segments.size() > 1) {
                 boolean boundaryPart = switch (input.type().geometryKind()) {
                     case POLYLINE, MULTIPOLYLINE -> false;
                     case SURFACE, AREA, MULTISURFACE, MULTIAREA -> true;
@@ -109,6 +112,10 @@ final class CurveValidity {
                 }
             }
         }
+        if (!connected.isEmpty()) {
+            boolean loop = connected.getFirst().edge().start().equals(connected.getLast().edge().end());
+            selfIntersections(connected, loop, true, false);
+        }
         if (!input.partial()) {
             for (Surface surface : value.surfaces()) {
                 checkedSurfaces.add(surface(surface, orientations));
@@ -116,6 +123,20 @@ final class CurveValidity {
             compareComponents();
         }
         return input.partial() && status == VALID ? MISSING_PARAMETERS : status;
+    }
+
+    private List<Segment> connectedSegments(List<Part> parts) {
+        var connected = new ArrayList<Segment>();
+        Coordinate end = null;
+        for (var part : parts) {
+            control.visit().run();
+            if (part.segments().isEmpty() || end != null && !sameDeliveredPosition(end, part.first())) {
+                return List.of();
+            }
+            connected.addAll(part.segments());
+            end = part.last();
+        }
+        return connected;
     }
 
     private void compareComponents() {

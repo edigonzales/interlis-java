@@ -101,6 +101,46 @@ class CurveValidityTest {
     }
 
     @Test
+    void detectsTheSameSelfIntersectionAcrossConnectedPolylineParts() {
+        var first = line("0,0", "4,4", "0,4");
+        var last = line("0,4", "4,0");
+        var connected = new Polyline(List.of(first.parts().getFirst(), last.parts().getFirst()));
+        var joined = line("0,0", "4,4", "0,4", "4,0");
+        var straight = new Polyline(List.of(line("0,0", "4,4").parts().getFirst(),
+                line("4,4", "8,8").parts().getFirst()));
+        var disconnected = new Polyline(List.of(first.parts().getFirst(), line("0,5", "4,0").parts().getFirst()));
+        for (var language : List.of(LanguageVersion.ILI23, LanguageVersion.ILI24)) {
+            for (var value : List.of(joined, connected)) {
+                var result = check(input(value, GeometryKind.POLYLINE, true, false, language, "0.001"));
+                assertEquals(INVALID, result.status());
+                assertEquals(List.of(GEOMETRY_SELF_INTERSECTION), result.codes());
+                var finding = result.findings().getFirst();
+                var witness = finding.witness().orElseThrow();
+                assertEquals(0, BigDecimal.TWO.compareTo(witness.x()));
+                assertEquals(0, BigDecimal.TWO.compareTo(witness.y()));
+                assertEquals(List.of(
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.PART, value.parts().size()),
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.SEGMENT, value == joined ? 3 : 1)),
+                        finding.path());
+                assertEquals(1, finding.relatedLocations().size());
+                assertEquals(List.of(
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.PART, 1),
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.SEGMENT, 1)),
+                        finding.relatedLocations().getFirst().path());
+            }
+            for (var value : List.of(straight, disconnected)) {
+                assertEquals(VALID, check(input(value, GeometryKind.POLYLINE, true, false, language, "0.001")).status());
+            }
+            assertEquals(VALID, check(input(connected, GeometryKind.POLYLINE, false, false, language, "0.001")).status());
+            assertEquals(VALID, check(input(new MultiPolyline(List.of(first, last)), GeometryKind.MULTIPOLYLINE,
+                    true, false, language, "0.001")).status());
+            var partial = check(input(connected, GeometryKind.POLYLINE, true, true, language, "0.001"));
+            assertEquals(MISSING_PARAMETERS, partial.status());
+            assertTrue(partial.findings().isEmpty());
+        }
+    }
+
+    @Test
     void acceptsSharedArcAndStraightEndpointsOnlyInLineTopology() {
         var start = point("-2", "0");
         var crossing = point("0", "0");
