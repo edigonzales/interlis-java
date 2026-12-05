@@ -1,7 +1,6 @@
 package guru.interlis.validator.cli;
 
 import guru.interlis.execution.CancellationToken;
-import guru.interlis.model.QualifiedName;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TransferPlan;
@@ -13,13 +12,11 @@ import guru.interlis.validation.InputRole;
 import guru.interlis.validation.ValidationPlan;
 import guru.interlis.validation.UncheckedRuleInfo;
 import guru.interlis.validation.ValidationCoverage;
-import guru.interlis.xtf23.Xtf23Reader;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /** Selects gaps that apply to values in this input, using the validator's rule report. */
@@ -33,18 +30,23 @@ final class ActiveCoverage {
         this.planned = validation.uncheckedRules();
     }
 
-    TransferReader observe(TransferReader reader, TransferPlan plan, InputRole role,
-                           boolean explicitPrimary) {
+    void observe(TransferReader reader, ValidationInput input, boolean explicitPrimary) {
+        var plan = reader.transferPlan();
+        var role = input.role();
         boolean requirePrimary = role == InputRole.PRIMARY && explicitPrimary;
         class InputObservation {
             private boolean selected;
 
             void accept(TransferEvent event, CancellationToken token) {
-                if (requirePrimary && event instanceof TransferEvent.StartTransfer transfer
-                        && transfer.models().stream().noneMatch(model -> validation.selectsPrimaryModel(model.model()))) {
-                    throw new PrimaryModelMismatch("No declared transfer model matches the requested primary models");
-                }
-                if (event instanceof TransferEvent.StartBasket basket) {
+                if (event instanceof TransferEvent.StartTransfer transfer) {
+                    if (!matchesHeader(input.header(), plan, transfer)) {
+                        throw new IllegalStateException("Transfer model declarations differ from the prepared header");
+                    }
+                    if (requirePrimary && transfer.models().stream()
+                            .noneMatch(model -> validation.selectsPrimaryModel(model.model()))) {
+                        throw new PrimaryModelMismatch("No declared transfer model matches the requested primary models");
+                    }
+                } else if (event instanceof TransferEvent.StartBasket basket) {
                     selected = role == InputRole.PRIMARY && validation.selectsPrimaryBasket(basket);
                     if (requirePrimary && !selected) {
                         throw new PrimaryModelMismatch("Basket is outside the requested primary models");
@@ -54,28 +56,32 @@ final class ActiveCoverage {
                 }
             }
         }
-        var observation = new InputObservation();
-        if (reader instanceof Xtf23Reader) {
-            reader.observeEvents(observation::accept);
-            return reader;
+        reader.observeEvents(new InputObservation()::accept);
+    }
+
+    private static boolean matchesHeader(XtfHeaderProbe.Header header, TransferPlan plan,
+                                         TransferEvent.StartTransfer transfer) {
+        var expected = header.models();
+        var unmatched = new HashSet<>(expected.keySet());
+        for (var actual : transfer.models()) {
+            var model = plan.model(actual.model()).orElseThrow();
+            var name = model.name().declared().last();
+            if (!header.xtf23() && !expected.containsKey(name) && !model.symbol().equals(model.name().canonical())) {
+                // XTF 2.4 can decode the original wire name as the selected translated root.
+                String original = plan.model(model.name().canonical()).orElseThrow().name().declared().last();
+                var roots = plan.rootModels();
+                if (roots.contains(model.symbol()) && roots.stream()
+                        .map(root -> plan.model(root).orElseThrow())
+                        .filter(root -> root.name().canonical().equals(model.name().canonical()))
+                        .count() == 1) {
+                    name = original;
+                }
+            }
+            if (!unmatched.remove(name) || !actual.modelVersion().equals(expected.get(name))) {
+                return false;
+            }
         }
-        return new TransferReader(plan) {
-            @Override protected Optional<TransferEvent> readEvent(CancellationToken token) {
-                var event = reader.readNext(token);
-                event.ifPresent(value -> observation.accept(value, token));
-                return event;
-            }
-
-            @Override public Map<String, QualifiedName> stableIdentityNamespaces() {
-                return reader.stableIdentityNamespaces();
-            }
-
-            @Override public Optional<XtfEncoding> xtfEncoding() {
-                return reader.xtfEncoding();
-            }
-
-            @Override protected void release() { }
-        };
+        return unmatched.isEmpty();
     }
 
     static final class PrimaryModelMismatch extends IllegalArgumentException {

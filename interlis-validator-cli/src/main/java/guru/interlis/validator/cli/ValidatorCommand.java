@@ -162,9 +162,9 @@ final class ValidatorCommand {
         try (var stream = Files.newInputStream(input.path());
              var reader = input.header().xtf23()
                      ? new Xtf23Reader(transfer, stream, Optional.of(source))
-                     : new Xtf24Reader(transfer, stream, Optional.of(source));
-             var observed = coverage.observe(reader, transfer, input.role(), explicitPrimary)) {
-            run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), observed, token);
+                     : new Xtf24Reader(transfer, stream, Optional.of(source))) {
+            coverage.observe(reader, input, explicitPrimary);
+            run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), reader, token);
         }
     }
 

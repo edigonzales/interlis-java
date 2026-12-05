@@ -42,7 +42,10 @@ zur Verfügung.
 
 Wiederholtes `--model NAME` bestimmt die primären Modellwurzeln. Standardmässig
 stammen sie aus den primären Transferheadern. Alle Dateien werden gegen
-dieselbe kompilierte Modell-Closure geprüft. Mit expliziter Modellwahl muss
+dieselbe kompilierte Modell-Closure geprüft. Das Kommando gleicht die tatsächlich
+gelesenen Modelldeklarationen jeder Datei mit ihrer Vorprüfung ab. Abweichende
+Deklarationen im dekodierten Header führen zu einem technischen Abbruch.
+Mit expliziter Modellwahl muss
 jeder Primärheader ein passendes Modell deklarieren. Die explizit gewählten
 Modelle folgen der normalen Versionswahl des Repositorys. Der Reader prüft
 die im XTF-2.3-Header gelieferte Version gegen das ausgewählte Modell.
