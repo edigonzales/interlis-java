@@ -144,27 +144,19 @@ final class CurveCoverage {
 
     private static Envelope faceBounds(Surface surface, Runnable visit) {
         var bounds = new Envelope();
-        if (!expandBounds(bounds, surface.shell(), visit)) {
-            return null;
-        }
+        expandBounds(bounds, surface.shell(), visit);
         for (var hole : surface.holes()) {
-            if (!expandBounds(bounds, hole, visit)) {
-                return null;
-            }
+            expandBounds(bounds, hole, visit);
         }
-        return bounds.isNull() ? null : bounds;
+        // Segment bounds come from decimals. An overflow is infinite and survives the union.
+        return bounds.isNull() || !finite(bounds) ? null : bounds;
     }
 
-    private static boolean expandBounds(Envelope bounds, Ring ring, Runnable visit) {
+    private static void expandBounds(Envelope bounds, Ring ring, Runnable visit) {
         for (var segment : CurveValidity.flat(ring)) {
             visit.run();
-            var envelope = segment.curve().envelope();
-            if (envelope.isNull() || !finite(envelope)) {
-                return false;
-            }
-            bounds.expandToInclude(envelope);
+            bounds.expandToInclude(segment.curve().envelope());
         }
-        return true;
     }
 
     private static Position coverageOrigin(GeometryEngine.Source source, GeometryEngine.Control control, Runnable visit) {
