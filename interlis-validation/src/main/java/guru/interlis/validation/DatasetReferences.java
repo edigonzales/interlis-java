@@ -18,9 +18,11 @@ import guru.interlis.validation.ValidationSession.ValuePath;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /** Visits the retained values once all input identities are known. */
@@ -36,6 +38,8 @@ final class DatasetReferences {
     private final RelationProjector relations;
     private final ValidationTable links;
     private final ValidationTable temporary;
+    private final Set<SymbolRef> embeddedTypes = new HashSet<>();
+    private final Set<SymbolRef> selectedEmbeddedTypes = new HashSet<>();
     private long linkOrdinal;
 
     DatasetReferences(ValidationPlan plan, ValidationStorage storage, StoredValueCodec codec, DatasetMetadata metadata,
@@ -112,7 +116,13 @@ final class DatasetReferences {
                 continue;
             }
             var link = relations.embedded(handle, type, field.getKey(), field.getValue(), basket.event());
-            link.ifPresent(this::storeLink);
+            link.ifPresent(embedded -> {
+                storeLink(embedded);
+                embeddedTypes.add(embedded.association());
+                if (basket.selected()) {
+                    selectedEmbeddedTypes.add(embedded.association());
+                }
+            });
             if (link.isEmpty() && (field.getValue() instanceof TransferValue.Reference
                     || field.getValue() instanceof TransferValue.Structured
                     || field.getValue() instanceof TransferValue.Malformed)) {
@@ -136,6 +146,29 @@ final class DatasetReferences {
                 var role = plan.symbol(field.getKey().symbol()).orElseThrow();
                 report.referenceResult(object, role, () -> location(context, List.of(new DataLocation.Slot(field.getKey()))),
                         ReferenceResolver.Missing.OPEN);
+            }
+        }
+    }
+
+    Set<SymbolRef> populationTypes(Set<SymbolRef> objectTypes, boolean selected) {
+        var associations = selected ? selectedEmbeddedTypes : embeddedTypes;
+        if (associations.isEmpty()) {
+            return objectTypes;
+        }
+        var types = new HashSet<>(objectTypes);
+        types.addAll(associations);
+        return types;
+    }
+
+    boolean hasEmbeddedCandidates(Set<SymbolRef> types) {
+        return !java.util.Collections.disjoint(embeddedTypes, types);
+    }
+
+    void forLinks(CancellationToken cancellation, Consumer<RelationProjector.Link> consumer) {
+        try (var cursor = links.scan(new byte[0], Optional.empty())) {
+            for (var next = cursor.next(); next.isPresent(); next = cursor.next()) {
+                cancellation.throwIfCancellationRequested();
+                consumer.accept(codec.decodeLink(next.orElseThrow().value()));
             }
         }
     }

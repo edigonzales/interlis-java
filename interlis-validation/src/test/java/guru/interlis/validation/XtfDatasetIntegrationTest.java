@@ -22,6 +22,7 @@ import static guru.interlis.validation.ValidationCode.MALFORMED_TRANSFER_VALUE;
 import static guru.interlis.validation.ValidationCode.MANDATORY_CONSTRAINT_FALSE;
 import static guru.interlis.validation.ValidationCode.REFERENCE_TARGET_MISSING;
 import static guru.interlis.validation.ValidationCode.REQUIRED_VALUE_MISSING;
+import static guru.interlis.validation.ValidationCode.SET_CONSTRAINT_FALSE;
 import static guru.interlis.validation.ValidationCode.VALUE_OUT_OF_RANGE;
 import static guru.interlis.validation.ValidationPlannerTest.compile;
 import static guru.interlis.validation.ValidationPlannerTest.transfer;
@@ -276,6 +277,41 @@ class XtfDatasetIntegrationTest {
             assertEquals(0, report.detectedViolations());
             assertEquals(0, definedChecks(report, end));
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"23", "24"})
+    void checksTheFullPopulationOfEmbeddedLinks(String version) throws IOException {
+        var source = new String(bytes(version, "EmbeddedLinkRules.ili"), StandardCharsets.UTF_8);
+        var transfer = transfer(compile(source));
+        var plan = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(transfer, ValidationProfile.DATASET)).plan();
+        var report = new Fixture(version, transfer, plan).validate("embedded-link-rules");
+        assertEquals(3, report.inspectedObjects());
+        assertEquals(4, report.detectedViolations());
+        assertEquals(List.of(DATASET_UNIQUE_DUPLICATE, ValidationCode.EXISTENCE_TARGET_MISSING, ValidationCode.EXISTENCE_TARGET_MISSING,
+                SET_CONSTRAINT_FALSE), report.examples().stream().map(ValidationDiagnostic::code).toList());
+        assertEquals("second", report.examples().getFirst().relatedData().orElseThrow().tid().orElseThrow().value());
+        var expectedPath = List.of(slot(plan, "Link", "parent"), slot(plan, "Link", "note"));
+        for (int i = 1; i < 3; i++) {
+            var finding = report.examples().get(i);
+            assertEquals(i == 1 ? "first" : "second", finding.data().tid().orElseThrow().value());
+            assertEquals(expectedPath, finding.data().path());
+            assertTrue(finding.rule().range().isPresent());
+        }
+        var rules = report.coverage().datasetRules();
+        assertEquals(3, rules.size());
+        assertTrue(rules.stream().allMatch(rule -> rule.candidates() == 2
+                && rule.outcome() == DatasetRuleCoverage.Outcome.VIOLATED && rule.undecidedCandidates() == 0));
+
+        var explicit = transfer(compile(source.replace("objectCount(ALL) == 0", "objectCount(ALL(Link)) == 2")));
+        var explicitPlan = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(explicit, ValidationProfile.DATASET)).plan();
+        var counted = new Fixture(version, explicit, explicitPlan).validate("embedded-link-rules");
+        assertEquals(3, counted.detectedViolations());
+        var explicitSet = counted.coverage().datasetRules().getLast();
+        assertEquals(2, explicitSet.candidates());
+        assertEquals(DatasetRuleCoverage.Outcome.SATISFIED, explicitSet.outcome());
     }
 
     private static long definedChecks(ValidationReport report, DataLocation.Slot slot) {

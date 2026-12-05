@@ -23,9 +23,11 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -41,12 +43,13 @@ final class DatasetRuleContext {
     private final boolean closedDelivery;
     private final List<SymbolRef> primaryTopics;
     private final Set<SymbolRef> deliveredTypes;
+    private final DatasetReferences references;
     private final CancellationToken cancellation;
 
     DatasetRuleContext(ValidationPlan plan, ValidationStorage storage, DatasetMetadata metadata,
                        DatasetObjectStore objects, IdentityIndex identities, DatasetOptions options,
                        boolean completeDelivery, List<SymbolRef> primaryTopics, Set<SymbolRef> deliveredTypes,
-                       CancellationToken cancellation) {
+                       DatasetReferences references, CancellationToken cancellation) {
         this.plan = plan;
         this.keys = storage.table(StorageArea.RULE_KEYS);
         this.temporary = storage.table(StorageArea.TEMPORARY);
@@ -58,6 +61,7 @@ final class DatasetRuleContext {
         this.closedDelivery = completeDelivery && options.scope() == DatasetScope.SUPPLIED_DATASET;
         this.primaryTopics = primaryTopics;
         this.deliveredTypes = deliveredTypes;
+        this.references = references;
         this.cancellation = cancellation;
     }
 
@@ -116,23 +120,63 @@ final class DatasetRuleContext {
         forObjects(false, accepts, consumer);
     }
 
+    Set<SymbolRef> populationTypes(Set<SymbolRef> objectTypes, boolean selected) {
+        return references.populationTypes(objectTypes, selected);
+    }
+
+    Set<SymbolRef> populationTypes() {
+        return references.populationTypes(deliveredTypes, false);
+    }
+
     void forPrimaryCandidates(DatasetRulePlan rule, Consumer<Occurrence> consumer) {
-        forCandidates(Set.copyOf(rule.candidateTypes()), header -> {
-            var basket = basket(header);
-            return basket.input().descriptor().role() == InputRole.PRIMARY
-                    && candidate(rule, basket.event(), header.type());
-        }, consumer);
+        forCandidates(Set.copyOf(rule.candidateTypes()),
+                (basket, type) -> basket.selected() && candidate(rule, basket.event(), type), consumer);
     }
 
     void forCandidates(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
-        forCandidates(types, header -> true, consumer);
+        forCandidates(types, null, consumer);
     }
 
-    void forCandidates(Set<SymbolRef> types, Predicate<StoredValueCodec.StoredObjectHeader> accepts,
+    void forCandidates(Set<SymbolRef> types, BiPredicate<DatasetMetadata.Basket, SymbolRef> accepts,
                        Consumer<Occurrence> consumer) {
-        if (!Collections.disjoint(types, deliveredTypes)) {
-            forObjects(header -> types.contains(header.type()) && accepts.test(header), consumer);
+        boolean includeLinks = references.hasEmbeddedCandidates(types);
+        var objectTypes = includeLinks ? types.stream().filter(type ->
+                plan.object(type).descriptor().kind() != guru.interlis.model.SymbolKind.ASSOCIATION)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet()) : types;
+        if (!Collections.disjoint(objectTypes, deliveredTypes)) {
+            forObjects(header -> objectTypes.contains(header.type())
+                    && (accepts == null || accepts.test(basket(header), header.type())), consumer);
         }
+        if (includeLinks) {
+            references.forLinks(cancellation, link -> {
+                if (!types.contains(link.association())) {
+                    return;
+                }
+                var header = objects.getHeader(link.source());
+                if (accepts != null && !accepts.test(basket(header), link.association())) {
+                    return;
+                }
+                var stored = objects.getRetained(header);
+                var field = link.embeddedField();
+                if (field.isEmpty()) {
+                    consumer.accept(new Occurrence(header.handle(), stored));
+                    return;
+                }
+                var value = stored.event().object().value(field.orElseThrow()).orElseThrow();
+                consumer.accept(new Occurrence(header.handle(), stored, linkPayload(link, value), link));
+            });
+        }
+    }
+
+    private static TransferValue.Structured linkPayload(RelationProjector.Link link, TransferValue value) {
+        if (value instanceof TransferValue.Structured payload) {
+            return payload;
+        }
+        var roles = new LinkedHashMap<SymbolRef, TransferValue>();
+        for (var endpoint : link.endpoints()) {
+            endpoint.supplied().ifPresent(supplied -> roles.put(endpoint.role(), supplied));
+        }
+        return new TransferValue.Structured(link.association(), roles);
     }
 
     void forUniqueObjects(Set<SymbolRef> types, Consumer<Occurrence> consumer) {
@@ -242,13 +286,23 @@ final class DatasetRuleContext {
             return java.util.OptionalLong.empty();
         }
         var counts = new DatasetScopeCounts();
+        Predicate<SymbolRef> matches = candidate -> roots.isEmpty() || roots.stream().anyMatch(root -> target(root, candidate));
         forHeaders((entry, header) -> {
             if (!header.projected() && (basketOrdinal == 0 || header.basket() == basketOrdinal)
-                    && basket(header).selected()
-                    && (roots.isEmpty() || roots.stream().anyMatch(root -> target(root, header.type())))) {
+                    && basket(header).selected() && matches.test(header.type())) {
                 counts.candidates++;
             }
         });
+        if (references.populationTypes(Set.of(), true).stream().anyMatch(matches)) {
+            references.forLinks(cancellation, link -> {
+                if (link.embeddedField().isPresent() && matches.test(link.association())) {
+                    var header = objects.getHeader(link.source());
+                    if ((basketOrdinal == 0 || header.basket() == basketOrdinal) && basket(header).selected()) {
+                        counts.candidates++;
+                    }
+                }
+            });
+        }
         return java.util.OptionalLong.of(counts.candidates);
     }
 
@@ -266,7 +320,7 @@ final class DatasetRuleContext {
     }
 
     boolean target(SymbolRef root, Occurrence occurrence) {
-        return target(root, occurrence.object().type());
+        return target(root, occurrence.data().type());
     }
 
     boolean target(SymbolRef root, SymbolRef candidate) {
@@ -306,9 +360,12 @@ final class DatasetRuleContext {
     }
 
     EvaluationResult evaluate(ExpressionProgram program, Occurrence occurrence) {
-        return program.evaluate(new EvaluationFrame(plan, occurrence.object().data(),
-                occurrence.partial(), this::visit, java.util.OptionalLong.empty(), cancellation)
-                .withDataset(new DatasetPathContext(this, occurrence)));
+        var frame = new EvaluationFrame(plan, occurrence.data(), occurrence.partial(), this::visit,
+                java.util.OptionalLong.empty(), cancellation).withDataset(new DatasetPathContext(this, occurrence));
+        if (occurrence.embeddedLink() != null) {
+            frame = frame.withParents(List.of(occurrence.object().data()));
+        }
+        return program.evaluate(frame);
     }
 
     void checkDeferredConstraints(ValidationSession report) {
@@ -460,7 +517,7 @@ final class DatasetRuleContext {
     }
 
     TypeDescriptor valueType(ExpressionProgram program, Occurrence occurrence) {
-        return valueType(program, occurrence.object().data());
+        return valueType(program, occurrence.data());
     }
 
     TypeDescriptor valueType(ExpressionProgram program, TransferValue root) {
@@ -490,7 +547,7 @@ final class DatasetRuleContext {
 
     ValueSemantics semantics(Occurrence occurrence) {
         return new ValueSemantics(plan,
-                occurrence.partial(), plan.symbol(occurrence.object().type().symbol()).orElseThrow().header().languageVersion(),
+                occurrence.partial(), plan.symbol(occurrence.data().type().symbol()).orElseThrow().header().languageVersion(),
                 this::visit, (reference, type) -> {
                     if (!(type instanceof ReferenceType target)) {
                         return Optional.empty();
@@ -516,7 +573,12 @@ final class DatasetRuleContext {
                 .put(tag).putInt(rule).putLong(scope).put(value).array();
     }
 
-    record Occurrence(ObjectHandle handle, StoredValueCodec.StoredObject stored) {
+    record Occurrence(ObjectHandle handle, StoredValueCodec.StoredObject stored, TransferValue.Structured data,
+                      RelationProjector.Link embeddedLink) {
+        Occurrence(ObjectHandle handle, StoredValueCodec.StoredObject stored) {
+            this(handle, stored, stored.event().object().data(), null);
+        }
+
         TransferEvent.StartBasket basket() { return stored.context().event(); }
         StoredValueCodec.StoredInput input() { return stored.context().input(); }
         boolean selected() { return stored.context().selected(); }
@@ -532,6 +594,12 @@ final class DatasetRuleContext {
 
         DataLocation location(List<DataLocation.Step> path) {
             var id = object().identity();
+            if (embeddedLink != null) {
+                var embeddedPath = new ArrayList<DataLocation.Step>();
+                embeddedPath.add(new DataLocation.Slot(embeddedLink.embeddedField().orElseThrow()));
+                embeddedPath.addAll(path);
+                path = embeddedPath;
+            }
             return new DataLocation(id.source().or(() -> input().header().source()), id.currentBasket(),
                     id.tid(), id.oid(), Optional.of(object().type()), path);
         }

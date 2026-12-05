@@ -330,12 +330,13 @@ public final class DatasetValidationSession implements AutoCloseable {
                 throw new ValidationStreamException("Dataset requires a primary input");
             }
             storage.checkpoint();
-            new DatasetReferences(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
-                    .check(hasReferencesOrLinks, cancellation);
+            var references = new DatasetReferences(plan, storage, codec, metadata, objectStore, identities,
+                    options, completeDelivery, local);
+            references.check(hasReferencesOrLinks, cancellation);
             new RelationCardinalities(plan, storage, codec, metadata, objectStore, identities, options, completeDelivery, local)
                     .check(hasRequiredAssociations, cancellation);
             var context = new DatasetRuleContext(plan, storage, metadata, objectStore, identities, options,
-                    completeDelivery, List.copyOf(primaryTopics), deliveredObjectTypes, cancellation);
+                    completeDelivery, List.copyOf(primaryTopics), deliveredObjectTypes, references, cancellation);
             if (hasDeferredChecks) {
                 context.checkDeferredConstraints(local);
             }
@@ -398,7 +399,7 @@ public final class DatasetValidationSession implements AutoCloseable {
                 }
                 case ExistenceConstraint existence -> coverage.put(rule.key(),
                         List.of(new DatasetExistence(context, local, rule, existence, ordinal)
-                                .check(selectedObjectTypes, deliveredObjectTypes)));
+                                .check(context.populationTypes(selectedObjectTypes, true), context.populationTypes())));
                 default -> { }
             }
         }
