@@ -55,11 +55,18 @@ final class TransferGeometryAdapter {
 
     private record XtfBoundary(XtfEncoding encoding, List<BigDecimal> start, List<BigDecimal> end,
                                List<BigDecimal> intermediate, Optional<BigDecimal> radius) {
-        XtfBoundary(XtfEncoding encoding, TransferGeometry.Coordinate start, TransferGeometry.Segment segment) {
-            this(encoding, ordinates(start), ordinates(segment.end()),
+        XtfBoundary(XtfEncoding encoding, Position startXY, TransferGeometry.Coordinate start,
+                    Position endXY, TransferGeometry.Segment segment) {
+            this(encoding, ordinates(startXY, start), ordinates(endXY, segment.end()),
                     segment instanceof TransferGeometry.Arc arc ? ordinates(arc.support()) : List.of(),
                     segment instanceof TransferGeometry.Arc arc ? arc.radius().map(r ->
                             requireNumericBudget(r.sourceValue().exactValue()).stripTrailingZeros()) : Optional.empty());
+        }
+
+        private static List<BigDecimal> ordinates(Position xy, TransferGeometry.Coordinate coordinate) {
+            return coordinate.ordinates().size() == 2 ? List.of(xy.x(), xy.y())
+                    : List.of(xy.x(), xy.y(), requireNumericBudget(coordinate.ordinates().get(2).exactValue())
+                            .stripTrailingZeros());
         }
 
         private static List<BigDecimal> ordinates(TransferGeometry.Coordinate coordinate) {
@@ -242,8 +249,10 @@ final class TransferGeometryAdapter {
                     invalid(segmentPath, ValidationCode.GEOMETRY_DEGENERATE_SEGMENT,
                             "Coincident projected endpoints", endExact);
                 } else if (previous != null && end != null) {
-                    var startCoordinate = previousCoordinate;
-                    var xtfBoundary = input.xtfAreaEncoding().map(encoding -> new XtfBoundary(encoding, startCoordinate, segment));
+                    var xtfBoundary = input.xtfAreaEncoding().isPresent()
+                            ? Optional.of(new XtfBoundary(input.xtfAreaEncoding().orElseThrow(),
+                                    previousExact, previousCoordinate, endExact, segment))
+                            : Optional.<XtfBoundary>empty();
                     switch (segment) {
                         case TransferGeometry.Straight ignored ->
                             segments.add(new Segment(new CurveSegment.Straight(previous, end), segmentPath,

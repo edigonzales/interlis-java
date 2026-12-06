@@ -9,6 +9,7 @@ import guru.interlis.transfer.TransferPlanner;
 import guru.interlis.transfer.TransferPlanningResult;
 import guru.interlis.validation.*;
 import guru.interlis.validation.jts.JtsGeometryEngine;
+import guru.interlis.validation.mvstore.FilePoolValidationStorage;
 import guru.interlis.validation.mvstore.MvStoreOptions;
 import guru.interlis.validation.mvstore.MvStoreValidationStorage;
 import guru.interlis.xtf23.Xtf23Exception;
@@ -25,9 +26,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+
 final class ValidatorCommand {
-    private static final long MEMORY_BYTES = 256L * 1024 * 1024;
-    private static final long DISK_BYTES = 4L * 1024 * 1024 * 1024;
 
     private ValidatorCommand() { }
 
@@ -101,10 +101,8 @@ final class ValidatorCommand {
             case ValidationPlanningResult.Rejected rejected ->
                     throw new Failure(5, output.phase, rejected.problems().toString());
         };
-        var defaults = ValidationOptions.defaults();
-        var local = new ValidationOptions(options.maxDiagnostics(), defaults.maxNestedDepth(),
-                defaults.maxValuesPerObject(), defaults.numericRounding());
-        var dataset = new DatasetOptions(local, DatasetLimits.defaults(), output.scope);
+        var local = new ValidationOptions(options.maxDiagnostics(), true);
+        var dataset = new DatasetOptions(local, output.scope);
         var coverage = new ActiveCoverage(plan);
         ValidationReport report;
         output.phase = "storage";
@@ -140,9 +138,6 @@ final class ValidatorCommand {
             output.currentInput = path;
             if (!Files.isRegularFile(path)) throw new Failure(3, "input", "Not a regular file: " + path);
             if (!paths.add(path.toRealPath())) throw new Failure(2, "options", "Repeated input file: " + path);
-            if (paths.size() > DatasetLimits.defaults().maxInputs()) {
-                throw new Failure(3, "input", "Dataset input budget exceeded");
-            }
             output.phase = "header";
             var input = new ValidationInput(path, role, XtfHeaderProbe.inspect(path, token));
             output.inputs.add(input);
@@ -152,14 +147,17 @@ final class ValidatorCommand {
 
     private static ValidationStorage openStorage(ValidatorOptions options, Path cwd) {
         return switch (options.storage()) {
-            case MEMORY -> new InMemoryValidationStorage(1_000_000, MEMORY_BYTES);
+            case MEMORY -> new InMemoryValidationStorage();
             case MVSTORE -> MvStoreValidationStorage.open(options.tempDir().map(cwd::resolve)
-                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))), MvStoreOptions.defaults(DISK_BYTES));
+                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))), MvStoreOptions.defaults());
+            case FILE_POOL -> FilePoolValidationStorage.open(options.tempDir().map(cwd::resolve)
+                    .orElseGet(() -> Path.of(System.getProperty("java.io.tmpdir"))));
         };
     }
 
     private static void read(ValidationInput input, TransferPlan transfer, DatasetValidationSession run,
-                             ActiveCoverage coverage, boolean explicitPrimary, CancellationToken token) throws IOException {
+                             ActiveCoverage coverage, boolean explicitPrimary,
+                             CancellationToken token) throws IOException {
         var source = new SourceId(input.path().toUri().toString());
         try (var stream = Files.newInputStream(input.path());
              var reader = input.header().xtf23()

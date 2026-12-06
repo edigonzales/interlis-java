@@ -60,6 +60,36 @@ class OidFollowupAbstractFormatContractTest {
         }
     }
 
+    @Test void concreteTopicsPropagateConcreteObjectOidRules() {
+        String topics = """
+                TOPIC Streets =
+                  OID AS INTERLIS.ANYOID;
+                  CLASS Street = END Street;
+                  CLASS LocalStreet EXTENDS Street = END LocalStreet;
+                END Streets;
+                TOPIC ExtendedStreets EXTENDS Streets =
+                  CLASS Crossing = END Crossing;
+                END ExtendedStreets;
+                """;
+        for (String version : List.of("2.3", "2.4")) {
+            bad(version, topics, "OID_ABSTRACT");
+            bad(version, "TOPIC T = BASKET OID AS INTERLIS.ANYOID; END T;", "OID_ABSTRACT");
+            bad(version, "TOPIC T = CLASS C = OID AS INTERLIS.ANYOID; END C; END T;", "OID_ABSTRACT");
+            String concrete = topics.replace("INTERLIS.ANYOID", "INTERLIS.UUIDOID");
+            bad(version, concrete.replace("CLASS Crossing", "OID AS INTERLIS.I32OID; CLASS Crossing"), "OID_OVERRIDE");
+            var graph = ok(version, concrete);
+            var rules = symbol(graph, "Streets").header().oidRules();
+            assertEquals(1, rules.size());
+            var rule = rules.getFirst();
+            assertFalse(rule.basket());
+            assertInstanceOf(Origin.DeclaredOrigin.class, rule.origin());
+            assertEquals("INTERLIS.UUIDOID", graph.symbol(rule.domain().orElseThrow()).orElseThrow().name().value());
+            for (var name : List.of("Street", "LocalStreet", "ExtendedStreets", "Crossing")) {
+                assertEquals(rules, symbol(graph, name).header().oidRules(), name);
+            }
+        }
+    }
+
     private static final String ABSTRACT = "STRUCTURE S (ABSTRACT) = n (ABSTRACT): NUMERIC; END S; "
             + "DOMAIN Code (ABSTRACT) = FORMAT BASED ON S (n/2); ";
     private static final String CONCRETE = ABSTRACT

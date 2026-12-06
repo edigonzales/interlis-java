@@ -4,6 +4,7 @@ import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.SymbolKind;
 import guru.interlis.model.SymbolId;
+import guru.interlis.model.SymbolRef;
 import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TransferReader.XtfEncoding;
 import guru.interlis.transfer.TransferValue;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 final class GeometryScopeRunner {
     private final DatasetRuleContext dataset;
@@ -20,7 +22,7 @@ final class GeometryScopeRunner {
         this.dataset = dataset;
     }
 
-    List<DatasetRuleCoverage> check(ValidationSession report) {
+    List<DatasetRuleCoverage> check(ValidationSession report, Set<SymbolRef> selectedObjectTypes) {
         var rules = new LinkedHashMap<SymbolId, AttributeSymbol>();
         for (var object : dataset.plan.transferPlan().objects()) {
             dataset.visit();
@@ -39,25 +41,41 @@ final class GeometryScopeRunner {
         for (var attribute : rules.values()) {
             var symbol = dataset.plan.ref(attribute.id());
             var key = new RuleKey(symbol, dataset.plan.ref(attribute.header().owner().orElseThrow()), Optional.of(symbol));
-            long[] candidates = {0};
+            long[] counts = {0, 0};
             long[] violations = {0};
             boolean[] missing = {false};
             var engine = dataset.plan.bindings().geometry();
+            boolean scan = hasCandidates(attribute, selectedObjectTypes);
             var source = new GeometryEngine.Source() {
                 @Override public GeometryEngine.Cursor open() {
-                    candidates[0] = 0;
-                    return dataset.geometryCursor(occurrence -> {
-                        var inputs = new ArrayList<GeometryEngine.Input>();
-                        if (occurrence.selected() && occurrence.input().descriptor().role() == InputRole.PRIMARY) {
-                            collect(attribute, occurrence, occurrence.object().data(), null, missing, inputs);
+                    counts[0] = 0;
+                    counts[1] = 0;
+                    if (!scan) {
+                        return new GeometryEngine.Cursor() {
+                            @Override public Optional<GeometryEngine.Input> next() { return Optional.empty(); }
+                            @Override public void close() { }
+                        };
+                    }
+                    return dataset.geometryCursor(header -> {
+                        if (!dataset.basket(header).selected()) {
+                            return false;
                         }
-                        candidates[0] += inputs.size();
+                        if (!structureAttribute(attribute)
+                                && areaField(dataset.plan.object(header.type()), attribute.id()) == null) {
+                            // Preserve the root visit that collect would have charged.
+                            dataset.visit();
+                            return false;
+                        }
+                        return true;
+                    }, occurrence -> {
+                        var inputs = new ArrayList<GeometryEngine.Input>();
+                        collect(attribute, occurrence, occurrence.object().data(), null, missing, counts, inputs);
                         return inputs;
                     });
                 }
 
                 @Override public boolean complete() {
-                    return dataset.geometryPopulationClosed() && !missing[0];
+                    return dataset.geometryPopulationClosed() && !missing[0] && counts[1] == 0;
                 }
             };
             var check = engine.map(value -> value.checkCoverage(source, GeometryEngine.CoveragePurpose.AREA,
@@ -66,57 +84,81 @@ final class GeometryScopeRunner {
                         report.geometryFinding(attribute, finding);
                     }))).orElse(GeometryEngine.Check.UNSUPPORTED);
             var outcome = switch (check) {
-                case VALID -> DatasetRuleCoverage.Outcome.SATISFIED;
+                case VALID -> counts[1] == 0 ? DatasetRuleCoverage.Outcome.SATISFIED : DatasetRuleCoverage.Outcome.UNDETERMINED;
                 case INVALID -> DatasetRuleCoverage.Outcome.VIOLATED;
-                case MISSING_PARAMETERS -> source.complete() ? DatasetRuleCoverage.Outcome.UNDETERMINED
+                case MISSING_PARAMETERS -> counts[1] > 0 || source.complete() ? DatasetRuleCoverage.Outcome.UNDETERMINED
                         : DatasetRuleCoverage.Outcome.NO_VIOLATION_IN_AVAILABLE_SCOPE;
                 case UNSUPPORTED -> DatasetRuleCoverage.Outcome.UNSUPPORTED;
                 case NUMERICALLY_UNDETERMINED -> DatasetRuleCoverage.Outcome.UNDETERMINED;
             };
-            boolean decided = check == GeometryEngine.Check.VALID || check == GeometryEngine.Check.INVALID;
+            long evaluated = check == GeometryEngine.Check.VALID || check == GeometryEngine.Check.INVALID
+                    ? counts[0] - counts[1] : 0;
             results.add(new DatasetRuleCoverage(key, DatasetRuleCoverage.ScopeKind.DATASET, outcome, 1,
-                    candidates[0], decided ? candidates[0] : 0, violations[0], decided ? 0 : candidates[0]));
+                    counts[0], evaluated, violations[0], counts[0] - evaluated));
         }
         return results;
     }
 
+    private boolean hasCandidates(AttributeSymbol attribute, Set<SymbolRef> selectedObjectTypes) {
+        // A structure's occurrences can be nested inside an unrelated delivered type.
+        if (structureAttribute(attribute)) {
+            return true;
+        }
+        for (var type : selectedObjectTypes) {
+            dataset.visit();
+            if (areaField(dataset.plan.object(type), attribute.id()) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void collect(AttributeSymbol declaration, DatasetRuleContext.Occurrence occurrence,
                          TransferValue.Structured owner, ValidationSession.ValuePath path,
-                         boolean[] missing, List<GeometryEngine.Input> inputs) {
+                         boolean[] missing, long[] counts, List<GeometryEngine.Input> inputs) {
         dataset.visit();
         var object = dataset.plan.object(owner.type());
-        var target = object.field(declaration.id());
-        if (target != null && area(target.values().getFirst().type())) {
-            select(occurrence, owner, path, target, missing).ifPresent(inputs::add);
+        var target = areaField(object, declaration.id());
+        if (target != null) {
+            select(occurrence, owner, path, target, missing, counts, inputs);
         }
-        if (declaration.header().owner().flatMap(dataset.plan::symbol)
-                .filter(symbol -> symbol.kind() == SymbolKind.STRUCTURE).isEmpty()) {
+        if (!structureAttribute(declaration)) {
             return;
         }
         for (var entry : owner.values().entrySet()) {
             dataset.visit();
             var slotPath = new ValidationSession.ValuePath(path, new DataLocation.Slot(entry.getKey()));
-            collectValue(declaration, occurrence, entry.getValue(), slotPath, missing, inputs);
+            collectValue(declaration, occurrence, entry.getValue(), slotPath, missing, counts, inputs);
         }
+    }
+
+    private boolean structureAttribute(AttributeSymbol declaration) {
+        return declaration.header().owner().flatMap(dataset.plan::symbol)
+                .filter(symbol -> symbol.kind() == SymbolKind.STRUCTURE).isPresent();
+    }
+
+    private static ObjectValidationPlan.FieldRule areaField(ObjectValidationPlan object, SymbolId declaration) {
+        var field = object.field(declaration);
+        return field != null && area(field.values().getFirst().type()) ? field : null;
     }
 
     private void collectValue(AttributeSymbol declaration, DatasetRuleContext.Occurrence occurrence,
                               TransferValue value, ValidationSession.ValuePath path,
-                              boolean[] missing, List<GeometryEngine.Input> inputs) {
+                              boolean[] missing, long[] counts, List<GeometryEngine.Input> inputs) {
         if (value instanceof TransferValue.Structured child) {
-            collect(declaration, occurrence, child, path, missing, inputs);
+            collect(declaration, occurrence, child, path, missing, counts, inputs);
         } else if (value instanceof TransferValue.Repeated repeated) {
             for (int i = 0; i < repeated.values().size(); i++) {
                 dataset.visit();
                 collectValue(declaration, occurrence, repeated.values().get(i),
-                        new ValidationSession.ValuePath(path, new DataLocation.Index(i + 1)), missing, inputs);
+                        new ValidationSession.ValuePath(path, new DataLocation.Index(i + 1)), missing, counts, inputs);
             }
         }
     }
 
-    private Optional<GeometryEngine.Input> select(DatasetRuleContext.Occurrence occurrence, TransferValue.Structured owner,
-                                                  ValidationSession.ValuePath path, ObjectValidationPlan.FieldRule field,
-                                                  boolean[] missing) {
+    private void select(DatasetRuleContext.Occurrence occurrence, TransferValue.Structured owner,
+                        ValidationSession.ValuePath path, ObjectValidationPlan.FieldRule field,
+                        boolean[] missing, long[] counts, List<GeometryEngine.Input> inputs) {
         var slot = field.slot();
         var type = (GeometryType) field.values().getFirst().type();
         var basket = ValidationSession.BasketContext.of(occurrence.basket(), dataset.plan);
@@ -132,18 +174,43 @@ final class GeometryScopeRunner {
                 missing[0] = true;
             }
         }
-        if (!(value.orElse(null) instanceof TransferGeometry geometry)) {
-            if (value.filter(supplied -> supplied != TransferValue.Undefined.INSTANCE).isPresent()
-                    || field.values().getFirst().required()) {
-                missing[0] = true;
+        switch (value.orElse(null)) {
+            case TransferGeometry geometry -> {
+                counts[0]++;
+                inputs.add(input(occurrence, slot, new ValidationSession.ValuePath(path, new DataLocation.Slot(slot.symbol())),
+                        type, basket, encoding, geometry));
             }
-            return Optional.empty();
+            case TransferValue.InvalidGeometry invalid -> {
+                counts[0]++;
+                counts[1]++;
+                var base = new ValidationSession.ValuePath(path, new DataLocation.Slot(slot.symbol()));
+                for (var part : invalid.parts()) {
+                    dataset.visit();
+                    if (part.value() instanceof TransferGeometry.Surface surface) {
+                        inputs.add(input(occurrence, slot, GeometryRules.path(base, part.path()), type, basket, encoding, surface));
+                    }
+                }
+            }
+            case TransferValue.Malformed ignored -> {
+                counts[0]++;
+                counts[1]++;
+            }
+            case null, default -> {
+                if (value.filter(supplied -> supplied != TransferValue.Undefined.INSTANCE).isPresent()
+                        || field.values().getFirst().required()) {
+                    missing[0] = true;
+                }
+            }
         }
-        return Optional.of(GeometryParameters.input(geometry, type,
-                occurrence.location(ValidationSession.ValuePath.steps(new ValidationSession.ValuePath(path,
-                        new DataLocation.Slot(slot.symbol())))), slot.attribute().languageVersion(),
+    }
+
+    private GeometryEngine.Input input(DatasetRuleContext.Occurrence occurrence, guru.interlis.transfer.AttributeSlot slot,
+                                       ValidationSession.ValuePath path, GeometryType type, ValidationSession.BasketContext basket,
+                                       Optional<XtfEncoding> encoding, TransferGeometry geometry) {
+        return GeometryParameters.input(geometry, type,
+                occurrence.location(ValidationSession.ValuePath.steps(path)), slot.attribute().languageVersion(),
                 id -> GeometryParameters.coordinate(dataset.plan, basket, id), occurrence.partial())
-                .withXtfAreaEncoding(encoding));
+                .withXtfAreaEncoding(encoding);
     }
 
     private AttributeSymbol declaration(AttributeSymbol attribute) {

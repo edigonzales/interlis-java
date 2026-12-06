@@ -5,7 +5,7 @@ import guru.interlis.transfer.TransferValue;
 
 import java.util.Optional;
 
-/** Read-only access to frozen host parameters and the current work budget. */
+/** Read-only access to frozen host parameters and cooperative cancellation. */
 public final class FunctionContext {
     private final RuntimeBindings bindings;
     private final Runnable visit;
@@ -16,11 +16,12 @@ public final class FunctionContext {
     }
 
     public Optional<TransferValue> parameter(SymbolRef symbol) {
-        consumeWork();
+        checkpoint();
         return Optional.ofNullable(bindings.parameters().get(symbol));
     }
 
-    public void consumeWork() {
+    /** Throws if the active validation operation was cancelled. */
+    public void checkpoint() {
         visit.run();
     }
 }

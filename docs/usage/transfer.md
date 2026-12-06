@@ -70,7 +70,13 @@ keinen eigenen Transferdeskriptor.
 Die Codecs prüfen XML-/Protokollsyntax, Dekodierbarkeit, Reihenfolge und
 Ressourcenlimits. Modellbereiche, Pflichtwerte, Kardinalitäten, Zielobjektexistenz,
 Strukturzuweisbarkeit und Geometrietopologie gehören zur separaten Datenvalidierung.
-Dekodierbare fachlich ungültige Werte bleiben erhalten. Die handgeschriebenen
+Dekodierbare fachlich ungültige Werte bleiben typisiert erhalten. In XTF 2.3
+und 2.4 lesen die Reader bei einem abgrenzbaren Darstellungsfehler in einem
+bekannten Feld weiter. Das Objekt bleibt mit seinen Identitäten, Feldern
+und Sammlungspositionen erhalten. Abnehmer prüfen die gelieferte
+Fehlerdarstellung vor einer typabhängigen Verarbeitung. XML-, Struktur-,
+Protokoll-, Limit- und I/O-Fehler folgen weiterhin den Fehlerverträgen des Adapters.
+Die handgeschriebenen
 Beispiele unter `testdata/reference/iox/ili24` enthalten dafür einen bewusst
 ungültigen Transfer. Ausgewählte externe Referenzprüfungen stehen in der
 [IOX-Referenz](../reference/iox-legacy.md).
@@ -89,6 +95,12 @@ selben Objekt werden mit `INVALID_WIRE` abgelehnt.
 Negative native 2.4-Radien werden gelesen und erhalten. Der Writer meldet dafür
 `UNSUPPORTED`, weil der neutrale Bogenwert sie nicht von der signierten
 Richtungsdarstellung aus XTF 2.3 unterscheiden kann. Nullradien bleiben erhalten.
+In XTF 2.3 prüft die Geometrieengine den gelieferten Nullradius bei der
+Topologieprüfung. Der XTF-2.3-Writer weist ihn zurück.
+Ein abgrenzbarer Fehler in einer Ordinate oder einem Radius wird in
+`TransferValue.InvalidGeometry` mit dem ursprünglichen Komponentenpfad
+erhalten. Der Reader liest weitere Komponenten und Linienattribute. Die
+exakten Geometrietypen bleiben für intakte Werte und intakte Teile verfügbar.
 
 Bei Mehrfachgeometrien folgt der Adapter der wiederholbaren EBNF der Norm und
 akzeptiert leere Mehrfachwerte. Die abweichende Maximalmultiplizität im publizierten
@@ -98,18 +110,27 @@ Referenztests prüfen tatsächlich mehrere Komponenten mit IOX.
 `Xtf24Exception` unterscheidet XML-, Sicherheits-, Wire-, Identitäts-, Limit-,
 I/O-, Konfigurations- und Unsupported-Fehler und liefert verfügbare Quellpositionen.
 Die gemeinsamen Sequenzfehler verwenden `TransferProtocolException`.
-`Xtf24Limits` begrenzt Tiefe, Skalare, technische Namen, objektweise Ereignisse
-und aggregierte Zeichen, Bytes eines Parserfortschritts sowie transferweite
-Identitäten. Zusätzlich gelten 64 Attribute und 64 Namespace-Deklarationen pro
-Element und 4096 Modelle im Header. DTD und externe Entities sind gesperrt.
+`Xtf24Limits` begrenzt XML-Tiefe, einzelne Skalare, technische Namen und
+Bytes je Parserfortschritt. Beide XTF-Versionen prüfen Attribute,
+Namespace-Deklarationen, Identitäten und die Form des Protokolls. XTF 2.4
+erlaubt 64 Attribute und 64 Namespace-Deklarationen pro Element und
+4’096 Modelle im Header. DTD und externe Entities sind gesperrt.
 
 Reader und Writer puffern jeweils ein Objekt und behalten Identitätsmengen bis
-Abschluss, Fehler oder Close. Der Speicher wächst somit mit der Objektgrösse
-und der Anzahl eindeutiger IDs. Auch bei einer direkten Reader-Writer-Pipeline
-existieren die Identitätsindizes beider Instanzen. Die Limits sind Ressourcenbudgets
-und liefern keine feste Heap-Kapazitätsgarantie.
+Abschluss, Fehler oder Close. Der Speicher wächst mit der Objektgrösse und der
+Anzahl eindeutiger IDs. In einer direkten Reader-Writer-Pipeline existieren die
+Identitätsindizes beider Instanzen. Die Einzelgrenzen für XML liefern keine
+feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.13. `TransferGeometry.Arc` speichert einen gelieferten
+Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.16. Ein
+`TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
+`TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
+Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe
+separat tragen. Validierungssitzungen zählen jeden Wertbefund bei der Aufnahme
+des jeweiligen Vorkommens. Abhängige Prüfungen bleiben gegebenenfalls offen.
+XTF-Writer weisen unbrauchbare Werte und Ordnungsangaben zurück.
+
+`TransferGeometry.Arc` speichert einen gelieferten
 Radius als `ArcRadius` mit exaktem Wert und Kodierungskonvention. Die
 Writer verlangen bei vorhandenem Radius die Konvention ihres Formats.
 `TransferValue.XmlFragment` erhält neben `xml` den Namespacekontext in
@@ -139,7 +160,7 @@ try (var reader = new Xtf24Reader(transferPlan, input)) {
 
 Der Host besitzt Reader und Inputstream. `validate` liest bis zum
 bestätigten Quellenende und gibt erst dann einen Bericht zurück. Readerfehler,
-Abbruch und überschrittene Validatorbudgets brechen den Lauf ab. Wer bereits
+Abbruch und technische Fehler beenden den Lauf vor einem Bericht. Wer bereits
 neutrale Events liefert, kann eine eigene `ValidationSession` öffnen, Events
 synchron mit `accept` prüfen und nach `EndTransfer` einmal `finish` aufrufen.
 In diesem Fall bestätigt der Host selbst das Quellenende und liefert zum
@@ -148,7 +169,7 @@ Plan passende, strukturell dekodierte Events.
 Für ein bereits dekodiertes Einzelobjekt erhält
 `LocalValidator.validateObject(plan, basket, objectEvent, options, cancellation)`
 den originalen `StartBasket` und das `ObjectEvent` derselben Schemarevision.
-Die Prüfung verwendet die lokalen Regeln und Budgets für das Objekt sowie
+Die Prüfung verwendet die lokalen Regeln für das Objekt sowie
 die Domänenbindungen und den Konsistenzzustand des Baskets. Der Bericht zählt
 ein geprüftes Objekt und null geprüfte Baskets. Der Datenort übernimmt die
 Transferquelle aus der Objektidentität, falls vorhanden.
@@ -223,12 +244,17 @@ Ohne Engine zeigt die Coverage die ausstehende Topologieprüfung. Externe
 Funktionen ohne Hostbindung und `UNIQUE` mit lokalem `WHERE` werden
 ebenfalls als ungeprüft ausgewiesen.
 
+Für beschädigte Geometrien prüft der Validator die weiterhin auswertbaren
+Ordinaten, Komponenten und Linienattribute. AREA verwendet intakte
+Flächen für nachweisbare Überlappungen. Wenn Flächen fehlen, bleiben
+die davon abhängigen Lückenaussagen offen.
+
 Der Bericht zählt alle erkannten Verstösse und behält standardmässig höchstens
-200 Beispiele mit Datenpfad und Modellherkunft. Die Standardbudgets pro Objekt
-sind 128 Ebenen und eine Million Wertbesuche, Slotprüfungen und Ausdrucksschritte
-zusammen. `ValidationOptions` erlaubt andere positive Grenzen. Die Sitzung
-behält keine Objektliste; Reader können für ihr Transferprotokoll eigene
-Identitätsmengen halten.
+200 Beispiele mit Datenpfad und Modellherkunft. Die Sitzung behält keine
+Objektliste. Reader können für ihr Transferprotokoll eigene Identitätsmengen
+halten. Die Tiefe des SDK-Wertbaums ist von der XML-Tiefengrenze der Reader
+getrennt. Einzelne Werte sowie Modell- und Ausdrucksauswertung können
+weiterhin technische Implementierungsgrenzen erreichen.
 
 ## Datensatzvalidierung
 
@@ -238,7 +264,9 @@ liefert eine oder mehrere vollständige Quellen mit jeweils einer eindeutigen
 Baskets und Eingaben ohne Basket. Jede Quelle wird bis zum bestätigten EOF
 gelesen. Referenzdaten erhalten `InputRole.REFERENCE` und können Zeugen
 liefern. Subjekte für lokale Regeln, SET und Prozentbedingungen stammen aus
-`PRIMARY`-Eingaben.
+`PRIMARY`-Eingaben. Darstellungsfehler erfasst der Datensatzlauf bereits
+bei der Aufnahme, auch in Referenzdaten und unabhängig von der Auswahl
+lokaler Regelanwendungen.
 
 ```java
 var projection = ValidationPlanner.plan(transferPlan, ValidationProfile.DATASET);
@@ -247,7 +275,7 @@ if (projection instanceof ValidationPlanningResult.Rejected rejected) {
 }
 var plan = ((ValidationPlanningResult.Ready) projection).plan();
 var options = DatasetOptions.defaults();
-try (var storage = new InMemoryValidationStorage(1_000_000, 256L * 1024 * 1024);
+try (var storage = new InMemoryValidationStorage();
      var run = DatasetValidator.session(plan, options, storage);
      var reader = new Xtf24Reader(transferPlan, input)) {
     run.readInput(new InputDescriptor(new InputId("survey"), InputRole.PRIMARY),
@@ -258,12 +286,26 @@ try (var storage = new InMemoryValidationStorage(1_000_000, 256L * 1024 * 1024);
 ```
 
 Für einen dateigestützten Lauf wählt der Host
-`MvStoreValidationStorage.open(tempRoot, MvStoreOptions.defaults(maxDiskBytes))`
+`MvStoreValidationStorage.open(tempRoot, MvStoreOptions.defaults())`
 aus dem optionalen Modul `guru.interlis.validation.mvstore`.
 `tempRoot` ist ein vorhandenes Verzeichnis. Das Backend legt darin sein
 privates Arbeitsverzeichnis an und entfernt es beim Schliessen. Reader und
-Speicher bleiben im Besitz des Hosts. Die Session meldet Lese-, Budget- und
-Speicherfehler vor einem Bericht.
+Speicher bleiben im Besitz des Hosts. Die Session meldet Lese- und Speicherfehler vor einem Bericht.
+
+Der Datensatzplan behält Objektidentität und Herkunft für spätere
+Referenzprüfungen und Diagnosen. Wenn die geplanten Regeln keinen vollständigen
+Objektinhalt benötigen, speichert die Session den Objektkopf und die Felder,
+die für die gebundenen Schlüssel und WHERE-Ausdrücke der anwendbaren
+`UNIQUE`-Regeln benötigt werden. Pfade in lokale Strukturen behalten das
+vollständige betreffende Feld. Bei nicht bestimmbaren Abhängigkeiten oder
+weiteren späteren Verbrauchern bleibt der benötigte Objektinhalt erhalten.
+Die lokalen Prüfungen erhalten das vollständige dekodierte Objekt. Objektkopf
+und Nutzlast sind getrennt lesbar. Ein Objekt mit leerer Projektion benötigt
+keine Nutzlast. Die Objekttabelle zählt pro Objekt einen logischen Eintrag.
+
+Bei neutralen Transferereignissen bleibt `TransferIdentity.source()` eine
+optionale Herkunft des Objekts. Die Transferquelle aus `StartTransfer` und
+die vom Host gelieferte `InputId` behalten ihre eigene Bedeutung.
 
 Das Profil prüft aufgelöste Referenzen, Rollen- und Linkkardinalitäten,
 Positionen geordneter Rollen und Kompositionen. Es prüft globale und
@@ -471,8 +513,9 @@ ORDER BY type_name
 `interlis-explorer` ist ein lokaler Java-25-Prototyp für einen XTF-2.4-FULL-Transfer
 pro DuckDB-Datei. Import und Export verwenden die Transferwerte und XTF-Codecs
 der Bibliothek. Die Transaktion wird nach `EndTransfer` und bestätigtem
-Quellenende abgeschlossen. Readerfehler und beobachteter Abbruch rollen den
-Import zurück. Für einen weiteren Transfer braucht es eine neue Datei.
+Quellenende abgeschlossen. Readerfehler, unbrauchbare Werte oder
+Referenzpositionen und beobachteter Abbruch rollen den Import zurück.
+Für einen weiteren Transfer braucht es eine neue Datei.
 Die fachliche Datenvalidierung bleibt Aufgabe des Validators.
 
 Der Host benötigt `requires guru.interlis.explorer;` und für den

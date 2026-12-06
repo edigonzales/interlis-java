@@ -34,7 +34,7 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.13` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.16` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
 | Bridge | `interlis.compiler/3.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Browser-Buildmanifest | `4.0` | Produktversionen, Commit und Ressourcen des Browserpakets |
@@ -47,6 +47,63 @@ Werkzeug- und Protokollversion, die auch die Bridge beim Öffnen einer Sitzung
 zurückgibt. Snapshot- und Schemahandles gehören zu ihrer Sitzung und Generation.
 Sie werden weder persistiert noch zwischen Clients übertragen.
 
+Java-API 0.16 führt die Diagramm-, Compiler- und Repository-APIs aus dem
+Compiler-SDK mit den Transfer-, Speicher- und Validierungs-APIs bis 0.15
+zusammen. Anwendungen mit Record-Patterns für `DiagramNode` berücksichtigen
+`declaredTypeKind`. Für Transferwerte, eigene Speichertreiber und die
+Validatoroptionen gelten die folgenden Migrationen.
+
+Java-API 0.15 entfernt `Xtf23ReadLimits`. Verwende für den
+XTF-2.3-Reader den Konstruktor mit Plan, Inputstream und optionaler
+Quellidentität. `Xtf24Limits` nimmt XML-Tiefe, Skalar- und Namenslänge
+sowie Bytes je Parserfortschritt entgegen. Aufrufer geben keine
+aggregierten Objekt-, Ereignis- oder Identitätsquoten mehr an.
+
+Java-API 0.15 verwendet `new InMemoryValidationStorage()` und
+`FilePoolValidationStorage.open(tempRoot)`. `MvStoreOptions.defaults()`
+setzt den 64-MiB-Cache und den 1’024-KiB-Schreibpuffer. Der explizite
+Optionskonstruktor nimmt nur diese beiden Grössen entgegen.
+Speicherimplementierungen melden weiterhin Nutzung und echte
+Speicherfehler. Logische Mengen und temporäre Dateibytes dienen der
+Statistik.
+
+`ValidationOptions` konfiguriert in Java-API 0.15 die Zahl der
+Diagnosebeispiele und die numerische Rundung. `DatasetOptions`
+enthält die lokalen Optionen und den Lieferumfang. `DatasetLimits`
+entfällt. `FunctionContext.checkpoint()` fragt Cancellation ab.
+`JtsGeometryEngine.standard()` liefert die Geometrieengine ohne
+Komponentenquote. Die übrigen Grenzen der Wert- und Ausdrucksauswertung
+stehen in der [Transfer-Anleitung](transfer.md).
+
+Die Java-API 0.14 ändert die Speicherschnittstelle für die
+Datensatzvalidierung. Eigene Implementierungen von `ValidationStorage`
+stellen die Objekttabelle über `objects()` bereit. `StorageArea.OBJECTS`
+entfällt. `ValidationObjectTable.putIfAbsent` schreibt den Objektkopf und
+eine optionale Nutzlast als einen logischen Eintrag. `getHeader` und
+`scanHeaders` liefern Objektköpfe. `getPayload` liest die Nutzlast gezielt.
+Zugriffe und Cursor geben eigene Bytearrays zurück.
+
+`StorageUsage.entries()` zählt einen Objektschlüssel einmal. Die Bytestatistik
+erfasst alle gespeicherten Schlüssel und Werte, einschliesslich der Schlüssel
+und Werte separat abgelegter Nutzlasten. Die Reihenfolge der Objektschlüssel,
+der Cursorvertrag und der exklusive Besitz durch den laufenden Validator
+gelten auch für die Objekttabelle. Ein Speicherfehler beendet die Sitzung
+vor einem vollständigen Bericht.
+
+Die Java-API 0.13 erweitert die versiegelte Hierarchie `TransferValue` um
+gelieferte Werte, deren Interpretation fehlgeschlagen ist. Erschöpfende
+Switch-Ausdrücke über `TransferValue` müssen diese Fälle behandeln.
+`Reference` kann zusätzlich ein fehlerhaftes Ordnungslexem tragen. Der
+bisherige Konstruktor bleibt verfügbar. `DataLocation` kann Eingabe,
+Referenzkomponente und XML-Position eines Wertbefunds liefern.
+`ValidationCode.MALFORMED_TRANSFER_VALUE` bezeichnet diesen Befund.
+Zu den neuen Fällen gehört `InvalidGeometry` mit ursprünglichen
+Komponentenpfaden und brauchbaren Teilwerten. Geometriepfade in
+`DataLocation` können zusätzlich `GeometryComponent.Kind.RADIUS` enthalten.
+Erschöpfende Switch-Ausdrücke über diese Komponenten benötigen den neuen Fall.
+Lokale Aufrufe an eine `GeometryEngine` können einen intakten Teil eines
+beschädigten Randes mit der ursprünglichen Position und der Deklaration
+des umgebenden Attributs liefern.
 
 Die Validator-CLI kann dem bestehenden Datensatzplan primäre Modellwurzeln
 aus einer gemeinsamen Closure übergeben. Die bisherigen Aufrufe des
@@ -158,18 +215,14 @@ berücksichtigen formatierte Werte. Bestehende
 Methodensignaturen und Diagnoseschlüssel sind kompatibel. Erschöpfende
 Switches über `ValidationCode` müssen den zusätzlichen Code berücksichtigen.
 
-Das optionale JVM-Artefakt `interlis-validation-mvstore` erweitert API 0.8
-um `MvStoreValidationStorage.open(Path, MvStoreOptions)`. Der Host stellt
-ein vorhandenes Temp-Wurzelverzeichnis und eine Dateiquota bereit. Das Backend
-erzeugt ein privates Laufverzeichnis. Der Host schliesst den Speicher nach
-dem Lauf. Cache und Schreibpuffer sind MVStore-Konfigurationen und keine
-Obergrenze für den gesamten JVM-Heap. Die Dateiquota begrenzt die logische
-Länge der Arbeitsdatei. `diskBytes()` meldet die aktuelle Länge und
-`peakDiskBytes()` die höchste durch einen erfolgreichen Schreibvorgang
-erreichte Länge. Eigene Speicherimplementierungen können bei einem
-Budgetende den öffentlichen `ValidationLimitException(String)`-Konstruktor
-verwenden. Das optionale Modul einschliesslich `peakDiskBytes()` und der zusätzliche
-Konstruktor sind additive Erweiterungen von API 0.8. Der Validator übernimmt einen leeren Store exklusiv und schliesst alle
+Das optionale JVM-Artefakt `interlis-validation-mvstore` liefert
+`MvStoreValidationStorage.open(Path, MvStoreOptions)`. Der Host stellt ein
+vorhandenes Temp-Wurzelverzeichnis bereit und schliesst den Speicher nach dem
+Lauf. Das Backend erzeugt darin ein privates Laufverzeichnis.
+Cache und Schreibpuffer steuern die Speicherbewirtschaftung in MVStore.
+`diskBytes()` meldet die aktuelle Dateilänge und `peakDiskBytes()` die
+höchste durch einen erfolgreichen Schreibvorgang erreichte Dateilänge.
+Der Validator übernimmt einen leeren Store exklusiv und schliesst alle
 Schreibvorgänge vor Ausgabe des Berichts ab.
 [H2 MVStore](https://h2database.github.io/html/mvstore.html)
 
@@ -213,7 +266,7 @@ Dokumentationsprojektion und Renderer kommen aus `interlis-projection`.
 
 `RuntimeBindings.withGeometry(engine)` bindet eine Host-Implementierung des
 neutralen Vertrags `GeometryEngine` explizit. Der Vertrag verwendet gebundene
-Geometriewerte, aufgelöste Modellparameter, Datenorte und ein Arbeitsbudget.
+Geometriewerte, aufgelöste Modellparameter, Datenorte und Abbruchprüfungen.
 Die vorhandenen lokalen Werteregelprüfungen benötigen keine Engine. Eine
 Geometrieoperation ohne erforderliche Engine oder Parameter bleibt ungeprüft.
 
@@ -277,7 +330,7 @@ Nachrechnen offenes Prädikat wird als ungeprüfter Fall ausgewiesen.
 Benutzerdefinierte Linienformen und der netzweite Vergleich von
 LINEATTR-Werten sind ausserhalb dieses Profils.
 
-Die Schlussprüfung einer AREA-Menge begrenzt die Vorbereitung auf
-600’000 Komponentenbesuche und den Vergleich auf 1’000’000 indizierte
-Flächenpaare. Datensatz- und Abbruchbudgets gelten zusätzlich.
+Bei der Schlussprüfung einer AREA-Menge verarbeitet die Engine die
+gelieferten Komponenten und die indizierten Flächenpaare. Sie prüft
+weiterhin Cancellation und die numerische Beweisbarkeit.
 Die JVM-Topologie ist vom lokalen WasmGC-Validator getrennt.
