@@ -16,6 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static guru.interlis.validation.DatasetRuleTestSupport.*;
@@ -129,9 +131,23 @@ class FunctionBindingTest {
     }
 
     @Test
+    void completesDeepDeferredChecksOnASmallPlatformThreadStack() throws Throwable {
+        var check = new FutureTask<Void>(() -> {
+            roundsAndStoresDeepNeutralTreesForADeferredHostFunction();
+            return null;
+        });
+        new Thread(null, check, "deep deferred checks", 512 * 1024).start();
+        try {
+            check.get();
+        } catch (ExecutionException failure) {
+            throw failure.getCause();
+        }
+    }
+
+    @Test
     void roundsAndStoresDeepNeutralTreesForADeferredHostFunction() {
         int levels = 420;
-        var calls = new AtomicInteger();
+        var calls = new ArrayList<List<BigDecimal>>();
         var plan = plan("""
                 INTERLIS 2.4;
                 MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
@@ -145,15 +161,16 @@ class FunctionBindingTest {
                     CLASS Item =
                       tree: Node;
                       target: REFERENCE TO Target;
+                      number: 0..10;
                       MANDATORY CONSTRAINT equalTrees(tree, target->tree);
                     END Item;
                   END Data;
                 END Checks.
                 """, "equalTrees", (values, context, cancellation) -> {
-            calls.incrementAndGet();
-            var left = deepAmount(values.get(0), levels, cancellation);
-            var right = deepAmount(values.get(1), levels, cancellation);
-            return new TransferValue.BooleanValue(left.exactValue().compareTo(right.exactValue()) == 0);
+            var left = deepAmount(values.get(0), levels, cancellation).exactValue();
+            var right = deepAmount(values.get(1), levels, cancellation).exactValue();
+            calls.add(List.of(left, right));
+            return new TransferValue.BooleanValue(left.compareTo(right) == 0);
         });
         var node = type(plan, "Node");
         var amount = plan.object(node).fields().get(0).slot().symbol();
@@ -164,17 +181,22 @@ class FunctionBindingTest {
         var item = type(plan, "Item");
         var treeSlot = plan.object(item).fields().get(0).slot().symbol();
         var targetSlot = plan.object(item).fields().get(1).slot().symbol();
+        var number = plan.object(item).fields().get(2).slot().symbol();
         var reference = new TransferValue.Reference(
                 new TransferIdentity.TransferId("row3", TransferIdentity.IdOrigin.SOURCE),
                 Optional.empty(), false, Optional.empty());
+        var rows = new TransferValue.Structured[] {
+                new TransferValue.Structured(item, Map.of(treeSlot, first, targetSlot, reference,
+                        number, new TransferValue.NumberValue("12", BigDecimal.valueOf(12)))),
+                new TransferValue.Structured(item, Map.of(treeSlot, distinct, targetSlot, reference)),
+                singleField(plan, "Target", second)
+        };
+        var input = new InputDescriptor(new InputId("deep"), InputRole.PRIMARY);
         var token = CancellationToken.none();
         try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
-             var reader = neutralReader(plan, "deep", new TransferValue.Structured(item, Map.of(
-                             treeSlot, first, targetSlot, reference)),
-                     new TransferValue.Structured(item, Map.of(treeSlot, distinct, targetSlot, reference)),
-                     singleField(plan, "Target", second))) {
-            run.readInput(new InputDescriptor(new InputId("deep"), InputRole.PRIMARY), reader, token);
+             var reader = neutralReader(plan, "deep", rows)) {
+            run.readInput(input, reader, token);
             var objects = objectStore(plan, storage);
             try (var cursor = objects.scan()) {
                 var row = cursor.next().orElseThrow();
@@ -187,16 +209,57 @@ class FunctionBindingTest {
                 assertEquals(new TransferValue.NumberValue("1.24", new BigDecimal("1.24")),
                         current.value(amount).orElseThrow());
             }
-            assertEquals(0, calls.get());
+            assertTrue(reader.readNext(token).isEmpty());
+            assertTrue(calls.isEmpty());
             var report = run.finish(token);
-            assertEquals(2, calls.get());
+            assertEquals(List.of(List.of(new BigDecimal("1.24"), new BigDecimal("1.24")),
+                    List.of(new BigDecimal("1.23"), new BigDecimal("1.24"))), calls);
+            assertEquals(ValidationReport.Result.FAILED_CHECKED_SCOPE, report.result());
+            assertEquals(Optional.of(DatasetScope.SUPPLIED_DATASET), report.datasetScope());
+            assertEquals(1, report.inspectedBaskets());
             assertEquals(3, report.inspectedObjects());
-            assertEquals(1, report.detectedViolations());
-            assertEquals(ValidationCode.MANDATORY_CONSTRAINT_FALSE, report.examples().getFirst().code());
-            assertEquals("row2", report.examples().getFirst().data().tid().orElseThrow().value());
+            assertEquals(2, report.detectedViolations());
+            assertEquals(List.of(ValidationCode.VALUE_OUT_OF_RANGE, ValidationCode.MANDATORY_CONSTRAINT_FALSE),
+                    report.examples().stream().map(ValidationDiagnostic::code).toList());
+            var range = report.examples().getFirst().data();
+            var constraint = report.examples().getLast().data();
+            assertEquals("row1", range.tid().orElseThrow().value());
+            assertEquals(List.of(new DataLocation.Slot(number)), range.path());
+            assertEquals("row2", constraint.tid().orElseThrow().value());
+            assertTrue(constraint.path().isEmpty());
+            for (var location : List.of(range, constraint)) {
+                assertEquals("deep", location.basket().orElseThrow().value());
+                assertEquals(Optional.of(item), location.objectType());
+            }
+            assertTrue(report.coverage().notChecked().isEmpty());
+            var coverage = report.coverage().constraints().getFirst();
+            assertEquals(1, report.coverage().constraints().size());
+            assertEquals(item, coverage.objectType());
+            assertEquals(ValidationCoverage.ConstraintStatus.CHECKED, coverage.status());
+            assertEquals(2, coverage.occurrences());
             assertEquals(3, report.coverage().checked().stream().filter(rule -> rule.slot().equals(amount)
                     && rule.family() == ValidationCoverage.RuleFamily.VALUE_RANGE)
                     .mapToLong(ValidationCoverage.RuleCount::occurrences).sum());
+        }
+
+        calls.clear();
+        try (var storage = new InMemoryValidationStorage();
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reader = neutralReader(plan, "deep", rows)) {
+            run.readInput(input, reader, token);
+            var visits = new AtomicInteger();
+            var stack = StackWalker.getInstance();
+            var traversal = DatasetRuleContext.class.getName() + "$DeferredTraversal";
+            CancellationToken cancelDuringTraversal = () -> stack.walk(frames -> frames.anyMatch(frame ->
+                    frame.getClassName().equals(traversal) && frame.getMethodName().equals("value")))
+                    && visits.incrementAndGet() == 100;
+            var cancelled = assertThrows(OperationCancelledException.class, () -> run.finish(cancelDuringTraversal));
+            assertEquals(CancellationReason.USER_REQUESTED, cancelled.reason());
+            assertEquals(100, visits.get());
+            assertEquals(List.of(List.of(new BigDecimal("1.24"), new BigDecimal("1.24"))), calls);
+            assertEquals(List.of(ValidationCode.VALUE_OUT_OF_RANGE), run.findings().examples().stream()
+                    .map(ValidationDiagnostic::code).toList());
+            assertThrows(ValidationStreamException.class, () -> run.finish(token));
         }
 
         var treeType = plan.effectiveType(plan.object(item).fields().getFirst().slot().effectiveType().type())
@@ -216,6 +279,71 @@ class FunctionBindingTest {
         assertThrows(OperationCancelledException.class, () -> codec.decode(unrounded));
         codec.cancellation(token);
         assertArrayEquals(unrounded, codec.encode(codec.decode(unrounded)));
+    }
+
+    @Test
+    void resumesDeferredConstraintsAtTheNextSiblingAndAtTheEnclosingObject() {
+        var calls = new ArrayList<String>();
+        var plan = plan("""
+                INTERLIS 2.4;
+                MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
+                  FUNCTION matches(label: TEXT; expected: TEXT): MANDATORY BOOLEAN;
+                  TOPIC Data =
+                    CLASS Target = label: TEXT; END Target;
+                    STRUCTURE Pointer =
+                      label: TEXT;
+                      target: REFERENCE TO Target;
+                      nested: LIST {0..*} OF Pointer;
+                      MANDATORY CONSTRAINT matches(label, target->label);
+                    END Pointer;
+                    CLASS Owner =
+                      pointers: LIST {0..*} OF Pointer;
+                      after: Pointer;
+                    END Owner;
+                  END Data;
+                END Checks.
+                """, "matches", (args, context, cancellation) -> {
+            var label = assertInstanceOf(TransferValue.Text.class, args.getFirst()).value();
+            var expected = assertInstanceOf(TransferValue.Text.class, args.getLast()).value();
+            calls.add(label);
+            assertEquals("target", expected);
+            return new TransferValue.BooleanValue(label.equals("parent"));
+        });
+        var report = validate(plan, DatasetScope.SUPPLIED_DATASET, primary("delivery", basket("data", """
+                <Owner i:tid="owner">
+                  <pointers><Pointer><label>parent</label><target i:ref="target"/>
+                    <nested><Pointer><label>child</label><target i:ref="target"/></Pointer></nested>
+                  </Pointer></pointers>
+                  <pointers><Pointer><label>sibling</label><target i:ref="target"/></Pointer></pointers>
+                  <after><Pointer><label>after</label><target i:ref="target"/></Pointer></after>
+                </Owner>
+                <Target i:tid="target"><label>target</label></Target>
+                """)));
+
+        assertEquals(List.of("parent", "child", "sibling", "after"), calls);
+        assertEquals(2, report.inspectedObjects());
+        assertEquals(3, report.detectedViolations());
+        var owner = type(plan, "Owner");
+        var pointer = type(plan, "Pointer");
+        var pointers = new DataLocation.Slot(plan.object(owner).fields().getFirst().slot().symbol());
+        var nested = new DataLocation.Slot(plan.object(pointer).fields().get(2).slot().symbol());
+        var after = new DataLocation.Slot(plan.object(owner).fields().getLast().slot().symbol());
+        var first = new DataLocation.Index(1);
+        assertEquals(List.of(List.of(pointers, first, nested, first),
+                        List.of(pointers, new DataLocation.Index(2)), List.of(after)),
+                report.examples().stream().map(example -> example.data().path()).toList());
+        for (var example : report.examples()) {
+            assertEquals(ValidationCode.MANDATORY_CONSTRAINT_FALSE, example.code());
+            assertEquals("data", example.data().basket().orElseThrow().value());
+            assertEquals("owner", example.data().tid().orElseThrow().value());
+            assertEquals(Optional.of(owner), example.data().objectType());
+        }
+        assertTrue(report.coverage().notChecked().isEmpty());
+        var coverage = report.coverage().constraints().getFirst();
+        assertEquals(1, report.coverage().constraints().size());
+        assertEquals(pointer, coverage.objectType());
+        assertEquals(ValidationCoverage.ConstraintStatus.CHECKED, coverage.status());
+        assertEquals(4, coverage.occurrences());
     }
 
     private static TransferValue.Structured deepTree(SymbolRef node, SymbolRef amount, SymbolRef children,

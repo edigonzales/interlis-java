@@ -20,8 +20,10 @@ import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.validation.ValidationSession.ValuePath;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Optional;
@@ -379,12 +381,13 @@ final class DatasetRuleContext {
             var basket = ValidationSession.BasketContext.of(occurrence.basket(), plan);
             var frame = new EvaluationFrame(plan, root, occurrence.partial(), this::visit,
                     java.util.OptionalLong.empty(), cancellation).withDataset(new DatasetPathContext(this, occurrence));
-            checkDeferredObject(report, occurrence, basket, root, object, frame, null);
+            var traversal = new DeferredTraversal(report, occurrence, basket);
+            traversal.check(root, object, frame, null);
             for (var entry : root.values().entrySet()) {
                 visit();
                 if (entry.getValue() instanceof TransferValue.Structured payload) {
                     relations.embedded(occurrence.handle(), object.descriptor(), entry.getKey(), payload, occurrence.basket())
-                            .ifPresent(link -> checkDeferredObject(report, occurrence, basket, payload,
+                            .ifPresent(link -> traversal.check(payload,
                                     plan.object(payload.type()), frame.withDataset(new DatasetPathContext(this, occurrence, payload, link))
                                             .descend(root, payload),
                                     new ValuePath(null, new DataLocation.Slot(entry.getKey()))));
@@ -393,88 +396,126 @@ final class DatasetRuleContext {
         });
     }
 
-    private void checkDeferredObject(ValidationSession report, Occurrence occurrence,
-                                     ValidationSession.BasketContext basket, TransferValue.Structured current,
-                                     ObjectValidationPlan object, EvaluationFrame frame, ValuePath path) {
-        for (var declaration : object.constraints()) {
-            visit();
-            if (declaration.definition() instanceof MandatoryConstraint mandatory
-                    && ValidationSession.ruleApplies(plan, declaration, basket.topicScope())) {
-                var program = plan.expression(mandatory.condition());
-                if (plan.requiresDataset(program)) {
-                    report.recordDatasetConstraint(occurrence, current.type(), Optional.empty(), declaration,
-                            path, program.evaluate(frame));
-                }
-            }
-        }
-        for (var field : object.fields()) {
-            visit();
-            var slot = field.slot().symbol();
-            var at = new ValuePath(path, new DataLocation.Slot(slot));
-            var value = current.value(slot);
-            if (field.derived() && (value.isEmpty() || plan.derivedNeedsDataset(slot.symbol()))) {
-                var result = DerivedValueResolver.resolve(field.slot().attribute(), frame);
-                if (plan.derivedNeedsDataset(slot.symbol())) {
-                    var computed = report.checkDeferredDerivation(occurrence, field, result, basket, current, at, frame);
-                    value = value.or(() -> computed);
-                } else if (value.isEmpty()) {
-                    value = switch (result) {
-                        case EvaluationResult.Known known -> Optional.of(known.value());
-                        case EvaluationResult.KnownNumber number -> Optional.of(number.value().asValue());
-                        default -> Optional.empty();
-                    };
-                }
-            }
-            value.ifPresent(actual ->
-                    checkDeferredValue(report, occurrence, basket, current, frame, field, 0, actual, at));
-        }
-    }
+    private final class DeferredTraversal {
+        private final ValidationSession report;
+        private final Occurrence occurrence;
+        private final ValidationSession.BasketContext basket;
+        private final ArrayDeque<Children<?>> pending = new ArrayDeque<>();
 
-    private void checkDeferredValue(ValidationSession report, Occurrence occurrence,
-                                    ValidationSession.BasketContext basket, TransferValue.Structured owner,
-                                    EvaluationFrame frame, ObjectValidationPlan.FieldRule field,
-                                    int depth, TransferValue value, ValuePath path) {
-        visit();
-        var rules = field.values().get(depth);
-        var domain = rules.genericDomain().map(basket.domains()::get);
-        var effective = domain.flatMap(plan::domainType).orElse(rules.type());
-        if (!(value instanceof TransferValue.Malformed)
-                && (ValueFamilies.match(effective, value) != ValueFamilies.Match.YES
-                || value instanceof TransferValue.Text text && text.value().isEmpty())) {
-            return;
+        DeferredTraversal(ValidationSession report, Occurrence occurrence, ValidationSession.BasketContext basket) {
+            this.report = report;
+            this.occurrence = occurrence;
+            this.basket = basket;
         }
-        for (var declaration : rules.constraints(domain)) {
-            visit();
-            if (declaration.definition() instanceof DomainConstraint constraint) {
-                var program = plan.expression(constraint.condition());
-                if (plan.requiresDataset(program)) {
-                    report.recordDatasetConstraint(occurrence, owner.type(), Optional.of(field.slot().symbol()),
-                            declaration, path, program.evaluate(frame.withCurrent(value)));
+
+        void check(TransferValue.Structured current, ObjectValidationPlan type, EvaluationFrame frame, ValuePath path) {
+            object(current, type, frame, path);
+            while (!pending.isEmpty()) {
+                var next = pending.peek();
+                if (!next.advance()) {
+                    pending.pop();
                 }
             }
         }
-        if (rules.type() instanceof CollectionType collection && value instanceof TransferValue.Repeated repeated
-                && collection.collectionKind() == repeated.kind()) {
-            for (int index = 0; index < repeated.values().size(); index++) {
-                checkDeferredValue(report, occurrence, basket, owner, frame, field, depth + 1,
-                        repeated.values().get(index), new ValuePath(path, new DataLocation.Index(index + 1)));
+
+        // Keep only open iterators. A newly opened child runs before its parent's next sibling.
+        private <T> void descend(Iterator<T> children, Consumer<T> check) {
+            if (children.hasNext()) {
+                pending.push(new Children<>(children, check));
             }
-        } else if (effective instanceof GeometryType curve
-                && curve.lineAttributes().isPresent()
-                && (value instanceof TransferValue.InvalidGeometry
-                || value instanceof TransferGeometry geometry && GeometryRules.accepts(curve, geometry, occurrence.partial()))) {
-            var roots = curve.lineAttributes().stream().toList();
-            GeometryRules.lineAttributes(value, path, this::visit).forEach(line -> {
-                var child = line.value();
-                var type = plan.object(child.type());
-                if (type != null && plan.assignable(roots, type)) {
-                    checkDeferredObject(report, occurrence, basket, child, type, frame.descend(owner, child), line.path());
+        }
+
+        private void object(TransferValue.Structured current, ObjectValidationPlan object,
+                            EvaluationFrame frame, ValuePath path) {
+            for (var declaration : object.constraints()) {
+                visit();
+                if (declaration.definition() instanceof MandatoryConstraint mandatory
+                        && ValidationSession.ruleApplies(plan, declaration, basket.topicScope())) {
+                    var program = plan.expression(mandatory.condition());
+                    if (plan.requiresDataset(program)) {
+                        report.recordDatasetConstraint(occurrence, current.type(), Optional.empty(), declaration,
+                                path, program.evaluate(frame));
+                    }
+                }
+            }
+            descend(object.fields().iterator(), field -> {
+                visit();
+                var slot = field.slot().symbol();
+                var at = new ValuePath(path, new DataLocation.Slot(slot));
+                var value = current.value(slot);
+                if (field.derived() && (value.isEmpty() || plan.derivedNeedsDataset(slot.symbol()))) {
+                    var result = DerivedValueResolver.resolve(field.slot().attribute(), frame);
+                    if (plan.derivedNeedsDataset(slot.symbol())) {
+                        var computed = report.checkDeferredDerivation(occurrence, field, result, basket, current, at, frame);
+                        value = value.or(() -> computed);
+                    } else if (value.isEmpty()) {
+                        value = switch (result) {
+                            case EvaluationResult.Known known -> Optional.of(known.value());
+                            case EvaluationResult.KnownNumber number -> Optional.of(number.value().asValue());
+                            default -> Optional.empty();
+                        };
+                    }
+                }
+                if (value.isPresent()) {
+                    value(current, frame, field, 0, value.orElseThrow(), at);
                 }
             });
-        } else if (rules.type() instanceof StructureValueType structure && value instanceof TransferValue.Structured child) {
-            var type = plan.object(child.type());
-            if (type != null && plan.assignable(structure, type)) {
-                checkDeferredObject(report, occurrence, basket, child, type, frame.descend(owner, child), path);
+        }
+
+        private void value(TransferValue.Structured owner, EvaluationFrame frame,
+                           ObjectValidationPlan.FieldRule field, int depth, TransferValue value, ValuePath path) {
+            visit();
+            var rules = field.values().get(depth);
+            var domain = rules.genericDomain().map(basket.domains()::get);
+            var effective = domain.flatMap(plan::domainType).orElse(rules.type());
+            if (!(value instanceof TransferValue.Malformed)
+                    && (ValueFamilies.match(effective, value) != ValueFamilies.Match.YES
+                    || value instanceof TransferValue.Text text && text.value().isEmpty())) {
+                return;
+            }
+            for (var declaration : rules.constraints(domain)) {
+                visit();
+                if (declaration.definition() instanceof DomainConstraint constraint) {
+                    var program = plan.expression(constraint.condition());
+                    if (plan.requiresDataset(program)) {
+                        report.recordDatasetConstraint(occurrence, owner.type(), Optional.of(field.slot().symbol()),
+                                declaration, path, program.evaluate(frame.withCurrent(value)));
+                    }
+                }
+            }
+            if (rules.type() instanceof CollectionType collection && value instanceof TransferValue.Repeated repeated
+                    && collection.collectionKind() == repeated.kind()) {
+                var children = repeated.values().listIterator();
+                descend(children, child -> value(owner, frame, field, depth + 1, child,
+                        new ValuePath(path, new DataLocation.Index(children.nextIndex()))));
+            } else if (effective instanceof GeometryType curve
+                    && curve.lineAttributes().isPresent()
+                    && (value instanceof TransferValue.InvalidGeometry
+                    || value instanceof TransferGeometry geometry && GeometryRules.accepts(curve, geometry, occurrence.partial()))) {
+                var roots = curve.lineAttributes().stream().toList();
+                var lines = GeometryRules.lineAttributes(value, path, DatasetRuleContext.this::visit);
+                descend(lines.iterator(), line -> {
+                    var child = line.value();
+                    var type = plan.object(child.type());
+                    if (type != null && plan.assignable(roots, type)) {
+                        object(child, type, frame.descend(owner, child), line.path());
+                    }
+                });
+            } else if (rules.type() instanceof StructureValueType structure && value instanceof TransferValue.Structured child) {
+                var type = plan.object(child.type());
+                if (type != null && plan.assignable(structure, type)) {
+                    object(child, type, frame.descend(owner, child), path);
+                }
+            }
+        }
+
+        private record Children<T>(Iterator<T> values, Consumer<T> check) {
+            boolean advance() {
+                if (!values.hasNext()) {
+                    return false;
+                }
+                check.accept(values.next());
+                return true;
             }
         }
     }
