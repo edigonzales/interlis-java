@@ -74,6 +74,59 @@ class ValidatorCommandTest {
     }
 
     @Test
+    void reportsBothInvalidModelsOnlyWhenBothAreRequested() throws Exception {
+        var models = neighbouringModels("MissingPrimary");
+        write("input.xtf", legacy("<name>valid</name>"));
+        var primary = unresolvedType(models, "MissingPrimary");
+        var neighbour = unresolvedType(models, "MissingNeighbour");
+
+        var one = run("--json", "--offline", "input.xtf");
+        assertCompilationDiagnostics(one, primary);
+
+        var both = run("--json", "--offline", "--model", "Neighbour", "--model", "Checks", "input.xtf");
+        assertCompilationDiagnostics(both, primary, neighbour);
+    }
+
+    @Test
+    void validatesTheRequestedModelDespiteAnInvalidNeighbour() throws Exception {
+        var models = neighbouringModels("TEXT*8");
+        write("input.xtf", legacy("<name>valid</name>"));
+
+        var valid = run("--json", "--offline", "input.xtf");
+        assertCompleted(valid, 0, 0);
+        assertTrue(valid.json().getAsJsonArray("diagnostics").isEmpty());
+
+        var invalid = run("--json", "--offline", "--model", "Neighbour", "input.xtf");
+        assertCompilationDiagnostics(invalid, unresolvedType(models, "MissingNeighbour"));
+    }
+
+    private String neighbouringModels(String primaryType) throws Exception {
+        var models = """
+                INTERLIS 2.3;
+                CONTRACTED MODEL Checks AT "https://example.org/checks" VERSION "1" =
+                  TOPIC Data = CLASS Item = name : %s; END Item; END Data;
+                END Checks.
+                CONTRACTED MODEL Neighbour AT "https://example.org/neighbour" VERSION "1" =
+                  TOPIC Data = CLASS Item = name : MissingNeighbour; END Item; END Data;
+                END Neighbour.
+                """.formatted(primaryType);
+        write("Models.ili", models);
+        return models;
+    }
+
+    private String unresolvedType(String models, String type) {
+        return "ILI-SEM-0001 diagnostic.semantics.unresolved [IdentifierArgument[name=name, value=" + type
+                + "]] at " + directory.resolve("Models.ili").toUri() + ":" + models.indexOf(type);
+    }
+
+    private static void assertCompilationDiagnostics(Result result, String... messages) {
+        assertFailed(result, 1, "compilation");
+        var diagnostics = result.json().getAsJsonArray("diagnostics");
+        assertEquals(List.of(messages), diagnostics.asList().stream()
+                .map(d -> d.getAsJsonObject().get("message").getAsString()).toList());
+    }
+
+    @Test
     void validatesConcreteTopicOidsAndRejectsDuplicateIds() throws Exception {
         write("Checks.ili", """
                 INTERLIS 2.3;
