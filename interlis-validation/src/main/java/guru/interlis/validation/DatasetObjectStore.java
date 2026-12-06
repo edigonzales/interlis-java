@@ -56,6 +56,10 @@ final class DatasetObjectStore {
         return readObject(readHeader(handle, key), key);
     }
 
+    StoredValueCodec.StoredObject getRetained(StoredValueCodec.StoredObjectHeader header) {
+        return readObject(header, key(header.handle()));
+    }
+
     EntryCursor scan() {
         return table.scanHeaders(new byte[0], Optional.empty());
     }

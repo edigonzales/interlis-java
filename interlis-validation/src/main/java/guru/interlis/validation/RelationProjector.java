@@ -11,6 +11,7 @@ import guru.interlis.transfer.TransferValue;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** Projects neutral standalone and embedded links into ordered association endpoints. */
@@ -31,6 +32,28 @@ final class RelationProjector {
 
     Optional<Link> embedded(ObjectHandle owner, ObjectDescriptor ownerType, SymbolRef slot,
                             TransferValue value, TransferEvent.StartBasket basket) {
+        return embedding(ownerType, slot, value, basket, false).map(match -> {
+            var reference = value instanceof TransferValue.Structured payload
+                    ? payload.value(match.opposite().symbol()).filter(RelationProjector::isReference)
+                    : Optional.of(value);
+            var endpoints = match.roles().stream().map(role -> role.equals(match.opposite())
+                    ? new Endpoint(role.symbol(), reference, Optional.empty())
+                    : new Endpoint(role.symbol(), Optional.empty(), Optional.of(owner))).toList();
+            return new Link(owner, match.association(), Optional.of(slot), endpoints);
+        });
+    }
+
+    Optional<TransferValue.Structured> barePayload(ObjectDescriptor ownerType, SymbolRef slot,
+                                                   TransferValue.Reference reference, TransferEvent.StartBasket basket) {
+        if (ownerType.slots().stream().anyMatch(member -> member.symbol().equals(slot))) {
+            return Optional.empty();
+        }
+        return embedding(ownerType, slot, reference, basket, true).map(match ->
+                new TransferValue.Structured(match.association(), Map.of(match.opposite().symbol(), reference)));
+    }
+
+    private Optional<Embedding> embedding(ObjectDescriptor ownerType, SymbolRef slot, TransferValue value,
+                                          TransferEvent.StartBasket basket, boolean concreteOnly) {
         var declaration = plan.symbol(slot.symbol()).filter(RoleSymbol.class::isInstance)
                 .map(RoleSymbol.class::cast);
         var declaredAssociation = declaration.flatMap(role -> role.header().owner()).map(plan::ref)
@@ -54,9 +77,10 @@ final class RelationProjector {
         } else {
             return Optional.empty();
         }
-        var matches = new ArrayList<Link>();
+        Embedding match = null;
         for (var candidate : candidates) {
-            if (!ModelValueRules.specializes(plan, candidate, List.of(root.symbol().symbol()))) {
+            if ((concreteOnly && !candidate.transferable())
+                    || !ModelValueRules.specializes(plan, candidate, List.of(root.symbol().symbol()))) {
                 continue;
             }
             var roles = roles(candidate);
@@ -72,19 +96,15 @@ final class RelationProjector {
             if (!ModelValueRules.specializes(plan, ownerType, owning.role().targetRoots())) {
                 continue;
             }
-            var reference = value instanceof TransferValue.Structured payload
-                    ? payload.value(opposite.symbol()).filter(RelationProjector::isReference)
-                    : Optional.of(value);
-            var endpoints = roles.stream().map(role -> role.equals(owning)
-                    ? new Endpoint(role.symbol(), Optional.empty(), Optional.of(owner))
-                    : new Endpoint(role.symbol(), reference, Optional.empty())).toList();
-            matches.add(new Link(owner, candidate.symbol(), Optional.of(slot), endpoints));
-            if (matches.size() > 1) {
+            if (match != null) {
                 return Optional.empty();
             }
+            match = new Embedding(candidate.symbol(), roles, opposite);
         }
-        return matches.stream().findFirst();
+        return Optional.ofNullable(match);
     }
+
+    private record Embedding(SymbolRef association, List<RoleSlot> roles, RoleSlot opposite) { }
 
     private static boolean isReference(TransferValue value) {
         return value instanceof TransferValue.Reference || value instanceof TransferValue.Malformed;

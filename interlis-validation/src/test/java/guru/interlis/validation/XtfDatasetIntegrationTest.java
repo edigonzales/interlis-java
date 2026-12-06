@@ -2,11 +2,13 @@ package guru.interlis.validation;
 
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.SymbolRef;
+import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferReader;
 import guru.interlis.xtf23.Xtf23Reader;
 import guru.interlis.xtf24.Xtf24Reader;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
@@ -20,12 +22,124 @@ import static guru.interlis.validation.ValidationCode.INVALID_TEMPORAL_VALUE;
 import static guru.interlis.validation.ValidationCode.MALFORMED_TRANSFER_VALUE;
 import static guru.interlis.validation.ValidationCode.MANDATORY_CONSTRAINT_FALSE;
 import static guru.interlis.validation.ValidationCode.REFERENCE_TARGET_MISSING;
+import static guru.interlis.validation.ValidationCode.REQUIRED_VALUE_MISSING;
+import static guru.interlis.validation.ValidationCode.SET_CONSTRAINT_FALSE;
 import static guru.interlis.validation.ValidationCode.VALUE_OUT_OF_RANGE;
 import static guru.interlis.validation.ValidationPlannerTest.compile;
 import static guru.interlis.validation.ValidationPlannerTest.transfer;
 import static org.junit.jupiter.api.Assertions.*;
 
 class XtfDatasetIntegrationTest {
+    @ParameterizedTest
+    @CsvSource({
+            "2.3, 1, 1.1, 1.2", "2.4, 1, 1.1, 1.2",
+            "2.3, 2, 1.5, 1.6", "2.4, 2, 1.5, 1.6",
+            "2.3, -1, -1.5, -1.4", "2.4, -1, -1.5, -1.4"
+    })
+    void usesTheEffectiveRasterForStoredUniqueKeys(String version, String exactValue, String first, String second) {
+        var plan = DatasetRuleTestSupport.plan(version, """
+                CLASS Item =
+                  value : -0.9e1..0.9e2;
+                  exact : 0.1e-1..0.9e0;
+                  UNIQUE value;
+                END Item;
+                """);
+        var token = CancellationToken.none();
+        byte[] exactKey = null;
+        for (var input : List.of(List.of(exactValue, exactValue), List.of(first, second))) {
+            var basket = version.equals("2.3") ? "Checks.Data" : "Data";
+            var type = version.equals("2.3") ? "Checks.Data.Item" : "Item";
+            var bid = version.equals("2.3") ? "BID" : "i:bid";
+            var tid = version.equals("2.3") ? "TID" : "i:tid";
+            var data = """
+                    <%1$s %2$s="b">
+                      <%3$s %4$s="first"><value>%5$s</value><exact>0.2e-1</exact></%3$s>
+                      <%3$s %4$s="second"><value>%6$s</value><exact>0.2e-1</exact></%3$s>
+                    </%1$s>
+                    """.formatted(basket, bid, type, tid, input.getFirst(), input.getLast());
+            for (boolean rounding : List.of(false, true)) {
+                boolean duplicate = rounding || input.getFirst().equals(input.getLast());
+                var options = new DatasetOptions(ValidationOptions.defaults().withNumericRounding(rounding), DatasetScope.SUPPLIED_DATASET);
+                try (var storage = new InMemoryValidationStorage();
+                     var session = DatasetValidator.session(plan, options, storage);
+                     var reader = DatasetRuleTestSupport.reader(plan, data)) {
+                    session.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
+                    assertTrue(reader.readNext(token).isEmpty());
+                    var report = session.finish(token);
+                    assertEquals(2, report.inspectedObjects());
+                    assertEquals(duplicate ? List.of(DATASET_UNIQUE_DUPLICATE) : List.of(),
+                            report.examples().stream().map(ValidationDiagnostic::code).toList());
+                    var coverage = report.coverage().datasetRules().getFirst();
+                    assertEquals(2, coverage.candidates());
+                    assertEquals(2, coverage.evaluations());
+                    try (var keys = storage.table(StorageArea.RULE_KEYS).scan(new byte[0], Optional.empty())) {
+                        var key = keys.next().orElseThrow().key();
+                        if (exactKey == null) {
+                            exactKey = key;
+                        }
+                        if (duplicate) {
+                            assertArrayEquals(exactKey, key);
+                            assertTrue(keys.next().isEmpty());
+                            var diagnostic = report.examples().getFirst();
+                            assertEquals("first", diagnostic.data().tid().orElseThrow().value());
+                            assertEquals(List.of("primary", "b", "second", "2"), diagnostic.arguments());
+                        } else {
+                            assertFalse(java.util.Arrays.equals(exactKey, key));
+                            assertTrue(keys.next().isPresent());
+                            assertTrue(keys.next().isEmpty());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Coarse, true", "Fine, false"})
+    void usesEachBasketsScaledGenericCoordinateInTheStoredUniqueKey(String binding, boolean duplicate) {
+        var schema = compile("""
+                INTERLIS 2.4;
+                MODEL Checks (en) AT "https://example.org/checks" VERSION "1" =
+                  DOMAIN G (GENERIC) = COORD NUMERIC, NUMERIC;
+                         Coarse = COORD 0.00e1..0.10e2, 0.00e1..0.10e2;
+                         Fine = COORD 0.000e1..0.100e2, 0.000e1..0.100e2;
+                  CONTEXT Choice = G = Coarse OR Fine;
+                  TOPIC Data =
+                    DEFERRED GENERICS G;
+                    CLASS Item = point : G; UNIQUE point; END Item;
+                  END Data;
+                END Checks.
+                """);
+        var plan = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(transfer(schema), ValidationProfile.DATASET)).plan();
+        var token = CancellationToken.none();
+        var data = """
+                <Data i:bid="one" i:domains="Checks.G=Checks.%s">
+                  <Item i:tid="first"><point><g:coord><g:c1>1.24</g:c1><g:c2>4</g:c2></g:coord></point></Item>
+                </Data>
+                <Data i:bid="two" i:domains="Checks.G=Checks.Fine">
+                  <Item i:tid="second"><point><g:coord><g:c1>1.20</g:c1><g:c2>4</g:c2></g:coord></point></Item>
+                </Data>
+                """.formatted(binding);
+        try (var storage = new InMemoryValidationStorage();
+             var session = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reader = DatasetRuleTestSupport.reader(plan, data)) {
+            session.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
+            var report = session.finish(token);
+            assertEquals(2, report.inspectedObjects());
+            assertEquals(duplicate ? List.of(DATASET_UNIQUE_DUPLICATE) : List.of(),
+                    report.examples().stream().map(ValidationDiagnostic::code).toList());
+            assertEquals(2, report.coverage().datasetRules().getFirst().evaluations());
+            try (var keys = storage.table(StorageArea.RULE_KEYS).scan(new byte[0], Optional.empty())) {
+                assertTrue(keys.next().isPresent());
+                assertEquals(!duplicate, keys.next().isPresent());
+                if (!duplicate) {
+                    assertTrue(keys.next().isEmpty());
+                }
+            }
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"23", "24"})
     void distinguishesForwardReferenceDuplicateAndMissingTarget(String version) throws IOException {
@@ -178,6 +292,159 @@ class XtfDatasetIntegrationTest {
         assertEquals(orderWire.line() + 1, refWire.line());
         assertEquals(1, constraintOccurrences(plan, report, "Link", 0, ValidationCoverage.ConstraintStatus.CHECKED));
         assertEquals(1, constraintOccurrences(plan, report, "Link", 0, ValidationCoverage.ConstraintStatus.INCOMPLETE_CONTEXT));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"23", "24"})
+    void checksTheSameLocalLinkRulesWithOrWithoutAnAttributeEnvelope(String version) {
+        var declarations = """
+                CLASS Parent = END Parent;
+                CLASS Item = END Item;
+                ASSOCIATION Link =
+                  parent -- {0..1} Parent;
+                  items -- {0..*} Item;
+                  note: %s TEXT*20;
+                  %s
+                END Link;
+                """;
+        var plan = DatasetRuleTestSupport.plan("2." + version.charAt(1),
+                declarations.formatted("MANDATORY", "MANDATORY CONSTRAINT DEFINED(note);"));
+        var optional = DatasetRuleTestSupport.plan("2." + version.charAt(1), declarations.formatted("", ""));
+        boolean legacy = version.equals("23");
+        var bare = linkWithEnvelope(legacy, "");
+        var empty = linkWithEnvelope(legacy, legacy ? "<Checks.Data.Link/>" : "<Link/>");
+        var valid = linkWithEnvelope(legacy,
+                legacy ? "<Checks.Data.Link><note>ok</note></Checks.Data.Link>" : "<Link><note>ok</note></Link>");
+        var report = validateLinks(plan, DatasetScope.SUPPLIED_DATASET, bare);
+        assertEquals(2, report.inspectedObjects());
+        assertEquals(List.of(MANDATORY_CONSTRAINT_FALSE, REQUIRED_VALUE_MISSING),
+                report.examples().stream().map(ValidationDiagnostic::code).toList());
+        var parent = slot(plan, "Link", "parent");
+        var note = slot(plan, "Link", "note");
+        assertEquals(List.of(parent), report.examples().getFirst().data().path());
+        assertEquals(List.of(parent, note), report.examples().getLast().data().path());
+        assertTrue(report.examples().stream().allMatch(example -> example.rule().range().isPresent()
+                && example.data().tid().orElseThrow().value().equals("i")));
+        assertEquals(note.symbol(), report.examples().getLast().rule().declaration());
+        assertEquals(1, constraintOccurrences(plan, report, "Link", 0, ValidationCoverage.ConstraintStatus.CHECKED));
+        assertEquals(1, definedChecks(report, note));
+        assertEquals(report, validateLinks(plan, DatasetScope.SUPPLIED_DATASET, empty));
+        assertEquals(0, validateLinks(plan, DatasetScope.SUPPLIED_DATASET, valid).detectedViolations());
+        assertEquals(0, validateLinks(optional, DatasetScope.SUPPLIED_DATASET, bare).detectedViolations());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"23", "24"})
+    void requiresBothEndsOfACompleteStandaloneLinkEvenInPartialScope(String version) {
+        var plan = DatasetRuleTestSupport.plan("2." + version.charAt(1), """
+                CLASS A = END A;
+                CLASS B = END B;
+                ASSOCIATION Link = aa -- {0..*} A; bb -- {0..*} B; END Link;
+                """);
+        boolean legacy = version.equals("23");
+        String complete = legacy ? """
+                <Checks.Data BID="b">
+                  <Checks.Data.A TID="a"/><Checks.Data.B TID="target-b"/>
+                  <Checks.Data.Link><aa REF="a"/><bb REF="target-b"/></Checks.Data.Link>
+                </Checks.Data>
+                """ : """
+                <Data i:bid="b"><A i:tid="a"/><B i:tid="target-b"/>
+                  <Link><aa i:ref="a"/><bb i:ref="target-b"/></Link>
+                </Data>
+                """;
+        var missing = complete.replace(legacy ? "<bb REF=\"target-b\"/>" : "<bb i:ref=\"target-b\"/>", "");
+        var end = slot(plan, "Link", "bb");
+        var withoutLink = complete.replaceFirst(legacy ? "<Checks[.]Data[.]Link>.*?</Checks[.]Data[.]Link>"
+                : "<Link>.*?</Link>", "");
+        for (var scope : DatasetScope.values()) {
+            var unlinked = validateLinks(plan, scope, withoutLink);
+            assertEquals(2, unlinked.inspectedObjects());
+            assertEquals(0, unlinked.detectedViolations());
+            var report = validateLinks(plan, scope, missing);
+            assertEquals(3, report.inspectedObjects());
+            assertEquals(1, report.detectedViolations(), report.examples().toString());
+            var failure = report.examples().getFirst();
+            assertEquals(REQUIRED_VALUE_MISSING, failure.code());
+            assertEquals(List.of(end), failure.data().path());
+            assertEquals("b", failure.data().basket().orElseThrow().value());
+            assertEquals(end.symbol(), failure.rule().declaration());
+            assertTrue(failure.rule().range().isPresent());
+            assertEquals(1, definedChecks(report, end));
+            assertEquals(0, validateLinks(plan, scope, complete).detectedViolations());
+        }
+        var token = CancellationToken.none();
+        try (var reader = DatasetRuleTestSupport.reader(plan, missing)) {
+            assertInstanceOf(TransferEvent.StartTransfer.class, reader.readNext(token).orElseThrow());
+            var basket = assertInstanceOf(TransferEvent.StartBasket.class, reader.readNext(token).orElseThrow());
+            assertInstanceOf(TransferEvent.ObjectEvent.class, reader.readNext(token).orElseThrow());
+            assertInstanceOf(TransferEvent.ObjectEvent.class, reader.readNext(token).orElseThrow());
+            var link = assertInstanceOf(TransferEvent.ObjectEvent.class, reader.readNext(token).orElseThrow());
+            var incomplete = new TransferEvent.ObjectEvent(link.object(), link.operation(),
+                    TransferEvent.Consistency.INCOMPLETE);
+            var local = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                    ValidationPlanner.plan(plan.transferPlan(), ValidationProfile.LOCAL_ONLY)).plan();
+            var report = LocalValidator.validateObject(local, basket, incomplete, ValidationOptions.defaults(), token);
+            assertEquals(1, report.inspectedObjects());
+            assertEquals(0, report.detectedViolations());
+            assertEquals(0, definedChecks(report, end));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"23", "24"})
+    void checksTheFullPopulationOfEmbeddedLinks(String version) throws IOException {
+        var source = new String(bytes(version, "EmbeddedLinkRules.ili"), StandardCharsets.UTF_8);
+        var transfer = transfer(compile(source));
+        var plan = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(transfer, ValidationProfile.DATASET)).plan();
+        var report = new Fixture(version, transfer, plan).validate("embedded-link-rules");
+        assertEquals(3, report.inspectedObjects());
+        assertEquals(4, report.detectedViolations());
+        assertEquals(List.of(DATASET_UNIQUE_DUPLICATE, ValidationCode.EXISTENCE_TARGET_MISSING, ValidationCode.EXISTENCE_TARGET_MISSING,
+                SET_CONSTRAINT_FALSE), report.examples().stream().map(ValidationDiagnostic::code).toList());
+        assertEquals("second", report.examples().getFirst().relatedData().orElseThrow().tid().orElseThrow().value());
+        var expectedPath = List.of(slot(plan, "Link", "parent"), slot(plan, "Link", "note"));
+        for (int i = 1; i < 3; i++) {
+            var finding = report.examples().get(i);
+            assertEquals(i == 1 ? "first" : "second", finding.data().tid().orElseThrow().value());
+            assertEquals(expectedPath, finding.data().path());
+            assertTrue(finding.rule().range().isPresent());
+        }
+        var rules = report.coverage().datasetRules();
+        assertEquals(3, rules.size());
+        assertTrue(rules.stream().allMatch(rule -> rule.candidates() == 2
+                && rule.outcome() == DatasetRuleCoverage.Outcome.VIOLATED && rule.undecidedCandidates() == 0));
+
+        var explicit = transfer(compile(source.replace("objectCount(ALL) == 0", "objectCount(ALL(Link)) == 2")));
+        var explicitPlan = assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(explicit, ValidationProfile.DATASET)).plan();
+        var counted = new Fixture(version, explicit, explicitPlan).validate("embedded-link-rules");
+        assertEquals(3, counted.detectedViolations());
+        var explicitSet = counted.coverage().datasetRules().getLast();
+        assertEquals(2, explicitSet.candidates());
+        assertEquals(DatasetRuleCoverage.Outcome.SATISFIED, explicitSet.outcome());
+    }
+
+    private static long definedChecks(ValidationReport report, DataLocation.Slot slot) {
+        return report.coverage().checked().stream().filter(check -> check.slot().equals(slot.symbol())
+                && check.family() == ValidationCoverage.RuleFamily.DEFINED_VALUE)
+                .mapToLong(ValidationCoverage.RuleCount::occurrences).sum();
+    }
+
+    private static String linkWithEnvelope(boolean legacy, String envelope) {
+        return (legacy ? """
+                <Checks.Data BID="b"><Checks.Data.Parent TID="p"/>
+                  <Checks.Data.Item TID="i"><parent REF="p">%s</parent></Checks.Data.Item>
+                </Checks.Data>
+                """ : """
+                <Data i:bid="b"><Parent i:tid="p"/>
+                  <Item i:tid="i"><parent i:ref="p">%s</parent></Item>
+                </Data>
+                """).formatted(envelope);
+    }
+
+    private static ValidationReport validateLinks(ValidationPlan plan, DatasetScope scope, String contents) {
+        return DatasetRuleTestSupport.validate(plan, scope, DatasetRuleTestSupport.primary("links", contents));
     }
 
     private static DataLocation.Slot slot(ValidationPlan plan, String owner, String name) {

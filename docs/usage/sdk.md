@@ -270,6 +270,13 @@ Geometriewerte, aufgelöste Modellparameter, Datenorte und Abbruchprüfungen.
 Die vorhandenen lokalen Werteregelprüfungen benötigen keine Engine. Eine
 Geometrieoperation ohne erforderliche Engine oder Parameter bleibt ungeprüft.
 
+Ein lokales `GeometryEngine.checkValue` mit Ergebnis `INVALID` meldet
+mindestens ein Finding synchron an den Sink desselben Aufrufs. Auch ein
+Finding nach Ausschöpfen des Diagnosebeispiel-Limits zählt. Fehlt das
+Finding, beendet der Validator die Sitzung mit einer `ValidationStreamException`.
+Bei Datensatz-Flächenprüfungen steuert weiterhin `Source.reportLocalFindings()`
+die Weitergabe lokaler Befunde.
+
 Java-API 0.13 ergänzt die Record-Komponente
 `DiagramNode.declaredTypeKind()`. Bestehende Konstruktoren bleiben verfügbar.
 Record-Patterns müssen die zusätzliche Komponente berücksichtigen.

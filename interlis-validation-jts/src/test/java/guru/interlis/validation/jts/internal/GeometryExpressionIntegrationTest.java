@@ -522,6 +522,65 @@ class GeometryExpressionIntegrationTest {
     }
 
     @Test
+    void reportsTheNativeSinglePartPolylineCrossingInBothXtfVersions() {
+        var model = """
+                CLASS Item =
+                  line : POLYLINE WITH (STRAIGHTS) VERTEX Point WITHOUT OVERLAPS > 0.001;
+                END Item;
+                """;
+        var legacy = """
+                <Checks.Data.Item TID="one"><line><POLYLINE>
+                  <COORD><C1>0</C1><C2>0</C2></COORD><COORD><C1>4</C1><C2>4</C2></COORD>
+                  <COORD><C1>0</C1><C2>4</C2></COORD><COORD><C1>4</C1><C2>0</C2></COORD>
+                </POLYLINE></line></Checks.Data.Item>
+                """;
+        var current = "<Item i:tid='one'><line><g:polyline>" + point(0, 0) + point(4, 4)
+                + point(0, 4) + point(4, 0) + "</g:polyline></line></Item>";
+        for (var report : List.of(validate23(model, legacy), validate24(model, current, true))) {
+            assertEquals(1, report.inspectedObjects());
+            assertEquals(List.of(ValidationCode.GEOMETRY_SELF_INTERSECTION), codes(report));
+            var finding = report.examples().getFirst();
+            assertEquals("one", finding.data().tid().orElseThrow().value());
+            var witness = finding.geometryEvidence().orElseThrow().witness();
+            assertEquals(0, java.math.BigDecimal.TWO.compareTo(witness.x()));
+            assertEquals(0, java.math.BigDecimal.TWO.compareTo(witness.y()));
+        }
+    }
+
+    @Test
+    void measuresStraightAreasExactlyBeforeConvertingTheExpressionResult() {
+        var model = """
+                DOMAIN Wide = COORD -2000000000.000..2000000000.000, -2000000000.000..2000000000.000;
+                CLASS Item =
+                  shape : SURFACE WITH (STRAIGHTS) VERTEX Wide WITHOUT OVERLAPS > 0.001;
+                  expected : MANDATORY 0.000..5000000000.000;
+                  MANDATORY CONSTRAINT INTERLIS.surface(shape) == expected;
+                END Item;
+                """;
+        int n = 1 << 30;
+        var triangle = "<g:polyline>" + point(0, 0) + point(n, n - 1) + point(n + 1, n)
+                + point(0, 0) + "</g:polyline>";
+        var reversed = "<g:polyline>" + point(n + 1, n) + point(n, n - 1) + point(0, 0)
+                + point(n + 1, n) + "</g:polyline>";
+        // The triangle's doubled area is n² - (n - 1)(n + 1) = 1.
+        // The frame has area n² - (n - 2)² = 4n - 4.
+        var data = """
+                <Item i:tid="forward"><shape><g:surface><g:exterior>%s</g:exterior></g:surface></shape>
+                  <expected>0.5</expected></Item>
+                <Item i:tid="backward"><shape><g:surface><g:exterior>%s</g:exterior></g:surface></shape>
+                  <expected>0.5</expected></Item>
+                <Item i:tid="frame"><shape><g:surface><g:exterior>%s</g:exterior><g:interior>%s</g:interior>
+                  </g:surface></shape><expected>%d</expected></Item>
+                """.formatted(triangle, reversed, ring(0, 0, n, n), ring(1, 1, n - 1, n - 1), 4L * n - 4);
+        var report = validate24(model, data, true);
+        assertEquals(3, report.inspectedObjects());
+        assertEquals(0, report.detectedViolations(), report.examples().toString());
+        var checked = report.coverage().constraints().getFirst();
+        assertEquals(ValidationCoverage.ConstraintStatus.CHECKED, checked.status());
+        assertEquals(3, checked.occurrences());
+    }
+
+    @Test
     void measuresCurvedSurfaceAndEveryMultiComponentInExpressions() {
         var halfDisc = "<g:surface><g:exterior>" + ARC.replace("</g:polyline>", point(0, 0) + "</g:polyline>")
                 + "</g:exterior></g:surface>";

@@ -9,11 +9,14 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -817,6 +820,153 @@ class ValidatorCommandTest {
                 "primary.xtf", "extended-primary.xtf", "--refdata", "reference.xtf");
         assertEquals(1, delivered.exit(), delivered.output());
         assertTrue(delivered.output().contains("SET_CONSTRAINT_FALSE"), delivered.output());
+    }
+
+    @Test
+    void validatesImplicitXtf24ImportsInPrimaryAndReferenceInputs() throws Exception {
+        write("Base.ili", """
+                INTERLIS 2.4;
+                MODEL Base AT "https://example.org" VERSION "1" =
+                  TOPIC T = CLASS Item = END Item; END T;
+                END Base.
+                """);
+        write("Main.ili", """
+                INTERLIS 2.4;
+                MODEL Main AT "https://example.org" VERSION "1" =
+                  IMPORTS Base;
+                  TOPIC U EXTENDS Base.T = END U;
+                END Main.
+                """);
+        var input = """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                            xmlns:m="http://www.interlis.ch/xtf/2.4/Main"
+                            xmlns:b="http://www.interlis.ch/xtf/2.4/Base">
+                  <i:headersection><i:models><i:model>Main</i:model></i:models></i:headersection>
+                  <i:datasection><m:U i:bid="p"><b:Item i:tid="one"/></m:U></i:datasection>
+                </i:transfer>
+                """;
+        write("primary.xtf", input);
+        write("reference.xtf", input.replace("i:bid=\"p\"", "i:bid=\"r\"")
+                .replace("i:tid=\"one\"", "i:tid=\"two\""));
+        write("explicit.xtf", input.replace("</i:models>", "<i:model>Base</i:model></i:models>"));
+        for (var backend : List.of("memory", "mvstore", "file-pool")) {
+            var options = new ArrayList<>(List.of("--json", "--offline", "--storage", backend));
+            if (!backend.equals("memory")) options.addAll(List.of("--temp-dir", "."));
+            for (var inputs : List.of(List.of("primary.xtf"),
+                    List.of("primary.xtf", "--refdata", "reference.xtf"),
+                    List.of("--model", "Main", "primary.xtf"),
+                    List.of("--model", "Main", "explicit.xtf"))) {
+                var arguments = new ArrayList<>(options);
+                arguments.addAll(inputs);
+                var result = run(arguments.toArray(String[]::new));
+                assertCompleted(result, 0, 0);
+                if (inputs.contains("--refdata")) {
+                    assertEquals("reference", result.json().getAsJsonArray("inputs").get(1)
+                            .getAsJsonObject().get("role").getAsString());
+                }
+            }
+            assertNoRunDirectories();
+        }
+
+        write("duplicate.xtf", input.replace("</m:U>", "<b:Item i:tid=\"one\"/></m:U>"));
+        var duplicate = run("--json", "--offline", "duplicate.xtf");
+        assertFailed(duplicate, 1, "transfer");
+        assertEquals("DUPLICATE_ID", duplicate.json().getAsJsonArray("diagnostics").get(0)
+                .getAsJsonObject().get("code").getAsString());
+    }
+
+    @Test
+    void acceptsOriginalXtf24WireNamesForAnExplicitTranslatedRoot() throws Exception {
+        write("Original.ili", """
+                INTERLIS 2.4;
+                MODEL Original (en) AT "https://example.org" VERSION "1" =
+                  TOPIC Data = CLASS Item = END Item; END Data;
+                END Original.
+                """);
+        write("French.ili", """
+                INTERLIS 2.4;
+                MODEL French (fr) AT "https://example.org" VERSION "1" TRANSLATION OF Original ["1"] =
+                  TOPIC Donnees = CLASS Objet = END Objet; END Donnees;
+                END French.
+                """);
+        write("input.xtf", """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                            xmlns="http://www.interlis.ch/xtf/2.4/Original">
+                  <i:headersection><i:models><i:model>Original</i:model></i:models></i:headersection>
+                  <i:datasection><Data i:bid="b"><Item i:tid="one"/></Data></i:datasection>
+                </i:transfer>
+                """);
+        assertCompleted(run("--json", "--offline", "--model", "French", "input.xtf"), 0, 0);
+    }
+
+    @Test
+    void stopsWhenTheReadHeaderDiffersFromThePreparedHeader() throws Exception {
+        write("Base.ili", """
+                INTERLIS 2.4;
+                MODEL Base AT "https://example.org" VERSION "1" =
+                  TOPIC T = CLASS Item = name : MANDATORY TEXT*8; END Item; END T;
+                END Base.
+                """);
+        write("Main.ili", """
+                INTERLIS 2.4;
+                MODEL Main AT "https://example.org" VERSION "1" =
+                  IMPORTS Base;
+                  TOPIC U = CLASS Item = END Item; END U;
+                END Main.
+                """);
+        var main = """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                            xmlns="http://www.interlis.ch/xtf/2.4/Main">
+                  <i:headersection><i:models><i:model>Main</i:model></i:models></i:headersection>
+                  <i:datasection><U i:bid="b"><Item i:tid="one"/></U></i:datasection>
+                </i:transfer>
+                """;
+        var base = main.replace("Main", "Base").replace("<U ", "<T ").replace("</U>", "</T>");
+        write("input.xtf", main);
+        assertCompleted(run("--json", "--offline", "input.xtf"), 0, 0);
+        write("input.xtf", base);
+        var invalid = run("--json", "--offline", "input.xtf");
+        assertCompleted(invalid, 1, 1);
+        assertEquals("REQUIRED_VALUE_MISSING", invalid.json().getAsJsonArray("diagnostics").get(0)
+                .getAsJsonObject().get("code").getAsString());
+
+        write("input.xtf", main);
+        write("replacement.xtf", base);
+        var output = new StringWriter();
+        // The verbose preparation message follows probing and precedes opening the reader.
+        var errors = new PrintWriter(new StringWriter()) {
+            @Override public void println(String message) {
+                if (message.startsWith("Preparing ")) {
+                    try {
+                        Files.move(directory.resolve("replacement.xtf"), directory.resolve("input.xtf"),
+                                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                    } catch (IOException failure) {
+                        throw new UncheckedIOException(failure);
+                    }
+                }
+            }
+        };
+        var result = new Result(ValidatorCommand.run(List.of("--json", "--offline", "--verbose",
+                "--storage", "file-pool", "--temp-dir", ".", "input.xtf"), directory,
+                new PrintWriter(output), errors, CancellationToken.none()), output.toString(), "");
+        assertFailed(result, 3, "transfer");
+        assertFalse(result.json().has("objects"));
+        assertFalse(result.json().has("unchecked"));
+        assertEquals(0, result.json().get("violations").getAsInt());
+        var diagnostic = result.json().getAsJsonArray("diagnostics").get(0).getAsJsonObject();
+        assertTrue(diagnostic.get("message").getAsString().contains("differ from the prepared header"));
+        assertEquals(directory.resolve("input.xtf").toString(), diagnostic.get("path").getAsString());
+        assertEquals(base, Files.readString(directory.resolve("input.xtf")));
+        assertNoRunDirectories();
+    }
+
+    private static void assertCompleted(Result result, int exit, int violations) {
+        assertEquals(exit, result.exit(), result.output());
+        var report = result.json();
+        assertTrue(report.get("completed").getAsBoolean(), result.output());
+        assertEquals(1, report.get("objects").getAsInt());
+        assertEquals(violations, report.get("violations").getAsInt());
+        assertTrue(report.getAsJsonArray("unchecked").isEmpty());
     }
 
     @Test

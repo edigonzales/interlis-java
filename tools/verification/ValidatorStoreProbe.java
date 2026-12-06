@@ -39,6 +39,7 @@ public final class ValidatorStoreProbe {
 
     /** Hooks for an untimed probe of one concrete storage layout. */
     public interface StorageObservation {
+        default void phase(String name) throws Exception { }
         ValidationStorage wrap(ValidationStorage storage);
         void measure(String stage, Path temp) throws Exception;
         void inspect(ValidationPlan plan);
@@ -51,16 +52,26 @@ public final class ValidatorStoreProbe {
         var expectedObjects = Long.parseLong(args[1]);
         var expectedViolations = Long.parseLong(args[2]);
         var temp = Path.of(args[3]).toAbsolutePath();
-        var cli = ValidatorOptions.parse(Arrays.asList(args).subList(4, args.length));
+        int launcherStart = 4;
+        String expectedUnchecked = null;
+        if (args[launcherStart].equals("--expected-unchecked")) {
+            if (args.length < 7) throw new IllegalArgumentException("Expected an unchecked rule and launcher arguments");
+            expectedUnchecked = args[5];
+            launcherStart = 6;
+        }
+        var cli = ValidatorOptions.parse(Arrays.asList(args).subList(launcherStart, args.length));
         if (!cli.has("--offline")) throw new IllegalArgumentException("Probes require the offline launcher option");
         Files.createDirectories(temp);
         try (var contents = Files.list(temp)) {
             if (contents.findAny().isPresent()) throw new IllegalArgumentException("Probe temp directory must be empty");
         }
+        if (observation != null) observation.phase("start");
         var inputs = new ArrayList<ValidationInput>();
         addInputs(inputs, cli.primary(), InputRole.PRIMARY);
         addInputs(inputs, cli.reference(), InputRole.REFERENCE);
+        if (observation != null) observation.phase("headers");
         var prepared = compile(cli, inputs);
+        if (observation != null) observation.phase("plan");
         var plan = prepared.validation();
         var transfer = prepared.transfer();
         var coverage = new ActiveCoverage(plan);
@@ -70,14 +81,15 @@ public final class ValidatorStoreProbe {
         var backend = open(cli.storage(), temp);
         try (var storage = observation == null ? backend : observation.wrap(backend);
              var run = DatasetValidator.session(plan, dataset, storage)) {
+            if (observation != null) observation.phase("session");
             for (var input : inputs) {
                 var source = new SourceId(input.path().toUri().toString());
                 try (var stream = Files.newInputStream(input.path());
                      var reader = input.header().xtf23()
                              ? new Xtf23Reader(transfer, stream, Optional.of(source))
-                             : new Xtf24Reader(transfer, stream, Optional.of(source));
-                     var observed = coverage.observe(reader, transfer, input.role(), !cli.models().isEmpty())) {
-                    run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), observed, TOKEN);
+                             : new Xtf24Reader(transfer, stream, Optional.of(source))) {
+                    coverage.observe(reader, input, !cli.models().isEmpty());
+                    run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), reader, TOKEN);
                 }
             }
             if (observation != null) observation.measure("ingest", temp);
@@ -87,16 +99,22 @@ public final class ValidatorStoreProbe {
             if (report.inspectedObjects() != expectedObjects || report.detectedViolations() != expectedViolations) {
                 throw new IllegalStateException(report.toString());
             }
-            if (expectedViolations == 0 && dataset.scope() == DatasetScope.SUPPLIED_DATASET && !gaps.isEmpty()) {
+            if (expectedUnchecked != null ? !gaps.equals(List.of(expectedUnchecked))
+                    : expectedViolations == 0 && dataset.scope() == DatasetScope.SUPPLIED_DATASET && !gaps.isEmpty()) {
                 throw new IllegalStateException("Unexpected unchecked rules: " + gaps);
             }
             System.out.println("report\t" + report);
             System.out.println("unchecked\t" + gaps);
-            if (observation != null) observation.inspect(plan);
+            if (observation != null) {
+                observation.inspect(plan);
+                observation.phase("report");
+            }
         }
+        if (observation != null) observation.phase("closed");
         try (var contents = Files.list(temp)) {
             if (contents.findAny().isPresent()) throw new IllegalStateException("Validation store cleanup failed");
         }
+        if (observation != null) observation.phase("cleanup");
     }
 
     private static void addInputs(List<ValidationInput> inputs, List<Path> paths, InputRole role) throws Exception {

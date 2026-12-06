@@ -14,6 +14,11 @@ import java.util.function.Consumer;
 
 /** Optional operations on bound, immutable transfer geometry occurrences. */
 public interface GeometryEngine {
+    /**
+     * Checks one local geometry value. An {@link Check#INVALID} result requires at least
+     * one finding reported synchronously to this call's {@link Control#findings()} sink.
+     * The host may count a finding without retaining an example for the report.
+     */
     Check checkValue(Input input, Control control);
 
     Measurement measure(Measure operation, Input input, Control control);

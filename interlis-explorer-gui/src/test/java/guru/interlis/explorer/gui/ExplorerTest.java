@@ -437,8 +437,11 @@ class ExplorerTest {
                     dataset.objectValidation(objects.getFirst()).validate(RUN).result());
             var report = dataset.objectValidation(objects.getLast()).validate(RUN);
             assertEquals(1, report.inspectedObjects());
-            assertEquals(List.of(ValidationCode.GEOMETRY_SELF_INTERSECTION),
+            assertEquals(List.of(ValidationCode.GEOMETRY_SELF_INTERSECTION, ValidationCode.REQUIRED_VALUE_MISSING),
                     report.examples().stream().map(finding -> finding.code()).toList());
+            var via = peer.slots().stream().filter(slot -> slot.name().declared().last().equals("via"))
+                    .findFirst().orElseThrow().symbol();
+            assertEquals(List.of(new DataLocation.Slot(via)), report.examples().getLast().data().path());
             var finding = report.examples().getFirst();
             assertEquals(new DataLocation.Slot(peer.slots().stream().filter(slot -> slot.name().declared().last().equals("shape"))
                     .findFirst().orElseThrow().symbol()), finding.data().path().getFirst());

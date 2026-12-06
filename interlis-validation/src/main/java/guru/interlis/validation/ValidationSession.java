@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -65,6 +66,8 @@ public final class ValidationSession implements AutoCloseable {
 
     private final ValidationPlan plan;
     private final ValidationOptions options;
+    private final RelationProjector relations;
+    private final boolean bareLinkRules;
     private final List<ValidationDiagnostic> examples = new ArrayList<>();
     private final Map<SlotKey, Counter> checked = new LinkedHashMap<>();
     private final Map<SlotKey, Counter> incomplete = new LinkedHashMap<>();
@@ -85,6 +88,11 @@ public final class ValidationSession implements AutoCloseable {
     ValidationSession(ValidationPlan plan, ValidationOptions options) {
         this.plan = plan;
         this.options = options;
+        this.relations = new RelationProjector(plan);
+        this.bareLinkRules = plan.transferPlan().objects().stream()
+                .filter(type -> type.kind() == SymbolKind.ASSOCIATION && type.transferable())
+                .map(type -> plan.object(type.symbol()))
+                .anyMatch(object -> object != null && (!object.fields().isEmpty() || !object.constraints().isEmpty()));
     }
 
     /**
@@ -94,7 +102,7 @@ public final class ValidationSession implements AutoCloseable {
      * Hosts that obtain events from a reader must confirm EOF before publishing
      * the report. Failure makes this session terminal; close remains available.
      *
-     * @throws ValidationStreamException if the validation context or event order is invalid
+     * @throws ValidationStreamException if the context, event order, or local geometry provider contract is invalid
      * @throws ValidationLimitException if a remaining value or evaluation limit is exceeded
      * @throws guru.interlis.execution.OperationCancelledException on cancellation
      */
@@ -353,15 +361,23 @@ public final class ValidationSession implements AutoCloseable {
         boolean partial = event.consistency() == TransferEvent.Consistency.INCOMPLETE
                 || basket.start().consistency() == TransferEvent.Consistency.INCOMPLETE;
         for (var entry : object.data().values().entrySet()) {
-            if (entry.getValue() instanceof TransferValue.Structured payload
-                    && plan.symbol(entry.getKey().symbol()).orElse(null) instanceof RoleSymbol) {
-                var association = plan.object(payload.type());
-                if (association != null && association.descriptor().kind() == SymbolKind.ASSOCIATION) {
-                    objectContext.checkCancellation();
-                    var path = new ValuePath(null, new DataLocation.Slot(entry.getKey()));
-                    checkObjectConstraints(object, association, payload, path, delete, partial, basket, objectContext);
-                    stack.push(fields(association, payload, path, List.of(object.data())).iterator());
-                }
+            var value = entry.getValue();
+            if (!(value instanceof TransferValue.Structured || bareLinkRules && value instanceof TransferValue.Reference)
+                    || !(plan.symbol(entry.getKey().symbol()).orElse(null) instanceof RoleSymbol)) {
+                continue;
+            }
+            var payload = value instanceof TransferValue.Structured structured ? structured
+                    : relations.barePayload(objectPlan.descriptor(), entry.getKey(), (TransferValue.Reference) value,
+                            basket.start()).orElse(null);
+            if (payload == null) {
+                continue;
+            }
+            var association = plan.object(payload.type());
+            if (association != null && association.descriptor().kind() == SymbolKind.ASSOCIATION) {
+                objectContext.checkCancellation();
+                var path = new ValuePath(null, new DataLocation.Slot(entry.getKey()));
+                checkObjectConstraints(object, association, payload, path, delete, partial, basket, objectContext);
+                stack.push(fields(association, payload, path, List.of(object.data())).iterator());
             }
         }
         while (!stack.isEmpty()) {
@@ -390,8 +406,11 @@ public final class ValidationSession implements AutoCloseable {
             objectContext.checkCancellation();
             var value = object.value(role.symbol());
             if (value.isEmpty() || value.orElseThrow() == TransferValue.Undefined.INSTANCE) {
-                if (!incomplete && plan.transferPlan().model(objectPlan.descriptor().model()).orElseThrow()
-                        .languageVersion() == guru.interlis.model.LanguageVersion.ILI23) {
+                // INTERLIS 2.4 §3.7.1 requires each end of a supplied link.
+                // Role cardinality counts links per participant.
+                if (!incomplete && (objectPlan.descriptor().kind() == SymbolKind.ASSOCIATION
+                        || plan.transferPlan().model(objectPlan.descriptor().model()).orElseThrow()
+                                .languageVersion() == guru.interlis.model.LanguageVersion.ILI23)) {
                     count(checked, object.type(), role.symbol().symbol(), DEFINED_VALUE);
                     violation(object, new ValuePath(null, new DataLocation.Slot(role.symbol())), role.role(),
                             value.isEmpty() ? REQUIRED_VALUE_MISSING : REQUIRED_VALUE_UNDEFINED, List.of());
@@ -925,10 +944,23 @@ public final class ValidationSession implements AutoCloseable {
             return;
         }
         var input = GeometryParameters.input(value, type, location, attribute.languageVersion(), coordinates, partial);
-        var control = new GeometryEngine.Control(visit, finding -> geometryFinding(attribute, independentSegment
-                ? new GeometryEngine.Finding(finding.location(), List.of(), finding.code(), finding.detail(),
-                        finding.relatedLocations(), finding.witness()) : finding));
-        switch (engine.orElseThrow().checkValue(input, control)) {
+        var findings = new Consumer<GeometryEngine.Finding>() {
+            private boolean reported;
+
+            @Override
+            public void accept(GeometryEngine.Finding finding) {
+                Objects.requireNonNull(finding, "finding");
+                geometryFinding(attribute, independentSegment
+                        ? new GeometryEngine.Finding(finding.location(), List.of(), finding.code(), finding.detail(),
+                                finding.relatedLocations(), finding.witness()) : finding);
+                reported = true;
+            }
+        };
+        var check = engine.orElseThrow().checkValue(input, new GeometryEngine.Control(visit, findings));
+        if (check == GeometryEngine.Check.INVALID && !findings.reported) {
+            throw new ValidationStreamException("Geometry provider returned INVALID without a finding");
+        }
+        switch (check) {
             case VALID, INVALID -> count(checked, owner, slot, TOPOLOGY);
             case MISSING_PARAMETERS -> count(partial ? incomplete : missingRuntime, owner, slot, TOPOLOGY);
             case UNSUPPORTED, NUMERICALLY_UNDETERMINED -> count(unsupported, owner, slot, TOPOLOGY);

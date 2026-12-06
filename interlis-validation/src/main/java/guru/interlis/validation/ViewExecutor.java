@@ -218,10 +218,10 @@ final class ViewExecutor {
             return;
         }
         var root = dataset.plan.ref(base.target());
-        dataset.forObjects(header -> dataset.target(root, header.type())
-                        && dataset.basket(header).input().descriptor().role() == InputRole.PRIMARY,
-                occurrence -> {
-            var data = new ViewRow.Base(occurrence.object().data(), occurrence);
+        var types = dataset.populationTypes().stream().filter(type -> dataset.target(root, type))
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        dataset.forCandidates(types, (basket, type) -> basket.selected(), occurrence -> {
+            var data = new ViewRow.Base(occurrence.data(), occurrence);
             var values = new LinkedHashMap<SymbolId, ViewRow.Base>();
             values.put(baseId, data);
             for (var ancestor : view.inheritance()) {

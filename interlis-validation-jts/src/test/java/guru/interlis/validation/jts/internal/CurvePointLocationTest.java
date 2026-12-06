@@ -104,6 +104,23 @@ class CurvePointLocationTest {
         assertEquals(UNDETERMINED, prepared.locate(enclosed, () -> {}));
     }
 
+    @Test
+    void retriesPreparationAfterCancellationDuringBoundsOrIndexConstruction() {
+        var boundary = roundedRectangle("69");
+        var query = point("5", "68");
+        var cancelled = CancellationToken.requested(CancellationReason.USER_REQUESTED);
+        for (int interruption : List.of(boundary.size() / 2, 3 * boundary.size() / 2)) {
+            var prepared = new CurvePointLocation.PreparedRing(boundary);
+            int[] visits = {0};
+            assertThrows(OperationCancelledException.class, () -> prepared.locate(query, () -> {
+                if (++visits[0] == interruption) cancelled.throwIfCancellationRequested();
+            }));
+            assertEquals(interruption > boundary.size(), prepared.exactEndpoints());
+            assertEquals(INSIDE, prepared.locate(query, () -> {}));
+            assertTrue(prepared.exactEndpoints());
+        }
+    }
+
     private static List<Segment> roundedRectangle(String topSupportY) {
         var segments = new ArrayList<>(rectangle(BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ONE));
         int upperEdgeIndex = segments.size() / 2;

@@ -1,5 +1,17 @@
 # Lokale Validator-Performance
 
+## P3-Abnahmeentscheidung vom 1. Dezember 2026
+
+Der Auftraggeber akzeptiert die sieben unentschiedenen Zeitgates und
+die sechs belegten Peak-RSS-Regressionen der [abschliessenden P3-Matrix](#erneute-vollständige-p3-matrix-gegen-d)
+für den vermessenen Produktstand `7793e335c4479ecf9a3250a82584cdbd19308a5d`.
+Die übrigen RSS-Zellen behalten den in der Matrix ausgewiesenen Status.
+
+P4 beginnt auf dem integrierten Stand `a613a045ca8bbfecf18b5f8e7b243685e2cbcb1e`
+mit der späteren TeaVM-Korrektur `7bb95e38bfdaf2e281a81893996a01254bb5fd1b`.
+Sämtliche P4-Gates gelten für den Vergleich mit diesem Stand unverändert.
+[P3-Integration](https://github.com/edigonzales/interlis-java/pull/47)
+
 ## P3.0 – Vergleichsbasis
 
 B ist `d2c625c923effdd04129c801930b99a3399c6d91` auf

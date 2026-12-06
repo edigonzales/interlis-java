@@ -30,6 +30,8 @@ import java.util.function.UnaryOperator;
 
 /** Builds the validator's numeric value view before local and dataset rules run. */
 final class NumericRounding {
+    private static final int NO_ROUNDING = Integer.MIN_VALUE;
+
     private final ValidationPlan plan;
     private final ValidationSession.BasketContext basket;
     private final CancellationToken cancellation;
@@ -358,8 +360,8 @@ final class NumericRounding {
         static AxisPrecisions of(CoordinateType type) {
             var ranges = type.axes();
             return new AxisPrecisions(ranges.size(), roundingPlaces(ranges.getFirst()),
-                    ranges.size() >= 2 ? roundingPlaces(ranges.get(1)) : -1,
-                    ranges.size() == 3 ? roundingPlaces(ranges.get(2)) : -1);
+                    ranges.size() >= 2 ? roundingPlaces(ranges.get(1)) : NO_ROUNDING,
+                    ranges.size() == 3 ? roundingPlaces(ranges.get(2)) : NO_ROUNDING);
         }
 
         int places(int index) {
@@ -374,8 +376,11 @@ final class NumericRounding {
 
     private static int roundingPlaces(NumericRange range) {
         var lower = range.minimum().orElse(null);
-        return lower == null || range.maximum().isEmpty() || lower.precision().origin() != PrecisionOrigin.LEXICAL
-                ? -1 : lower.precision().fractionalDigits();
+        if (lower == null || range.maximum().isEmpty() || lower.precision().origin() != PrecisionOrigin.LEXICAL) {
+            return NO_ROUNDING;
+        }
+        var precision = lower.precision();
+        return precision.fractionalDigits() - precision.exponent();
     }
 
     private static NumberValue number(NumberValue value, NumericRange range) {
@@ -383,7 +388,7 @@ final class NumericRounding {
     }
 
     private static NumberValue number(NumberValue value, int places) {
-        if (places < 0) {
+        if (places == NO_ROUNDING) {
             return value;
         }
         var exact = value.exactValue();

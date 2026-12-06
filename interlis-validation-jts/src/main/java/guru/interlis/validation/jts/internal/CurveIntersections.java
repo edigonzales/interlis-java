@@ -115,6 +115,11 @@ final class CurveIntersections {
         if (!first.envelope().intersects(second.envelope())) {
             return result();
         }
+        return betweenOverlappingBounds(first, second, visit);
+    }
+
+    /** Requires that the conservative envelopes of the two segments already tested as intersecting. */
+    static Result betweenOverlappingBounds(CurveSegment first, CurveSegment second, Runnable visit) {
         return switch (first) {
             case Straight line -> switch (second) {
                 case Straight other -> lines(line, other);

@@ -57,10 +57,9 @@ final class DatasetExistence {
             indexDeliveredTargets(deliveredTypes);
         }
         if (!sourceTypes.isEmpty()) {
-            context.forCandidates(sourceTypes, header -> {
-                var basket = context.basket(header);
-                return basket.selected() && context.candidate(rule, basket.event(), header.type());
-            }, this::checkSource);
+            context.forCandidates(sourceTypes,
+                    (basket, type) -> basket.selected() && context.candidate(rule, basket.event(), type),
+                    this::checkSource);
         }
         var completeness = context.declaredComplete(rule.key().applicationRoot()) ? CLOSED_DELIVERY : OPEN;
         return counts.coverage(rule.key(), DATASET, completeness);
@@ -81,7 +80,7 @@ final class DatasetExistence {
         }
         if (!targets.isEmpty()) {
             context.forCandidates(targets.keySet(), occurrence ->
-                    indexTargets(occurrence, targets.get(occurrence.object().type())));
+                    indexTargets(occurrence, targets.get(occurrence.data().type())));
         }
     }
 
