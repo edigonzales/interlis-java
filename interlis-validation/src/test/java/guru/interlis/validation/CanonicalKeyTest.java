@@ -11,6 +11,18 @@ import static guru.interlis.validation.DatasetRuleTestSupport.type;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CanonicalKeyTest {
+    @Test
+    void retainsAllComponentsPastTheFormerKeyByteQuota() {
+        var bytes = new byte[8 * 1_048_576];
+        bytes[0] = 1;
+        bytes[bytes.length - 1] = 2;
+        var key = VALUES.tuple(List.of(new CanonicalKey(bytes)));
+        var data = java.nio.ByteBuffer.wrap(key.bytes());
+        assertEquals(1, data.getInt());
+        assertEquals(bytes.length, data.getInt());
+        assertEquals(-1, data.slice().mismatch(java.nio.ByteBuffer.wrap(bytes)));
+    }
+
     private static final ValidationPlan PLAN = plan("""
             DOMAIN FirstEnum = (a(b, bc)); SecondEnum = (a(b, bc));
             CLASS Keys =
@@ -68,14 +80,6 @@ class CanonicalKeyTest {
         assertTrue(prefix.compareTo(longer) < 0);
         assertTrue(longer.compareTo(prefix) > 0);
         assertEquals(0, prefix.compareTo(new CanonicalKey(prefix.bytes())));
-    }
-
-    @Test
-    void rejectsExcessiveKeysBeforeAppendingComponents() {
-        var limited = new ValueSemantics(PLAN, 12, false, guru.interlis.model.LanguageVersion.ILI24,
-                () -> { }, (reference, type) -> java.util.Optional.empty(), value -> new StableIdentity("", value));
-        var component = new CanonicalKey(new byte[8]);
-        assertThrows(ValidationLimitException.class, () -> limited.tuple(List.of(component)));
     }
 
     private static CanonicalKey key(String name, TransferValue value) {

@@ -9,11 +9,14 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -32,6 +35,125 @@ class ValidatorCommandTest {
         assertEquals(0, result.exit(), result.error());
         assertTrue(result.error().contains("Objects checked: 1"), result.error());
         assertEquals("", result.output());
+    }
+
+    @Test
+    void rejectsRemovedBudgetOptionBeforeReadingInput() {
+        var result = run("--json", "--budget", "object-work=1000", "missing.xtf");
+        assertFailed(result, 2, "options");
+        assertTrue(result.output().contains("Unknown option --budget"), result.output());
+    }
+
+    @Test
+    void completesValidationPastTheFormerHeaderByteQuota() throws Exception {
+        model(directory, "2.3", "");
+        var comment = "<!--" + "x".repeat(512 * 1024) + "-->";
+        write("input.xtf", legacy("<name>valid</name>").replace("<MODELS>", comment.repeat(17) + "<MODELS>"));
+        var result = run("--json", "--offline", "input.xtf");
+        assertEquals(0, result.exit(), result.output());
+        assertTrue(result.json().get("completed").getAsBoolean());
+        assertEquals(1, result.json().get("objects").getAsInt());
+    }
+
+    @Test
+    void rejectsAnyOidOnAConcreteTopicBeforeReadingObjects() throws Exception {
+        write("Checks.ili", """
+                INTERLIS 2.3;
+                CONTRACTED MODEL Checks AT "https://example.org/checks" VERSION "1" =
+                  TOPIC Data =
+                    OID AS INTERLIS.ANYOID;
+                    CLASS Item = name : MANDATORY TEXT*8; END Item;
+                  END Data;
+                END Checks.
+                """);
+        write("input.xtf", legacy("<name>valid</name>"));
+        var result = run("--json", "--offline", "input.xtf");
+        assertFailed(result, 1, "compilation");
+        assertTrue(result.output().contains("ILI-SEM-0010"), result.output());
+        assertTrue(result.output().contains("OID_ABSTRACT"), result.output());
+    }
+
+    @Test
+    void reportsBothInvalidModelsOnlyWhenBothAreRequested() throws Exception {
+        var models = neighbouringModels("MissingPrimary");
+        write("input.xtf", legacy("<name>valid</name>"));
+        var primary = unresolvedType(models, "MissingPrimary");
+        var neighbour = unresolvedType(models, "MissingNeighbour");
+
+        var one = run("--json", "--offline", "input.xtf");
+        assertCompilationDiagnostics(one, primary);
+
+        var both = run("--json", "--offline", "--model", "Neighbour", "--model", "Checks", "input.xtf");
+        assertCompilationDiagnostics(both, primary, neighbour);
+    }
+
+    @Test
+    void validatesTheRequestedModelDespiteAnInvalidNeighbour() throws Exception {
+        var models = neighbouringModels("TEXT*8");
+        write("input.xtf", legacy("<name>valid</name>"));
+
+        var valid = run("--json", "--offline", "input.xtf");
+        assertCompleted(valid, 0, 0);
+        assertTrue(valid.json().getAsJsonArray("diagnostics").isEmpty());
+
+        var invalid = run("--json", "--offline", "--model", "Neighbour", "input.xtf");
+        assertCompilationDiagnostics(invalid, unresolvedType(models, "MissingNeighbour"));
+    }
+
+    private String neighbouringModels(String primaryType) throws Exception {
+        var models = """
+                INTERLIS 2.3;
+                CONTRACTED MODEL Checks AT "https://example.org/checks" VERSION "1" =
+                  TOPIC Data = CLASS Item = name : %s; END Item; END Data;
+                END Checks.
+                CONTRACTED MODEL Neighbour AT "https://example.org/neighbour" VERSION "1" =
+                  TOPIC Data = CLASS Item = name : MissingNeighbour; END Item; END Data;
+                END Neighbour.
+                """.formatted(primaryType);
+        write("Models.ili", models);
+        return models;
+    }
+
+    private String unresolvedType(String models, String type) {
+        return "ILI-SEM-0001 diagnostic.semantics.unresolved [IdentifierArgument[name=name, value=" + type
+                + "]] at " + directory.resolve("Models.ili").toUri() + ":" + models.indexOf(type);
+    }
+
+    private static void assertCompilationDiagnostics(Result result, String... messages) {
+        assertFailed(result, 1, "compilation");
+        var diagnostics = result.json().getAsJsonArray("diagnostics");
+        assertEquals(List.of(messages), diagnostics.asList().stream()
+                .map(d -> d.getAsJsonObject().get("message").getAsString()).toList());
+    }
+
+    @Test
+    void validatesConcreteTopicOidsAndRejectsDuplicateIds() throws Exception {
+        write("Checks.ili", """
+                INTERLIS 2.3;
+                CONTRACTED MODEL Checks AT "https://example.org/checks" VERSION "1" =
+                  TOPIC Data =
+                    OID AS INTERLIS.I32OID;
+                    CLASS Item = name : MANDATORY TEXT*8; END Item;
+                  END Data;
+                END Checks.
+                """);
+        var input = legacy("<name>valid</name>").replace("TID=\"one\"", "TID=\"123\"");
+        write("input.xtf", input);
+        var result = run("--json", "--offline", "input.xtf");
+        assertEquals(0, result.exit(), result.output());
+        var report = result.json();
+        assertTrue(report.get("completed").getAsBoolean());
+        assertEquals(1, report.get("objects").getAsInt());
+        assertEquals(0, report.get("violations").getAsInt());
+        assertTrue(report.getAsJsonArray("unchecked").isEmpty());
+
+        write("duplicate.xtf", input.replace("</Checks.Data>", """
+                <Checks.Data.Item TID="123"><name>valid</name></Checks.Data.Item>
+                </Checks.Data>
+                """));
+        var duplicate = run("--json", "--offline", "duplicate.xtf");
+        assertFailed(duplicate, 1, "transfer");
+        assertTrue(duplicate.output().contains("DUPLICATE_ID"), duplicate.output());
     }
 
     @Test
@@ -586,7 +708,52 @@ class ValidatorCommandTest {
     }
 
     @Test
-    void globalUniqueProducesTheSameBoundedJsonWithBothStores() throws Exception {
+    void completesMalformedValueInputWithBoundedDiagnosticsAndUncheckedRules() throws Exception {
+        model(directory, "2.3", """
+                amount : MANDATORY 0..10;
+                flag : BOOLEAN;
+                MANDATORY CONSTRAINT amount >= 0;
+                UNIQUE amount;
+                """);
+        var transfer = legacy("<name>first</name><amount>abc</amount><flag>maybe</flag>")
+                .replace("</Checks.Data.Item></Checks.Data>", """
+                        </Checks.Data.Item>
+                        <Checks.Data.Item TID="two"><name>second</name><amount>7</amount></Checks.Data.Item>
+                        <Checks.Data.Item TID="three"><name>third</name><amount>7</amount></Checks.Data.Item>
+                        </Checks.Data>
+                        """);
+        write("malformed-values.xtf", transfer);
+        var result = run("--offline", "--json", "--max-diagnostics", "1", "malformed-values.xtf");
+        assertEquals(1, result.exit(), result.output());
+        var json = result.json();
+        assertEquals(1, json.get("exitCode").getAsInt());
+        assertEquals("rejected", json.get("status").getAsString());
+        assertTrue(json.get("completed").getAsBoolean());
+        assertEquals(3, json.get("objects").getAsLong());
+        assertEquals(3, json.get("violations").getAsLong());
+        assertTrue(json.get("diagnosticsTruncated").getAsBoolean());
+        var diagnostics = json.getAsJsonArray("diagnostics");
+        assertEquals(1, diagnostics.size());
+        var diagnostic = diagnostics.get(0).getAsJsonObject();
+        assertEquals("MALFORMED_TRANSFER_VALUE", diagnostic.get("code").getAsString());
+        assertEquals("abc", diagnostic.getAsJsonArray("arguments").get(1).getAsString());
+        var location = diagnostic.getAsJsonObject("location");
+        assertEquals("basket", location.get("bid").getAsString());
+        assertEquals("one", location.get("tid").getAsString());
+        assertEquals("/amount", location.get("path").getAsString());
+        assertTrue(location.get("input").getAsString().endsWith("/malformed-values.xtf"), location.toString());
+        assertEquals(location.get("source").getAsString(), location.get("input").getAsString());
+        int line = location.get("line").getAsInt();
+        var fieldLine = transfer.lines().toList().get(line - 1);
+        assertTrue(fieldLine.contains("<amount>abc</amount>"), fieldLine);
+        assertTrue(location.get("column").getAsInt() > fieldLine.indexOf("<amount>"), location.toString());
+        var unchecked = json.getAsJsonArray("unchecked").asList().stream().map(value -> value.getAsString()).toList();
+        assertTrue(unchecked.stream().anyMatch(value -> value.startsWith("INCOMPLETE_CONTEXT ")), unchecked.toString());
+        assertTrue(unchecked.stream().anyMatch(value -> value.startsWith("UNDETERMINED ")), unchecked.toString());
+    }
+
+    @Test
+    void globalUniqueProducesTheSameBoundedJsonWithAllStores() throws Exception {
         model(directory, "2.3", "UNIQUE name;");
         write("first file.xtf", legacy("<name>alpha</name>").replace("BID=\"basket\"", "BID=\"first\""));
         write("second.xtf", legacy("<name>alpha</name>").replace("BID=\"basket\"", "BID=\"second\""));
@@ -599,12 +766,15 @@ class ValidatorCommandTest {
         assertEquals(1, passed.json().get("objects").getAsLong());
         var args = List.of("--offline", "--json", "--max-diagnostics", "1", "first file.xtf", "second.xtf", "third.xtf", "fourth.xtf");
         var memory = run(args.toArray(String[]::new));
-        var diskArgs = new java.util.ArrayList<>(args);
-        diskArgs.addAll(List.of("--storage", "mvstore", "--temp-dir", "."));
-        var disk = run(diskArgs.toArray(String[]::new));
         assertEquals(1, memory.exit(), memory.error() + memory.output());
-        assertEquals(memory.exit(), disk.exit(), disk.error() + disk.output());
-        assertEquals(memory.json(), disk.json());
+        for (var storage : List.of("mvstore", "file-pool")) {
+            var diskArgs = new java.util.ArrayList<>(args);
+            diskArgs.addAll(List.of("--storage", storage, "--temp-dir", "."));
+            var disk = run(diskArgs.toArray(String[]::new));
+            assertEquals(memory.exit(), disk.exit(), disk.error() + disk.output());
+            assertEquals(memory.json(), disk.json());
+            assertNoRunDirectories();
+        }
         var json = memory.json();
         assertEquals("rejected", json.get("status").getAsString());
         assertTrue(json.get("completed").getAsBoolean());
@@ -619,7 +789,6 @@ class ValidatorCommandTest {
         assertTrue(diagnostic.getAsJsonObject("location").get("source").getAsString().endsWith(".xtf"));
         assertTrue(diagnostic.getAsJsonObject("ruleLocation").get("source").getAsString().endsWith(".ili"));
         assertEquals(1, diagnostic.getAsJsonArray("relatedLocations").size());
-        assertNoRunDirectories();
     }
 
     @Test
@@ -704,6 +873,153 @@ class ValidatorCommandTest {
                 "primary.xtf", "extended-primary.xtf", "--refdata", "reference.xtf");
         assertEquals(1, delivered.exit(), delivered.output());
         assertTrue(delivered.output().contains("SET_CONSTRAINT_FALSE"), delivered.output());
+    }
+
+    @Test
+    void validatesImplicitXtf24ImportsInPrimaryAndReferenceInputs() throws Exception {
+        write("Base.ili", """
+                INTERLIS 2.4;
+                MODEL Base AT "https://example.org" VERSION "1" =
+                  TOPIC T = CLASS Item = END Item; END T;
+                END Base.
+                """);
+        write("Main.ili", """
+                INTERLIS 2.4;
+                MODEL Main AT "https://example.org" VERSION "1" =
+                  IMPORTS Base;
+                  TOPIC U EXTENDS Base.T = END U;
+                END Main.
+                """);
+        var input = """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                            xmlns:m="http://www.interlis.ch/xtf/2.4/Main"
+                            xmlns:b="http://www.interlis.ch/xtf/2.4/Base">
+                  <i:headersection><i:models><i:model>Main</i:model></i:models></i:headersection>
+                  <i:datasection><m:U i:bid="p"><b:Item i:tid="one"/></m:U></i:datasection>
+                </i:transfer>
+                """;
+        write("primary.xtf", input);
+        write("reference.xtf", input.replace("i:bid=\"p\"", "i:bid=\"r\"")
+                .replace("i:tid=\"one\"", "i:tid=\"two\""));
+        write("explicit.xtf", input.replace("</i:models>", "<i:model>Base</i:model></i:models>"));
+        for (var backend : List.of("memory", "mvstore", "file-pool")) {
+            var options = new ArrayList<>(List.of("--json", "--offline", "--storage", backend));
+            if (!backend.equals("memory")) options.addAll(List.of("--temp-dir", "."));
+            for (var inputs : List.of(List.of("primary.xtf"),
+                    List.of("primary.xtf", "--refdata", "reference.xtf"),
+                    List.of("--model", "Main", "primary.xtf"),
+                    List.of("--model", "Main", "explicit.xtf"))) {
+                var arguments = new ArrayList<>(options);
+                arguments.addAll(inputs);
+                var result = run(arguments.toArray(String[]::new));
+                assertCompleted(result, 0, 0);
+                if (inputs.contains("--refdata")) {
+                    assertEquals("reference", result.json().getAsJsonArray("inputs").get(1)
+                            .getAsJsonObject().get("role").getAsString());
+                }
+            }
+            assertNoRunDirectories();
+        }
+
+        write("duplicate.xtf", input.replace("</m:U>", "<b:Item i:tid=\"one\"/></m:U>"));
+        var duplicate = run("--json", "--offline", "duplicate.xtf");
+        assertFailed(duplicate, 1, "transfer");
+        assertEquals("DUPLICATE_ID", duplicate.json().getAsJsonArray("diagnostics").get(0)
+                .getAsJsonObject().get("code").getAsString());
+    }
+
+    @Test
+    void acceptsOriginalXtf24WireNamesForAnExplicitTranslatedRoot() throws Exception {
+        write("Original.ili", """
+                INTERLIS 2.4;
+                MODEL Original (en) AT "https://example.org" VERSION "1" =
+                  TOPIC Data = CLASS Item = END Item; END Data;
+                END Original.
+                """);
+        write("French.ili", """
+                INTERLIS 2.4;
+                MODEL French (fr) AT "https://example.org" VERSION "1" TRANSLATION OF Original ["1"] =
+                  TOPIC Donnees = CLASS Objet = END Objet; END Donnees;
+                END French.
+                """);
+        write("input.xtf", """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                            xmlns="http://www.interlis.ch/xtf/2.4/Original">
+                  <i:headersection><i:models><i:model>Original</i:model></i:models></i:headersection>
+                  <i:datasection><Data i:bid="b"><Item i:tid="one"/></Data></i:datasection>
+                </i:transfer>
+                """);
+        assertCompleted(run("--json", "--offline", "--model", "French", "input.xtf"), 0, 0);
+    }
+
+    @Test
+    void stopsWhenTheReadHeaderDiffersFromThePreparedHeader() throws Exception {
+        write("Base.ili", """
+                INTERLIS 2.4;
+                MODEL Base AT "https://example.org" VERSION "1" =
+                  TOPIC T = CLASS Item = name : MANDATORY TEXT*8; END Item; END T;
+                END Base.
+                """);
+        write("Main.ili", """
+                INTERLIS 2.4;
+                MODEL Main AT "https://example.org" VERSION "1" =
+                  IMPORTS Base;
+                  TOPIC U = CLASS Item = END Item; END U;
+                END Main.
+                """);
+        var main = """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                            xmlns="http://www.interlis.ch/xtf/2.4/Main">
+                  <i:headersection><i:models><i:model>Main</i:model></i:models></i:headersection>
+                  <i:datasection><U i:bid="b"><Item i:tid="one"/></U></i:datasection>
+                </i:transfer>
+                """;
+        var base = main.replace("Main", "Base").replace("<U ", "<T ").replace("</U>", "</T>");
+        write("input.xtf", main);
+        assertCompleted(run("--json", "--offline", "input.xtf"), 0, 0);
+        write("input.xtf", base);
+        var invalid = run("--json", "--offline", "input.xtf");
+        assertCompleted(invalid, 1, 1);
+        assertEquals("REQUIRED_VALUE_MISSING", invalid.json().getAsJsonArray("diagnostics").get(0)
+                .getAsJsonObject().get("code").getAsString());
+
+        write("input.xtf", main);
+        write("replacement.xtf", base);
+        var output = new StringWriter();
+        // The verbose preparation message follows probing and precedes opening the reader.
+        var errors = new PrintWriter(new StringWriter()) {
+            @Override public void println(String message) {
+                if (message.startsWith("Preparing ")) {
+                    try {
+                        Files.move(directory.resolve("replacement.xtf"), directory.resolve("input.xtf"),
+                                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                    } catch (IOException failure) {
+                        throw new UncheckedIOException(failure);
+                    }
+                }
+            }
+        };
+        var result = new Result(ValidatorCommand.run(List.of("--json", "--offline", "--verbose",
+                "--storage", "file-pool", "--temp-dir", ".", "input.xtf"), directory,
+                new PrintWriter(output), errors, CancellationToken.none()), output.toString(), "");
+        assertFailed(result, 3, "transfer");
+        assertFalse(result.json().has("objects"));
+        assertFalse(result.json().has("unchecked"));
+        assertEquals(0, result.json().get("violations").getAsInt());
+        var diagnostic = result.json().getAsJsonArray("diagnostics").get(0).getAsJsonObject();
+        assertTrue(diagnostic.get("message").getAsString().contains("differ from the prepared header"));
+        assertEquals(directory.resolve("input.xtf").toString(), diagnostic.get("path").getAsString());
+        assertEquals(base, Files.readString(directory.resolve("input.xtf")));
+        assertNoRunDirectories();
+    }
+
+    private static void assertCompleted(Result result, int exit, int violations) {
+        assertEquals(exit, result.exit(), result.output());
+        var report = result.json();
+        assertTrue(report.get("completed").getAsBoolean(), result.output());
+        assertEquals(1, report.get("objects").getAsInt());
+        assertEquals(violations, report.get("violations").getAsInt());
+        assertTrue(report.getAsJsonArray("unchecked").isEmpty());
     }
 
     @Test

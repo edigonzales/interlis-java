@@ -1,7 +1,6 @@
 package guru.interlis.validator.cli;
 
 import guru.interlis.execution.CancellationToken;
-import guru.interlis.model.QualifiedName;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TransferPlan;
@@ -15,10 +14,9 @@ import guru.interlis.validation.UncheckedRuleInfo;
 import guru.interlis.validation.ValidationCoverage;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /** Selects gaps that apply to values in this input, using the validator's rule report. */
@@ -32,39 +30,58 @@ final class ActiveCoverage {
         this.planned = validation.uncheckedRules();
     }
 
-    TransferReader observe(TransferReader reader, TransferPlan plan, InputRole role,
-                           boolean explicitPrimary) {
+    void observe(TransferReader reader, ValidationInput input, boolean explicitPrimary) {
+        var plan = reader.transferPlan();
+        var role = input.role();
         boolean requirePrimary = role == InputRole.PRIMARY && explicitPrimary;
-        return new TransferReader(plan) {
+        class InputObservation {
             private boolean selected;
 
-            @Override protected Optional<TransferEvent> readEvent(CancellationToken token) {
-                var event = reader.readNext(token);
-                if (requirePrimary && event.orElse(null) instanceof TransferEvent.StartTransfer transfer
-                        && transfer.models().stream().noneMatch(model -> validation.selectsPrimaryModel(model.model()))) {
-                    throw new PrimaryModelMismatch("No declared transfer model matches the requested primary models");
-                }
-                if (event.orElse(null) instanceof TransferEvent.StartBasket basket) {
+            void accept(TransferEvent event, CancellationToken token) {
+                if (event instanceof TransferEvent.StartTransfer transfer) {
+                    if (!matchesHeader(input.header(), plan, transfer)) {
+                        throw new IllegalStateException("Transfer model declarations differ from the prepared header");
+                    }
+                    if (requirePrimary && transfer.models().stream()
+                            .noneMatch(model -> validation.selectsPrimaryModel(model.model()))) {
+                        throw new PrimaryModelMismatch("No declared transfer model matches the requested primary models");
+                    }
+                } else if (event instanceof TransferEvent.StartBasket basket) {
                     selected = role == InputRole.PRIMARY && validation.selectsPrimaryBasket(basket);
                     if (requirePrimary && !selected) {
                         throw new PrimaryModelMismatch("Basket is outside the requested primary models");
                     }
-                } else if (selected && !planned.isEmpty() && event.orElse(null) instanceof TransferEvent.ObjectEvent object) {
+                } else if (selected && !planned.isEmpty() && event instanceof TransferEvent.ObjectEvent object) {
                     collect(object.object().data(), token);
                 }
-                return event;
             }
+        }
+        reader.observeEvents(new InputObservation()::accept);
+    }
 
-            @Override public Map<String, QualifiedName> stableIdentityNamespaces() {
-                return reader.stableIdentityNamespaces();
+    private static boolean matchesHeader(XtfHeaderProbe.Header header, TransferPlan plan,
+                                         TransferEvent.StartTransfer transfer) {
+        var expected = header.models();
+        var unmatched = new HashSet<>(expected.keySet());
+        for (var actual : transfer.models()) {
+            var model = plan.model(actual.model()).orElseThrow();
+            var name = model.name().declared().last();
+            if (!header.xtf23() && !expected.containsKey(name) && !model.symbol().equals(model.name().canonical())) {
+                // XTF 2.4 can decode the original wire name as the selected translated root.
+                String original = plan.model(model.name().canonical()).orElseThrow().name().declared().last();
+                var roots = plan.rootModels();
+                if (roots.contains(model.symbol()) && roots.stream()
+                        .map(root -> plan.model(root).orElseThrow())
+                        .filter(root -> root.name().canonical().equals(model.name().canonical()))
+                        .count() == 1) {
+                    name = original;
+                }
             }
-
-            @Override public Optional<XtfEncoding> xtfEncoding() {
-                return reader.xtfEncoding();
+            if (!unmatched.remove(name) || !actual.modelVersion().equals(expected.get(name))) {
+                return false;
             }
-
-            @Override protected void release() { }
-        };
+        }
+        return unmatched.isEmpty();
     }
 
     static final class PrimaryModelMismatch extends IllegalArgumentException {
@@ -86,6 +103,7 @@ final class ActiveCoverage {
                 structure.values().values().forEach(child -> collect(child, token));
             }
             case TransferValue.Repeated repeated -> repeated.values().forEach(child -> collect(child, token));
+            case TransferValue.InvalidGeometry geometry -> geometry.parts().forEach(part -> collect(part.value(), token));
             case TransferGeometry.Polyline line -> line.lineAttributes().ifPresent(child -> collect(child, token));
             case TransferGeometry.MultiPolyline multi -> multi.lines().forEach(child -> collect(child, token));
             case TransferGeometry.Surface surface -> {
@@ -128,8 +146,11 @@ final class ActiveCoverage {
             if (switch (rule.outcome()) {
                 case UNSUPPORTED, UNSUPPORTED_VALUE_SEMANTICS, UNDETERMINED -> true;
                 case NO_VIOLATION_IN_AVAILABLE_SCOPE -> scope == DatasetScope.SUPPLIED_DATASET;
+                case VIOLATED -> rule.undecidedCandidates() > 0;
                 default -> false;
-            }) gaps.add(rule.outcome() + " " + rule.rule().declaration().symbol().value());
+            }) gaps.add((rule.outcome() == DatasetRuleCoverage.Outcome.VIOLATED
+                    ? DatasetRuleCoverage.Outcome.UNDETERMINED : rule.outcome())
+                    + " " + rule.rule().declaration().symbol().value());
         }
         for (var constraint : coverage.constraints()) {
             switch (constraint.status()) {

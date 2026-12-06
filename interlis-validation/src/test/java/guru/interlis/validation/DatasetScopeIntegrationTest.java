@@ -3,8 +3,11 @@ package guru.interlis.validation;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferReader;
+import guru.interlis.xtf24.Xtf24Reader;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 
@@ -13,6 +16,90 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DatasetScopeIntegrationTest {
     private static final String OID = "71c7dbf0-3dbc-4b5c-aa11-888cbfb13676";
+
+    @Test
+    void viewsUseSelectedBasketsAndKeepTheSelectedRowDataLocation() {
+        var plan = rootsPlan();
+        assertTrue(rootReport(plan, "1", "").examples().isEmpty());
+        assertTrue(rootReport(plan, "1", outsideBasket("0")).examples().isEmpty());
+        var invalidView = rootReport(plan, "0", outsideBasket("0")).examples().stream()
+                .filter(example -> example.code() == ValidationCode.MANDATORY_CONSTRAINT_FALSE).toList();
+        assertEquals(1, invalidView.size());
+        assertEquals("selected", invalidView.getFirst().data().basket().orElseThrow().value());
+        assertEquals("subject", invalidView.getFirst().data().tid().orElseThrow().value());
+    }
+
+    @Test
+    void setAndPercentageCoverageCountOnlySelectedBaskets() {
+        var plan = rootsPlan();
+        for (var report : List.of(rootReport(plan, "1", ""), rootReport(plan, "1", outsideBasket("0")),
+                rootReport(plan, "1", outsideBasket("1")))) {
+            assertEquals(1, report.inspectedObjects());
+            var aggregates = report.coverage().datasetRules().stream().filter(rule ->
+                    !plan.symbol(rule.rule().declaration().symbol()).orElseThrow().name().value().equals("Key")).toList();
+            assertEquals(3, aggregates.size());
+            assertTrue(aggregates.stream().allMatch(rule -> rule.candidates() == 1
+                    && rule.outcome() == DatasetRuleCoverage.Outcome.SATISFIED));
+        }
+        var witness = rootReport(plan, "1", outsideBasket("1"));
+        assertEquals(List.of(ValidationCode.DATASET_UNIQUE_DUPLICATE), codes(witness));
+        assertEquals("outside-item", witness.examples().getFirst().relatedData().orElseThrow().tid().orElseThrow().value());
+    }
+
+    private static ValidationPlan rootsPlan() {
+        var schema = ValidationPlannerTest.compileWithOriginImport("""
+                INTERLIS 2.4;
+                MODEL Origin AT "https://example.org" VERSION "1" =
+                  TOPIC T =
+                    CLASS Item =
+                      amount: 0..10;
+                      SET CONSTRAINT Implicit: INTERLIS.objectCount(ALL) == 1;
+                      SET CONSTRAINT Explicit: INTERLIS.objectCount(ALL(Item)) == 1;
+                      CONSTRAINT Fraction: >= 100% amount > 0;
+                      UNIQUE Key: amount;
+                    END Item;
+                  END T;
+                END Origin.
+                MODEL Checks AT "https://example.org" VERSION "1" =
+                  IMPORTS Origin;
+                  TOPIC U EXTENDS Origin.T =
+                    VIEW Result PROJECTION OF item~Item; =
+                      amount := item->amount;
+                      MANDATORY CONSTRAINT Pos: amount > 0;
+                    END Result;
+                  END U;
+                END Checks.
+                """);
+        var transfer = ValidationPlannerTest.transfer(schema);
+        return assertInstanceOf(ValidationPlanningResult.Ready.class,
+                ValidationPlanner.plan(transfer, ValidationProfile.DATASET)).plan();
+    }
+
+    private static String outsideBasket(String amount) {
+        return """
+                <b:T i:bid="outside"><b:Item i:tid="outside-item"><b:amount>%s</b:amount></b:Item></b:T>
+                """.formatted(amount);
+    }
+
+    private static ValidationReport rootReport(ValidationPlan plan, String amount, String outside) {
+        var xml = """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                  xmlns:m="http://www.interlis.ch/xtf/2.4/Checks" xmlns:b="http://www.interlis.ch/xtf/2.4/Origin">
+                  <i:headersection><i:models><i:model>Checks</i:model><i:model>Origin</i:model></i:models></i:headersection>
+                  <i:datasection>
+                    <m:U i:bid="selected"><b:Item i:tid="subject"><b:amount>%s</b:amount></b:Item></m:U>
+                    %s
+                  </i:datasection>
+                </i:transfer>
+                """.formatted(amount, outside);
+        var token = CancellationToken.none();
+        try (var storage = new InMemoryValidationStorage();
+             var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
+             var reader = new Xtf24Reader(plan.transferPlan(), new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
+            run.readInput(new InputDescriptor(new InputId("primary"), InputRole.PRIMARY), reader, token);
+            return run.finish(token);
+        }
+    }
 
     @Test
     void combinesReferenceWitnessesGlobalUniquenessAndDifferentDeliveryScopes() {
@@ -99,6 +186,47 @@ class DatasetScopeIntegrationTest {
     }
 
     @Test
+    void diagnosesMalformedReferenceDataAndStillReadsOtherFieldsOfTheTarget() {
+        var plan = plan("""
+                CLASS Target =
+                  OID AS INTERLIS.UUIDOID;
+                  unreadable: 0..10;
+                  usable: 0..10;
+                  localOnly: 0..10;
+                END Target;
+                STRUCTURE Link =
+                  peer: REFERENCE TO (EXTERNAL) Target;
+                  MANDATORY CONSTRAINT Unreadable: peer->unreadable >= 5;
+                  MANDATORY CONSTRAINT Usable: peer->usable == 7;
+                END Link;
+                CLASS Item = link: Link; END Item;
+                """);
+        var source = primary("primary", basket("data", """
+                <Item i:tid="item"><link><Link><peer i:ref="%s"/></Link></link></Item>
+                """.formatted(OID)));
+        var reference = reference("support", basket("reference", """
+                <Target i:tid="%s">
+                  <unreadable>abc</unreadable><usable>7</usable><localOnly>99</localOnly>
+                </Target>
+                """.formatted(OID)));
+        var checked = validate(plan, DatasetScope.SUPPLIED_DATASET, source, reference);
+        assertEquals(1, checked.inspectedObjects());
+        assertEquals(1, checked.detectedViolations());
+        assertEquals(List.of(ValidationCode.MALFORMED_TRANSFER_VALUE), codes(checked));
+        var location = checked.examples().getFirst().data();
+        assertEquals(Optional.of(new InputId("support")), location.wire().orElseThrow().input());
+        assertEquals("reference", location.basket().orElseThrow().value());
+        assertEquals(OID, location.oid().orElseThrow().value());
+        var slot = assertInstanceOf(DataLocation.Slot.class, location.path().getFirst());
+        assertEquals("unreadable", plan.symbol(slot.symbol().symbol()).orElseThrow().name().value());
+        assertTrue(checked.coverage().checked().stream().anyMatch(rule ->
+                rule.family() == ValidationCoverage.RuleFamily.REFERENTIAL_INTEGRITY && rule.occurrences() == 1));
+        assertEquals(List.of("Unreadable:INCOMPLETE_CONTEXT", "Usable:CHECKED"),
+                checked.coverage().constraints().stream().map(rule ->
+                        plan.symbol(rule.constraint().symbol()).orElseThrow().name().value() + ":" + rule.status()).toList());
+    }
+
+    @Test
     void keepsMissingTargetsOpenInAnIncompleteReferenceBasket() {
         var plan = plan("""
                 CLASS Target = OID AS INTERLIS.UUIDOID; amount: 0..10; END Target;
@@ -175,7 +303,7 @@ class DatasetScopeIntegrationTest {
                                                                TransferEvent.Consistency consistency) {
         var token = CancellationToken.none();
         var support = basket("reference", "<Target i:tid='" + tid + "'><amount>3</amount></Target>");
-        try (var storage = new InMemoryValidationStorage(1_000, 1_000_000);
+        try (var storage = new InMemoryValidationStorage();
              var run = DatasetValidator.session(plan, DatasetOptions.defaults(), storage);
              var primary = reader(plan, source);
              var decoded = reader(plan, support);

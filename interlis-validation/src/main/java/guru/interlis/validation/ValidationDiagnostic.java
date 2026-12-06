@@ -33,6 +33,7 @@ public record ValidationDiagnostic(ValidationCode code, Severity severity, DataL
     /** English fallback message for presentation. */
     public String message() {
         return switch (code) {
+            case MALFORMED_TRANSFER_VALUE -> "Supplied value cannot be interpreted.";
             case REQUIRED_VALUE_MISSING -> "Required attribute is absent.";
             case REQUIRED_VALUE_UNDEFINED -> "Required value is undefined.";
             case CARDINALITY_VIOLATION -> "Collection cardinality is outside its bounds.";

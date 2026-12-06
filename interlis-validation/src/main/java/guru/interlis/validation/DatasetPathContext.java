@@ -6,7 +6,7 @@ import guru.interlis.transfer.TransferValue;
 record DatasetPathContext(DatasetRuleContext dataset, DatasetRuleContext.Occurrence occurrence,
                           TransferValue.Structured payload, RelationProjector.Link embeddedLink) {
     DatasetPathContext(DatasetRuleContext dataset, DatasetRuleContext.Occurrence occurrence) {
-        this(dataset, occurrence, null, null);
+        this(dataset, occurrence, occurrence.data(), occurrence.embeddedLink());
     }
 
     java.util.Optional<ObjectHandle> implicitRole(TransferValue.Structured value, guru.interlis.model.SymbolRef role) {

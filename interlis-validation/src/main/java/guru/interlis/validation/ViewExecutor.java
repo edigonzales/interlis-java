@@ -217,27 +217,27 @@ final class ViewExecutor {
             }, undecided, depth + 1);
             return;
         }
-        dataset.forObjects(occurrence -> {
-            if (occurrence.input().descriptor().role() == InputRole.PRIMARY
-                    && dataset.target(dataset.plan.ref(base.target()), occurrence)) {
-                var data = new ViewRow.Base(occurrence.object().data(), occurrence);
-                var values = new LinkedHashMap<SymbolId, ViewRow.Base>();
-                values.put(baseId, data);
-                for (var ancestor : view.inheritance()) {
-                    for (var extension : ancestor.baseExtensions()) {
-                        if (!extension.base().equals(baseId)) {
-                            continue;
-                        }
-                        for (var id : extension.extensions()) {
-                            var alias = (ViewSymbol.Base) dataset.plan.symbol(id).orElseThrow();
-                            if (dataset.target(dataset.plan.ref(alias.target()), occurrence)) {
-                                values.put(id, data);
-                            }
+        var root = dataset.plan.ref(base.target());
+        var types = dataset.populationTypes().stream().filter(type -> dataset.target(root, type))
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        dataset.forCandidates(types, (basket, type) -> basket.selected(), occurrence -> {
+            var data = new ViewRow.Base(occurrence.data(), occurrence);
+            var values = new LinkedHashMap<SymbolId, ViewRow.Base>();
+            values.put(baseId, data);
+            for (var ancestor : view.inheritance()) {
+                for (var extension : ancestor.baseExtensions()) {
+                    if (!extension.base().equals(baseId)) {
+                        continue;
+                    }
+                    for (var id : extension.extensions()) {
+                        var alias = (ViewSymbol.Base) dataset.plan.symbol(id).orElseThrow();
+                        if (dataset.target(dataset.plan.ref(alias.target()), occurrence)) {
+                            values.put(id, data);
                         }
                     }
                 }
-                consumer.accept(new ViewRow(view.view().id(), values, List.of(occurrence)));
             }
+            consumer.accept(new ViewRow(view.view().id(), values, List.of(occurrence)));
         });
     }
 

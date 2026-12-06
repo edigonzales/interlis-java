@@ -50,10 +50,7 @@ final class CurveAreaOrientation {
         for (var segment : boundary) {
             visit.run();
             var curve = segment.curve();
-            var start = curve.start();
-            var end = curve.end();
-            chordArea = chordArea.add(start.exactX().multiply(end.exactY())
-                    .subtract(start.exactY().multiply(end.exactX())));
+            chordArea = chordArea.add(doubledChordArea(curve));
             if (curve instanceof CircularArc arc) {
                 var term = ArcTerm.of(arc);
                 terms.merge(term, -arc.arcSide(), Integer::sum);
@@ -85,6 +82,12 @@ final class CurveAreaOrientation {
             }
         }
         return 0;
+    }
+
+    static BigDecimal doubledChordArea(CurveSegment curve) {
+        var start = curve.start();
+        var end = curve.end();
+        return start.exactX().multiply(end.exactY()).subtract(start.exactY().multiply(end.exactX()));
     }
 
     private static int enclosedSign(List<Segment> boundary, Runnable visit) {

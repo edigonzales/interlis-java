@@ -50,6 +50,7 @@ import java.util.Optional;
 import java.util.Map;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 final class ModelPreparation {
     private static final String DEFAULT_REPOSITORY = "https://models.interlis.ch/";
@@ -121,8 +122,10 @@ final class ModelPreparation {
                     int code = reasons.contains(RejectionReason.SOURCE_ERRORS)
                             && !reasons.contains(RejectionReason.MISSING_INPUT)
                             && !reasons.contains(RejectionReason.ENVIRONMENT_FAILURE) ? 1 : 3;
+                    var diagnosticIds = Set.copyOf(rejected.rejection().diagnosticIds());
                     throw new ValidatorCommand.Failure(code, "compilation",
                             rejected.analysis().diagnostics().stream()
+                                    .filter(d -> diagnosticIds.contains(d.id()))
                                     .map(d -> d.code().value() + " " + d.messageKey() + " " + d.arguments()
                                             + d.primaryRange().map(r -> " at " + r.source().value() + ":" + r.startOffset()).orElse(""))
                                     .toList());

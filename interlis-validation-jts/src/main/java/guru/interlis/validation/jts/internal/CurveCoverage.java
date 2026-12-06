@@ -4,7 +4,6 @@ import guru.interlis.validation.GeometryEngine;
 import guru.interlis.validation.DataLocation;
 import guru.interlis.validation.GeometryWitness;
 import guru.interlis.validation.ValidationCode;
-import guru.interlis.validation.ValidationLimitException;
 import org.locationtech.jts.geom.Envelope;
 import org.locationtech.jts.index.strtree.STRtree;
 
@@ -17,8 +16,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static guru.interlis.validation.GeometryEngine.Check.*;
+import static guru.interlis.validation.jts.internal.CurvePointLocation.PreparedRing.finite;
 import static guru.interlis.validation.jts.internal.CurveSegment.Point;
 import static guru.interlis.validation.jts.internal.CurveValidity.Span;
 import static guru.interlis.validation.jts.internal.ExactCircle.Rational;
@@ -27,8 +28,6 @@ import static guru.interlis.validation.jts.internal.LensHeight.Radicals;
 import static guru.interlis.validation.jts.internal.TransferGeometryAdapter.*;
 
 final class CurveCoverage {
-    private static final int MAX_COMPONENT_VISITS = 600_000;
-    private static final int MAX_FACE_PAIRS = 1_000_000;
 
     private record Face(GeometryEngine.Input source, Surface surface, Envelope bounds) {}
     private record Boundary(GeometryEngine.Input source, Segment segment) {}
@@ -45,24 +44,19 @@ final class CurveCoverage {
 
     static GeometryEngine.Check check(GeometryEngine.Source source, GeometryEngine.CoveragePurpose purpose,
                                       GeometryEngine.Control control) {
-        var count = new int[]{0};
-        var limited = new GeometryEngine.Control(() -> {
-            control.visit().run();
-            if (++count[0] > MAX_COMPONENT_VISITS) {
-                throw new ValidationLimitException("Geometry coverage exceeds its prepared component budget");
-            }
-        }, control.findings());
-        var origin = coverageOrigin(source, control, limited.visit());
+        var origin = coverageOrigin(source, control, control.visit());
         if (origin == null) {
             origin = new Position(BigDecimal.ZERO, BigDecimal.ZERO);
         }
-        // The origin prepass and preparation each stay within the component budget.
-        count[0] = 0;
 
         var faces = new ArrayList<Face>();
+        // The normalized rings keep these orientations for the lifetime of this coverage check.
+        var orientations = new IdentityHashMap<Ring, Integer>();
+        var inputOrientations = new IdentityHashMap<Ring, Integer>();
         var index = new STRtree();
+        boolean indexed = true;
         var status = VALID;
-        boolean complete = source.complete();
+        boolean complete = true;
         Optional<guru.interlis.model.TypeId> domain = null;
         var overlap = Optional.<LensHeight.Tolerance>empty();
         try (var cursor = source.open()) {
@@ -84,10 +78,11 @@ final class CurveCoverage {
                     // An incomplete boundary cannot establish either the interior or its side of an edge.
                     continue;
                 }
-                var adapted = new TransferGeometryAdapter(input, limited, origin).read();
+                var adapted = new TransferGeometryAdapter(input, control, origin).read();
                 var validity = new CurveValidity(input, new GeometryEngine.Control(control.visit(),
                         source.reportLocalFindings() ? control.findings() : ignored -> {}));
-                var state = validity.check(adapted);
+                inputOrientations.clear();
+                var state = validity.check(adapted, inputOrientations);
                 if (state != VALID) {
                     status = combine(status, state);
                     continue;
@@ -97,40 +92,42 @@ final class CurveCoverage {
                     status = combine(status, UNSUPPORTED);
                     continue;
                 }
+                orientations.putAll(inputOrientations);
                 for (var surface : validity.checkedSurfaces()) {
-                    var bounds = new Envelope();
-                    for (var segment : CurveValidity.flat(surface.shell())) {
-                        control.visit().run();
-                        bounds.expandToInclude(segment.curve().envelope());
-                    }
-                    if (!bounds.isNull()) {
+                    var bounds = faceBounds(surface, control.visit());
+                    indexed &= bounds != null;
+                    if (indexed) {
                         index.insert(bounds, faces.size());
-                        faces.add(new Face(provenance(input), surface, bounds));
                     }
+                    faces.add(new Face(provenance(input), surface, bounds));
                 }
             }
         }
-        if (status == INVALID) {
-            return INVALID;
-        }
-        boolean traceBoundary = purpose == GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS;
+        boolean withoutGaps = purpose == GeometryEngine.CoveragePurpose.AREA_WITHOUT_GAPS;
+        complete &= source.complete() && (!withoutGaps || indexed);
+        // Bounds can rule out pairs only when every face has a usable envelope.
+        var unfiltered = indexed ? List.<Integer>of() : IntStream.range(0, faces.size()).boxed().toList();
+        boolean traceBoundary = withoutGaps && complete && status == VALID;
         var submerged = new IdentityHashMap<Segment, List<Span>>();
-        int pairs = 0;
         for (int i = 0; i < faces.size(); i++) {
             var first = faces.get(i);
-            for (Object candidate : index.query(first.bounds())) {
+            // Keep at most the first face's prepared rings across comparisons.
+            CurveValidity.SurfaceLocator firstLocator = null;
+            var candidates = indexed ? index.query(first.bounds()) : unfiltered;
+            for (Object candidate : candidates) {
                 control.visit().run();
                 int j = (Integer) candidate;
                 if (j <= i) {
                     continue;
                 }
-                if (++pairs > MAX_FACE_PAIRS) {
-                    throw new ValidationLimitException("Geometry coverage exceeds its face pair budget");
-                }
                 var second = faces.get(j);
+                if (firstLocator == null) {
+                    firstLocator = new CurveValidity.SurfaceLocator(first.surface());
+                }
+                var secondLocator = new CurveValidity.SurfaceLocator(second.surface());
                 var validity = new CurveValidity(second.source(), control);
-                var pair = validity.coveragePair(first.surface(), first.source(), second.surface(), overlap, origin,
-                        traceBoundary);
+                var pair = validity.coveragePair(firstLocator, first.source(), secondLocator, orientations,
+                        overlap, origin, traceBoundary);
                 status = combine(status, pair.check());
                 pair.submerged().forEach((segment, spans) ->
                         submerged.computeIfAbsent(segment, ignored -> new ArrayList<>()).addAll(spans));
@@ -139,10 +136,27 @@ final class CurveCoverage {
         if (status != VALID) {
             return status;
         }
-        if (!complete || !source.complete()) {
+        if (!complete) {
             return MISSING_PARAMETERS;
         }
-        return traceBoundary ? gaps(faces, submerged, origin, control) : VALID;
+        return traceBoundary ? gaps(faces, orientations, submerged, origin, control) : VALID;
+    }
+
+    private static Envelope faceBounds(Surface surface, Runnable visit) {
+        var bounds = new Envelope();
+        expandBounds(bounds, surface.shell(), visit);
+        for (var hole : surface.holes()) {
+            expandBounds(bounds, hole, visit);
+        }
+        // Segment bounds come from decimals. An overflow is infinite and survives the union.
+        return bounds.isNull() || !finite(bounds) ? null : bounds;
+    }
+
+    private static void expandBounds(Envelope bounds, Ring ring, Runnable visit) {
+        for (var segment : CurveValidity.flat(ring)) {
+            visit.run();
+            bounds.expandToInclude(segment.curve().envelope());
+        }
     }
 
     private static Position coverageOrigin(GeometryEngine.Source source, GeometryEngine.Control control, Runnable visit) {
@@ -178,15 +192,18 @@ final class CurveCoverage {
                 input.partial(), input.coordinateDomain(), input.overlapTrackQuantum(), input.xtfAreaEncoding());
     }
 
-    private static GeometryEngine.Check gaps(List<Face> faces, Map<Segment, List<Span>> submerged,
+    private static GeometryEngine.Check gaps(List<Face> faces, Map<Ring, Integer> orientations,
+                                             Map<Segment, List<Span>> submerged,
                                              Position origin, GeometryEngine.Control control) {
         var edges = new LinkedHashMap<Edge, Boundary>();
         for (var face : faces) {
-            if (!addEdges(edges, face.source(), face.surface().shell(), false, submerged, origin, control)) {
+            // Only valid faces reach gap tracing, with orientations keyed by the same normalized rings.
+            var shell = face.surface().shell();
+            if (!addEdges(edges, face.source(), shell, orientations.get(shell) < 0, submerged, origin, control)) {
                 return NUMERICALLY_UNDETERMINED;
             }
             for (var hole : face.surface().holes()) {
-                if (!addEdges(edges, face.source(), hole, true, submerged, origin, control)) {
+                if (!addEdges(edges, face.source(), hole, orientations.get(hole) > 0, submerged, origin, control)) {
                     return NUMERICALLY_UNDETERMINED;
                 }
             }
@@ -265,13 +282,15 @@ final class CurveCoverage {
             index.insert(gap.bounds(), gap);
         }
         var islands = new IdentityHashMap<BoundaryLoop, List<BoundaryLoop>>();
+        var islandLocator = new LoopLocator();
+        var parentLocator = new LoopLocator();
         for (var shell : filled) {
             visit.run();
             BoundaryLoop parent = null;
             for (var item : index.query(shell.bounds())) {
                 visit.run();
                 var gap = (BoundaryLoop) item;
-                var position = inside(shell, gap, visit);
+                var position = inside(shell, gap, islandLocator, visit);
                 if (position == CurvePointLocation.Position.UNDETERMINED) {
                     return Optional.empty();
                 }
@@ -283,7 +302,7 @@ final class CurveCoverage {
                     parent = gap;
                     continue;
                 }
-                var order = inside(gap, parent, visit);
+                var order = inside(gap, parent, parentLocator, visit);
                 if (order == CurvePointLocation.Position.UNDETERMINED) {
                     return Optional.empty();
                 }
@@ -298,13 +317,35 @@ final class CurveCoverage {
         return Optional.of(islands);
     }
 
-    private static CurvePointLocation.Position inside(BoundaryLoop inner, BoundaryLoop outer, Runnable visit) {
+    private static final class LoopLocator {
+        private BoundaryLoop last;
+        private CurvePointLocation.PreparedRing prepared;
+
+        CurvePointLocation.Position locate(BoundaryLoop loop, Point point, Runnable visit) {
+            var segments = loop.segments();
+            if (segments.size() >= CurvePointLocation.MIN_INDEXED_RING_SIZE && point.isExact()) {
+                if (loop == last) {
+                    if (prepared == null) {
+                        prepared = new CurvePointLocation.PreparedRing(segments);
+                    }
+                    return prepared.locate(point, visit);
+                }
+                // A single query is cheaper without an index. Keep only the most recently queried long loop.
+                last = loop;
+                prepared = null;
+            }
+            return CurvePointLocation.locate(segments, point, visit);
+        }
+    }
+
+    private static CurvePointLocation.Position inside(BoundaryLoop inner, BoundaryLoop outer,
+                                                      LoopLocator locator, Runnable visit) {
         if (!inner.bounds().intersects(outer.bounds())) {
             return CurvePointLocation.Position.OUTSIDE;
         }
         for (var segment : inner.segments()) {
             visit.run();
-            var position = CurvePointLocation.locate(outer.segments(), segment.curve().start(), visit);
+            var position = locator.locate(outer, segment.curve().start(), visit);
             if (position == CurvePointLocation.Position.INSIDE || position == CurvePointLocation.Position.OUTSIDE) {
                 return position;
             }
@@ -314,7 +355,7 @@ final class CurveCoverage {
             visit.run();
             var point = CurvePointLocation.midpoint(segment.curve());
             if (point != null) {
-                var position = CurvePointLocation.locate(outer.segments(), point, visit);
+                var position = locator.locate(outer, point, visit);
                 if (position == CurvePointLocation.Position.INSIDE || position == CurvePointLocation.Position.OUTSIDE) {
                     return position;
                 }
@@ -459,15 +500,9 @@ final class CurveCoverage {
 
     private record EnclosedRay(Interval x, Interval y) {}
 
-    private static boolean addEdges(Map<Edge, Boundary> edges, GeometryEngine.Input source, Ring ring, boolean hole,
+    private static boolean addEdges(Map<Edge, Boundary> edges, GeometryEngine.Input source, Ring ring, boolean reverse,
                                     Map<Segment, List<Span>> submerged, Position origin, GeometryEngine.Control control) {
-        var segments = CurveValidity.flat(ring);
-        int orientation = CurveValidity.areaOrientation(segments, control.visit());
-        if (orientation == 0) {
-            return false;
-        }
-        boolean reverse = (orientation > 0) == hole;
-        for (var segment : segments) {
+        for (var segment : CurveValidity.flat(ring)) {
             control.visit().run();
             var spans = submerged.getOrDefault(segment, List.of());
             if (spans.isEmpty()) {

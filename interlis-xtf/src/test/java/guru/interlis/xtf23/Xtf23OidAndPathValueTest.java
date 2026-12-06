@@ -91,15 +91,35 @@ class Xtf23OidAndPathValueTest {
     }
 
     @Test
-    void rejectsInvalidWireValuesOnRead() {
-        for (String value : List.of("<textId/>", "<textId REF='obj'/>", "<textId TID='obj'/>",
-                "<textId BID='basket'/>", "<textId OID='obj'>body</textId>", "<textId OID='obj'><x/></textId>",
-                "<textId OID='missing:obj'/>", "<textId OID='tx:123'/>", "<anyId OID='obj'/>",
+    void retainsMalformedOidAndPathValuesAndReadsLaterFields() {
+        for (String value : List.of("<textId OID='missing:obj'/>", "<textId OID='tx:123'/>", "<anyId OID='obj'/>",
                 "<numericId OID='num:abc'/>", "<numericId OID='007'/>",
                 "<numericId OID='num:-1'/>", "<className>Item</className>", "<className>Paths..Item</className>",
                 "<className>Paths.Data.Item.extra</className>", "<structureName> Paths.Detail</structureName>",
                 "<structureName>Paths.&#xA;Detail</structureName>", "<attributeName>Paths.Item.</attributeName>",
-                "<attributeName>Paths.Item</attributeName>", "<attributeName><x/></attributeName>")) {
+                "<attributeName>Paths.Item</attributeName>")) {
+            var events = read(transfer(value));
+            var object = ((ObjectEvent) events.get(2)).object();
+            var invalid = assertInstanceOf(Invalid.class, List.copyOf(object.data().values().values()).getLast());
+            assertTrue(invalid.line() > 0);
+            assertTrue(invalid.column() > 0);
+        }
+        var events = read(transfer("""
+                <numericId OID="num:abc"/><className>Paths..Item</className>
+                <attributeName>Paths.Data.Item.numericId</attributeName>
+                """));
+        var object = ((ObjectEvent) events.get(2)).object();
+        assertEquals("num:abc", assertInstanceOf(Invalid.class, field(object, "numericId")).lexeme());
+        assertEquals("Paths..Item", assertInstanceOf(Invalid.class, field(object, "className")).lexeme());
+        assertEquals(new AttributePath(QualifiedName.of("Paths", "Data", "Item", "numericId")),
+                field(object, "attributeName"));
+    }
+
+    @Test
+    void stillRejectsUnknownAttributesAndNonScalarFieldContents() {
+        for (String value : List.of("<textId/>", "<textId REF='obj'/>", "<textId TID='obj'/>",
+                "<textId BID='basket'/>", "<textId OID='obj'>body</textId>", "<textId OID='obj'><x/></textId>",
+                "<attributeName><x/></attributeName>")) {
             assertEquals(INVALID_WIRE, assertThrows(Xtf23Exception.class, () -> read(transfer(value)), value).reason());
         }
     }

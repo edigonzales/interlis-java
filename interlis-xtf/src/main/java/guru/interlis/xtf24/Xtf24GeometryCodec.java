@@ -11,7 +11,12 @@ import guru.interlis.transfer.TransferGeometry;
 import guru.interlis.transfer.TransferGeometry.*;
 import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferValue;
+import guru.interlis.transfer.TransferValue.InvalidGeometry;
+import guru.interlis.transfer.TransferValue.InvalidGeometry.Kind;
+import guru.interlis.transfer.TransferValue.InvalidGeometry.Part;
+import guru.interlis.transfer.TransferValue.InvalidGeometry.Step;
 import guru.interlis.transfer.TransferValue.NumberValue;
+import guru.interlis.xtf.internal.GeometryParts;
 
 import javax.xml.namespace.QName;
 import javax.xml.stream.XMLStreamException;
@@ -21,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import static guru.interlis.transfer.TransferValue.InvalidGeometry.Kind.*;
 import static guru.interlis.xtf24.Xtf24Exception.Reason.*;
 import static javax.xml.stream.XMLStreamConstants.*;
 
@@ -35,7 +41,7 @@ final class Xtf24GeometryCodec {
         this.layout = layout;
     }
 
-    TransferGeometry read(Xtf24Input input, TypeDescriptor type, Map<SymbolRef, TypeRef> concreteTypes,
+    TransferValue read(Xtf24Input input, TypeDescriptor type, Map<SymbolRef, TypeRef> concreteTypes,
                           Consistency consistency, Xtf24ReadProfile profile) throws XMLStreamException {
         Set<String> allowed = allowed(type, concreteTypes, consistency);
         if (input.nextTag() != START_ELEMENT || !allowed.contains(input.cursor().getLocalName())
@@ -110,47 +116,51 @@ final class Xtf24GeometryCodec {
             this.profile = profile;
         }
 
-        TransferGeometry geometry() throws XMLStreamException {
+        TransferValue geometry() throws XMLStreamException {
             String name = input.cursor().getLocalName();
             return switch (name) {
                 case "coord" -> coordinate();
                 case "polyline" -> line();
                 case "surface" -> surface();
                 case "multicoord" -> {
-                    attributes();
-                    var points = new ArrayList<Coordinate>();
-                    while (input.nextTag() == START_ELEMENT) {
-                        require(START_ELEMENT, "coord");
-                        points.add(coordinate());
-                    }
-                    require(END_ELEMENT, name);
-                    yield new MultiCoordinate(points);
+                    var points = components(name, "coord");
+                    var complete = GeometryParts.complete(points, Coordinate.class);
+                    yield complete != null ? new MultiCoordinate(complete) : damaged(points, COORDINATE);
                 }
                 case "multipolyline" -> {
-                    attributes();
-                    var lines = new ArrayList<Polyline>();
-                    while (input.nextTag() == START_ELEMENT) {
-                        require(START_ELEMENT, "polyline");
-                        lines.add(line());
-                    }
-                    require(END_ELEMENT, name);
-                    yield new MultiPolyline(lines);
+                    var lines = components(name, "polyline");
+                    var complete = GeometryParts.complete(lines, Polyline.class);
+                    yield complete != null ? new MultiPolyline(complete) : damaged(lines, LINE);
                 }
                 case "multisurface" -> {
-                    attributes();
-                    var surfaces = new ArrayList<Surface>();
-                    while (input.nextTag() == START_ELEMENT) {
-                        require(START_ELEMENT, "surface");
-                        surfaces.add(surface());
-                    }
-                    require(END_ELEMENT, name);
-                    yield new MultiSurface(surfaces);
+                    var surfaces = components(name, "surface");
+                    var complete = GeometryParts.complete(surfaces, Surface.class);
+                    yield complete != null ? new MultiSurface(complete) : damaged(surfaces, SURFACE);
                 }
                 default -> throw input.error(UNSUPPORTED, "Unknown geometry or custom line form");
             };
         }
 
-        private Coordinate coordinate() throws XMLStreamException {
+        private List<TransferValue> components(String name, String child) throws XMLStreamException {
+            attributes();
+            var values = new ArrayList<TransferValue>();
+            while (input.nextTag() == START_ELEMENT) {
+                require(START_ELEMENT, child);
+                values.add(geometry());
+            }
+            require(END_ELEMENT, name);
+            return values;
+        }
+
+        private static InvalidGeometry damaged(List<TransferValue> components, Kind kind) {
+            var parts = new ArrayList<Part>();
+            for (int i = 0; i < components.size(); i++) {
+                GeometryParts.add(parts, components.get(i), new Step(kind, i + 1));
+            }
+            return new InvalidGeometry(parts);
+        }
+
+        private TransferValue coordinate() throws XMLStreamException {
             require(START_ELEMENT, "coord");
             attributes();
             startContents();
@@ -159,27 +169,27 @@ final class Xtf24GeometryCodec {
             return point;
         }
 
-        private Coordinate position() throws XMLStreamException {
-            var values = new ArrayList<NumberValue>();
-            values.add(number("c1"));
+        private TransferValue position() throws XMLStreamException {
+            var first = number("c1");
             input.nextTag();
-            values.add(number("c2"));
+            var second = number("c2");
             input.nextTag();
             if (at(START_ELEMENT, "c3")) {
-                values.add(number("c3"));
+                var third = number("c3");
                 input.nextTag();
+                return GeometryParts.coordinate(List.of(first, second, third));
             }
-            return new Coordinate(values);
+            return GeometryParts.coordinate(List.of(first, second));
         }
 
-        private Polyline line() throws XMLStreamException {
+        private TransferValue line() throws XMLStreamException {
             attributes();
             startContents();
             var start = coordinate();
-            var segments = new ArrayList<Segment>();
+            var segments = new ArrayList<Object>();
             while (input.nextTag() == START_ELEMENT) {
                 if (at(START_ELEMENT, "coord")) {
-                    segments.add(new Straight(coordinate()));
+                    segments.add(GeometryParts.straight(coordinate()));
                 } else if (at(START_ELEMENT, "arc")) {
                     segments.add(arc());
                 } else {
@@ -190,44 +200,45 @@ final class Xtf24GeometryCodec {
             if (segments.isEmpty()) {
                 throw input.error(INVALID_WIRE, "Polyline needs a start and at least one segment");
             }
-            return new Polyline(List.of(new CurvePart(start, segments)));
+            return GeometryParts.line(start, segments, Optional.empty());
         }
 
-        private Arc arc() throws XMLStreamException {
+        private Object arc() throws XMLStreamException {
             attributes();
             startContents();
-            Coordinate end;
-            Coordinate support;
-            if (profile == Xtf24ReadProfile.DMAV_1_1 && at(START_ELEMENT, "a1")) {
+            TransferValue end;
+            TransferValue support;
+            boolean supportFirst = profile == Xtf24ReadProfile.DMAV_1_1 && at(START_ELEMENT, "a1");
+            if (supportFirst) {
                 support = support();
                 end = position();
             } else {
                 end = position();
                 support = support();
             }
-            Optional<ArcRadius> radius = Optional.empty();
+            TransferValue radius = null;
             if (at(START_ELEMENT, "r")) {
-                radius = Optional.of(new ArcRadius(number("r"), RadiusConvention.POSITIVE_SELECTED_BY_SUPPORT));
+                radius = number("r");
                 input.nextTag();
             }
             require(END_ELEMENT, "arc");
-            return new Arc(support, end, radius);
+            return GeometryParts.arc(end, support, radius, RadiusConvention.POSITIVE_SELECTED_BY_SUPPORT, supportFirst);
         }
 
-        private Coordinate support() throws XMLStreamException {
+        private TransferValue support() throws XMLStreamException {
             var a1 = number("a1");
             input.nextTag();
             var a2 = number("a2");
             input.nextTag();
-            return new Coordinate(List.of(a1, a2));
+            return GeometryParts.coordinate(List.of(a1, a2));
         }
 
-        private Surface surface() throws XMLStreamException {
+        private TransferValue surface() throws XMLStreamException {
             attributes();
             startContents();
             require(START_ELEMENT, "exterior");
             var shell = boundary("exterior");
-            var holes = new ArrayList<Ring>();
+            var holes = new ArrayList<Object>();
             while (input.nextTag() == START_ELEMENT) {
                 if (at(START_ELEMENT, "exterior")) {
                     throw input.error(UNSUPPORTED, "Multiple exterior boundary partitions");
@@ -236,10 +247,10 @@ final class Xtf24GeometryCodec {
                 holes.add(boundary("interior"));
             }
             require(END_ELEMENT, "surface");
-            return new Surface(shell, holes);
+            return GeometryParts.surface(shell, holes);
         }
 
-        private Ring boundary(String name) throws XMLStreamException {
+        private Object boundary(String name) throws XMLStreamException {
             attributes();
             input.nextTag();
             require(START_ELEMENT, "polyline");
@@ -248,13 +259,12 @@ final class Xtf24GeometryCodec {
                 throw input.error(UNSUPPORTED, "XTF 2.4 boundary cannot preserve multiple polyline partitions");
             }
             require(END_ELEMENT, name);
-            return new Ring(List.of(line));
+            return GeometryParts.ring(List.of(line));
         }
 
         private void startContents() throws XMLStreamException {
             input.nextTag();
-            if (input.cursor().getEventType() == START_ELEMENT
-                    && input.cursor().getName().equals(geom("extensions"))) {
+            if (at(START_ELEMENT, "extensions")) {
                 attributes();
                 if (input.nextTag() != END_ELEMENT) {
                     throw input.error(UNSUPPORTED, "Nonempty geometry extensions");
@@ -264,10 +274,10 @@ final class Xtf24GeometryCodec {
             }
         }
 
-        private NumberValue number(String name) throws XMLStreamException {
+        private TransferValue number(String name) throws XMLStreamException {
             require(START_ELEMENT, name);
             attributes();
-            return Xtf24Scalars.number(input.text());
+            return Xtf24Scalars.number(input.text(), input);
         }
 
         private void attributes() {
@@ -277,7 +287,8 @@ final class Xtf24GeometryCodec {
         }
 
         private boolean at(int event, String name) {
-            return input.cursor().getEventType() == event && input.cursor().getName().equals(geom(name));
+            var xml = input.cursor();
+            return xml.getEventType() == event && name.equals(xml.getLocalName()) && NAMESPACE.equals(xml.getNamespaceURI());
         }
 
         private void require(int event, String name) {

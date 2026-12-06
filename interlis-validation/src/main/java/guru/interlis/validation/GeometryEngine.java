@@ -14,6 +14,11 @@ import java.util.function.Consumer;
 
 /** Optional operations on bound, immutable transfer geometry occurrences. */
 public interface GeometryEngine {
+    /**
+     * Checks one local geometry value. An {@link Check#INVALID} result requires at least
+     * one finding reported synchronously to this call's {@link Control#findings()} sink.
+     * The host may count a finding without retaining an example for the report.
+     */
     Check checkValue(Input input, Control control);
 
     Measurement measure(Measure operation, Input input, Control control);
@@ -27,6 +32,10 @@ public interface GeometryEngine {
      * divided by the square root of two. The other overlap values are exact decimals.
      * {@code xtfAreaEncoding} is supplied for transferred native AREA values whose encoding is known.
      * When present, coverage also checks the XTF identity of shared boundaries.
+     * A local value check can receive an intact line or segment of a damaged boundary.
+     * Its location names the original component and its type supplies the enclosing
+     * declaration and tolerance. The engine can check conclusions supported by the
+     * supplied fragment, without assuming the rest of the boundary is available.
      */
     record Input(TransferGeometry value, GeometryType type, DataLocation location, LanguageVersion language,
                  Optional<BigDecimal> quantum, Optional<BigDecimal> overlap, boolean partial,
@@ -65,7 +74,7 @@ public interface GeometryEngine {
         }
     }
 
-    /** The caller supplies a cancellation-aware budget and a bounded finding sink. */
+    /** The caller supplies a cancellation checkpoint and a bounded finding sink. */
     record Control(Runnable visit, Consumer<Finding> findings) {
         public Control {
             Objects.requireNonNull(visit, "visit");

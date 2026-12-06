@@ -1296,6 +1296,10 @@ Die sechs betroffenen Originalfälle werden reguläre PASS-Fälle und behalten
 zusätzliche gepinnte Positiv-/Negativkontrollen; die übrigen zwölf
 Referenzausnahmen und offenen Normentscheidungen sind davon nicht freigegeben.
 
+Auch für das amtliche Strassenmodell gilt die Abstraktionsregel für eine
+effektive Objekt-OID `INTERLIS.ANYOID`. Die frühere Ausnahme für konkrete
+2.3-Topics ist aufgehoben. [Normentscheid 40](norm-decisions.md#decision-40)
+
 <a id="freigegebenes-type-model-kompatibilitätsprofil"></a>
 ## freigegebenes TYPE-MODEL-Kompatibilitätsprofil
 

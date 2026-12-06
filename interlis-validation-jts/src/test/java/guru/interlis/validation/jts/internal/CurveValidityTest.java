@@ -13,7 +13,6 @@ import guru.interlis.validation.DataLocation;
 import guru.interlis.validation.GeometryEngine;
 import guru.interlis.validation.GeometryWitness;
 import guru.interlis.validation.ValidationCode;
-import guru.interlis.validation.ValidationOptions;
 import guru.interlis.validation.jts.JtsGeometryEngine;
 import org.junit.jupiter.api.Test;
 import org.locationtech.jts.operation.polygonize.Polygonizer;
@@ -102,6 +101,46 @@ class CurveValidityTest {
     }
 
     @Test
+    void detectsTheSameSelfIntersectionAcrossConnectedPolylineParts() {
+        var first = line("0,0", "4,4", "0,4");
+        var last = line("0,4", "4,0");
+        var connected = new Polyline(List.of(first.parts().getFirst(), last.parts().getFirst()));
+        var joined = line("0,0", "4,4", "0,4", "4,0");
+        var straight = new Polyline(List.of(line("0,0", "4,4").parts().getFirst(),
+                line("4,4", "8,8").parts().getFirst()));
+        var disconnected = new Polyline(List.of(first.parts().getFirst(), line("0,5", "4,0").parts().getFirst()));
+        for (var language : List.of(LanguageVersion.ILI23, LanguageVersion.ILI24)) {
+            for (var value : List.of(joined, connected)) {
+                var result = check(input(value, GeometryKind.POLYLINE, true, false, language, "0.001"));
+                assertEquals(INVALID, result.status());
+                assertEquals(List.of(GEOMETRY_SELF_INTERSECTION), result.codes());
+                var finding = result.findings().getFirst();
+                var witness = finding.witness().orElseThrow();
+                assertEquals(0, BigDecimal.TWO.compareTo(witness.x()));
+                assertEquals(0, BigDecimal.TWO.compareTo(witness.y()));
+                assertEquals(List.of(
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.PART, value.parts().size()),
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.SEGMENT, value == joined ? 3 : 1)),
+                        finding.path());
+                assertEquals(1, finding.relatedLocations().size());
+                assertEquals(List.of(
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.PART, 1),
+                        new DataLocation.GeometryComponent(DataLocation.GeometryComponent.Kind.SEGMENT, 1)),
+                        finding.relatedLocations().getFirst().path());
+            }
+            for (var value : List.of(straight, disconnected)) {
+                assertEquals(VALID, check(input(value, GeometryKind.POLYLINE, true, false, language, "0.001")).status());
+            }
+            assertEquals(VALID, check(input(connected, GeometryKind.POLYLINE, false, false, language, "0.001")).status());
+            assertEquals(VALID, check(input(new MultiPolyline(List.of(first, last)), GeometryKind.MULTIPOLYLINE,
+                    true, false, language, "0.001")).status());
+            var partial = check(input(connected, GeometryKind.POLYLINE, true, true, language, "0.001"));
+            assertEquals(MISSING_PARAMETERS, partial.status());
+            assertTrue(partial.findings().isEmpty());
+        }
+    }
+
+    @Test
     void acceptsSharedArcAndStraightEndpointsOnlyInLineTopology() {
         var start = point("-2", "0");
         var crossing = point("0", "0");
@@ -152,7 +191,32 @@ class CurveValidityTest {
     }
 
     @Test
-    void validatesDisjointHolesWithinTheStandardObjectBudget() {
+    void comparesAnEscapedHoleAgainstASpatiallySeparateComponent() {
+        var invalid = new Surface(ring("0,0", "2,0", "2,2", "0,2", "0,0"),
+                List.of(ring("6,0", "8,0", "8,2", "6,2", "6,0")));
+        var other = new Surface(ring("7,-1", "9,-1", "9,1", "7,1", "7,-1"), List.of());
+        var outcome = check(new MultiSurface(List.of(invalid, other)), GeometryKind.MULTISURFACE, true, false);
+        assertEquals(List.of(GEOMETRY_HOLE_OUTSIDE_SHELL, GEOMETRY_AREA_OVERLAP, GEOMETRY_AREA_OVERLAP), outcome.codes());
+        assertEquals(List.of("8,1", "7,0"), outcome.findings().stream().skip(1)
+                .map(finding -> finding.witness().orElseThrow())
+                .map(witness -> witness.x().stripTrailingZeros().toPlainString() + ","
+                        + witness.y().stripTrailingZeros().toPlainString()).toList());
+    }
+
+    @Test
+    void retainsUnresolvedNearTangentRayBetweenHorizontallySeparateComponents() {
+        var edge = new CurvePart(point("0", "0"), List.of(
+                new Straight(point("10", "0")), new Straight(point("10", "64")),
+                new Arc(point("5", "59"), point("0", "64"), Optional.empty()), new Straight(point("0", "0"))));
+        var curved = new Surface(new Ring(List.of(new Polyline(List.of(edge)))), List.of());
+        var nearTangent = BigDecimal.valueOf(59).add(BigDecimal.ONE.scaleByPowerOfTen(-Interval.MAX_DIGITS - 20));
+        var left = new Surface(ring("-4," + nearTangent, "-2," + nearTangent, "-2,60", "-4,60", "-4," + nearTangent), List.of());
+        assertEquals(NUMERICALLY_UNDETERMINED,
+                check(new MultiSurface(List.of(curved, left)), GeometryKind.MULTISURFACE, true, false).status());
+    }
+
+    @Test
+    void validatesManyDisjointHolesWithoutExhaustivePairWork() {
         var shell = ring("0,0", "100,0", "100,100", "0,100", "0,0");
         var holes = new ArrayList<Ring>();
         for (int i = 0; i < 600; i++) {
@@ -162,14 +226,45 @@ class CurveValidityTest {
             holes.add(ring(start, (x + 1) + "," + y, (x + 1) + "," + (y + 1), x + "," + (y + 1), start));
         }
         var visits = new AtomicLong();
-        long limit = ValidationOptions.defaults().maxValuesPerObject();
-        var control = new GeometryEngine.Control(() -> {
-            if (visits.incrementAndGet() > limit) {
-                fail("disjoint holes exhausted the standard object budget");
-            }
-        }, finding -> fail(finding.toString()));
+        var control = new GeometryEngine.Control(visits::incrementAndGet,
+                finding -> fail(finding.toString()));
         assertEquals(VALID, JtsGeometryEngine.standard().checkValue(
                 input(new Surface(shell, holes), GeometryKind.SURFACE, true, false), control));
+        assertTrue(visits.get() < 1_000_000, "disjoint holes should not need exhaustive pair work");
+    }
+
+    @Test
+    void checksAllDegenerateAreaSegmentsPastTheFormerComponentQuota() {
+        int count = 600_000;
+        var coordinate = point("0", "0");
+        var part = new CurvePart(coordinate, java.util.Collections.nCopies(count, new Straight(coordinate)));
+        var area = new Surface(new Ring(List.of(new Polyline(List.of(part)))), List.of());
+        var delivered = input(area, GeometryKind.AREA, true, false);
+        var source = new GeometryEngine.Source() {
+            @Override public boolean complete() { return true; }
+            @Override public GeometryEngine.Cursor open() {
+                return new GeometryEngine.Cursor() {
+                    private boolean read;
+
+                    @Override public Optional<GeometryEngine.Input> next() {
+                        if (read) return Optional.empty();
+                        read = true;
+                        return Optional.of(delivered);
+                    }
+
+                    @Override public void close() { }
+                };
+            }
+        };
+        var findings = new AtomicLong();
+        var visits = new AtomicLong();
+        var control = new GeometryEngine.Control(visits::incrementAndGet, finding -> {
+            assertEquals(GEOMETRY_DEGENERATE_SEGMENT, finding.code());
+            findings.incrementAndGet();
+        });
+        assertEquals(INVALID, JtsGeometryEngine.standard().checkCoverage(source, GeometryEngine.CoveragePurpose.AREA, control));
+        assertEquals(count, findings.get());
+        assertTrue(visits.get() > 2L * count);
     }
 
     @Test
@@ -350,6 +445,38 @@ class CurveValidityTest {
             assertTrue(result.findings().isEmpty());
         }
         assertEquals(VALID, coverage(true, false, unit, east).status());
+    }
+
+    @Test
+    void keepsContainmentWitnessOnTheFirstOffendingRingInEitherDirection() {
+        var middle = new Surface(ring("2,2", "8,2", "8,8", "2,8", "2,2"), List.of());
+        var frame = new Surface(ring("0,0", "10,0", "10,10", "0,10", "0,0"),
+                List.of(ring("3,3", "7,3", "7,7", "3,7", "3,3")));
+        var holeFirst = coverage(true, false, middle, frame);
+        assertEquals(List.of(GEOMETRY_AREA_OVERLAP), holeFirst.codes());
+        var holeWitness = holeFirst.findings().getFirst().witness().orElseThrow();
+        assertEquals(GeometryWitness.Kind.CONTAINED_BOUNDARY, holeWitness.kind());
+        assertEquals(0, holeWitness.x().compareTo(BigDecimal.valueOf(3)));
+        assertEquals(0, holeWitness.y().compareTo(BigDecimal.valueOf(3)));
+
+        var shellFirst = coverage(true, false, frame, middle);
+        assertEquals(List.of(GEOMETRY_AREA_OVERLAP), shellFirst.codes());
+        var shellWitness = shellFirst.findings().getFirst().witness().orElseThrow();
+        assertEquals(GeometryWitness.Kind.CONTAINED_BOUNDARY, shellWitness.kind());
+        assertEquals(0, shellWitness.x().compareTo(BigDecimal.valueOf(2)));
+        assertEquals(0, shellWitness.y().compareTo(BigDecimal.valueOf(2)));
+    }
+
+    @Test
+    void keepsACurvedEnclaveInTheExteriorOfAnExactStraightFrame() {
+        var frame = new Surface(ring("0,0", "10,0", "10,10", "0,10", "0,0"),
+                List.of(ring("3,3", "7,3", "7,7", "3,7", "3,3")));
+        var enclave = curvedFace("4,5", "5,6", "6,5", "4,5");
+        for (var order : List.of(new Surface[]{frame, enclave}, new Surface[]{enclave, frame})) {
+            var result = coverage(true, false, order);
+            assertEquals(VALID, result.status());
+            assertTrue(result.findings().isEmpty());
+        }
     }
 
     @Test

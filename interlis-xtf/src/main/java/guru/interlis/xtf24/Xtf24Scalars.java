@@ -8,6 +8,7 @@ import guru.interlis.model.TextType;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.transfer.TransferValue;
 import guru.interlis.transfer.TransferValue.*;
+import guru.interlis.xtf.internal.ValueLexemes;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -17,30 +18,25 @@ import static guru.interlis.xtf24.Xtf24Exception.Reason.*;
 
 final class Xtf24Scalars {
     private static final Pattern NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]*");
-    private static final Pattern NUMBER = Pattern.compile("[+-]?[0-9]+(?:\\.[0-9]+)?(?:[Ee][+-]?[0-9]+)?");
-    private static final Pattern DATE = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
-    private static final Pattern TIME = Pattern.compile("[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?");
-    private static final Pattern DATE_TIME = Pattern.compile(DATE.pattern() + "T" + TIME.pattern());
     private static final int MAX_NUMERIC_UNITS = 4_096;
     private static final int MAX_EXPONENT = 10_000;
 
     private Xtf24Scalars() {}
 
-    static TransferValue read(TypeDescriptor type, String value, Xtf24Limits limits) {
+    static TransferValue read(TypeDescriptor type, String value, Xtf24Limits limits, Xtf24Input input) {
         return switch (type) {
-            case TextType text -> text(value, text.textKind() == TextKind.MTEXT);
-            case FormattedType formatted -> formatted(formatted, value);
-            case OidType oid -> oid(oid, value, limits);
+            case TextType text -> text(value, text.textKind() == TextKind.MTEXT, input);
+            case FormattedType formatted -> formatted(formatted, value, input);
+            case OidType oid -> oid(oid, value, limits, input);
             default -> switch (type.kind()) {
                 case BOOLEAN -> switch (value) {
                     case "true" -> new BooleanValue(true);
                     case "false" -> new BooleanValue(false);
-                    default -> throw invalid("Expected XTF BOOLEAN true or false");
+                    default -> invalid(input, value, "Expected XTF BOOLEAN true or false");
                 };
-                case ENUMERATION, ALIGNMENT -> enumeration(value, limits);
-                case NUMERIC -> number(value);
-                case CLASS_VALUE -> new ClassName(path(value, 2, 3, limits));
-                case ATTRIBUTE_PATH -> new AttributePath(path(value, 3, 4, limits));
+                case ENUMERATION, ALIGNMENT -> enumeration(value, limits, input);
+                case NUMERIC -> number(value, input);
+                case CLASS_VALUE, ATTRIBUTE_PATH -> declarationPath(type, value, limits, input);
                 default -> throw Xtf24Wire.failure(UNSUPPORTED, "XTF scalar type " + type.kind());
             };
         };
@@ -60,7 +56,7 @@ final class Xtf24Scalars {
             case ATTRIBUTE_PATH -> require(value, AttributePath.class).name().toString();
             default -> throw Xtf24Wire.failure(UNSUPPORTED, "XTF scalar type " + type.kind());
         };
-        if (!value.equals(read(type, encoded, limits))) {
+        if (!value.equals(read(type, encoded, limits, null))) {
             throw invalid("XTF value does not agree with its lexical representation");
         }
         return encoded;
@@ -68,76 +64,112 @@ final class Xtf24Scalars {
 
     static <T extends TransferValue> T require(TransferValue value, Class<T> expected) {
         if (!expected.isInstance(value)) {
-            throw invalid("Expected XTF value of kind " + expected.getSimpleName());
+            throw invalid(value instanceof Malformed ? "Cannot write a malformed XTF value"
+                    : "Expected XTF value of kind " + expected.getSimpleName());
         }
         return expected.cast(value);
     }
 
     static NumberValue number(String value) {
+        return (NumberValue) number(value, null);
+    }
+
+    static TransferValue number(String value, Xtf24Input input) {
+        checkNumberLength(value);
+        return ValueLexemes.decimal(value, true) ? new NumberValue(value, decimalValue(value))
+                : invalid(input, value, "Invalid XTF numeric lexeme");
+    }
+
+    private static void checkNumberLength(String value) {
         if (value.length() > MAX_NUMERIC_UNITS) {
             throw Xtf24Wire.failure(LIMIT_EXCEEDED, "XTF numeric lexeme exceeds its length limit");
         }
-        if (!NUMBER.matcher(value).matches()) {
-            throw invalid("Invalid XTF numeric lexeme");
-        }
+    }
+
+    private static BigDecimal decimalValue(String value) {
         try {
             BigDecimal exact = new BigDecimal(value);
             if (Math.abs((long) exact.scale()) > MAX_EXPONENT + MAX_NUMERIC_UNITS
                     || Math.abs((long) exact.precision() - exact.scale() - 1) > MAX_EXPONENT + MAX_NUMERIC_UNITS) {
                 throw Xtf24Wire.failure(LIMIT_EXCEEDED, "XTF numeric exponent is too large");
             }
-            return new NumberValue(value, exact);
+            return exact;
         } catch (NumberFormatException e) {
             throw Xtf24Wire.failure(LIMIT_EXCEEDED, "XTF numeric exponent is too large");
         }
     }
 
-    private static Enumeration enumeration(String value, Xtf24Limits limits) {
-        var parts = path(value, 1, Integer.MAX_VALUE, limits).segments();
+    private static TransferValue enumeration(String value, Xtf24Limits limits, Xtf24Input input) {
+        var parts = path(value, 1, Integer.MAX_VALUE, limits);
+        if (parts == null) {
+            return invalid(input, value, "Invalid XTF enumeration path");
+        }
         if (parts.size() > 1 && parts.contains("OTHERS")) {
-            throw invalid("OTHERS must be a complete XTF enumeration value");
+            return invalid(input, value, "OTHERS must be a complete XTF enumeration value");
         }
         return new Enumeration(parts);
     }
 
-    private static Oid oid(OidType type, String value, Xtf24Limits limits) {
-        Xtf24IdentityScope.requireIdentifier(value, limits.maxIdentifierCodeUnits());
+    private static TransferValue oid(OidType type, String value, Xtf24Limits limits, Xtf24Input input) {
+        if (!Xtf24IdentityScope.isIdentifier(value, limits.maxIdentifierCodeUnits())) {
+            return invalid(input, value, "Expected an INTERLIS XML-ID");
+        }
         if (type.oidKind() == guru.interlis.model.OidKind.NUMERIC) {
-            number(value.substring(value.indexOf(':') + 1));
+            String digits = value.substring(value.indexOf(':') + 1);
+            checkNumberLength(digits);
+            if (!ValueLexemes.decimal(digits, true)) {
+                return invalid(input, value, "Invalid XTF numeric OID lexeme");
+            }
+            decimalValue(digits);
         }
         return new Oid(value);
     }
 
-    private static Text formatted(FormattedType type, String value) {
-        type.predefined().ifPresent(kind -> {
-            Pattern grammar = switch (kind) {
-                case DATE -> DATE;
-                case TIMEOFDAY -> TIME;
-                case DATETIME -> DATE_TIME;
-            };
-            if (!grammar.matcher(value).matches()) {
-                throw invalid("Invalid XTF date or time syntax");
-            }
-        });
-        return text(value, false);
+    private static TransferValue formatted(FormattedType type, String value, Xtf24Input input) {
+        var kind = type.predefined().orElse(null);
+        if (kind != null && !ValueLexemes.formatted(kind, value, false)) {
+            return invalid(input, value, "Invalid XTF date or time syntax");
+        }
+        return text(value, false, input);
     }
 
-    private static Text text(String value, boolean multiline) {
+    private static TransferValue text(String value, boolean multiline, Xtf24Input input) {
         if (!multiline && (value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\t') >= 0)) {
-            throw invalid("Expected single-line XTF text");
+            return invalid(input, value, "Expected single-line XTF text");
         }
         return new Text(value);
     }
 
-    private static QualifiedName path(String value, int min, int max, Xtf24Limits limits) {
+    private static TransferValue declarationPath(TypeDescriptor type, String value, Xtf24Limits limits, Xtf24Input input) {
+        boolean className = type.kind() == guru.interlis.model.TypeKind.CLASS_VALUE;
+        var parts = path(value, className ? 2 : 3, className ? 3 : 4, limits);
+        if (parts == null) {
+            return invalid(input, value, "Invalid XTF model path");
+        }
+        return className ? new ClassName(new QualifiedName(parts)) : new AttributePath(new QualifiedName(parts));
+    }
+
+    private static List<String> path(String value, int min, int max, Xtf24Limits limits) {
         if (value.length() > limits.maxIdentifierCodeUnits()) {
             throw Xtf24Wire.failure(LIMIT_EXCEEDED, "XTF model or enumeration path is too long");
         }
         var parts = List.of(value.split("\\.", -1));
-        if (parts.size() < min || parts.size() > max || parts.stream().anyMatch(part -> !NAME.matcher(part).matches())) {
-            throw invalid("Invalid XTF model or enumeration path");
+        if (parts.size() < min || parts.size() > max) {
+            return null;
         }
-        return new QualifiedName(parts);
+        for (var part : parts) {
+            if (!NAME.matcher(part).matches()) {
+                return null;
+            }
+        }
+        return parts;
+    }
+
+    private static Invalid invalid(Xtf24Input input, String value, String reason) {
+        if (input == null) {
+            throw invalid(reason);
+        }
+        return ValueLexemes.invalid(input.cursor().getLocation(), value, reason);
     }
 
     private static Xtf24Exception invalid(String message) {
