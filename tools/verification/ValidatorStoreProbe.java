@@ -87,9 +87,9 @@ public final class ValidatorStoreProbe {
                 try (var stream = Files.newInputStream(input.path());
                      var reader = input.header().xtf23()
                              ? new Xtf23Reader(transfer, stream, Optional.of(source))
-                             : new Xtf24Reader(transfer, stream, Optional.of(source));
-                     var observed = coverage.observe(reader, transfer, input.role(), !cli.models().isEmpty())) {
-                    run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), observed, TOKEN);
+                             : new Xtf24Reader(transfer, stream, Optional.of(source))) {
+                    coverage.observe(reader, input, !cli.models().isEmpty());
+                    run.readInput(new InputDescriptor(new InputId(source.value()), input.role()), reader, TOKEN);
                 }
             }
             if (observation != null) observation.measure("ingest", temp);
