@@ -27,6 +27,7 @@ import guru.interlis.model.ModelSymbol;
 import guru.interlis.model.NumericRange;
 import guru.interlis.model.NumericType;
 import guru.interlis.model.Origin;
+import guru.interlis.model.ParameterSymbol;
 import guru.interlis.model.PlausibilityConstraint;
 import guru.interlis.model.ReferenceType;
 import guru.interlis.model.RoleSymbol;
@@ -45,6 +46,7 @@ import guru.interlis.model.UnitSymbol;
 import guru.interlis.model.ViewSymbol;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -56,6 +58,7 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /** Checks and completes translation correspondences on the bound graph. */
 final class TranslationBindings {
@@ -215,14 +218,11 @@ final class TranslationBindings {
         }
         SymbolId previous = map.putIfAbsent(source.id(), target.id());
         if (previous != null && !previous.equals(target.id())) return false;
-        if (source instanceof DomainSymbol || source instanceof AttributeSymbol) {
-            var a = index.children(source.id()).stream().filter(d -> d.kind() == SymbolKind.ENUM_ELEMENT).map(DeclInfo::id).toList();
-            var b = index.children(target.id()).stream().filter(d -> d.kind() == SymbolKind.ENUM_ELEMENT).map(DeclInfo::id).toList();
-            if (!childCorrespondence(a, b, map)) return false;
+        if (source instanceof DomainSymbol || source instanceof AttributeSymbol
+                || source instanceof FunctionSymbol || source instanceof ParameterSymbol) {
+            return childCorrespondence(index.children(source.id()).stream().map(DeclInfo::id).toList(),
+                    index.children(target.id()).stream().map(DeclInfo::id).toList(), map);
         }
-        var sourceConstraints=index.children(source.id()).stream().filter(d->d.kind()==SymbolKind.CONSTRAINT).map(DeclInfo::id).toList();
-        var targetConstraints=index.children(target.id()).stream().filter(d->d.kind()==SymbolKind.CONSTRAINT).map(DeclInfo::id).toList();
-        if(!constraintCorrespondence(sourceConstraints,targetConstraints,map))return false;
         if (source instanceof ModelSymbol sourceModel && target instanceof ModelSymbol targetModel) {
             return childCorrespondence(sourceModel.members(), targetModel.members(), map);
         }
@@ -234,18 +234,13 @@ final class TranslationBindings {
             return childCorrespondence(sourceTopic.members(), targetTopic.members(), map);
         }
         if (source instanceof ClassSymbol sourceClass && target instanceof ClassSymbol targetClass) {
-            if (!childCorrespondence(sourceClass.members(), targetClass.members(), map)) {
-                return false;
-            }
-            return constraintCorrespondence(sourceClass.constraints(), targetClass.constraints(), map);
+            return childCorrespondence(declarationOrder(sourceClass.members(), sourceClass.constraints()),
+                    declarationOrder(targetClass.members(), targetClass.constraints()), map);
         }
         if (source instanceof StructureSymbol sourceStructure
                 && target instanceof StructureSymbol targetStructure) {
-            if (!childCorrespondence(sourceStructure.members(), targetStructure.members(), map)) {
-                return false;
-            }
-            return constraintCorrespondence(sourceStructure.constraints(),
-                    targetStructure.constraints(), map);
+            return childCorrespondence(declarationOrder(sourceStructure.members(), sourceStructure.constraints()),
+                    declarationOrder(targetStructure.members(), targetStructure.constraints()), map);
         }
         if (source instanceof ViewSymbol a && target instanceof ViewSymbol b) {
             if (a.formation().orElse(null) instanceof ViewSymbol.Aggregation
@@ -258,7 +253,7 @@ final class TranslationBindings {
             }
             return childCorrespondence(a.bases(), b.bases(), map)
                     && childCorrespondence(a.members(), b.members(), map)
-                    && constraintCorrespondence(a.constraints(), b.constraints(), map);
+                    && childCorrespondence(a.constraints(), b.constraints(), map);
         }
         if (source instanceof AssociationSymbol sourceAssociation
                 && target instanceof AssociationSymbol targetAssociation) {
@@ -272,10 +267,16 @@ final class TranslationBindings {
                     targetAssociation.attributes(), map)) {
                 return false;
             }
-            return constraintCorrespondence(sourceAssociation.constraints(),
+            return childCorrespondence(sourceAssociation.constraints(),
                     targetAssociation.constraints(), map);
         }
         return true;
+    }
+
+    private List<SymbolId> declarationOrder(List<SymbolId> members, List<SymbolId> constraints) {
+        if (constraints.isEmpty()) return members;
+        return Stream.concat(members.stream(), constraints.stream())
+                .sorted(Comparator.comparingInt(id -> state.symbol(id).header().declarationOrder())).toList();
     }
 
     private boolean childCorrespondence(List<SymbolId> sourceIds, List<SymbolId> targetIds,
@@ -290,19 +291,6 @@ final class TranslationBindings {
             if (source == null || target == null || !correspondenceInto(source, target, map)) {
                 return false;
             }
-        }
-        return true;
-    }
-
-    private boolean constraintCorrespondence(List<SymbolId> sourceIds, List<SymbolId> targetIds,
-                                             Map<SymbolId, SymbolId> map) {
-        if (sourceIds.size() != targetIds.size()) {
-            return false;
-        }
-        for (int i = 0; i < sourceIds.size(); i++) {
-            work.checkpoint();
-            var previous = map.putIfAbsent(sourceIds.get(i), targetIds.get(i));
-            if (previous != null && !previous.equals(targetIds.get(i))) return false;
         }
         return true;
     }

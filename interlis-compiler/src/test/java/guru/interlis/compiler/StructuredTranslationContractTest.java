@@ -73,6 +73,73 @@ class StructuredTranslationContractTest {
             bad(v,"DOMAIN E=(a(b),c);","DOMAIN F=(d,e(f));");
         }
     }
+
+    @Test void pairsWrittenEnumNodesInEachSignaturePositionAndInDeclarationOrder() {
+        String original = """
+                PARAMETER runtime: (on,off);
+                FUNCTION choose(first: (a(b),c); second: (a,b)): (a,b);
+                TOPIC T =
+                  CLASS C =
+                    flag: (a(b),c);
+                    code: TEXT;
+                    MANDATORY CONSTRAINT flag == #a.b;
+                  END C;
+                END T;
+                """;
+        String translated = """
+                PARAMETER execution: (marche,arret);
+                FUNCTION select(one: (d(e),f); two: (g,h)): (i,j);
+                TOPIC U =
+                  CLASS D =
+                    state: (k(l),m);
+                    label: TEXT;
+                    MANDATORY CONSTRAINT state == #k.l;
+                  END D;
+                END U;
+                """;
+        for (var edition : List.of("2.3", "2.4")) {
+            var engine = CompilerEngines.create();
+            var first = ok(edition, original, translated);
+            var request = input(pair(edition, original, translated.replace("one:", "primary:")), 7);
+            var reused = engine.analyze(request, new AnalysisReuse(Optional.of(first.analysis()),
+                    first.analysis().syntaxSnapshots()), CancellationToken.none());
+            var fresh = engine.analyze(request, CancellationToken.none());
+            for (var snapshot : List.of(first.analysis(), fresh, reused)) {
+                assertTrue(snapshot.requestDiagnostics().isEmpty(), snapshot.requestDiagnostics().toString());
+                var graph = snapshot.semanticGraph();
+                var text = snapshot.syntaxSnapshots().values().iterator().next().source();
+                var model = (ModelSymbol) graph.symbol(graph.qualifiedNames().get(QualifiedName.of("F")).getFirst()).orElseThrow();
+                var links = model.translation().orElseThrow().correspondences();
+                List<String> enumPairs = new ArrayList<>();
+                List<SymbolKind> classMembers = new ArrayList<>();
+                for (var link : links) {
+                    var source = graph.symbol(link.original()).orElseThrow();
+                    var target = graph.symbol(link.translated()).orElseThrow();
+                    if (source instanceof EnumElementSymbol a) {
+                        var b = assertInstanceOf(EnumElementSymbol.class, target);
+                        assertEquals(a.ordinal(), b.ordinal());
+                        var range = b.nameRange().orElseThrow();
+                        assertEquals(text.revision(), range.revision());
+                        assertEquals(b.path().getLast(), text.slice(range));
+                        enumPairs.add(String.join(".", a.path()) + ":" + String.join(".", b.path()) + "@" + a.ordinal());
+                    }
+                    if (source.owner().flatMap(graph::symbol).filter(ClassSymbol.class::isInstance).isPresent())
+                        classMembers.add(source.kind());
+                }
+                assertEquals(List.of("on:marche@0", "off:arret@1", "a:d@0", "a.b:d.e@1", "c:f@2",
+                        "a:g@0", "b:h@1", "a:i@0", "b:j@1", "a:k@0", "a.b:k.l@1", "c:m@2"), enumPairs);
+                assertEquals(List.of(SymbolKind.ATTRIBUTE, SymbolKind.ATTRIBUTE, SymbolKind.CONSTRAINT), classMembers);
+                for (var path : List.of(QualifiedName.of("Original", "choose", "first.a"),
+                        QualifiedName.of("Original", "choose", "second.a"),
+                        QualifiedName.of("Original", "choose", "<result>.a"))) {
+                    assertEquals(1, snapshot.queries().findQualifiedName(path).size(), path.toString());
+                }
+            }
+            bad(edition, original, translated.replace("(i,j)", "TEXT"));
+            bad(edition, original, translated.replace("(d(e),f)", "(d,e(f))"));
+            bad(edition, original, translated.replace("#k.l", "#m"));
+        }
+    }
     @Test void formattedComponentsRetainTheirBoundAttributeIdentity() {
         for(String v:List.of("2.3","2.4")) {
             String a="STRUCTURE S=a:0..9;b:0..9;END S;DOMAIN D=FORMAT BASED ON S(a/1);";

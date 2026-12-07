@@ -356,7 +356,7 @@ metaDataBasketTopicRef : topicRef | INTERLIS DOT Name;
 
 metaObjectGroup : OBJECTS OF Name COLON Name (COMMA Name)* SEMI?;
 
-metaDataBasketRef : (Name DOT (Name DOT)?)? Name;
+metaDataBasketRef : ((Name | INTERLIS) DOT (Name DOT)?)? Name;
 
 metaObjectRef : (metaDataBasketRef DOT)? Name;
 

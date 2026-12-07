@@ -92,6 +92,14 @@ Die folgende Tabelle beschreibt den vorgesehenen Ausbau der Deskriptoren.
 
 Die Zuordnung formatspezifischer Tags gehört zum späteren Adapter. `TransferPlan.object(SymbolRef ref)` prüft die Snapshotzugehörigkeit und liefert den Deskriptor für die enthaltene Symbol-ID, falls er im Plan liegt. Der Plan hält kanonische Identität und gewählte Transferbezeichnung getrennt.
 
+`TransferPlan.canonicalSymbol(SymbolRef ref)` liefert in beiden Namensmodi
+das rekursive Original einer Übersetzung im selben Snapshot. Die direkten
+Übersetzungskanten zwischen einer Deklaration und ihrem Originalmodell
+bestimmen dieses Ergebnis auch bei Geschwisterimporten und übersprungenen
+Übersetzungsstufen. Der XTF-2.4-Adapter verwendet den ursprünglichen
+Namensraum und lokalen Namen für den QName sowie den ursprünglichen
+qualifizierten Domänennamen für `domains`.
+
 `ObjectDescriptor.effectiveSlots()` liefert die fachlich richtige, unveränderliche Reihenfolge. Die Position eines überschriebenen Attributes darf nicht allein durch das Auftauchen in einer neuen lokalen Liste verändert werden. Eine Assoziation mit eigenen Attributen oder höherer Stelligkeit muss als eigenständiger semantischer Sachverhalt erhalten bleiben.
 
 <a id="transferereignisse-und-objektmodell"></a>

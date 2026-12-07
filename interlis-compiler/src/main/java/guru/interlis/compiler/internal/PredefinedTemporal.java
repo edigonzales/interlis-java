@@ -39,12 +39,14 @@ final class PredefinedTemporal {
             case "h", "min", "d", "M", "Y" -> SymbolKind.UNIT;
             case "TIMESYSTEMS" -> SymbolKind.TOPIC;
             case "TIMESYSTEMS.CALENDAR", "TIMESYSTEMS.TIMEOFDAYSYS" -> SymbolKind.CLASS;
+            case "BaseTimeSystems" -> SymbolKind.METADATA_BASKET;
             default -> null;
         };
         if (kind == null || !kinds.contains(kind)) return Optional.empty();
         SymbolId id = id(context, name);
         if (state.hasSymbol(id)) return Optional.of(id);
-        if (kind == SymbolKind.TOPIC || kind == SymbolKind.CLASS) ensureTimeSystems(context);
+        if (kind == SymbolKind.TOPIC || kind == SymbolKind.CLASS || kind == SymbolKind.METADATA_BASKET)
+            ensureTimeSystems(context);
         else if (kind == SymbolKind.UNIT) unit(context, name);
         else if (kind == SymbolKind.STRUCTURE) structure(context, name);
         else domain(context, name);

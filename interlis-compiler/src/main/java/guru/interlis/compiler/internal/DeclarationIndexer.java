@@ -91,12 +91,16 @@ final class DeclarationIndexer {
         return new IndexedDeclarations(modelEntries, byId, children, byQualifiedName, modelOf);
     }
 
-    private void walkEnumeration(DeclInfo declaration, EnumerationTypeSyntax enumeration) {
-        int ordinal=0;
-        for(var value:enumeration.values()) {
-            DeclInfo element=create(SymbolKind.ENUM_ELEMENT,value.path(),Optional.of(declaration.id()),value.range(),Optional.of(value.range()),
-                    declaration.language(),Set.of(),enumeration,declaration.sourceId(),declaration.qualifiedName()+"."+value.path(),Optional.empty(),ordinal++);
-            register(declaration.sourceId(),element,declaration.id());
+    private void walkEnumeration(DeclInfo declaration, TypeSyntax type, String pathPrefix) {
+        while (type instanceof guru.interlis.syntax.CollectionTypeSyntax collection) type = collection.elementType();
+        if (type instanceof EnumerationTypeSyntax enumeration) {
+            for (var value : enumeration.values()) {
+                String name = pathPrefix + value.path();
+                var element = create(SymbolKind.ENUM_ELEMENT, name, Optional.of(declaration.id()),
+                        value.range(), Optional.of(value.range()), declaration.language(), Set.of(), enumeration,
+                        declaration.sourceId(), declaration.qualifiedName() + "." + name, Optional.empty(), 0);
+                register(declaration.sourceId(), element, declaration.id());
+            }
         }
     }
 
@@ -320,6 +324,7 @@ final class DeclarationIndexer {
                     parameter.range(), parameter.nameRange(), language, parameter.modifiers(), parameter, sourceId,
                     owner.qualifiedName() + "." + parameter.name(), Optional.empty(), 0);
             register(sourceId, declaration, owner.id());
+            walkEnumeration(declaration, parameter.type(), "");
             return;
         }
         if (node instanceof FunctionDeclarationSyntax function) {
@@ -328,6 +333,10 @@ final class DeclarationIndexer {
                     Set.of(), function, sourceId,
                     owner.qualifiedName() + "." + function.name(), Optional.empty(), 0);
             register(sourceId, declaration, owner.id());
+            for (var argument : function.parameters()) {
+                walkEnumeration(declaration, argument.type(), argument.name() + ".");
+            }
+            walkEnumeration(declaration, function.returnType(), "<result>.");
             return;
         }
         if (node instanceof guru.interlis.syntax.LineFormDeclarationSyntax form) {
@@ -350,7 +359,7 @@ final class DeclarationIndexer {
                     domain.range(), domain.nameRange(), language, domain.modifiers(), domain,
                     sourceId, owner.qualifiedName() + "." + domain.name(), Optional.empty(), 0);
             register(sourceId, declaration, owner.id());
-            if(domain.type() instanceof EnumerationTypeSyntax enumeration)walkEnumeration(declaration,enumeration);
+            walkEnumeration(declaration, domain.type(), "");
             for (ConstraintDeclarationSyntax constraint : domain.constraints()) {
                 walkMember(constraint, declaration, sourceId, language);
             }
@@ -362,9 +371,7 @@ final class DeclarationIndexer {
                     attribute.modifiers(), attribute, sourceId,
                     owner.qualifiedName() + "." + attribute.name(), Optional.empty(), 0);
             register(sourceId, declaration, owner.id());
-            TypeSyntax type=attribute.type();
-            while(type instanceof guru.interlis.syntax.CollectionTypeSyntax collection)type=collection.elementType();
-            if(type instanceof EnumerationTypeSyntax enumeration)walkEnumeration(declaration,enumeration);
+            walkEnumeration(declaration, attribute.type(), "");
             return;
         }
         if (node instanceof RoleDeclarationSyntax role) {

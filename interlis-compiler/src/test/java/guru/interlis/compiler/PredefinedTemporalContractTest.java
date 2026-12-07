@@ -33,6 +33,66 @@ class PredefinedTemporalContractTest {
         return "DOMAIN D = FORMAT INTERLIS." + domain + " \"" + lower + "\" .. \"" + upper + "\";";
     }
 
+    @Test void bindsTheStandardCalendarFromItsQualifiedBasketAndThroughInheritance() {
+        for (var version : List.of("2.3", "2.4")) {
+            String directType = "1582..2999 [INTERLIS.Y] {INTERLIS.BaseTimeSystems.GregorianCalendar}";
+            var cold = ok(version, "DOMAIN Direct = " + directType + ";").schema().semanticGraph();
+            assertEquals("INTERLIS.BaseTimeSystems.GregorianCalendar",
+                    cold.symbol(calendar(cold, "Direct").target()).orElseThrow().name().value());
+            String header = "REFSYSTEM BASKET Local ~ INTERLIS.TIMESYSTEMS OBJECTS OF CALENDAR: GregorianCalendar; "
+                    + "REFSYSTEM BASKET Next EXTENDS INTERLIS.BaseTimeSystems ~ INTERLIS.TIMESYSTEMS; ";
+            for (var warm : List.of("", "STRUCTURE Warm = stamp : INTERLIS.XMLDateTime; END Warm; ")) {
+                var compiled = ok(version, warm + header
+                        + "DOMAIN Direct = " + directType + ";"
+                        + " Inherited = 1582..2999 [INTERLIS.Y] {Next.GregorianCalendar};"
+                        + " Own = 1582..2999 [INTERLIS.Y] {Local.GregorianCalendar};");
+                var graph = compiled.schema().semanticGraph();
+                var direct = calendar(graph, "Direct");
+                var inherited = calendar(graph, "Inherited");
+                var own = calendar(graph, "Own");
+                var standard = assertInstanceOf(MetadataBasketSymbol.class,
+                        graph.symbol(direct.startBasket().orElseThrow()).orElseThrow());
+                var object = assertInstanceOf(MetaObjectSymbol.class, graph.symbol(direct.target()).orElseThrow());
+                assertEquals("INTERLIS.BaseTimeSystems", standard.name().value());
+                assertEquals("INTERLIS.BaseTimeSystems.GregorianCalendar", object.name().value());
+                assertEquals("INTERLIS.TIMESYSTEMS.CALENDAR",
+                        graph.symbol(object.objectClass().orElseThrow()).orElseThrow().name().value());
+                var references = graph.references().stream()
+                        .filter(r -> r.segments().size() == 3 && r.segments().getLast().text().equals("GregorianCalendar"))
+                        .toList();
+                assertEquals(1, references.size());
+                var segments = references.getFirst().segments();
+                var source = compiled.analysis().syntaxSnapshots().values().iterator().next().source();
+                assertEquals(List.of("INTERLIS", "BaseTimeSystems", "GregorianCalendar"),
+                        segments.stream().map(s -> source.slice(s.range())).toList());
+                assertEquals(List.of(graph.qualifiedNames().get(QualifiedName.of("INTERLIS")).getFirst(),
+                        standard.id(), object.id()), segments.stream().map(s -> s.target().orElseThrow()).toList());
+                assertEquals(direct.target(), inherited.target());
+                var next = assertInstanceOf(MetadataBasketSymbol.class,
+                        graph.symbol(inherited.startBasket().orElseThrow()).orElseThrow());
+                assertEquals("Next", next.name().value());
+                assertEquals(Optional.of(standard.id()), next.baseBasket());
+                assertNotEquals(direct.target(), own.target());
+                assertEquals("Local", graph.symbol(own.startBasket().orElseThrow()).orElseThrow().name().value());
+            }
+            var rejected = assertInstanceOf(CompilationOutcome.Rejected.class,
+                    CompilerEngines.create().compile(request(version, header + """
+                            DOMAIN Unknown = 1582..2999 [INTERLIS.Y] {INTERLIS.BaseTimeSystems.Nobody};
+                            """, 7), TOKEN));
+            assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+            assertTrue(rejected.analysis().diagnostics().stream()
+                    .anyMatch(d -> d.arguments().toString().contains("METAOBJECT_REFERENCE")
+                            && d.arguments().toString().contains("Nobody")));
+        }
+    }
+
+    private static NumericRange.ReferenceSystem calendar(SemanticGraph graph, String domain) {
+        var symbol = (DomainSymbol) graph.symbol(graph.qualifiedNames()
+                .get(QualifiedName.of("F", domain)).getFirst()).orElseThrow();
+        return assertInstanceOf(NumericType.class, graph.type(symbol.typeId()).orElseThrow())
+                .range().referenceSystem().orElseThrow();
+    }
+
     @Test void unchangedPinnedOriginalIsAcceptedWithBothAttributeBounds() throws Exception {
         byte[] bytes = java.nio.file.Files.readAllBytes(java.nio.file.Path.of("../testdata/conformance/formatted-types/FormattedType.ili"));
         assertEquals("df09fe0b6a252b0c5a5cbca847406c6d67a961f04acf12aca12dcf901fb658e1",

@@ -180,6 +180,9 @@ Analysen erzeugen kein gültiges Schema. `baseBasket` ist optional. Basketbasen
 müssen hinsichtlich Art, FINAL und Topic-Vererbung verträglich sein. Objektklassen
 binden im referenzierten Topic einschliesslich dessen Vererbung. Ein Korb kann
 das vordefinierte Topic `INTERLIS.TIMESYSTEMS` und dessen Klassen referenzieren.
+`INTERLIS.BaseTimeSystems` ist ein vordefinierter Referenzsystemkorb.
+Qualifizierte Bezüge auf seine Objekte und Erweiterungen dieses Korbs
+verwenden dieselben Bindungsregeln wie Bezüge auf deklarierte Körbe.
 Unauflösbare oder mehrdeutige Objektbezüge sind Sprachfehler. Eine gebundene
 Metaobjektreferenz bewahrt die Deklarationsidentität und den explizit angegebenen
 oder aus dem Kontext bestimmten Suchstart `startBasket`. Der Startkorb kann die

@@ -8,8 +8,13 @@ import guru.interlis.transfer.TransferPlan;
 import guru.interlis.transfer.TransferValue.Structured;
 import org.junit.jupiter.api.Test;
 
+import javax.xml.namespace.QName;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
 import java.io.ByteArrayOutputStream;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -123,6 +128,63 @@ class Xtf24TranslationTest {
         assertEquals("French.Element", structureName(plan, payload));
         assertEquals("French.Etiquette", structureName(plan, firstStructure(payload)));
         assertEquals(events, read(plan, write(plan, events)));
+    }
+
+    @Test
+    void roundTripsTheOriginalQNameOfSiblingAndSkippedImports() throws Exception {
+        for (boolean siblings : List.of(true, false)) {
+            String parentModel = siblings ? "FirstLang" : "Common";
+            var plan = plan("""
+                    INTERLIS 2.4;
+                    MODEL Common AT "https://example.org" VERSION "1" =
+                      XMLNS "urn:common";
+                      STRUCTURE Entry = label: TEXT; END Entry;
+                    END Common.
+                    MODEL FirstLang AT "https://example.org" VERSION "1" TRANSLATION OF Common ["1"] =
+                      STRUCTURE Entree = titre: TEXT; END Entree;
+                    END FirstLang.
+                    MODEL OtherLang AT "https://example.org" VERSION "1" TRANSLATION OF %s ["1"] =
+                      STRUCTURE Eintrag = textValue: TEXT; END Eintrag;
+                    END OtherLang.
+                    MODEL ParentM AT "https://example.org" VERSION "1" =
+                      XMLNS "urn:parent";
+                      IMPORTS %s;
+                      TOPIC Data = CLASS Item = payload: %s; END Item; END Data;
+                    END ParentM.
+                    MODEL Child AT "https://example.org" VERSION "1" TRANSLATION OF ParentM ["1"] =
+                      IMPORTS OtherLang;
+                      TOPIC Daten = CLASS Sache = inhalt: OtherLang.Eintrag; END Sache; END Daten;
+                    END Child.
+                    """.formatted(siblings ? "Common" : "FirstLang", parentModel,
+                    siblings ? "FirstLang.Entree" : "Common.Entry"), "Child");
+            var xml = """
+                    <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS" xmlns="urn:parent" xmlns:c="urn:common">
+                      <i:headersection><i:models><i:model>ParentM</i:model></i:models></i:headersection>
+                      <i:datasection><Data i:bid="b"><Item i:tid="item">
+                        <payload><c:Entry><c:label>text</c:label></c:Entry></payload>
+                      </Item></Data></i:datasection>
+                    </i:transfer>
+                    """;
+            var events = read(plan, xml);
+            var payload = firstStructure(((ObjectEvent) events.get(2)).object().data());
+            assertEquals("OtherLang.Eintrag", structureName(plan, payload));
+            var wire = write(plan, events);
+            var factory = XMLInputFactory.newFactory();
+            var reader = factory.createXMLStreamReader(new StringReader(wire));
+            var elements = new ArrayList<QName>();
+            try {
+                while (reader.hasNext()) {
+                    if (reader.next() == XMLStreamConstants.START_ELEMENT) elements.add(reader.getName());
+                }
+            } finally {
+                reader.close();
+            }
+            assertEquals(List.of(new QName("urn:common", "Entry"), new QName("urn:common", "label")),
+                    elements.stream().filter(name -> name.getNamespaceURI().equals("urn:common")).toList());
+            assertEquals(events, read(plan, wire));
+            assertEquals(Xtf24Exception.Reason.INVALID_WIRE,
+                    assertThrows(Xtf24Exception.class, () -> read(plan, xml.replace("c:Entry", "c:Eintrag"))).reason());
+        }
     }
 
     @Test

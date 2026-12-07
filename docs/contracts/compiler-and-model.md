@@ -1095,7 +1095,12 @@ und fachliche Inhalte geprüft; bei strukturell gescheiterter Bindung bleibt die
 Liste leer. Vorhandene unbenutzte Sprachvarianten bestimmen keine Importwahl.
 Transitive Zuordnungen werden konfliktgeprüft zusammengeführt; Modellpaare
 begrenzen die Rekursion. Zyklen ohne Originalmodell sind Fehler.
-Die Korrespondenzen enthalten auch deklarierte Enum-Knoten.
+Die Korrespondenzen enthalten auch deklarierte Enum-Knoten von Domänen,
+Attributen, Parametern und Funktionstypen. Funktionsargumente folgen ihrer
+Deklarationsreihenfolge vor dem Resultat. Das letzte Segment ihres
+qualifizierten Symbolnamens besteht aus dem Argumentnamen beziehungsweise
+`<result>`, einem Punkt und dem Enum-Pfad. `EnumElementSymbol.path()`
+enthält den Pfad innerhalb des Enum-Baums.
 `EnumElementSymbol.ordinal()` bezeichnet deren Position im effektiven Baum
 (`EnumerationValue.order()`), nicht die globale Deklarationsreihenfolge.
 Gebundene Quellreferenzen werden pro Scope, Bereich, Verwendung und Ziel

@@ -69,7 +69,7 @@ final class MetadataBindings {
         active.add(decl.id());
         base.ifPresent(id -> {
             if (active.contains(id)) { diagnostics.emitRule(decl, "cyclic metadata basket inheritance", "METADATA_BASKET_CYCLE"); return; }
-            var parent = (MetadataBasketSymbol)ensureSymbol.apply(index.byId(id).orElseThrow());
+            var parent = boundBasket(id);
             if (parent.header().has(Modifier.FINAL)) diagnostics.emitRule(decl, "cannot extend FINAL metadata basket", "METADATA_BASKET_FINAL");
             if (parent.basketKind() != syntax.basketKind()) diagnostics.emitRule(decl, "metadata basket kind differs from base", "METADATA_BASKET_KIND");
             if (topic.isPresent() && parent.topic().isPresent() && !topicSpecializes(topic.get(), parent.topic().get()))
@@ -78,6 +78,11 @@ final class MetadataBindings {
         for (var child : index.children(decl.id())) { work.checkpoint(); ensureSymbol.apply(child); }
         active.remove(decl.id());
         return result;
+    }
+
+    private MetadataBasketSymbol boundBasket(SymbolId id) {
+        var symbol = state.symbol(id);
+        return (MetadataBasketSymbol) (symbol != null ? symbol : ensureSymbol.apply(index.byId(id).orElseThrow()));
     }
 
     private boolean topicSpecializes(SymbolId actual, SymbolId expected) {
@@ -171,9 +176,9 @@ final class MetadataBindings {
     private Optional<ObjectReference> objectReference(DeclInfo context, NameSyntax name, List<DiagnosticId> errors) {
         boolean qualified = name.segments().size() > 1;
         var basket = qualified
-                ? resolver.resolve(context.id(),
+                ? names.resolveName(context,
                         new NameSyntax(name.id(), name.range(), name.segments().subList(0, name.segments().size() - 1)),
-                        Set.of(SymbolKind.METADATA_BASKET))
+                        Set.of(SymbolKind.METADATA_BASKET), true)
                 : implicitBasket(context);
         var resolution = basket.target().map(id -> inheritedObject(id, name.segments().getLast().text())).orElse(basket);
         if (resolution.target().isEmpty()) {
@@ -187,7 +192,7 @@ final class MetadataBindings {
             references.recordQualifiedReference(context, name, basketId, objectId, ReferenceUsage.TYPE_USE);
         else
             references.recordReference(context, name, objectId, ReferenceUsage.TYPE_USE);
-        ensureSymbol.apply(index.byId(objectId).orElseThrow());
+        index.byId(objectId).ifPresent(ensureSymbol::apply);
         return Optional.of(new ObjectReference(objectId, basketId));
     }
 
@@ -206,12 +211,19 @@ final class MetadataBindings {
         Set<SymbolId> seen = new HashSet<>();
         for (var current = basketId; current != null && seen.add(current); ) {
             work.checkpoint();
-            var basket = (MetadataBasketSymbol) ensureSymbol.apply(index.byId(current).orElseThrow());
-            var local = index.children(current).stream().filter(d -> d.name().equals(name)).map(DeclInfo::id).toList();
+            var basket = boundBasket(current);
+            var local = basket.objects().stream().filter(id -> objectName(id).equals(name)).toList();
             if (!local.isEmpty()) return NameResolver.resolution(local);
             current = basket.baseBasket().orElse(null);
         }
         return NameResolver.resolution(List.of());
+    }
+
+    private String objectName(SymbolId id) {
+        var declaration = index.byId(id);
+        if (declaration.isPresent()) return declaration.orElseThrow().name();
+        String qualified = state.symbol(id).name().value();
+        return qualified.substring(qualified.lastIndexOf('.') + 1);
     }
 
     void validate() {

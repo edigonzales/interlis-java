@@ -8,6 +8,7 @@ import guru.interlis.model.SchemaFingerprint;
 import guru.interlis.model.SnapshotId;
 import guru.interlis.model.SnapshotMismatchException;
 import guru.interlis.model.Symbol;
+import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolKind;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.model.TypeDescriptor;
@@ -35,9 +36,10 @@ public final class TransferPlan {
     private final Map<SymbolRef, ModelDescriptor> modelsBySymbol;
     private final Map<SymbolRef, TopicDescriptor> topicsBySymbol;
     private final Map<SymbolRef, ObjectDescriptor> objectsBySymbol;
+    private final Map<SymbolId, SymbolId> originals;
 
     TransferPlan(CompiledSchema schema, List<ModelDescriptor> models, List<TopicDescriptor> topics,
-                 List<ObjectDescriptor> objects) {
+                 List<ObjectDescriptor> objects, Map<SymbolId, SymbolId> originals) {
         this.schema = schema;
         this.models = List.copyOf(models);
         this.topics = List.copyOf(topics);
@@ -45,6 +47,7 @@ public final class TransferPlan {
         modelsBySymbol = index(this.models, ModelDescriptor::symbol);
         topicsBySymbol = index(this.topics, TopicDescriptor::symbol);
         objectsBySymbol = index(this.objects, ObjectDescriptor::symbol);
+        this.originals = Map.copyOf(originals);
     }
 
     /** Returns the original non-null, immutable checked schema used for this projection. */
@@ -104,6 +107,19 @@ public final class TransferPlan {
     /** Returns the immutable object type descriptors in plan order. */
     public List<ObjectDescriptor> objects() {
         return objects;
+    }
+
+    /**
+     * Returns the canonical original of a translated declaration in this plan.
+     * An unmapped reference is returned unchanged.
+     * @param ref nonnull reference from this snapshot
+     * @return nonnull reference from the same snapshot, independent of the selected naming mode
+     * @throws SnapshotMismatchException if the reference belongs to another snapshot
+     */
+    public SymbolRef canonicalSymbol(SymbolRef ref) {
+        checkSnapshot(ref.snapshot());
+        var original = originals.get(ref.symbol());
+        return original == null ? ref : new SymbolRef(ref.snapshot(), original);
     }
 
     /**

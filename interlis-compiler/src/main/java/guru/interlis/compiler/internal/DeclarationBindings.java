@@ -510,6 +510,7 @@ final class DeclarationBindings {
         if (index.byId(decl.owner().orElseThrow()).orElseThrow().kind() == SymbolKind.MODEL && containsArea(type, new HashSet<>()))
             diagnostics.emitRule(decl, "runtime parameters cannot contain AREA values", "PARAMETER_AREA");
         typeBindings.bindDeclaredType(decl.id(), type);
+        buildEnumChildren(decl);
         return new guru.interlis.model.ParameterSymbol(header(decl), type,
                 signatureMandatory(decl, type, syntax.mandatory(), syntax.type().range()), Optional.empty());
     }
@@ -558,6 +559,7 @@ final class DeclarationBindings {
                     signatureMandatory(decl, type, parameter.mandatory(), parameter.type().range())));
         }
         TypeId result = typeBindings.buildType(syntax.returnType(), decl.id(), decl.sourceId());
+        buildEnumChildren(decl);
         return new FunctionSymbol(header(decl), parameters, result,
                 signatureMandatory(decl, result, syntax.returnMandatory(), syntax.returnType().range()),
                 syntax.explanation().map(e -> new Documentation(e.text(), List.of(e.range()))).orElseGet(Documentation::empty));
@@ -589,7 +591,7 @@ final class DeclarationBindings {
     private AttributeSymbol buildAttribute(DeclInfo decl) {
         AttributeDeclarationSyntax syntax = (AttributeDeclarationSyntax) decl.syntax();
         TypeId type = typeBindings.attributeType(decl);
-        for(var child:index.children(decl.id()))if(child.kind()==SymbolKind.ENUM_ELEMENT)buildSymbol(child);
+        buildEnumChildren(decl);
         if (syntax.transientAttribute() && !syntax.assigned()
                 && !syntax.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)) {
             diagnostics.emitRule(decl, "transient attribute requires an assignment", "TRANSIENT_ASSIGNMENT");
@@ -762,16 +764,25 @@ final class DeclarationBindings {
         return false;
     }
 
+    private void buildEnumChildren(DeclInfo decl) {
+        for (var child : index.children(decl.id())) {
+            if (child.kind() == SymbolKind.ENUM_ELEMENT) buildSymbol(child);
+        }
+    }
+
     private EnumElementSymbol buildEnumElement(DeclInfo decl) {
-        String path = decl.name();
+        var owner = index.byId(decl.owner().orElseThrow()).orElseThrow();
+        String path = owner.kind() == SymbolKind.FUNCTION
+                ? decl.name().substring(decl.name().indexOf('.') + 1) : decl.name();
         List<String> segments = List.of(path.split("\\."));
         TypeDescriptor type = decl.owner().map(state::declaredType).map(typeBindings::effectiveDescriptor).orElse(null);
+        while (type instanceof CollectionType collection) type = typeBindings.effectiveDescriptor(collection.elementType());
         int ordinal = type instanceof EnumerationType enumeration ? enumeration.values().stream()
                 .filter(value -> value.path().equals(path)).mapToInt(EnumerationValue::order).findFirst().orElse(-1) : -1;
         if (ordinal < 0) {
-            // Erroneous partial types still retain local declaration order, never
-            // the unrelated global declaration counter.
-            ordinal = index.children(decl.owner().orElseThrow()).stream().filter(d -> d.kind() == SymbolKind.ENUM_ELEMENT)
+            // Each written function type has its own tree. A partial type also
+            // retains the position in its written tree.
+            ordinal = index.children(decl.owner().orElseThrow()).stream().filter(d -> d.syntax() == decl.syntax())
                     .map(DeclInfo::id).toList().indexOf(decl.id());
         }
         return new EnumElementSymbol(header(decl), segments, ordinal);
@@ -801,7 +812,7 @@ final class DeclarationBindings {
         }
         var documentation=new Documentation(decl.metadata().documentation().stream().map(guru.interlis.syntax.SourceMetadata.Text::text).collect(java.util.stream.Collectors.joining("\n\n")),
                 decl.metadata().documentation().stream().map(guru.interlis.syntax.SourceMetadata.Text::range).toList());
-        DeclaredName declaredName = isSyntheticName(decl.name())
+        DeclaredName declaredName = decl.kind() != SymbolKind.ENUM_ELEMENT && isSyntheticName(decl.name())
                 ? DeclaredName.synthetic(decl.name()) : DeclaredName.declared(decl.name());
         Set<guru.interlis.model.Modifier> modifiers = new LinkedHashSet<>(decl.modifiers());
         if (decl.syntax() instanceof AttributeDeclarationSyntax attribute
