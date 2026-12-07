@@ -703,27 +703,16 @@ final class TranslationBindings {
     private boolean sameReferenceSystem(Optional<NumericRange.ReferenceSystem> a,Optional<NumericRange.ReferenceSystem> b,Map<SymbolId,SymbolId> map) {
         if(a.isEmpty() || b.isEmpty())return a.isEmpty() && b.isEmpty();
         var x=a.orElseThrow();var y=b.orElseThrow();
-        return x.domain() == y.domain() && x.axis().equals(y.axis()) && map.getOrDefault(x.target(), x.target()).equals(y.target());
+        return x.domain() == y.domain() && x.axis().equals(y.axis())
+                && map.getOrDefault(x.target(), x.target()).equals(y.target())
+                && sameMapped(x.startBasket(), y.startBasket(), map);
     }
 
     private List<SymbolId> constraintReferenceTargets(ConstraintDefinition definition) {
-        List<ExpressionId> ids = new ArrayList<>();
         List<SymbolId> targets = new ArrayList<>();
-        switch (definition) {
-            case MandatoryConstraint c -> ids.add(c.condition());
-            case DomainConstraint c -> ids.add(c.condition());
-            case PlausibilityConstraint c -> ids.add(c.condition());
-            case guru.interlis.model.SetConstraint c -> { c.where().ifPresent(ids::add); ids.add(c.condition()); }
-            case UniquenessConstraint c -> {
-                c.where().ifPresent(ids::add); ids.addAll(c.keys());
-                for (var local : c.localKeys()) { ids.add(local.prefix()); ids.addAll(local.fields()); }
-            }
-            case guru.interlis.model.ExistenceConstraint c -> {
-                ids.add(c.source());
-                for (var target : c.targets()) { targets.add(target.viewable()); ids.add(target.path()); }
-            }
-        }
-        for (var id : ids) targets.addAll(expressionReferenceTargets(id));
+        if (definition instanceof guru.interlis.model.ExistenceConstraint existence)
+            existence.targets().forEach(target -> targets.add(target.viewable()));
+        ConstraintBindings.forEachExpression(definition, id -> targets.addAll(expressionReferenceTargets(id)));
         return targets;
     }
 
@@ -964,7 +953,7 @@ final class TranslationBindings {
         if(left instanceof guru.interlis.model.DrawingRuleSymbol.ExpressionValue a && right instanceof guru.interlis.model.DrawingRuleSymbol.ExpressionValue b)
             return sameExpressionLists(List.of(a.expression()),List.of(b.expression()),map);
         if(left instanceof guru.interlis.model.DrawingRuleSymbol.MetaObjectValue a && right instanceof guru.interlis.model.DrawingRuleSymbol.MetaObjectValue b)
-            return sameMapped(a.object(),b.object(),map);
+            return sameMapped(a.object(), b.object(), map) && sameMapped(a.startBasket(), b.startBasket(), map);
         if(left instanceof guru.interlis.model.DrawingRuleSymbol.AccordingValue a && right instanceof guru.interlis.model.DrawingRuleSymbol.AccordingValue b) {
             if(!sameExpressionLists(List.of(a.selector()),List.of(b.selector()),map) || a.cases().size()!=b.cases().size()) return false;
             var at=effectiveDescriptor.apply(state.expression(a.selector()).typeId()); var bt=effectiveDescriptor.apply(state.expression(b.selector()).typeId());

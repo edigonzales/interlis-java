@@ -176,6 +176,35 @@ class MetadataBindingContractTest {
             bad(original+translated.replace("CH[2]", "CH[1]"),"TRANSLATION_REFERENCE");
         }
     }
+
+    @Test void axesKeepTheirBasketSearchStartIndependentlyOfTheObjectDeclaration() {
+        for (var edition : List.of("2.3", "2.4")) {
+            var body = BASE + """
+                    REFSYSTEM BASKET Base ~ Systems OBJECTS OF CS: Grid;
+                    REFSYSTEM BASKET Region EXTENDS Base ~ Systems;
+                    DOMAIN Coord = COORD 0..100 {Base.Grid[1]}, 0..100 {M.Region.Grid[2]};
+                    """;
+            var graph = ok(model(edition, body)).schema().semanticGraph();
+            var coord = (CoordinateType) graph.type(((DomainSymbol) named(graph, "Coord")).typeId()).orElseThrow();
+            var first = coord.axes().getFirst().referenceSystem().orElseThrow();
+            var second = coord.axes().get(1).referenceSystem().orElseThrow();
+            var grid = named(graph, "Grid");
+            assertEquals(grid.id(), first.target());
+            assertEquals(grid.id(), second.target());
+            assertEquals(grid.owner(), first.startBasket());
+            assertEquals(Optional.of(named(graph, "Region").id()), second.startBasket());
+            assertEquals(1, first.axis().orElseThrow());
+            assertEquals(2, second.axis().orElseThrow());
+
+            var original = model(edition, body.replace("M.Region", "Original.Region"))
+                    .replace("MODEL M", "MODEL Original").replace("END M.", "END Original.");
+            var translated = model(edition, body).replace("INTERLIS " + edition + "; ", "")
+                    .replace("VERSION \"1\" =", "VERSION \"1\" TRANSLATION OF Original [\"1\"] =");
+            ok(original + translated);
+            bad(original + translated.replace("M.Region.Grid", "Base.Grid"), "TRANSLATION_REFERENCE");
+        }
+    }
+
     @Test void importedBasketsAndAxesAreOrderIndependentAndReuseObservesChangedBindings() {
         for (String v : List.of("2.3", "2.4")) for (boolean reverse : List.of(false, true)) {
             var base = CompilerTestSupport.source("memory:/" + (reverse ? "z" : "a") + ".ili", model(v, BASE + "REFSYSTEM BASKET B ~ Systems OBJECTS OF CS: CH;").replace("MODEL M", "MODEL Base").replace("END M.", "END Base."));

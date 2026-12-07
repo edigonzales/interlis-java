@@ -34,7 +34,7 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.19` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.20` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
 | Bridge | `interlis.compiler/3.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Browser-Buildmanifest | `4.0` | Produktversionen, Commit und Ressourcen des Browserpakets |
@@ -46,6 +46,13 @@ mit SDK 0.4 eingeführt.
 Werkzeug- und Protokollversion, die auch die Bridge beim Öffnen einer Sitzung
 zurückgibt. Snapshot- und Schemahandles gehören zu ihrer Sitzung und Generation.
 Sie werden weder persistiert noch zwischen Clients übertragen.
+
+Java-API 0.20 ergänzt `DrawingRuleSymbol.MetaObjectValue` und
+`NumericRange.ReferenceSystem` um `startBasket`. Compilerergebnisse weisen
+damit die Deklarationsidentität und den Suchstart separat aus. Konstruktoren
+der bisherigen Form bleiben verfügbar. Record-Patterns müssen beim
+Neukompilieren die zusätzliche Komponente aufnehmen. Die Gleichheit der
+gebundenen Werte berücksichtigt den Suchstart.
 
 Java-API 0.19 verwendet die wirksame Objekt-OID-Regel im Topic des
 Vorkommens. `TransferPlan.objectOidRule(object, topic)` erhält die gebundene

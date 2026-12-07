@@ -33,6 +33,14 @@ weitere Pfadschritte verfügbar. Rollenmerkmale werden nicht zu Attributmerkmale
 zur Liste der transferierten View-Mitglieder. `PathStep.ViewBaseStep` erhält
 lokale Basisidentität und fachliches Ziel.
 
+`ALL OF` übernimmt die Pflichtigkeit eines Attributs nur bei stets vorhandener
+Basiszeile. Ein Leerpartner eines Outer Joins oder ein fehlender Untertyp bei
+`BASE EXTENDED BY` kann den Wert undefiniert lassen. Die Prüfung obligatorischer
+Ableitungen verfolgt diese Abhängigkeit auch über lokale Sichtattribute. In
+konkreten Sichten müssen die in Aggregationsschlüsseln, Selektionen,
+Constraints und Ableitungen gebundenen Grundlagenattribute konkret sein.
+Geerbte Selektionen und Constraints behalten ihre gebundenen Ziele.
+
 Listen sind unveränderlich und nullfrei. IDs beziehen sich auf denselben
 Snapshot. Quellbereiche bleiben revisionsgebundene UTF-16-Halbintervalle.
 Ungültige und noch unvollständig gebundene Views bleiben in der Analyse
@@ -170,12 +178,17 @@ Analysen erzeugen kein gültiges Schema. `baseBasket` ist optional. Basketbasen
 müssen hinsichtlich Art, FINAL und Topic-Vererbung verträglich sein. Objektklassen
 binden im referenzierten Topic einschliesslich dessen Vererbung. Ein Korb kann
 das vordefinierte Topic `INTERLIS.TIMESYSTEMS` und dessen Klassen referenzieren.
-Unauflösbare oder mehrdeutige Objektbezüge sind Sprachfehler. Übersetzungen vergleichen
-gebundene Ziele und die unveränderten externen Metaobjektnamen.
+Unauflösbare oder mehrdeutige Objektbezüge sind Sprachfehler. Eine gebundene
+Metaobjektreferenz bewahrt die Deklarationsidentität und den explizit angegebenen
+oder aus dem Kontext bestimmten Suchstart `startBasket`. Der Startkorb kann die
+Deklaration von einem Basiskorb erben. Die Suche nach konkreten Metaobjektdaten
+beginnt beim Startkorb und folgt bei Bedarf der Korbvererbung. Übersetzungen
+vergleichen beide gebundenen Ziele und die unveränderten externen Metaobjektnamen.
 
 `NumericRange.referenceSystem()` liefert `Optional<NumericRange.ReferenceSystem>`
-statt Text. Der Record enthält `SymbolId target`, `boolean domain` und
-`OptionalInt axis`; Indizes sind einsbasiert. Ein Domainziel muss numerisch sein
+statt Text. Der Record enthält `SymbolId target`, `boolean domain`,
+`OptionalInt axis` und `Optional<SymbolId> startBasket`. Achsennummern sind
+einsbasiert. Bei Domainzielen bleibt `startBasket` leer. Ein Domainziel muss numerisch sein
 oder eine vorhandene Koordinatenachse auswählen. Ein Bezug ohne Achse auf
 eine Koordinatendomain mit ROTATION bezeichnet eine Richtung (Nullrichtung
 und Drehsinn); eine explizite Einheit muss dann eine Winkeleinheit sein. Metaobjektziele müssen zur
@@ -375,7 +388,8 @@ Die verantwortliche Klasse wird je gebundener Sign-Alternative intern geprüft;
 ein einzelnes zusätzliches Klassenfeld an der gesamten Regel wäre bei mehreren
 Alternativen irreführend. Die bestehenden öffentlichen Werte enthalten alle
 Metaobjekt-, Klassen-, Parameter- und Override-Identitäten sowie die geordneten
-Bedingungen und ACCORDING-Fälle. Es gibt keine neue öffentliche Fassade.
+Bedingungen und ACCORDING-Fälle. `DrawingRuleSymbol.MetaObjectValue` bewahrt
+`object` und `startBasket`, auch innerhalb von ACCORDING-Fällen.
 
 Ausgangspunkt ist die Klasse des ausgewählten Sign-Metaobjekts. Sie muss mit
 der deklarierten Signaturklasse durch Vererbung vereinbar sein. Verwendete
@@ -387,6 +401,8 @@ Metaobjektklasse kann ihrerseits zusätzliche Pflichtparameter verlangen.
 Explizite METAOBJECT-OF-Beschränkungen bleiben unabhängig davon verbindlich,
 auch bei geerbten Werten und einer erst in der deklarierten Unterklasse
 eingeführten engeren Zielbeschränkung.
+Ein wirksamer Sign-Wert einer konkreten Regel muss in jeder zugewiesenen
+Alternative eine Metaobjektreferenz sein.
 Grundlage: 2.3 §2.16, S. 71; 2.4 §3.16, S. 92–93.
 
 Geerbte Klauseln werden vor lokalen Klauseln betrachtet. Für die statische

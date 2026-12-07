@@ -42,6 +42,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TransferPlannerContractTest {
     @Test
+    void abstractViewsDoNotBlockTransferOfConcreteClasses() {
+        for (var edition : List.of("2.3", "2.4")) {
+            var text = """
+                    INTERLIS %s;
+                    MODEL M AT "https://example.org" VERSION "1" =
+                      TOPIC Data = CLASS Item = label : TEXT; END Item; END Data;
+                      VIEW TOPIC Output = DEPENDS ON Data;
+                        VIEW Base (ABSTRACT) PROJECTION OF src~M.Data.Item; = ALL OF src; END Base;
+                        VIEW Local (TRANSIENT) EXTENDS Base = END Local;
+                      END Output;
+                    END M.
+                    """.formatted(edition);
+            var schema = compileInline("M", text);
+            var plan = ready(schema);
+            var item = ref(schema, "M", "Data", "Item");
+            assertEquals(List.of(item), plan.topic(ref(schema, "M", "Data")).orElseThrow().objectTypes());
+            assertEquals(List.of(), plan.topic(ref(schema, "M", "Output")).orElseThrow().objectTypes());
+            assertEquals(List.of("label"), slotNames(plan.object(item).orElseThrow()));
+            assertTrue(plan.object(ref(schema, "M", "Output", "Base")).isEmpty());
+            assertTrue(plan.object(ref(schema, "M", "Output", "Local")).isEmpty());
+            var concrete = compileInline("M", text.replace("Local (TRANSIENT)", "Local"));
+            var unsupported = assertInstanceOf(TransferPlanningResult.Unsupported.class,
+                    TransferPlanner.plan(concrete, TransferPlanner.Names.DECLARED));
+            assertEquals(List.of(new TransferPlanningResult.Issue(QualifiedName.of("M", "Output", "Local"),
+                    TransferPlanningResult.Feature.VIEW)), unsupported.issues());
+        }
+    }
+
+    @Test
     void projectsEffectiveMemberOrderAndOriginAcrossTheImportClosure() throws IOException {
         var schema = survey();
         var snapshot = schema.snapshotId();

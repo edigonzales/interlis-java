@@ -47,11 +47,36 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Binds typed constraint definitions in their actual object context. */
 final class ConstraintBindings {
+    static void forEachExpression(ConstraintDefinition definition, Consumer<ExpressionId> visit) {
+        switch (definition) {
+            case MandatoryConstraint c -> visit.accept(c.condition());
+            case DomainConstraint c -> visit.accept(c.condition());
+            case PlausibilityConstraint c -> visit.accept(c.condition());
+            case guru.interlis.model.SetConstraint c -> {
+                c.where().ifPresent(visit);
+                visit.accept(c.condition());
+            }
+            case UniquenessConstraint c -> {
+                c.where().ifPresent(visit);
+                c.keys().forEach(visit);
+                for (var local : c.localKeys()) {
+                    visit.accept(local.prefix());
+                    local.fields().forEach(visit);
+                }
+            }
+            case guru.interlis.model.ExistenceConstraint c -> {
+                visit.accept(c.source());
+                c.targets().forEach(target -> visit.accept(target.path()));
+            }
+        }
+    }
+
     private final SemanticGraphRead state;
     private final SemanticWork work;
     private final IndexedDeclarations index;

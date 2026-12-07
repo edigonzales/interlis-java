@@ -32,6 +32,59 @@ class GraphicResponsibilityContractTest {
             reject(v,body("S","S","A := "+value),"GRAPHIC_PARAMETER_MANDATORY");
     }
 
+    @Test void aConcreteRuleRequiresAMetaobjectForSign() {
+        for (var edition : List.of("2.3", "2.4")) {
+            var body = body("S", "S", "A := 1");
+            ok(model(edition, body));
+            reject(edition, body.replace("Sign := {Dot}", "Sign := UNDEFINED"), "GRAPHIC_SIGN_VALUE");
+            reject(edition, body.replace("Sign := {Dot}", "Sign := ACCORDING kind ({Dot} WHEN IN #a, UNDEFINED WHEN IN #b)"),
+                    "GRAPHIC_SIGN_VALUE");
+        }
+    }
+
+    @Test void anInheritedSignObjectRetainsTheSelectedBasket() {
+        for (var edition : List.of("2.3", "2.4")) {
+            var model = model(edition, body("S", "S", "A := 1")
+                    .replace("TOPIC Data", "SIGN BASKET Region EXTENDS Library ~ Signs; TOPIC Data")
+                    .replace("Sign := {Dot}", "Sign := ACCORDING kind ({Library.Dot} WHEN IN #a,{Region.Dot} WHEN IN #b)"));
+            var result = ok(model);
+            var graph = result.schema().semanticGraph();
+            var dot = named(graph, "Dot");
+            var library = named(graph, "Library").id();
+            var region = named(graph, "Region").id();
+            var draw = (DrawingRuleSymbol) named(graph, "Draw");
+            var value = assertInstanceOf(DrawingRuleSymbol.AccordingValue.class,
+                    draw.clauses().getFirst().assignments().getFirst().value());
+            var alternatives = value.cases().stream()
+                    .map(entry -> assertInstanceOf(DrawingRuleSymbol.MetaObjectValue.class, entry.value())).toList();
+            assertEquals(List.of(Optional.of(dot.id()), Optional.of(dot.id())),
+                    alternatives.stream().map(DrawingRuleSymbol.MetaObjectValue::object).toList());
+            assertEquals(Optional.of(library), dot.owner());
+            assertEquals(Optional.of(library), ((MetadataBasketSymbol) named(graph, "Region")).baseBasket());
+            var storedSigns = Map.of(library, Map.of("Dot", "standard"), region, Map.of("Dot", "regional"));
+            assertEquals(List.of("standard", "regional"), alternatives.stream()
+                    .map(sign -> storedSigns.get(sign.startBasket().orElseThrow()).get(dot.name().value())).toList());
+
+            var site = model.indexOf("Region.Dot");
+            var source = result.analysis().syntaxSnapshots().values().iterator().next().source();
+            var queries = guru.interlis.compiler.query.LanguageQueries.create();
+            assertEquals(region, queries.symbolAt(result.analysis(),
+                    source.range(site, site), CancellationToken.none()).known().orElseThrow().symbol());
+            assertEquals(dot.id(), queries.symbolAt(result.analysis(),
+                    source.range(site + "Region.".length(), site + "Region.".length()), CancellationToken.none())
+                    .known().orElseThrow().symbol());
+
+            var original = model.replace("MODEL M", "MODEL Original").replace("END M.", "END Original.")
+                    .replace("M.Signs.", "Original.Signs.");
+            var translated = model.substring(("INTERLIS " + edition + "; ").length())
+                    .replace("VERSION \"1\" =", "VERSION \"1\" TRANSLATION OF Original [\"1\"] =");
+            ok(original + translated);
+            var changedStart = assertInstanceOf(CompilationOutcome.Rejected.class,
+                    compile(original + translated.replace("Region.Dot", "Library.Dot")));
+            assertTrue(changedStart.analysis().diagnostics().toString().contains("TRANSLATION_DRAWING_RULE"));
+        }
+    }
+
     @Test void signatureModelsRetainDeclaredSignatureAndBoundObjectAndParameters() throws Exception {
         var pins=Map.of("2.3-S.ili","16d08a96323f91f27b7ed551f578bb3513ae4bfad27b5a4dfafc493ae6b73cbe",
                 "2.3-Derived.ili","35a82b534d04edb6f479b38252315b577f70fea583b737ca4c37a6b531312bf1",
@@ -161,13 +214,22 @@ class GraphicResponsibilityContractTest {
         for(var v:List.of("2.3","2.4")) {
             var engine=CompilerEngines.create();AnalysisSnapshot previous=null;
             for(int revision=1;revision<=3;revision++) {
-                var source=new SourceText(new SourceId("memory:/graphic.ili"),new SourceRevision(revision),model(v,body("S","Derived",revision==2?"B := 2":"A := 1; B := 2")));
+                var edited = body("S", "Derived", revision == 2 ? "B := 2" : "A := 1; B := 2")
+                        .replace("TOPIC Data", "SIGN BASKET Region EXTENDS Library ~ Signs; TOPIC Data")
+                        .replace("{Dot}", revision == 1 ? "{Library.Dot}" : "{Region.Dot}");
+                var source=new SourceText(new SourceId("memory:/graphic.ili"),new SourceRevision(revision),model(v,edited));
                 var input=CompilerTestSupport.request(List.of("M"),Map.of(source.id(),source),List.of(),CompilerOptions.defaults());
                 var actual=engine.analyze(input,previous==null?AnalysisReuse.none():new AnalysisReuse(Optional.of(previous),previous.syntaxSnapshots()),CancellationToken.none());
                 var fresh=CompilerEngines.create().analyze(input,CancellationToken.none());assertEquals(fresh.diagnostics(),actual.diagnostics());assertEquals(revision!=2,actual.diagnostics().isEmpty());
                 assertEquals(OriginalViewReuseTest.semantic(fresh.semanticGraph().symbols(),fresh.semanticGraph()),OriginalViewReuseTest.semantic(actual.semanticGraph().symbols(),actual.semanticGraph()));
                 assertEquals(OriginalViewReuseTest.semantic(fresh.semanticGraph().types(),fresh.semanticGraph()),OriginalViewReuseTest.semantic(actual.semanticGraph().types(),actual.semanticGraph()));
                 assertEquals(OriginalViewReuseTest.semantic(fresh.semanticGraph().expressions(),fresh.semanticGraph()),OriginalViewReuseTest.semantic(actual.semanticGraph().expressions(),actual.semanticGraph()));
+                assertEquals(OriginalViewReuseTest.semantic(fresh.semanticGraph().references(), fresh.semanticGraph()),
+                        OriginalViewReuseTest.semantic(actual.semanticGraph().references(), actual.semanticGraph()));
+                var graph = actual.semanticGraph();
+                var draw = (DrawingRuleSymbol) named(graph, "Draw");
+                var sign = (DrawingRuleSymbol.MetaObjectValue) draw.clauses().getFirst().assignments().getFirst().value();
+                assertEquals(Optional.of(named(graph, revision == 1 ? "Library" : "Region").id()), sign.startBasket());
                 previous=actual;
             }
         }

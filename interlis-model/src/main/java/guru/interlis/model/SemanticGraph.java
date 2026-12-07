@@ -123,13 +123,19 @@ public final class SemanticGraph {
 
     private void validateDrawingValue(DrawingRuleSymbol.Value value) {
         if(value instanceof DrawingRuleSymbol.ExpressionValue e) requireExpression(e.expression());
-        if(value instanceof DrawingRuleSymbol.MetaObjectValue m) m.object().ifPresent(id->requireKind(id,SymbolKind.METAOBJECT));
+        if (value instanceof DrawingRuleSymbol.MetaObjectValue m) {
+            m.object().ifPresent(id -> requireKind(id, SymbolKind.METAOBJECT));
+            m.startBasket().ifPresent(id -> requireKind(id, SymbolKind.METADATA_BASKET));
+        }
         if(value instanceof DrawingRuleSymbol.AccordingValue a) { requireExpression(a.selector()); a.cases().forEach(c->validateDrawingValue(c.value())); }
     }
 
     private void validateRange(NumericRange range) {
         range.unit().ifPresent(id -> requireKind(id, SymbolKind.UNIT));
-        range.referenceSystem().ifPresent(r -> requireKind(r.target(), r.domain() ? SymbolKind.DOMAIN : SymbolKind.METAOBJECT));
+        range.referenceSystem().ifPresent(r -> {
+            requireKind(r.target(), r.domain() ? SymbolKind.DOMAIN : SymbolKind.METAOBJECT);
+            r.startBasket().ifPresent(id -> requireKind(id, SymbolKind.METADATA_BASKET));
+        });
     }
 
     private void validate() {

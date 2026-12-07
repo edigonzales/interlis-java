@@ -9,6 +9,61 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class JoinViewTest {
     @Test
+    void optionalJoinValuesReachTheValidatorWithAndWithoutAPartner() {
+        for (var edition : List.of("2.3", "2.4")) {
+            for (var value : List.of("outval := rhs->amount;", "tmp := rhs->amount; outval := tmp;",
+                    "ALL OF rhs; outval := amount;")) {
+                for (var outer : List.of(false, true)) {
+                    var plan = plan(edition, """
+                            CLASS LeftSide = wanted: MANDATORY 0..10; END LeftSide;
+                            CLASS RightSide = number: MANDATORY 0..10; amount: MANDATORY 0..10; END RightSide;
+                            VIEW Joined JOIN OF lhs~LeftSide,rhs~RightSide%s;
+                              WHERE lhs->wanted == rhs->number;
+                              =
+                                %s
+                                MANDATORY CONSTRAINT (lhs->wanted == 1 AND outval == UNDEFINED)
+                                  OR (lhs->wanted == 2 AND outval == 5);
+                            END Joined;
+                            """.formatted(outer ? " (OR NULL)" : "", value));
+                    var noPartner = validate(plan, DatasetScope.SUPPLIED_DATASET,
+                            primary("p", joinBasket(edition, false, 5)));
+                    assertEquals(0, noPartner.detectedViolations(), noPartner.examples()::toString);
+                    if (outer) {
+                        assertEquals(1, noPartner.coverage().constraints().getFirst().occurrences());
+                    } else {
+                        assertTrue(noPartner.coverage().constraints().isEmpty());
+                    }
+                    var matched = validate(plan, DatasetScope.SUPPLIED_DATASET,
+                            primary("p", joinBasket(edition, true, 5)));
+                    assertEquals(0, matched.detectedViolations(), matched.examples()::toString);
+                    assertEquals(outer ? 2 : 1, matched.coverage().constraints().getFirst().occurrences());
+                    assertEquals(ValidationCoverage.ConstraintStatus.CHECKED,
+                            matched.coverage().constraints().getFirst().status());
+
+                    var wrong = validate(plan, DatasetScope.SUPPLIED_DATASET,
+                            primary("p", joinBasket(edition, true, 6)));
+                    assertEquals(1, wrong.detectedViolations(), wrong.examples()::toString);
+                    assertEquals(ValidationCode.MANDATORY_CONSTRAINT_FALSE, wrong.examples().getFirst().code());
+                    assertEquals("matched", wrong.examples().getFirst().data().tid().orElseThrow().value());
+                }
+            }
+        }
+    }
+
+    private static String joinBasket(String edition, boolean withPartner, int amount) {
+        var prefix = edition.equals("2.3") ? "Checks.Data." : "";
+        var basketAttribute = edition.equals("2.3") ? "BID" : "i:bid";
+        var objectAttribute = edition.equals("2.3") ? "TID" : "i:tid";
+        var basketName = edition.equals("2.3") ? "Checks.Data" : "Data";
+        var items = "<%1$sLeftSide %2$s='unmatched'><wanted>1</wanted></%1$sLeftSide>".formatted(prefix, objectAttribute);
+        if (withPartner) items += """
+                <%1$sLeftSide %2$s='matched'><wanted>2</wanted></%1$sLeftSide>
+                <%1$sRightSide %2$s='partner'><number>2</number><amount>%3$d</amount></%1$sRightSide>
+                """.formatted(prefix, objectAttribute, amount);
+        return "<%1$s %2$s='basket'>%3$s</%1$s>".formatted(basketName, basketAttribute, items);
+    }
+
+    @Test
     void navigatesSecondAliasAcrossBasketsWithDifferentGenericBindings() {
         var schema = ValidationPlannerTest.compile("""
                 INTERLIS 2.4;

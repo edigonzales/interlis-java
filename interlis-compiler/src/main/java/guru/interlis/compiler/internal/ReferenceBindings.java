@@ -148,6 +148,10 @@ final class ReferenceBindings {
         record(owner, name, target == null ? NAME_NOT_FOUND : new BindingResolution.BoundTarget(target), usage);
     }
 
+    void recordQualifiedReference(DeclInfo owner, NameSyntax name, SymbolId qualifier, SymbolId target, ReferenceUsage usage) {
+        record(owner, name, new BindingResolution.BoundTarget(target), usage, qualifier);
+    }
+
     void recordResolution(DeclInfo owner, NameSyntax name, NameResolver.Resolution resolution, ReferenceUsage usage) {
         BindingResolution binding = switch (resolution.status()) {
             case BOUND -> new BindingResolution.BoundTarget(resolution.target().orElseThrow());
@@ -162,6 +166,11 @@ final class ReferenceBindings {
     }
 
     private void record(DeclInfo owner, NameSyntax name, BindingResolution resolution, ReferenceUsage usage) {
+        record(owner, name, resolution, usage, null);
+    }
+
+    private void record(DeclInfo owner, NameSyntax name, BindingResolution resolution, ReferenceUsage usage,
+                        SymbolId qualifier) {
         var site = new ReferenceSite(owner.id(), name.range(), usage);
         if (usage == ReferenceUsage.BASE_TYPE && resolution instanceof BindingResolution.UnresolvedTarget unresolved
                 && unresolved.reason() == UnresolvedReason.AMBIGUOUS_NAME)
@@ -173,7 +182,9 @@ final class ReferenceBindings {
         for (int i = name.segments().size() - 1; i >= 0; i--) {
             work.checkpoint();
             var segment = name.segments().get(i);
-            if (i < name.segments().size() - 1) {
+            if (qualifier != null && i == name.segments().size() - 2) {
+                current = qualifier;
+            } else if (i < name.segments().size() - 1) {
                 current = referenceOwner(current);
                 while (current != null && !referenceName(current).equals(segment.text())) {
                     work.checkpoint();

@@ -153,51 +153,65 @@ final class MetadataBindings {
             if (r.axis().isPresent() && r.axis().getAsInt() < 1) {
                 errors.add(diagnostics.emitRule(context, "reference-system axis numbers start at one", "REFSYSTEM_AXIS")); return Optional.empty();
             }
-            Optional<SymbolId> target = r.domain() ? names.bindTarget(context, r.target(), Set.of(SymbolKind.DOMAIN), ReferenceUsage.TYPE_USE, errors)
-                    : objectReference(context, r.target(),errors);
-            return target.map(id -> new NumericRange.ReferenceSystem(id, r.domain(), r.axis()));
+            if (r.domain())
+                return names.bindTarget(context, r.target(), Set.of(SymbolKind.DOMAIN), ReferenceUsage.TYPE_USE, errors)
+                        .map(id -> new NumericRange.ReferenceSystem(id, true, r.axis()));
+            return objectReference(context, r.target(), errors)
+                    .map(bound -> new NumericRange.ReferenceSystem(bound.object(), false, r.axis(), Optional.of(bound.startBasket())));
         });
         return new NumericRange(syntax.minimum(), syntax.maximum(), syntax.circular(), syntax.direction(), unit, ref);
     }
 
-    Optional<SymbolId> objectReference(DeclInfo context, NameSyntax name) {
-        return objectReference(context,name,new ArrayList<>());
+    record ObjectReference(SymbolId object, SymbolId startBasket) {}
+
+    Optional<ObjectReference> objectReference(DeclInfo context, NameSyntax name) {
+        return objectReference(context, name, new ArrayList<>());
     }
 
-    private Optional<SymbolId> objectReference(DeclInfo context, NameSyntax name,List<DiagnosticId> errors) {
-        var resolution = resolver.resolve(context.id(), name, Set.of(SymbolKind.METAOBJECT));
-        var target = resolution.target();
-        if (resolution.status() == NameResolver.Status.UNRESOLVED) {
-            List<SymbolId> baskets = new ArrayList<>();
-            if (name.segments().size() > 1) {
-                var prefix = new NameSyntax(name.id(), name.range(), name.segments().subList(0, name.segments().size() - 1));
-                resolver.resolve(context.id(), prefix, Set.of(SymbolKind.METADATA_BASKET)).target().ifPresent(baskets::add);
-            } else {
-                // A bare object name is legal only with one visible applicable basket.
-                SymbolId scope = context.id();
-                while (scope != null && baskets.isEmpty()) {
-                    for (var child : index.children(scope)) if (child.kind() == SymbolKind.METADATA_BASKET) baskets.add(child.id());
-                    scope = index.byId(scope).flatMap(DeclInfo::owner).orElse(null);
-                }
-            }
-            if (baskets.size() == 1) target = inheritedObject(baskets.getFirst(), name.segments().getLast().text(), new HashSet<>());
-        }
-        if (target.isPresent()) {
-            references.recordReference(context, name, target.orElseThrow(), ReferenceUsage.TYPE_USE);
-        } else {
+    private Optional<ObjectReference> objectReference(DeclInfo context, NameSyntax name, List<DiagnosticId> errors) {
+        boolean qualified = name.segments().size() > 1;
+        var basket = qualified
+                ? resolver.resolve(context.id(),
+                        new NameSyntax(name.id(), name.range(), name.segments().subList(0, name.segments().size() - 1)),
+                        Set.of(SymbolKind.METADATA_BASKET))
+                : implicitBasket(context);
+        var resolution = basket.target().map(id -> inheritedObject(id, name.segments().getLast().text())).orElse(basket);
+        if (resolution.target().isEmpty()) {
             references.recordResolution(context, name, resolution, ReferenceUsage.TYPE_USE);
             errors.add(diagnostics.emitRule(context, "metadata object reference is missing or ambiguous: " + name.text(), "METAOBJECT_REFERENCE"));
+            return Optional.empty();
         }
-        target.ifPresent(id -> ensureSymbol.apply(index.byId(id).orElseThrow()));
-        return target;
+        var objectId = resolution.target().orElseThrow();
+        var basketId = basket.target().orElseThrow();
+        if (qualified)
+            references.recordQualifiedReference(context, name, basketId, objectId, ReferenceUsage.TYPE_USE);
+        else
+            references.recordReference(context, name, objectId, ReferenceUsage.TYPE_USE);
+        ensureSymbol.apply(index.byId(objectId).orElseThrow());
+        return Optional.of(new ObjectReference(objectId, basketId));
     }
 
-    private Optional<SymbolId> inheritedObject(SymbolId basketId, String name, Set<SymbolId> seen) {
-        if (!seen.add(basketId)) return Optional.empty();
-        var basket = (MetadataBasketSymbol)ensureSymbol.apply(index.byId(basketId).orElseThrow());
-        var local = index.children(basketId).stream().filter(d -> d.name().equals(name)).map(DeclInfo::id).toList();
-        if (!local.isEmpty()) return local.size() == 1 ? Optional.of(local.getFirst()) : Optional.empty();
-        return basket.baseBasket().flatMap(id -> inheritedObject(id, name, seen));
+    private NameResolver.Resolution implicitBasket(DeclInfo context) {
+        // A bare name uses the sole basket in the nearest enclosing scope with baskets.
+        for (var scope = context; scope != null; scope = scope.owner().flatMap(index::byId).orElse(null)) {
+            work.checkpoint();
+            var baskets = index.children(scope.id()).stream().filter(d -> d.kind() == SymbolKind.METADATA_BASKET)
+                    .map(DeclInfo::id).toList();
+            if (!baskets.isEmpty()) return NameResolver.resolution(baskets);
+        }
+        return NameResolver.resolution(List.of());
+    }
+
+    private NameResolver.Resolution inheritedObject(SymbolId basketId, String name) {
+        Set<SymbolId> seen = new HashSet<>();
+        for (var current = basketId; current != null && seen.add(current); ) {
+            work.checkpoint();
+            var basket = (MetadataBasketSymbol) ensureSymbol.apply(index.byId(current).orElseThrow());
+            var local = index.children(current).stream().filter(d -> d.name().equals(name)).map(DeclInfo::id).toList();
+            if (!local.isEmpty()) return NameResolver.resolution(local);
+            current = basket.baseBasket().orElse(null);
+        }
+        return NameResolver.resolution(List.of());
     }
 
     void validate() {

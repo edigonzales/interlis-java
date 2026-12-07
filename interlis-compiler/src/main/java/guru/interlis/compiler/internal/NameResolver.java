@@ -146,7 +146,7 @@ final class NameResolver {
         return List.of();
     }
 
-    private static Resolution resolution(java.util.Collection<SymbolId> candidates) {
+    static Resolution resolution(java.util.Collection<SymbolId> candidates) {
         if (candidates.size() == 1) {
             return new Resolution(Status.BOUND, Optional.of(candidates.iterator().next()), List.of());
         }

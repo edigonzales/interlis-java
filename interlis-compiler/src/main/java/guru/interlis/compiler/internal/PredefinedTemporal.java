@@ -74,7 +74,8 @@ final class PredefinedTemporal {
         var boundUnit = unit.equals("s") ? units.builtinUnit(context.id(), "INTERLIS.s")
                 : Optional.of(require(context, unit, SymbolKind.UNIT));
         var reference = system == null ? Optional.<NumericRange.ReferenceSystem>empty()
-                : Optional.of(new NumericRange.ReferenceSystem(timeSystem(context, system), false, OptionalInt.empty()));
+                : Optional.of(new NumericRange.ReferenceSystem(timeSystem(context, system), false, OptionalInt.empty(),
+                        Optional.of(id(context, "BaseTimeSystems"))));
         typeBindings.get().defineType(new NumericType(id, origin(context, "numeric:" + unit),
                 new NumericRange(Optional.of(DecimalLiteral.parse(lo)), Optional.of(DecimalLiteral.parse(hi)),
                         circular, NumericDirection.NONE, boundUnit, reference)));

@@ -169,7 +169,7 @@ public final class TransferPlanner {
                     }
                 }
                 case ViewSymbol view -> {
-                    if (!view.header().has(Modifier.TRANSIENT)
+                    if (!view.header().has(Modifier.ABSTRACT) && !view.header().has(Modifier.TRANSIENT)
                             && topic.map(ref -> symbol(ref.symbol()).header().has(Modifier.VIEW)).orElse(false)) {
                         issues.add(new Issue(qualifiedName(view), Feature.VIEW));
                     }
