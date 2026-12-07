@@ -10,7 +10,9 @@ Terminal.
 1. Öffne **Check** und wähle **Add files…** oder ziehe `.ili`-Dateien
    ins Fenster. Die Modellliste zeigt die erkannten Modelle. Mit
    **Use selected roots** wählst du einzelne Modelle aus, auch wenn
-   mehrere in derselben Datei stehen.
+   mehrere in derselben Datei stehen. Überschreitet eine Datei die
+   Quellgrenze, zeigt die Dateiliste den Grössenfehler an und verarbeitet
+   die weiteren ausgewählten Dateien.
 2. Wähle **Compile**. **Cancel** bricht den laufenden Auftrag ab. Der
    Status zeigt das Ergebnis des letzten Laufs. Nach einer Änderung
    an Eingaben oder Optionen ist ein erneuter Lauf nötig.

@@ -46,6 +46,7 @@ import guru.interlis.workspace.Workspace;
 import guru.interlis.workspace.WorkspaceCapture;
 import guru.interlis.workspace.WorkspaceConfiguration;
 import guru.interlis.workspace.WorkspaceCompileRequest;
+import guru.interlis.workspace.WorkspaceRevision;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -84,15 +85,14 @@ final class CompilerSessionFacade {
     }
 
     JsonValue.JsonObject updateSources(JsonValue.JsonObject params) {
-        long expected = BridgeCodec.longValue(params.members().get("expectedWorkspaceRevision"),
-                "expectedWorkspaceRevision");
+        WorkspaceRevision expected = expectedWorkspaceRevision(params);
         List<SourceUpdate> updates = new ArrayList<>();
         for (JsonValue value : BridgeCodec.array(params, "updates").values()) {
             updates.add(update(BridgeCodec.object(value)));
         }
         validateSources(updates);
         var receipt = workspace.applyBatch(updates,
-                new guru.interlis.workspace.WorkspaceRevision(expected));
+                expected);
         Map<String, JsonValue> result = new LinkedHashMap<>();
         result.put("previousWorkspaceRevision", JsonValues.string(
                 Long.toString(receipt.previousWorkspaceRevision().value())));
@@ -104,18 +104,17 @@ final class CompilerSessionFacade {
     }
 
     JsonValue.JsonObject removeSource(JsonValue.JsonObject params) {
-        SourceId sourceId = new SourceId(BridgeCodec.string(params, "sourceId"));
-        SourceRevision expected = new SourceRevision(BridgeCodec.longValue(
-                params.members().get("expectedRevision"), "expectedRevision"));
+        SourceId sourceId = BridgeCodec.requestValue(() -> new SourceId(BridgeCodec.string(params, "sourceId")));
+        SourceRevision expected = BridgeCodec.requestValue(() -> new SourceRevision(BridgeCodec.longValue(
+                params.members().get("expectedRevision"), "expectedRevision")));
         return receipt(workspace.remove(sourceId, expected));
     }
 
     JsonValue.JsonObject setConfiguration(JsonValue.JsonObject params) {
-        long expected = BridgeCodec.longValue(params.members().get("expectedWorkspaceRevision"),
-                "expectedWorkspaceRevision");
+        WorkspaceRevision expected = expectedWorkspaceRevision(params);
         WorkspaceConfiguration configuration = WorkspaceConfigurationCodec.read(params);
         var receipt = workspace.configure(configuration,
-                new guru.interlis.workspace.WorkspaceRevision(expected));
+                expected);
         return JsonValues.object(
                 "previousWorkspaceRevision", JsonValues.string(
                         Long.toString(receipt.previousWorkspaceRevision().value())),
@@ -128,12 +127,11 @@ final class CompilerSessionFacade {
 
     JsonValue.JsonObject analyze(JsonValue.JsonObject params) {
         requireSnapshotCapacity();
-        long expected = BridgeCodec.longValue(params.members().get("expectedWorkspaceRevision"),
-                "expectedWorkspaceRevision");
+        WorkspaceRevision expected = expectedWorkspaceRevision(params);
         List<ModelSelector> roots = roots(params);
         CancellationToken token = CancellationToken.none();
         WorkspaceCapture capture = workspace.capture(new AnalysisRequest(
-                new guru.interlis.workspace.WorkspaceRevision(expected), roots), token);
+                expected, roots), token);
         AnalysisSnapshot analysis = engine.analyze(capture.request(), capture.reuse(), token);
         workspace.acceptAnalysis(capture, analysis);
         snapshots.put(analysis.snapshotId().value(), analysis);
@@ -152,11 +150,10 @@ final class CompilerSessionFacade {
 
     JsonValue.JsonObject compile(JsonValue.JsonObject params) {
         requireSnapshotCapacity();
-        long expected = BridgeCodec.longValue(params.members().get("expectedWorkspaceRevision"),
-                "expectedWorkspaceRevision");
+        WorkspaceRevision expected = expectedWorkspaceRevision(params);
         List<ModelSelector> roots = roots(params);
         var compilation = workspace.compileCaptured(new WorkspaceCompileRequest(
-                new guru.interlis.workspace.WorkspaceRevision(expected), roots),
+                expected, roots),
                 runContexts.createRoot(), CancellationToken.none());
         CompilationOutcome outcome = compilation.outcome();
         Map<String, JsonValue> result = new LinkedHashMap<>();
@@ -238,7 +235,8 @@ final class CompilerSessionFacade {
         } else {
             throw new BridgeException("INVALID_REQUEST", "snapshotId or schemaId required");
         }
-        DiagramOptions options = DiagramOptionsCodec.read(params,new DiagramSelection(selection));
+        var requestedSelection = BridgeCodec.requestValue(() -> new DiagramSelection(selection));
+        DiagramOptions options = BridgeCodec.requestValue(() -> DiagramOptionsCodec.read(params, requestedSelection));
         var outcome = DiagramProjectors.create().project(input, options,
                 CancellationToken.none());
         if (outcome instanceof DiagramProjectionOutcome.Rejected rejected) {
@@ -301,18 +299,23 @@ final class CompilerSessionFacade {
         return snapshot;
     }
 
+    private static WorkspaceRevision expectedWorkspaceRevision(JsonValue.JsonObject params) {
+        return BridgeCodec.requestValue(() -> new WorkspaceRevision(
+                BridgeCodec.longValue(params.members().get("expectedWorkspaceRevision"), "expectedWorkspaceRevision")));
+    }
+
     private List<ModelSelector> roots(JsonValue.JsonObject params) {
         List<ModelSelector> roots = new ArrayList<>();
         for (JsonValue value : BridgeCodec.array(params, "roots").values()) {
             JsonValue.JsonObject root = BridgeCodec.object(value);
             String kind = BridgeCodec.string(root, "kind");
             if ("byName".equals(kind)) {
-                roots.add(new ModelSelector.ByName(BridgeCodec.string(root, "modelName"),
+                roots.add(BridgeCodec.requestValue(() -> new ModelSelector.ByName(BridgeCodec.string(root, "modelName"),
                         BridgeCodec.optionalString(root, "modelVersion"),
-                        BridgeCodec.optionalString(root, "sourceHint").map(SourceId::new)));
+                        BridgeCodec.optionalString(root, "sourceHint").map(SourceId::new))));
             } else if ("bySource".equals(kind)) {
-                roots.add(new ModelSelector.BySource(
-                        new SourceId(BridgeCodec.string(root, "source"))));
+                roots.add(BridgeCodec.requestValue(() -> new ModelSelector.BySource(
+                        new SourceId(BridgeCodec.string(root, "source")))));
             } else {
                 throw new BridgeException("INVALID_REQUEST", "unknown root kind " + kind);
             }
@@ -324,12 +327,12 @@ final class CompilerSessionFacade {
     }
 
     private SourceUpdate update(JsonValue.JsonObject params) {
-        SourceId sourceId = new SourceId(BridgeCodec.string(params, "sourceId"));
+        SourceId sourceId = BridgeCodec.requestValue(() -> new SourceId(BridgeCodec.string(params, "sourceId")));
         JsonValue.JsonObject expectation = BridgeCodec.object(params.members().get("expectation"));
         SourceExpectation sourceExpectation = switch (BridgeCodec.string(expectation, "kind")) {
             case "absent" -> new SourceExpectation.Absent();
-            case "at" -> new SourceExpectation.At(new SourceRevision(BridgeCodec.longValue(
-                    expectation.members().get("revision"), "revision")));
+            case "at" -> BridgeCodec.requestValue(() -> new SourceExpectation.At(new SourceRevision(BridgeCodec.longValue(
+                    expectation.members().get("revision"), "revision"))));
             default -> throw new BridgeException("INVALID_REQUEST", "unknown expectation");
         };
         JsonValue.JsonObject change = BridgeCodec.object(params.members().get("change"));
@@ -345,8 +348,8 @@ final class CompilerSessionFacade {
                             "startOffset");
                     int end = BridgeCodec.intValue(edit.members().get("endOffset"),
                             "endOffset");
-                    edits.add(new TextEdit(current.range(start, end),
-                            BridgeCodec.string(edit, "text")));
+                    var range = BridgeCodec.requestValue(() -> current.range(start, end));
+                    edits.add(new TextEdit(range, BridgeCodec.string(edit, "text")));
                 }
                 yield new SourceChange.ApplyEdits(edits);
             }
@@ -445,9 +448,9 @@ final class CompilerSessionFacade {
     }
 
     private SourceRange cursor(AnalysisSnapshot snapshot, JsonValue.JsonObject query) {
-        SourceId sourceId = new SourceId(BridgeCodec.string(query, "sourceId"));
-        SourceRevision revision = new SourceRevision(BridgeCodec.longValue(
-                query.members().get("revision"), "revision"));
+        SourceId sourceId = BridgeCodec.requestValue(() -> new SourceId(BridgeCodec.string(query, "sourceId")));
+        SourceRevision revision = BridgeCodec.requestValue(() -> new SourceRevision(BridgeCodec.longValue(
+                query.members().get("revision"), "revision")));
         if (!revision.equals(snapshot.sourceRevisions().get(sourceId))) {
             throw new BridgeException("SNAPSHOT_MISMATCH", "cursor revision is stale");
         }
@@ -511,8 +514,8 @@ final class CompilerSessionFacade {
         String prefix = BridgeCodec.optionalString(query, "prefix").orElse("");
         int limit = BridgeCodec.intValue(query.members().getOrDefault("limit",
                 JsonValues.number(100)), "limit");
-        CompletionResult result = queries.complete(snapshot,
-                new CompletionQuery(cursor, new NamePrefix(prefix), limit), token);
+        var request = BridgeCodec.requestValue(() -> new CompletionQuery(cursor, new NamePrefix(prefix), limit));
+        CompletionResult result = queries.complete(snapshot, request, token);
         List<JsonValue> candidates = new ArrayList<>();
         for (CompletionCandidate candidate : result.candidates()) {
             candidates.add(JsonValues.object("label", JsonValues.string(candidate.label()),
@@ -537,8 +540,8 @@ final class CompilerSessionFacade {
                 JsonValue.JsonObject ref = BridgeCodec.object(value);
                 if (!snapshotId.value().equals(BridgeCodec.string(ref, "snapshot")))
                     throw new BridgeException("SNAPSHOT_MISMATCH", "selection belongs to another snapshot");
-                result.add(new SymbolRef(snapshotId,
-                        new guru.interlis.model.SymbolId(BridgeCodec.string(ref, "symbol"))));
+                result.add(BridgeCodec.requestValue(() -> new SymbolRef(snapshotId,
+                        new guru.interlis.model.SymbolId(BridgeCodec.string(ref, "symbol")))));
             }
             return result;
         }

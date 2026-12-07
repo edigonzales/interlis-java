@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /** Request and response codec for the compiler bridge. */
 public final class BridgeCodec {
@@ -179,6 +180,15 @@ public final class BridgeCodec {
     static int intValue(JsonValue value, String field) {
         try { return Math.toIntExact(longValue(value, field)); }
         catch (ArithmeticException invalid) { throw new BridgeException("INVALID_REQUEST", "integer out of range " + field); }
+    }
+
+    /** Translates domain value validation while decoding request arguments. */
+    static <T> T requestValue(Supplier<T> decode) {
+        try {
+            return decode.get();
+        } catch (IllegalArgumentException invalid) {
+            throw new BridgeException("INVALID_REQUEST", Objects.requireNonNullElse(invalid.getMessage(), "invalid request"));
+        }
     }
 
     static long longValue(JsonValue value, String field) {

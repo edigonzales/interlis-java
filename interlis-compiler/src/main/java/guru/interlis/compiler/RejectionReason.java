@@ -13,5 +13,7 @@ public enum RejectionReason {
     /** The {@code ENVIRONMENT_FAILURE} constant. */
     ENVIRONMENT_FAILURE,
     /** The {@code INCOMPLETE_SUPPORT} constant. */
-    INCOMPLETE_SUPPORT
+    INCOMPLETE_SUPPORT,
+    /** A model in the requested closure uses an edition excluded by the compiler options. */
+    LANGUAGE_EXCLUDED
 }

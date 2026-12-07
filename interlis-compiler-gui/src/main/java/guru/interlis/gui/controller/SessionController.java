@@ -3,6 +3,7 @@ package guru.interlis.gui.controller;
 import guru.interlis.diagnostics.DiagnosticLanguage;
 import guru.interlis.execution.CancellationReason;
 import guru.interlis.execution.CancellationToken;
+import guru.interlis.execution.OperationCancelledException;
 import guru.interlis.execution.RunContextFactory;
 import guru.interlis.gui.application.CompileRequest;
 import guru.interlis.gui.application.CompileResult;
@@ -120,6 +121,7 @@ public final class SessionController implements AutoCloseable {
         worker.execute(() -> {
             var discovered = new ArrayList<LocalInput>();
             int rejected = 0;
+            String warning;
             try {
                 for (Path path : paths) {
                     Optional<LocalInput> found = discovery.inspect(path, directory, token);
@@ -129,20 +131,23 @@ public final class SessionController implements AutoCloseable {
                         rejected++;
                     }
                 }
-            } catch (RuntimeException problem) {
-                rejected += paths.size() - discovered.size() - rejected;
+                warning = rejected == 0 ? "" : "Some inputs could not be added. Choose .ili files, without directories.";
+            } catch (OperationCancelledException cancelled) {
+                warning = "Input discovery cancelled (" + cancelled.reason() + ").";
+            } catch (RuntimeException failure) {
+                warning = "An internal error interrupted input discovery.";
             }
-            int skipped = rejected;
-            SwingUtilities.invokeLater(() -> finishAdding(token, discovered, skipped));
+            String message = warning;
+            SwingUtilities.invokeLater(() -> finishAdding(token, discovered, message));
         });
     }
 
-    private void finishAdding(WorkToken token, List<LocalInput> discovered, int skipped) {
+    private void finishAdding(WorkToken token, List<LocalInput> discovered, String warning) {
         if (closed || active != token) {
             return;
         }
-        if (skipped != 0) {
-            notice = "Some inputs could not be added. Choose readable .ili files, without directories.";
+        if (!warning.isEmpty()) {
+            notice = warning;
         }
         var known = new LinkedHashSet<>(inputs.values().stream().flatMap(input -> input.source().stream()).toList());
         boolean changed = false;
@@ -293,6 +298,8 @@ public final class SessionController implements AutoCloseable {
             long start = System.nanoTime();
             try {
                 completed = compiler.compile(request, token);
+            } catch (OperationCancelledException cancelled) {
+                completed = terminal(request, new CompileResult.Cancelled(cancelled.reason()), start);
             } catch (RuntimeException failure) {
                 completed = terminal(request, new CompileResult.Failed(), start);
             }

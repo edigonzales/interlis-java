@@ -1339,7 +1339,22 @@ final class InterlisTextDocumentService implements TextDocumentService {
         var retired = new LinkedHashSet<String>();
         var diagnostics = new ArrayList<>(analysis.diagnostics());
         rejection.ifPresent(rejected -> {
-            diagnostics.addAll(rejected.diagnostics());
+            // For the same missing import, the repository diagnostic also carries the search details.
+            var searchedMissingImports = new LinkedHashMap<SourceRange, Diagnostic>();
+            for (var diagnostic : rejected.diagnostics()) {
+                if (diagnostic.code().value().equals("ILI-RES-0001")) {
+                    diagnostic.primaryRange().ifPresent(range -> searchedMissingImports.put(range, diagnostic));
+                }
+            }
+            diagnostics.replaceAll(diagnostic -> diagnostic.code().value().equals("ILI-RES-0001")
+                    ? diagnostic.primaryRange().map(searchedMissingImports::remove).orElse(diagnostic)
+                    : diagnostic);
+            for (var diagnostic : rejected.diagnostics()) {
+                if (!diagnostic.code().value().equals("ILI-RES-0001")
+                        || diagnostic.primaryRange().map(searchedMissingImports::containsKey).orElse(true)) {
+                    diagnostics.add(diagnostic);
+                }
+            }
             if (output == null) return;
             rejected.sources().forEach((id, source) -> {
                 if (!state.sourceRevisions().containsKey(id)) {

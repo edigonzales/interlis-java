@@ -3,6 +3,7 @@ package guru.interlis.cli;
 import guru.interlis.compiler.CompilationOutcome;
 import guru.interlis.compiler.CompilerEngine;
 import guru.interlis.compiler.CompilerEngines;
+import guru.interlis.compiler.CompilerInternalException;
 import guru.interlis.compiler.ModelSelector;
 import guru.interlis.compiler.RejectionSummary;
 import guru.interlis.diagnostics.Diagnostic;
@@ -45,6 +46,8 @@ import guru.interlis.workspace.AnalysisRequest;
 import guru.interlis.workspace.SourceChange;
 import guru.interlis.workspace.SourceExpectation;
 import guru.interlis.workspace.SourceUpdate;
+import guru.interlis.workspace.UpdateRejectedException;
+import guru.interlis.workspace.UpdateRejectionCode;
 import guru.interlis.workspace.Workspace;
 import guru.interlis.workspace.WorkspaceConfiguration;
 import guru.interlis.workspace.Workspaces;
@@ -183,10 +186,13 @@ public final class DefaultCompilerCli implements CliApplication {
                 default -> usage(environment, "unknown command: " + command);
             };
         } catch (OperationCancelledException cancelled) {
-            invocation.cancellation = cancelled.reason();
-            if (!invocation.textMode()) environment.err().println("cancelled: " + cancelled.reason());
-            return result(CliTermination.CANCELLED, List.of(),
-                    "cancelled: " + cancelled.reason());
+            return cancelled(environment, invocation, cancelled.reason());
+        } catch (UpdateRejectedException rejected) {
+            if (rejected.code() != UpdateRejectionCode.SOURCE_LIMIT_EXCEEDED) {
+                return internalFailure(environment, invocation, rejected);
+            }
+            invocation.sourceLimit = rejected.code();
+            return cancelled(environment, invocation, CancellationReason.RESOURCE_LIMIT);
         } catch (SourceLoadException failure) {
             var diagnostics = List.of(RepositoryDiagnostics.localSourceFailure(failure));
             String status = "source loading failed";
@@ -195,16 +201,33 @@ public final class DefaultCompilerCli implements CliApplication {
         } catch (CliUsageException usage) {
             return usage(environment, usage.getMessage());
         } catch (RuntimeException failure) {
-            invocation.failureId = new FailureId("cli-" + java.util.UUID.randomUUID());
-            String message = "internal failure: " + invocation.failureId.value();
-            if (invocation.textMode()) {
-                textError(environment, invocation, "An internal error prevented completion. Reference: " + invocation.failureId.value(),
-                        "Ein interner Fehler hat den Abschluss verhindert. Referenz: " + invocation.failureId.value());
-            } else {
-                environment.err().println(guru.interlis.diagnostics.DiagnosticMessageFormatter.safeText(message));
-            }
-            return result(CliTermination.INTERNAL_FAILURE, List.of(), message);
+            return internalFailure(environment, invocation, failure);
         }
+    }
+
+    private CliExecutionResult cancelled(CliEnvironment environment, Invocation invocation, CancellationReason reason) {
+        invocation.cancellation = reason;
+        String status = "cancelled: " + reason;
+        print(!invocation.textMode(), environment, List.of(), status, Map.of(), invocation);
+        return result(CliTermination.CANCELLED, List.of(), status);
+    }
+
+    private CliExecutionResult internalFailure(CliEnvironment environment, Invocation invocation, RuntimeException failure) {
+        List<Diagnostic> diagnostics = List.of();
+        if (failure instanceof CompilerInternalException internal) {
+            invocation.failureId = internal.failureId();
+            diagnostics = List.of(internal.safeDiagnostic());
+        } else {
+            invocation.failureId = new FailureId("cli-" + java.util.UUID.randomUUID());
+        }
+        String message = "internal failure: " + invocation.failureId.value();
+        if (invocation.textMode() && diagnostics.isEmpty()) {
+            textError(environment, invocation, "An internal error prevented completion. Reference: " + invocation.failureId.value(),
+                    "Ein interner Fehler hat den Abschluss verhindert. Referenz: " + invocation.failureId.value());
+        } else {
+            print(!invocation.textMode(), environment, diagnostics, message, Map.of(), invocation);
+        }
+        return result(CliTermination.INTERNAL_FAILURE, diagnostics, message);
     }
 
     private static String cancellationMessage(CancellationReason reason, boolean german, boolean format) {
@@ -402,7 +425,11 @@ public final class DefaultCompilerCli implements CliApplication {
         var engine = CompilerEngines.create(environment.services());
         boolean analyze = supplied.command().equals("analyze");
         var mode = analyze ? ParseMode.EDITOR : ParseMode.STRICT;
-        try (Workspace workspace = workspace(loaded, engine, warningPolicy)) {
+        try (Workspace workspace = workspace(engine, warningPolicy)) {
+            var updates = loaded.sources().entrySet().stream()
+                    .map(source -> new SourceUpdate(source.getKey(), new SourceExpectation.Absent(),
+                            new SourceChange.Replace(source.getValue()))).toList();
+            workspace.applyBatch(updates, workspace.currentRevision());
             List<ModelSelector> roots = roots(parsed.roots(), loaded.sources().keySet());
             invocation.rootCount = roots.size();
             PreparedRepositoryUpdate update = null;
@@ -815,7 +842,7 @@ public final class DefaultCompilerCli implements CliApplication {
     private record FormatOutput(FormatInput input, String text) {
     }
 
-    private static Workspace workspace(Loaded loaded, CompilerEngine engine,
+    private static Workspace workspace(CompilerEngine engine,
                                        guru.interlis.compiler.WarningPolicy warningPolicy) {
         var defaults = WorkspaceConfiguration.defaults();
         var options = defaults.compilerOptions();
@@ -823,12 +850,7 @@ public final class DefaultCompilerCli implements CliApplication {
                 options.semanticProfile(), options.allowedLanguages(), warningPolicy,
                 options.budget(), options.overlays()), defaults.resolutionPolicy(),
                 defaults.resolverCatalog(), defaults.cacheLimits());
-        Workspace workspace = Workspaces.create(engine, configuration);
-        var updates = loaded.sources().entrySet().stream()
-                .map(source -> new SourceUpdate(source.getKey(), new SourceExpectation.Absent(),
-                        new SourceChange.Replace(source.getValue()))).toList();
-        workspace.applyBatch(updates, workspace.currentRevision());
-        return workspace;
+        return Workspaces.create(engine, configuration);
     }
 
     private static ParsedArguments parseFiles(ParsedCommand command) {
@@ -902,8 +924,16 @@ public final class DefaultCompilerCli implements CliApplication {
                               List<Diagnostic> diagnostics, String summary,
                               Map<SourceId, SourceText> sources, Invocation invocation) {
         if (json) {
+            String terminalDetail = "";
+            if (invocation.cancellation != null) {
+                terminalDetail = ",\"cancellation\":{\"reason\":\"" + invocation.cancellation.name() + "\""
+                        + (invocation.sourceLimit == null ? "" : ",\"updateCode\":\"" + invocation.sourceLimit.name() + "\"") + "}";
+            } else if (invocation.failureId != null) {
+                terminalDetail = ",\"failureId\":\"" + JsonDiagnosticWriter.escape(invocation.failureId.value()) + "\"";
+            }
             environment.out().println("{\"status\":\"" + JsonDiagnosticWriter.escape(summary)
                     + "\",\"diagnostics\":" + new JsonDiagnosticWriter().write(diagnostics, invocation.language)
+                    + terminalDetail
                     + rejectionJson(invocation.rejection)
                     + new RepositoryReportWriter().json(invocation.resolutionLock,invocation.repositorySteps) + "}");
         } else if (!diagnostics.isEmpty()) {
@@ -973,7 +1003,8 @@ public final class DefaultCompilerCli implements CliApplication {
         ParsedCommand command;
         DiagnosticLanguage language = DiagnosticLanguage.EN;
         int rootCount;
-        CancellationReason cancellation = CancellationReason.USER_REQUESTED;
+        CancellationReason cancellation;
+        UpdateRejectionCode sourceLimit;
         FailureId failureId;
         RejectionSummary rejection;
 

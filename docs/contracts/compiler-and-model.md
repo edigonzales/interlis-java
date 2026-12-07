@@ -57,6 +57,11 @@ die öffentlichen Typabfragen; Pflichtangaben dürfen nicht entfernt werden.
 
 `defaults()` erlaubt 2.3 und 2.4 und verwendet das dokumentierte normative Profil `interlis-2.3-2.4/v1`. Dieses Profil ist an konkrete Norm-/Grammatikstände gebunden; die Kennung ist keine wechselnde Bezeichnung „latest“. Ein unbekanntes Profil wird als ungültige API-Konfiguration zurückgewiesen. Eine Einschränkung auf eine Sprachversion prüft nicht nur Rootheader, sondern alle gemäss Sprachregeln relevanten beteiligten Modelle.
 
+Eine ausgeschlossene Sprachversion in der Closure ergibt `LANGUAGE_EXCLUDED`
+und `ILI-RES-0016` am Header der betroffenen Quellrevision. Editoranalyse und
+strikte Kompilierung leiten den Laufabschluss aus derselben Entscheidung ab.
+Der Editor erhält weiterhin den Analysesnapshot für die Navigation.
+
 `SemanticOverlays` ist ein unveränderliches typisiertes Aggregat mit `empty()`, einer geordneten Overlayliste und einem Fingerprint. Anfangs muss nur `empty()` produktiv akzeptiert werden; spätere Overlaytypen werden mit eigenen Semantiktests freigeschaltet. Ein unbekannter Overlaytyp darf nicht ignoriert werden. CRS-/Metadaten-/Translationsoptionen, die fachliche Bedeutung verändern, gehören in diese Eingabe oder in den ausdrücklich consumerseitigen Planvertrag aus12. Temporäre Laufzeitwerte und Caches gehören nicht hinein.
 
 `AnalysisBudget` enthält positive Obergrenzen für Quelltextmenge, Tokens, Syntaxknoten, Recoveryereignisse, Verschachtelung, semantische Arbeitseinheiten und Diagnosen. Dokumentierte Defaultwerte werden mit realistischen Modellen geprüft. Die Werte dürfen durch den Host erhöht werden. Ein Limit ist eine Ressourcengrenze, keine Sprachregel. Die Diagnose muss daher erklären, dass das Ergebnis nicht vollständig geprüft wurde.

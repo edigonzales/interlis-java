@@ -34,9 +34,9 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.21` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.22` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
-| Bridge | `interlis.compiler/3.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
+| Bridge | `interlis.compiler/3.1` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Browser-Buildmanifest | `4.0` | Produktversionen, Commit und Ressourcen des Browserpakets |
 | Quellformatierung | `2.0` | Formatierungsoptionen und Ergebnisvertrag |
 | Diagramm und Diagrammoptionen | `1.0` | Diagrammstruktur, Identitäten und Optionsschema |
@@ -46,6 +46,9 @@ mit SDK 0.4 eingeführt.
 Werkzeug- und Protokollversion, die auch die Bridge beim Öffnen einer Sitzung
 zurückgibt. Snapshot- und Schemahandles gehören zu ihrer Sitzung und Generation.
 Sie werden weder persistiert noch zwischen Clients übertragen.
+
+Java-API 0.22 ergänzt `RejectionReason.LANGUAGE_EXCLUDED`. Exhaustive
+Switch-Ausdrücke über `RejectionReason` müssen den neuen Wert behandeln.
 
 Java-API 0.21 veröffentlicht die gebundenen Zwischenwerte von `ObjectPath`
 und die Quellsegmente von Enum-Konstanten und qualifizierten Enum-Deklarationen.

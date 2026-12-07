@@ -5,13 +5,18 @@ import guru.interlis.compiler.CompilationFingerprint;
 import guru.interlis.compiler.CompilationRequest;
 import guru.interlis.compiler.SourceSet;
 import guru.interlis.diagnostics.Diagnostic;
+import guru.interlis.diagnostics.DiagnosticArgument;
+import guru.interlis.diagnostics.DiagnosticCode;
+import guru.interlis.diagnostics.DiagnosticDraft;
 import guru.interlis.diagnostics.DiagnosticId;
 import guru.interlis.diagnostics.Phase;
+import guru.interlis.diagnostics.Severity;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.execution.OperationCancelledException;
 import guru.interlis.execution.PhaseStatus;
 import guru.interlis.execution.RunLifecycle;
 import guru.interlis.model.SnapshotId;
+import guru.interlis.model.LanguageVersion;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceText;
 import guru.interlis.syntax.ParseMode;
@@ -30,6 +35,8 @@ import java.util.Set;
 
 /** One run-local compiler execution; mutable state is never published. */
 final class CompilationRun {
+    private static final int SUPPORTED_LANGUAGE_COUNT = LanguageVersion.values().length;
+
     private final CompilationRequest request;
     private final Map<SourceId, SyntaxSnapshot> previousSyntax;
     private final Optional<AnalysisSnapshot> previousAnalysis;
@@ -72,6 +79,7 @@ final class CompilationRun {
                 closure = new Closure(List.of(), List.of(), java.util.Set.of(), List.of(),
                         closure.diagnostics(), new java.util.LinkedHashSet<>(closure.reasons()));
             }
+            checkAllowedLanguages(closure);
             indexStatus = PhaseStatus.SUCCEEDED;
         } catch (OperationCancelledException | AnalysisBudgetExceededException cancelled) {
             indexStatus = PhaseStatus.CANCELLED;
@@ -129,6 +137,23 @@ final class CompilationRun {
                 revisions(sourceSet), syntax, diagnostics, requestDiagnostics, coverage,
                 fingerprint, request.provenance());
         return new RunOutput(analysis, closure, roots, graphResult);
+    }
+
+    private void checkAllowedLanguages(Closure closure) {
+        var allowed = request.options().allowedLanguages();
+        if (allowed.size() == SUPPORTED_LANGUAGE_COUNT) return;
+        var versions = allowed.stream().map(LanguageVersion::literal).sorted().toList();
+        for (var source : closure.sources()) {
+            token.throwIfCancellationRequested();
+            var header = syntax.get(source).language();
+            if (header.version().isPresent() && !allowed.contains(header.version().orElseThrow())) {
+                collector.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-RES-0016"),
+                                Severity.ERROR, Phase.SOURCE_RESOLUTION, "diagnostic.resolution.languageExcluded")
+                        .at(header.headerRange().orElseThrow())
+                        .argument(new DiagnosticArgument.TextArgument("actual", header.version().orElseThrow().literal()))
+                        .argument(new DiagnosticArgument.IdentifierListArgument("allowed", versions)));
+            }
+        }
     }
 
     private Set<DiagnosticId> verifySourceSet(SourceSet sourceSet, RunLifecycle lifecycle) {

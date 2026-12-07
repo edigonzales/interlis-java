@@ -22,6 +22,7 @@ public final class DiagnosticMessageFormatter {
             text("resolution.missing", "The requested or imported model '{model}' could not be found.", "Das angeforderte oder importierte Modell '{model}' wurde nicht gefunden."),
             text("resolution.ambiguous", "The model '{model}' is ambiguous. Candidates: {candidates}.", "Das Modell '{model}' ist mehrdeutig. Kandidaten: {candidates}."),
             text("resolution.source", "The source '{source}' could not be provided: {reason}.", "Die Quelle '{source}' konnte nicht bereitgestellt werden: {reason}."),
+            text("resolution.languageExcluded", "INTERLIS {actual} is excluded by the compiler configuration. Allowed versions: {allowed}.", "INTERLIS {actual} ist durch die Compilerkonfiguration ausgeschlossen. Zugelassene Versionen: {allowed}."),
             text("resolution.identity", "The source was expected to contain model '{expected}', but contains {actual}.", "In der Quelle wurde das Modell '{expected}' erwartet; enthalten ist {actual}."),
             text("resolution.overlay.missing", "The translation original '{model}' required by overlay '{overlay}' could not be found.", "Das vom Overlay '{overlay}' benötigte Übersetzungsoriginal '{model}' wurde nicht gefunden."),
             text("resolution.overlay.ambiguous", "The translation original '{model}' for overlay '{overlay}' is ambiguous. Candidates: {candidates}.", "Das Übersetzungsoriginal '{model}' für das Overlay '{overlay}' ist mehrdeutig. Kandidaten: {candidates}."),

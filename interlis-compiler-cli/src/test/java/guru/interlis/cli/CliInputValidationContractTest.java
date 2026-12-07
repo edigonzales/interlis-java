@@ -2,6 +2,7 @@ package guru.interlis.cli;
 
 import com.google.gson.JsonParser;
 import guru.interlis.diagnostics.*;
+import guru.interlis.execution.CancellationReason;
 import guru.interlis.execution.CancellationToken;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -86,6 +87,43 @@ class CliInputValidationContractTest {
         assertEquals(CliTermination.SUCCESS, run(List.of("format", "--", "-model.ili")).result.termination());
     }
 
+    @Test void sourceAndNumericLimitsHaveStructuredCancellationAndAllowAnotherRun() throws Exception {
+        for (String edition : List.of("2.3", "2.4")) {
+            checkLimits(edition);
+        }
+    }
+
+    private void checkLimits(String edition) throws Exception {
+        var file = directory.resolve("Probe.ili");
+        var arguments = List.of("check", "--offline", "--no-cache", "--json", "Probe.ili");
+        String model = "INTERLIS " + edition + "; MODEL Probe AT \"x\" VERSION \"1\" = END Probe.\n";
+        String atLimit = model + "!! 😀" + " ".repeat(2_097_152 - model.length() - "!! 😀".length());
+        Files.writeString(file, atLimit);
+        assertEquals("ok", json(run(arguments), 0).get("status").getAsString());
+        Files.writeString(file, atLimit + " ");
+        var oversized = json(run(arguments), 4).getAsJsonObject("cancellation");
+        assertEquals("RESOURCE_LIMIT", oversized.get("reason").getAsString());
+        assertEquals("SOURCE_LIMIT_EXCEEDED", oversized.get("updateCode").getAsString());
+
+        String range = model.replace("END Probe.", "DOMAIN D = 0 .. %s; END Probe.");
+        Files.writeString(file, range.formatted("9".repeat(4096)));
+        assertEquals("ok", json(run(arguments), 0).get("status").getAsString());
+        Files.writeString(file, range.formatted("9".repeat(4097)));
+        var digits = json(run(arguments), 4).getAsJsonObject("cancellation");
+        assertEquals("RESOURCE_LIMIT", digits.get("reason").getAsString());
+        assertFalse(digits.has("updateCode"));
+
+        Files.writeString(file, model.replace("END Probe.", "DOMAIN D = Missing; END Probe."));
+        var rejected = json(run(arguments), 1);
+        assertEquals("SOURCE_ERRORS", rejected.getAsJsonObject("rejection").getAsJsonArray("reasons").get(0).getAsString());
+        Files.writeString(file, model);
+        for (var reason : List.of(CancellationReason.USER_REQUESTED, CancellationReason.DEADLINE_EXCEEDED)) {
+            var cancelled = json(run(arguments, CancellationToken.requested(reason)), 4);
+            assertEquals(reason.name(), cancelled.getAsJsonObject("cancellation").get("reason").getAsString());
+        }
+        assertEquals("ok", json(run(arguments), 0).get("status").getAsString());
+    }
+
     @Test void everyJsonControlCharacterIsEscapedWithoutChangingItsValue() {
         String value = "\u0000\u0001\b\f\n\r\t\u001f\\\"🦊";
         var diagnostic = new Diagnostic(new DiagnosticId("p3-json-control"),
@@ -101,13 +139,24 @@ class CliInputValidationContractTest {
     }
 
     private Run run(List<String> arguments) {
+        return run(arguments, CancellationToken.none());
+    }
+
+    private Run run(List<String> arguments, CancellationToken token) {
         var out = new ByteArrayOutputStream();
         var err = new ByteArrayOutputStream();
         var environment = new CliEnvironment(directory, new ByteArrayInputStream(new byte[0]),
                 new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8), Map.of());
-        var result = new DefaultCompilerCli().run(arguments, environment, CancellationToken.none());
+        var result = new DefaultCompilerCli().run(arguments, environment, token);
         return new Run(result, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+    }
+
+    private static com.google.gson.JsonObject json(Run run, int exit) {
+        assertEquals(exit, run.result.exitCode(), run.toString());
+        assertEquals("", run.err);
+        assertEquals(1, run.out.lines().count(), run.out);
+        return JsonParser.parseString(run.out).getAsJsonObject();
     }
 
     private record Run(CliExecutionResult result, String out, String err) { }

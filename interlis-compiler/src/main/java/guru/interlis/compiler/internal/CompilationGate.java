@@ -57,6 +57,7 @@ final class CompilationGate {
                 case "ILI-RES-0002", "ILI-RES-0006" -> reasons.add(RejectionReason.AMBIGUOUS_INPUT);
                 case "ILI-RES-0003" -> reasons.add(RejectionReason.ENVIRONMENT_FAILURE);
                 case "ILI-RES-0004", "ILI-RES-0007" -> reasons.add(RejectionReason.MISSING_INPUT);
+                case "ILI-RES-0016" -> reasons.add(RejectionReason.LANGUAGE_EXCLUDED);
                 case "ILI-IMPL-0001" -> reasons.add(RejectionReason.INCOMPLETE_SUPPORT);
                 default -> reasons.add(RejectionReason.SOURCE_ERRORS);
             }
@@ -86,12 +87,6 @@ final class CompilationGate {
         if (strictSyntax && !closure.sources().isEmpty()) {
             for (SourceId source : closure.sources()) {
                 if (analysis.syntaxSnapshot(source).filter(SyntaxCompleteness::isComplete).isEmpty()) {
-                    reasons.add(RejectionReason.SOURCE_ERRORS);
-                }
-            }
-            for (guru.interlis.model.LanguageVersion language : analysis.semanticGraph()
-                    .languageVersions()) {
-                if (!request.options().allowedLanguages().contains(language)) {
                     reasons.add(RejectionReason.SOURCE_ERRORS);
                 }
             }

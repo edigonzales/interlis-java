@@ -186,7 +186,14 @@ public final class CompileService {
     }
 
     private static void add(Workspace workspace, LoadedSource loaded) {
-        workspace.update(new SourceUpdate(loaded.sourceId(), new SourceExpectation.Absent(), new SourceChange.Replace(loaded.text())));
+        try {
+            workspace.update(new SourceUpdate(loaded.sourceId(), new SourceExpectation.Absent(), new SourceChange.Replace(loaded.text())));
+        } catch (UpdateRejectedException rejected) {
+            if (rejected.code() != UpdateRejectionCode.SOURCE_LIMIT_EXCEEDED) throw rejected;
+            int limit = workspace.configuration().compilerOptions().budget().maxSourceUtf16Length();
+            throw new SourceLoadException(SourceLoadException.Reason.TOO_LARGE,
+                    "Source exceeds the limit of " + limit + " UTF-16 code units", rejected);
+        }
     }
 
     private static final class RunState {

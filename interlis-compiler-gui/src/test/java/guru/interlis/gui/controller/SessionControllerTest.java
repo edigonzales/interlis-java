@@ -92,6 +92,45 @@ class SessionControllerTest {
     }
 
     @Test
+    void oversizedInputIsReportedAndDoesNotSkipTheFollowingFile() throws Exception {
+        Path oversized = write("Large");
+        Files.writeString(oversized, Files.readString(oversized) + " ".repeat(2_097_152));
+        Path valid = write("Good");
+        var backend = new CompileService();
+        var views = new LinkedBlockingQueue<SessionController.View>();
+        var owner = new AtomicReference<SessionController>();
+        SwingUtilities.invokeAndWait(() -> owner.set(new SessionController(Executors.newSingleThreadExecutor(),
+                backend::compile, backend::inspect, RunContextFactory.defaults(), directory, SessionOptions.defaults(), views::add)));
+        var session = owner.get();
+        try {
+            SwingUtilities.invokeAndWait(() -> session.addFiles(List.of(oversized, valid)));
+            var files = next(views, view -> view.job() == SessionController.Job.IDLE).files();
+            assertEquals(List.of(oversized, valid), files.stream().map(input -> input.path()).toList());
+            var problem = files.getFirst().problem().orElseThrow();
+            assertEquals(guru.interlis.repository.SourceLoadException.Reason.TOO_LARGE, problem.reason());
+            assertTrue(problem.message().contains("2097152 UTF-16"), problem.message());
+            assertEquals("Good", files.getLast().models().getFirst().name());
+
+            SwingUtilities.invokeAndWait(session::compile);
+            var result = next(views, view -> view.job() == SessionController.Job.IDLE).last().orElseThrow();
+            var failed = assertInstanceOf(CompileResult.InputFailed.class, result.outcome());
+            assertEquals(List.of(problem), failed.problems());
+            assertEquals(List.of(valid.toUri().toString()), result.sources().keySet().stream().map(id -> id.value()).toList());
+
+            SwingUtilities.invokeAndWait(() -> {
+                session.removeFiles(List.of(oversized));
+                session.compile();
+            });
+            var recovered = next(views, view -> view.job() == SessionController.Job.IDLE
+                    && view.last().map(current -> current != result).orElse(false)).last().orElseThrow();
+            assertInstanceOf(guru.interlis.compiler.CompilationOutcome.Succeeded.class,
+                    assertInstanceOf(CompileResult.Compiled.class, recovered.outcome()).result());
+        } finally {
+            SwingUtilities.invokeAndWait(session::close);
+        }
+    }
+
+    @Test
     void rootAndOptionEditsKeepTheOldResultAndMarkItOutdated() throws Exception {
         Path source = write("A");
         Path folder = Files.createDirectory(directory.resolve("folder.ili"));
