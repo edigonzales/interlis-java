@@ -1,6 +1,6 @@
 # K1b · Ungültige Grenzen und Recovery
 
-Paket-Ausgang und HEAD `7d30a29a749534c644953560fc000fb79244c91b` auf
+Paket-Ausgang und HEAD zu Beginn der Implementierung `7d30a29a749534c644953560fc000fb79244c91b` auf
 `codex/compiler-correction`. Produktbasis `9eca0c4218729e0ebf6970b605eaac4fddbde9f0`,
 Audit-Tip `6c979afd3f384b89a8561785b9cd58c6c06d638f`, gemeinsamer Vorfahr
 `42f09b1bb8aa81f9c0ab72a657a07c46960a4e70`. Produkt und Audit liegen 33 bzw.
@@ -178,6 +178,61 @@ ili2c bleibt in diesen vier Szenarien offen. Rohwerte stehen unter
 `build/k1b/runs-{2.3,2.4}/runs.jsonl`, der Lastverlauf in `host-*.tsv`
 und die Eingabe-Hashes in `guard-summary.log`.
 
+## Reviewverifikation
+
+Das unabhängige Review bewertet den Kandidaten
+`527caf9658d2235d2eca91d2983e6e7a6585da43` mit **PASS**. Es prüfte den Code
+und die vorhandenen Rohbelege lesend. Die Nachprüfung begann auf demselben
+Commit mit sauberem Index und Arbeitsbaum. Die SHA-256 der beiden
+installierten Distributionen, der Normdateien und des ili2c-5.6.8-JARs
+stimmen mit den protokollierten Werten überein.
+
+| Reviewbefund | Abgleich am Code und an Gegenproben |
+|---|---|
+| C1-02, R-C1-01, R-C1-04 | `AntlrSyntaxService.singleTokenDeletion` erhält das `END` im `AttributeDef`. `SyntaxTreeBuilder.buildAttribute` liefert den Fehlertyp. Die Nachprobe mit Kommentar und Supplementärzeichen vor `END` erhält `Broken`, `T` und `M` in beiden Modi. `EditorPartialStateContractTest` belegt auch den Fall mit Geschwisterklasse und die Navigation bei frischer und wiederverwendeter Analyse. |
+| C2-10 | `missingSyntax` übernimmt die Diagnose am geschriebenen Token. `TypeBindings` und `ExpressionBindings` führen diese ID in die Fehlerknoten des Graphen. Vor `;` und `END` bestätigte die Nachprobe Nullbreite, Diagnose-ID, Revisionsbezug und verlustfreie CRLF-Rekonstruktion. |
+| C2-08 | `InterlisLexer` und `decimal` erhalten und melden auch `0.7E-` als ganzes Literal. `0.7E-1..0.9e2` kompiliert. `SyntaxBoundsContractTest` prüft die exakten Werte 7 und 90 für die Audit-Reparatur und den Domänenbestand ohne Phantomdomäne. Die installierte CLI liefert für `DOMAIN D=;` genau `ILI-SYN-0002` und `SOURCE_ERRORS`. `RepositoryCliContractTest` bestätigt denselben Fehlerzustand bei implizitem Import. |
+| C4.1-07 | Der Builder überspringt unvollständige Linienformköpfe. `Curve:M.Seg;` zeigt auf den Punkt und `Curve:ABSTRACT;` auf `ABSTRACT`. `Curve:Seg;` kompiliert mit der gültigen Segmentstruktur. |
+| C4.2-01 | `textType` behandelt fehlende und übergrosse Längen an der Typstelle. Die Nachprobe bestätigt `MTEXT*0` als Quellablehnung, `MTEXT*2147483647` als Erfolg und die vollständige Zahl als Diagnosebereich für `MTEXT*2147483648`. Die nativen Tests prüfen die exakten Schemawerte für TEXT und MTEXT. Die dokumentierte Obergrenze entspricht den vorhandenen `OptionalInt`-Feldern. |
+| C4.5-02 | `cardinality` vergleicht die Werte vor dem Konstruktor. Die Nachprobe trifft bei einer Rolle mit `{3..2}` die obere Grenze und bestätigt `{2..3}` als gültig. Der native Test deckt das absteigende Intervall auch in Sammlung und Assoziationskopf ab und liest die Obergrenze 9’223’372’036’854’775’808 exakt aus dem Schema. |
+| C4.7-12 | `inspectionFormation` filtert synthetische Tokens und prüft die Anzahl der Pfeile. `ViewBuilder` prüft Basis und Pfad vor ihrem Zugriff. Die Nachprobe lehnt `INSPECTION`, `INSPECTION OF alias~A->p->`, den unvollständigen Inspektionsfaktor sowie `p[]` und `p->` ab und akzeptiert die reparierte Formation. Die nativen Tests prüfen den gebundenen Pfad. |
+| C4.8-10 | `axis` fängt den Konvertierungsüberlauf lokal ab. Die Nachprobe trifft `2147483648` auch an der zweiten Rotationsachse und im Bezugsindex. Der native Test liest Rotation, Ziel-ID und Achse der Reparatur sowie die exakte Listenposition 2’147’483’648. Listenposition 0 und eine Position oberhalb der Grenze ergeben Quellablehnungen. |
+
+Die Nachprobe lief mit Temurin 25 gegen die hashgeprüften Bibliotheken der
+Kandidateninstallation.
+
+```sh
+"$JAVA_HOME/bin/java" -Djava.io.tmpdir="$PWD/build/k1b/verify/tmp" \
+  -cp 'interlis-compiler-cli/build/install/interlis-compiler/lib/*' \
+  build/k1b/verify/ReviewProbe.java
+```
+
+Exit **0** für **108** Syntaxsnapshots (STRICT und EDITOR) und **54** SDK-Aufträge.
+Die **38** negativen Aufträge liefern ausschliesslich `Rejected / SOURCE_ERRORS`
+und behalten die nachfolgende Domäne im Abfrageindex. Die **16** positiven
+Aufträge liefern ein Schema. Rohbelege stehen unter `build/k1b/verify/sdk.log`.
+Vier zusätzliche lokale Aufrufe von `compile --json --offline --no-cache`
+bestätigen die Ablehnung des fehlenden Domänentyps und den Erfolg der
+Reparatur in beiden Editionen.
+`version --json` bestätigt Java-SDK 0.17, Diagnosekatalog v4, Bridge 3.0,
+Format 2.0 und Diagramm 1.0. Das entspricht `VersionManifest`, den
+Versionsassertions in CLI und Archivtests sowie den SDK- und Transferverträgen.
+Rohbeleg ist `build/k1b/verify/cli.log`.
+
+Die nativen XML-Berichte bestätigen 1’267 Fälle ohne Fehler und Skips.
+`LifecycleBoundaryContractTest` hält den injizierten internen Fehler als
+`Failed / ILI-INF-0001` unterscheidbar. Die 76 archivierten CLI-Ausgaben
+bestätigen die Verteilung 20 Erfolge, 54 Quellablehnungen und zwei
+Ressourcenabbrüche. Für den Modullauf ist `modules-verified.exit` mit **0**
+massgeblich. `modules.exit` und `modules-final.exit` dokumentieren frühere
+Fehlläufe. Der Abgleich von `guard.log` bestätigt die identischen B1/B2-Closures
+und Parse-/Resolverzahlen. Die Zeitdaten bleiben wegen des CPU-Leerlaufs
+informativ. Der Mengenvergleich mit dem Auditplan bestätigt alle 36 P1-IDs.
+
+Die Gegenproben bestätigen das **PASS** für den geprüften Kandidaten.
+Dieser Nachtrag schliesst die Paketabnahme ab. Produkt- und Testquellen
+entsprechen dem geprüften Commit.
+
 ## Offene Nachweise
 
 Die A2-Fragen zur Textabstraktheit, zu Formaten und Einheiten folgen den
@@ -195,4 +250,8 @@ kompiliert und die CLI-Distribution tatsächlich ausgeführt. Die allgemeine
 Hostdarstellung bei Abbruch oder internem Fehler gehört zu K11. Die formale
 Leistungsabnahme gegen ili2c bleibt ein eigener Integrationsnachweis.
 
-CANDIDATE_READY
+ACCEPT
+
+## Runner-Abnahme
+
+Unabhängig geprüft: `527caf9658d2235d2eca91d2983e6e7a6585da43`. OpenCode: PASS. Angeforderte Modelle erfolgreicher CLI-Aufrufe: gpt-6.2-sol (xhigh), deepseek/deepseek-flash (Provider-Standard), gpt-6.2-sol (high)
