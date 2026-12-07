@@ -6,10 +6,13 @@ Arbeitsbranch `codex/compiler-correction`, Paket-Ausgang
 `6c979afd3f384b89a8561785b9cd58c6c06d638f`. Arbeitsbaum und Index
 waren zu Beginn sauber. Die auditierte Produktrevision ist Vorfahr der
 Produktbasis. Gegenüber dem Audit-Tip hat die Produktbasis 33 eigene
-Commits, der Auditbranch 21. Kandidat ist der Arbeitsbaum dieses Pakets.
-Historie, Index, Auditkopie und frühere Paketberichte bleiben beim Runner.
+Commits, der Auditbranch 21. Geprüfter Kandidatencommit ist
+`1c252cba0957bcc0ecdc2090e5afc4317e08a102`.
 Korrekturplan, Befundregister, Einzelentscheide, P5-Quelltext und beide
-C4.5-Eingabearchive stimmen bytegleich mit dem Audit-Tip überein.
+C4.5-Eingabearchive stimmen bytegleich mit dem Audit-Tip überein. Die
+Verifikation hat auch die entpackten 40 und 240 P5-Eingabedateien mit den
+Archiven verglichen und die SHA-256-Werte der gesicherten Distributionen
+und der installierten Compiler-CLI geprüft.
 
 ## Einzelentscheide
 
@@ -139,12 +142,47 @@ ili2c-IMD16 an `Base.D` mit Textlänge 5. Beide Produktstände wählen
 dieselben Versions- und Digestwerte. Die JDI-Zählung stimmt je Fall
 und Edition überein. B1 hat einen Vollparse und eine Resolvervorbereitung.
 B2 hat vier Vollparses, drei Header-Scans, sechs Resolvervorbereitungen
-und einen Repository-Closure-Aufruf. B6 und B6typed unterscheiden sich
-von B2 nur durch 113 Header-Scans. `verify-perf-retry.log`,
+und einen Repository-Closure-Aufruf. B6 und B6typed haben je 113
+Header-Scans bei gleichen übrigen Zählwerten. `verify-perf-retry.log`,
 `benchmark-inputs.sha256` und `distributions.sha256` sichern die Belege.
 
 Die Ausgangslücke zu ili2c bleibt bei B1 und B2 sichtbar. Die formale
-Abnahme gegen das Ziel ≤ 1,10 bleibt offen.
+Abnahme gegen das Ziel ≤ 1,10 bleibt für K13 offen.
+
+## Unabhängiger Review und Verifikation
+
+Der unabhängige Review ergab **PASS**. Die Verifikation hat die
+Einzelentscheide am Kandidatendiff, den Bindern und den öffentlichen
+SDK- und Validatorergebnissen nachvollzogen. Die Fallzahlen und Ausgänge
+der JVM- und Paketprüfungen sind in den nativen XML-Berichten bestätigt.
+Die neun zusätzlichen
+SDK-Graphabfragen in `build/k4b/verify/p5-graphs.log` belegen die P2- und
+P3-Kontrollen mit Ziel `Target`, Restriktion `Child`, erhaltenem
+BOOLEAN-Typ, gültigem kleingeschriebenem Enumwert und den zugehörigen
+Quellfehlern. Diese P2-/P3-Fälle stammen aus den P5-Eingaben.
+`audit-cases.log` belegt die Originalmodelle aus C4.5.
+
+Die sechs Beobachtungen des Reviews wurden einzeln geprüft. Der Aufruf
+`python3 -B build/k4b/verify/probe.py` prüft nach Übersetzung von
+`ReviewProbe.java` mit Java 25 gegen `build/k4b/candidate/lib/*`
+26 SDK-Ergebnisse, 26 CLI-Ausgänge, 18 ili2c-Referenzläufe und vier
+Validatorläufe. Der Treiber endet mit Exit 0. Modelle, XTF-Dateien,
+Einzelausgänge und `probe.log` liegen unter `build/k4b/verify/`.
+
+| Reviewbeobachtung | Ergebnis der Verifikation |
+|---|---|
+| **1. OTHERS am Blatt (C4.5-04)** | In 2.3 und 2.4 verlangt `ExpressionBindings.openEnumLevel` eine bereits vorhandene offene Teilaufzählung. `#moon.OTHERS` am Blatt ergibt im Vergleich und im konkret typisierten Argument `SOURCE_ERRORS/ILI-SEM-0005`. `#warm.OTHERS` am offenen Knoten und `#moon.OTHERS` nach der Verfeinerung zu `moon(bright)` ergeben in den jeweiligen Vergleichen `RESOLVED`. ili2c 5.6.8 weist alle drei Vergleiche ab, akzeptiert aber beide Argumente. Die Handbücher nennen in 2.3 §2.8.2 S. 40 und 2.4 §3.8.2 S. 50 sowohl spätere Teilaufzählungen unter Basisblättern als auch OTHERS für Erweiterungswerte. Ob der Selektor bereits am Basisblatt zulässig ist, bleibt offen. Der Kandidat verlangt die vorhandene Ebene. Eine weitergehende Auslegung würde `#moon.OTHERS` schon im Basistyp binden. |
+| **2. Pflichtdomäne als Formalrestriktion (C2-04)** | `TypeBindings` übernimmt die Pflicht der Domäne `Required = MANDATORY TEXT*7` an Restriktionsposition 0. Das Formal selbst bleibt optional. `FunctionBindings` weist das optionale Ziel mit `FUNCTION_ATTRIBUTE` am Argument `>>label` ab. Mit obligatorischem Ziel oder optionaler Formalrestriktion `TEXT*7` entsteht in beiden Editionen ein Schema. |
+| **3. Ausgelassene Grenze mit Inline-Enum-Override (C4.3-05, C4.5-03)** | Beide `TypeBindings`-Zweige greifen auf dieselbe Basiskante zu. Die SDK-Probe publiziert in 2.4 für LIST und BAG jeweils `1..3`, den verknüpften Basiselementtyp und die Reihenfolge `sun, sun.pale, sun.dark, moon`. ili2c setzt die ausgelassene Grenze auf `0..*` und lehnt beide Modelle ab. |
+| **4. BAG → LIST bei ausgelassener Grenze (C4.3-05)** | In 2.3 und 2.4 publiziert das SDK `LIST[2..4]` der Struktur. Die Umkehrung LIST → BAG erbt im Teilgraphen zwar die Grenze, scheitert aber in `TypeCompatibility.extend` mit `collection-kind-differs`. Das entspricht 2.3 §2.6.4 S. 33 und 2.4 §3.6.4 S. 42. ili2c lehnt BAG → LIST mit ausgelassener Grenze wegen `0..*` ab. |
+| **5. Ordnungsvergleich mit OTHERS (C4.5-04)** | Bei `ORDERED` bindet der Compiler `shade > #OTHERS` in beiden Editionen. Ohne `ORDERED` liefert die Vergleichsprüfung `SOURCE_ERRORS`. Die Handbücher beschränken Ordnungsvergleiche auf geordnete Aufzählungen (2.3 §2.13 S. 62 und 2.4 §3.13 S. 81), geben dem Selektor aber keine explizite Position für diesen Vergleich. Die Alternativen sind eine definierte Vergleichssemantik für die Erweiterungswerte oder ein Ausschluss des Selektors aus Ordnungsvergleichen. Die Bindung bleibt wie geprüft. `ExpressionCompiler` weist die Regel als `UNSUPPORTED_EXPRESSION` aus. Die XTF-Probe erreicht mit einem geprüften Objekt Exit 5 und null Verstösse. Die konkrete Kontrolle `shade > #warm.red` mit dem Wert `moon` ergibt Exit 0 ohne ungeprüfte Regel. ili2c weist den Selektor als unbekannten Enumwert ab. |
+| **6. Umfang des Rotlaufs (R-C4.5-03, R-C4.5-04)** | Die XML-Berichte bestätigen 2 + 2 + 5 Methoden am Ausgang und 3 + 2 + 6 im Kandidaten für Collection-, Attributpfad- und Enumtests. Hinzu kamen die Wiederverwendungsprobe und die Duplikatkontrolle. Der Ausgangsbeleg für die falsche Duplikatdiagnose steht im separaten P5-Lauf mit 7/8. Die gepinnte P5-Klasse erreicht am Kandidaten 8/8. |
+
+Die Performance-Rohdaten bestätigen die Rotation, drei Vorläufe und zehn
+Messprozesse pro Fall und Launcher sowie Exit 0 bei null HTTP-Anfragen
+für alle 351 Prozesse einschliesslich Wiederholung. Die SHA-256-Werte der
+vorhandenen Benchmark-Eingaben und die 114 bytegleichen B6-Dateien der
+Wiederholung wurden geprüft.
 
 ## Abgrenzung
 
@@ -157,6 +195,11 @@ Datenwerte liegen beim Validator.
 
 SDK, JVM und die beiden XTF-Editionen sind in diesem Kandidaten geprüft.
 Portable Laufzeiten und die vollständige Freigabematrix bleiben offen.
-Den unabhängigen Review, Kandidatencommit und Abnahmestand verantwortet der Runner.
+Der geprüfte Kandidat erfüllt die Abnahmepflichten von K4b. Für die
+Verifikation wurde ausschliesslich dieser Bericht ergänzt.
 
-CANDIDATE_READY
+ACCEPT
+
+## Runner-Abnahme
+
+Unabhängig geprüft: `1c252cba0957bcc0ecdc2090e5afc4317e08a102`. OpenCode: PASS. Angeforderte Modelle erfolgreicher CLI-Aufrufe: gpt-6.2-sol (xhigh), deepseek/deepseek-flash (Provider-Standard), gpt-6.2-sol (high)
