@@ -6,8 +6,8 @@ Audit-Tip: `6c979afd3f384b89a8561785b9cd58c6c06d638f`
 | Paket | Stand | Kandidat / Abschluss |
 |---|---|---|
 | K0 | Abgenommen (Paket, keine Gesamtfreigabe) | 3b27fd6047dc50cc6f7cad3001ff5a4e9b0f7995 |
-| K1a | implement |  |
-| K1b | Offen |  |
+| K1a | Abgenommen (Paket, keine Gesamtfreigabe) | b50fa3509adde9e2daddb9cd2dc5322f238bb7ad |
+| K1b | implement |  |
 | K2a | Offen |  |
 | K2b | Offen |  |
 | K3 | Offen |  |

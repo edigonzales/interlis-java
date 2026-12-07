@@ -55,11 +55,14 @@ werden hier nicht abgenommen. 2.3 §2.6.1 S. 32 und 2.4 §3.6.1 S. 40.
   demselben Zeichenwert. Das bestehende Verhalten folgt weiterhin der
   zweiten Lesart. Ein isoliertes UTF-16-Surrogat ist unabhängig davon durch
   den Quellvertrag entschieden.
-- **C4.2-11/C4.2-12.** Die 2.4-Beispielform `NUMERIC .. NUMERIC` auf S. 46
-  bleibt gegenüber der Typ-Produktion auf S. 54 offen. Die Probe zum
-  begrenzten `NUMERIC`-Präfix folgt der eindeutigen Produktion. Der
-  bestehende Vertrag zu Nullmantissen und die getrennte Schreibweise
-  gewöhnlicher Konstanten bleiben bestehen.
+- **C4.2-11 · OFFENE AUSLEGUNG.** Die 2.4-Beispielform
+  `NUMERIC .. NUMERIC` auf S. 46 bleibt gegenüber der Typ-Produktion auf
+  S. 54 offen. Der Compiler weist die Beispielform am `..` ab und
+  publiziert den abstrakten Typ mit alleinstehendem `NUMERIC`.
+- **C4.2-12 · BESTEHENDER PROFILENTSCHEID.** Die Auslegung der beiden
+  Normstellen zur Nullmantisse bleibt offen. Der Quellenvertrag erlaubt
+  sie ausdrücklich. In beiden Editionen liefert `0.0e0..0.1e1` die Werte
+  0 und 1. Die Nichtnullmantisse `0.01e1` wird als Typgrenze abgewiesen.
 - Die übrigen A2-IDs betreffen Einheiten oder Beschaffenheit fachlicher
   Typen (C4.2-08/-09/-10, R-C4.2-03, C4.5-10, C4.10-07/-08).
   C2-04, C2-05, C2-09 und die Enum-Segmentherkunft C4.5-07/-08/-09 sind
@@ -181,9 +184,62 @@ die übrige Testauswahl entsprechen dem Modullauf.
 
 Die formale ruhige Leistungsreihe, die breiten externen Konformitätssuites
 und die portablen Backends bleiben Integrationsnachweise. Die engen
-Normfragen zu C2-11 und zur Kurzform der 2.4-Viewattribute sind oben
-dokumentiert. Unabhängiges Review und Commit liegen beim Runner.
-`git diff --check` war erfolgreich. HEAD und Index entsprechen dem
-Paket-Ausgang.
+Normfragen und der abgetrennte P1-Recovery-/Grenzwertumfang sind oben
+dokumentiert.
 
-CANDIDATE_READY
+## Reviewverifikation und Abnahme
+
+Das unabhängige Review bewertete den Kandidaten
+`b50fa3509adde9e2daddb9cd2dc5322f238bb7ad` mit **PASS**. Es prüfte den
+Originalcode, die Normstellen und die vorliegenden Prozess- und JUnit-Belege
+statisch. Die anschliessende Verifikation bestätigte die zugehörigen
+Audit-Blobs am gepinnten Audit-Tip sowie die Norm-, ili2c- und
+Distributionshashes.
+
+| Reviewbefund | Prüfung am Kandidaten |
+|---|---|
+| Operatoren · C2-01 | `InterlisLexer` und `InterlisParser` lesen die festen Schreibweisen als einzelne Tokens. `fixedOperatorsKeepTheirSpelling` prüft die Zerlegung mit Leerraum und Kommentaren. Die SDK-Probe liest `< >Name` in beiden Editionen als `LT` mit Klassenkonstante und in 2.4 `n--1` als Subtraktion mit dem exakten rechten Wert −1. |
+| Kommentare und Originalbereiche · C2-06/-07/-14 | Lexer und `CollectingLexerErrorListener` behandeln Blocktiefe und UTF-16-Diagnose. Die JUnit-Proben bestätigen zusammenhängendes Trivia, den Quellfehler beim offenen Block, den Einheitenbereich des isolierten Surrogats, CRLF-Rekonstruktion, den inneren Ausdrucksbereich und die unveränderte Navigation zu `Neighbour` bei frischer und wiederverwendender Analyse. |
+| ENUM · C4.5-05/-06, R-C4.5-05 | `enumTree` und die Tokenklassifikation trennen äussere Modifikatoren und Namen. JUnit bestätigt die Ablehnungen, die SDK-Probe publiziert `local`, `local.foo`, `local.bar`, `UUIDOID` und `INTERLIS1` in dieser Reihenfolge mit `circular=true` in beiden Editionen. |
+| Klassen- und Strukturrümpfe · C4.1-02, R-C4.1-02 | `classOrStructureDef` gibt die Abschnittsfolge vor. JUnit bestätigt die Ablehnungen für späte Attribute und wiederholte Marker. Die SDK-Probe publiziert eine Signaturklasse mit Attribut, Constraint und `PARAMETER Size: BOOLEAN; zeta: TEXT;`. Die Syntax führt `Size` und `zeta` als Parameter in Quellreihenfolge. |
+| NUMERIC und LIST/BAG · C4.2-04, C2-08 und Sammlungskante aus C4.5 | Grammatik und `SyntaxTreeBuilder.collectionType` trennen begrenzte und abstrakte numerische Typen sowie die Editionsregeln. JUnit verifiziert die publizierten Grenzlexeme, in 2.4 die Sammlungsart mit `TEXT*7`, in 2.3 den Primärbereich `TEXT*7` und bei direkter Verschachtelung ausschliesslich `SOURCE_ERRORS`. |
+| SET, UNIQUE und INSPECTION · C2-12/-13, R-C2-02/-03, C4.6-02/-03, C4.7-12 | `constraintHead`, Argumentproduktion und `inspection` bilden die überprüften Formen ab. JUnit und CLI bestätigen die Ablehnungen und Originalbereiche sowie das navigierbare Nachbarsymbol nach unvollständiger INSPECTION. Die SDK-Probe liest in 2.4 `Marked`, den Basketmarker, `flag` als Filter und den separaten Aufruf `INTERLIS.objectCount(ALL)>=0` und bestätigt die Versionsablehnung in 2.3. |
+| END-Namen · C4.1-01/-08, R-C4.1-01 | `SyntaxTreeBuilder.endName` nutzt die beiden geschriebenen Tokens. Die früheren semantischen Namensvergleiche sind entfernt. JUnit und CLI prüfen Modell, Struktur, Assoziation und Grafik. Die SDK-Probe prüft zusätzlich Topic, Klasse und View in STRICT und EDITOR samt Originalbereichen, Rekonstruktion, revisionsgebundener Editor-Korrektur und erfolgreicher Kompilierung der korrigierten Modelle. |
+| Koordinaten · C4.8-08 | Koordinatenproduktion und `SyntaxTreeBuilder.coordinateType` prüfen Achszahl und EPSG-Schreibweise. JUnit deckt zwei Achsen und die Negativformen ab. Die SDK-Probe publiziert in 2.4 auch drei Achsen mit `EPSG:2056`. In 2.3 zeigt `ILI-SYN-0006` auf das Token `REFSYS`. |
+| Weitere Paketproben · C2-02/-03, R-C2-01, C4.1-07, C4.7-01 und Namensgrenze | Der JUnit-Nachlauf bestätigt Semikolonlisten in allen vier Produktionen, Rollen ohne leere Klammern, den einfachen Linienstrukturnamen, die Mindestzahl der JOIN-/UNION-Basen und den vollständigen Quellbereich des 256 Zeichen langen Namens. |
+| Offene Auslegungen und Grenzen | Die SDK-Probe bestätigt für C2-11 den gleichen Modellversionswert U+1F600 bei roher und maskierter Schreibweise und für C4.2-11/-12 die oben dokumentierten numerischen Ergebnisse. Der JUnit-Nachlauf bestätigt die Editionsgrenze der 2.3-Kurzform und das bestehende 2.4-Verhalten bei C4.7-09. Die übrigen Recovery-/Grenzwertfälle bleiben ausserhalb von K1a. |
+
+```sh
+sh build/k1a/gradle.sh :interlis-compiler:test --tests '*GrammarContractTest' \
+  --tests '*GraphicBindingContractTest.conditionsTargetsAssignmentsAndDependenciesHaveSpecificErrors'
+"$JAVA_HOME/bin/java" -cp 'interlis-compiler-cli/build/install/interlis-compiler/lib/*' \
+  build/k1a/verify/ReviewProbe.java
+```
+
+Beide Aufrufe lieferten mit Temurin 25.0.3+9 Exit **0**. Der JUnit-Nachlauf
+enthält **27** Fälle ohne Fehler und Skips. Logs, XML und der SDK-Treiber
+liegen unter `build/k1a/verify/`. Der archivierte Modullauf umfasst weiterhin
+1’227 Fälle ohne Fehler und Skips. `verification-final.log` enthält den
+vollständigen erfolgreichen `verification-candidate.log` und einen
+angehängten `BUILD FAILED`-Abschnitt. `modules-final.exit` ist **1** und sein
+Log nennt den Fehlfall zur 2.3-Linienform. Für die Abnahme zählen der
+separate erfolgreiche Modullauf und die konkreten Nachläufe am Reviewstand.
+Der aktuelle Nachlauf enthält auch den zuvor fehlgeschlagenen Fall.
+Die ursprünglichen Belege bleiben erhalten.
+
+Die Rohdaten bestätigen den B1/B2-Guard mit 120 Messprozessen und 36
+Vorläufen, rotierter Reihenfolge, null HTTP-Zugriffen und unveränderten
+Parse- und Resolverzahlen. Die CPU-Leerlaufwerte begrenzen die Aussagekraft
+der Zeitmessung wie oben beschrieben. Der Paketvergleich liefert keinen
+belastbaren Regressionshinweis.
+
+Produkt- und Testquellen entsprechen dem unabhängig geprüften Commit.
+`git diff --check` ist erfolgreich. Der Abschlussbeleg ist die einzige
+Änderung im Arbeitsbaum. Der Index ist sauber. Der Abschlusscommit liegt
+beim Runner.
+
+ACCEPT
+
+## Runner-Abnahme
+
+Unabhängig geprüft: `b50fa3509adde9e2daddb9cd2dc5322f238bb7ad`. OpenCode: PASS. Angeforderte Modelle erfolgreicher CLI-Aufrufe: gpt-6.2-sol (xhigh), deepseek/deepseek-flash (Provider-Standard), gpt-6.2-sol (high)
