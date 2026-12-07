@@ -1,0 +1,29 @@
+# Compiler-Korrektur – Stand
+
+Produktbasis: `9eca0c4218729e0ebf6970b605eaac4fddbde9f0`
+Audit-Tip: `6c979afd3f384b89a8561785b9cd58c6c06d638f`
+
+| Paket | Stand | Kandidat / Abschluss |
+|---|---|---|
+| K0 | Abgenommen (Paket, keine Gesamtfreigabe) | 3b27fd6047dc50cc6f7cad3001ff5a4e9b0f7995 |
+| K1a | implement |  |
+| K1b | Offen |  |
+| K2a | Offen |  |
+| K2b | Offen |  |
+| K3 | Offen |  |
+| K4a | Offen |  |
+| K4b | Offen |  |
+| K4c | Offen |  |
+| K5 | Offen |  |
+| K6 | Offen |  |
+| K7 | Offen |  |
+| K8 | Offen |  |
+| K9 | Offen |  |
+| K10 | Offen |  |
+| K11 | Offen |  |
+| K12a | Offen |  |
+| K12b | Offen |  |
+| K12c | Offen |  |
+| K13a | Offen |  |
+| K13b | Offen |  |
+| K14 | Offen |  |
