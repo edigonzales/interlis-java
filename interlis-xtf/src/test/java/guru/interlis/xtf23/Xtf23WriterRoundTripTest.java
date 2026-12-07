@@ -1,8 +1,12 @@
 package guru.interlis.xtf23;
 
 import guru.interlis.model.CollectionKind;
+import guru.interlis.model.Cardinality;
+import guru.interlis.model.EffectiveMemberOrigin;
 import guru.interlis.model.ModelSymbol;
+import guru.interlis.model.RoleAggregation;
 import guru.interlis.model.SymbolRef;
+import guru.interlis.transfer.RoleSlot;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
@@ -13,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.LinkedHashMap;
@@ -33,6 +38,103 @@ final class Xtf23WriterRoundTripTest {
     @BeforeAll
     static void compileModel() throws IOException {
         plan = referencePlan();
+    }
+
+    @Test
+    void topicOidDoesNotChangeEmbeddingButOwnLinkOidDoes() {
+        String model = """
+                INTERLIS 2.3;
+                MODEL Checks AT "https://example.org" VERSION "1" = TOPIC T =
+                  OID AS INTERLIS.UUIDOID;
+                  CLASS A = END A;
+                  CLASS B = label: TEXT; END B;
+                  ASSOCIATION = %s a (ORDERED) -- {0..1} A; b -- {0..1} B; END;
+                END T; END Checks.
+                """;
+        var embedded = compileInline("Checks", model.formatted(""));
+        var independent = compileInline("Checks", model.formatted("OID AS INTERLIS.UUIDOID;"));
+        String objects = "<Checks.T.A TID='a'/>";
+        String field = "<a REF='a' ORDER_POS='2'/>";
+        String label = "<label>second</label>";
+        String owner = "<Checks.T.B TID='b'>%s</Checks.T.B>";
+        String link = "<Checks.T.ab TID='link'>%s</Checks.T.ab>";
+
+        var embeddedEvents = associationRoundTrip(embedded, objects + owner.formatted(label + field));
+        var b = assertInstanceOf(ObjectEvent.class, embeddedEvents.get(3)).object();
+        assertEquals(List.of("label", "a"), b.data().values().keySet().stream()
+                .map(ref -> embedded.symbol(ref).known().orElseThrow().name().value()).toList());
+        var embeddedReference = assertInstanceOf(Reference.class, List.copyOf(b.data().values().values()).getLast());
+        assertEquals("a", embeddedReference.target().value());
+        assertEquals(BigInteger.TWO, embeddedReference.orderPosition().orElseThrow());
+        assertInvalidAssociation(embedded, objects + owner.formatted(field + label), "out-of-order");
+        assertInvalidAssociation(embedded, objects + owner.formatted(label) + link.formatted(field + "<b REF='b'/>"),
+                "standalone");
+
+        var independentEvents = associationRoundTrip(independent,
+                objects + owner.formatted(label) + link.formatted(field + "<b REF='b'/>"));
+        var relationship = assertInstanceOf(ObjectEvent.class, independentEvents.get(4)).object();
+        assertEquals("link", relationship.identity().tid().orElseThrow().value());
+        assertEquals(List.of("a", "b"), relationship.data().values().keySet().stream()
+                .map(ref -> independent.symbol(ref).known().orElseThrow().name().value()).toList());
+        assertInvalidAssociation(independent, objects + owner.formatted(label) + link.formatted("<b REF='b'/>" + field),
+                "out-of-order");
+        assertInvalidAssociation(independent, objects + owner.formatted(label + field), "Unknown XTF field");
+    }
+
+    @Test
+    void transferPlanKeepsEffectiveCompositionAndRoleOrigins() {
+        for (String version : List.of("2.3", "2.4")) {
+            var plan = compileInline("Checks", """
+                    INTERLIS %s;
+                    MODEL Checks AT "https://example.org" VERSION "1" = TOPIC T =
+                      CLASS A = END A;
+                      CLASS B = END B;
+                      ASSOCIATION Link = owner -- {*} A; part (ORDERED) -- {0..1} B; END Link;
+                      ASSOCIATION Child EXTENDS Link = owner (EXTENDED) -<#> A; END Child;
+                    END T; END Checks.
+                    """.formatted(version));
+            var link = plan.objects().stream().filter(object -> object.name().declared().last().equals("Link")).findFirst().orElseThrow();
+            var child = plan.objects().stream().filter(object -> object.name().declared().last().equals("Child")).findFirst().orElseThrow();
+            assertEquals(Optional.of(Cardinality.of(0, 1)), child.associationCardinality());
+            var owner = assertInstanceOf(RoleSlot.class, child.slots().getFirst());
+            var part = assertInstanceOf(RoleSlot.class, child.slots().getLast());
+            assertEquals("owner", owner.name().declared().last());
+            assertEquals("part", part.name().declared().last());
+            assertEquals(Cardinality.of(0, 1), owner.role().cardinality());
+            assertEquals(RoleAggregation.COMPOSITION, owner.role().aggregation());
+            assertEquals(EffectiveMemberOrigin.OVERRIDDEN, owner.member().origin());
+            assertEquals(EffectiveMemberOrigin.INHERITED, part.member().origin());
+            assertEquals(link.slots().getLast().symbol(), part.symbol());
+            assertTrue(part.role().ordered());
+        }
+    }
+
+    private static String associationDocument(String objects) {
+        return document("<MODELS><MODEL NAME='Checks' VERSION='1' URI='https://example.org'/></MODELS>",
+                "<Checks.T BID='basket'>" + objects + "</Checks.T>");
+    }
+
+    private static List<TransferEvent> associationRoundTrip(TransferPlan plan, String objects) {
+        List<TransferEvent> events;
+        try (var reader = new Xtf23Reader(plan, input(associationDocument(objects)))) {
+            events = readAll(reader);
+        }
+        var bytes = new ByteArrayOutputStream();
+        try (var writer = new Xtf23Writer(plan, bytes)) {
+            events.forEach(writer::write);
+        }
+        try (var reader = new Xtf23Reader(plan, new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertEquals(events, readAll(reader));
+        }
+        return events;
+    }
+
+    private static void assertInvalidAssociation(TransferPlan plan, String objects, String reason) {
+        try (var reader = new Xtf23Reader(plan, input(associationDocument(objects)))) {
+            var error = assertThrows(Xtf23Exception.class, () -> readAll(reader));
+            assertEquals(INVALID_WIRE, error.reason());
+            assertTrue(error.getMessage().contains(reason), error::getMessage);
+        }
     }
 
     @Test

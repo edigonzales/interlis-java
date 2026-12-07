@@ -266,7 +266,7 @@ final class TopicBindings {
                         if (target == null || index.byId(target.id()).isEmpty()) continue; // ANYCLASS/unresolved: no invented OID.
                         validateReferenceScope(site, topic, target.id(), external,
                                 declaration instanceof RoleSymbol ? "ROLE_EXTERNAL" : "REFERENCE_EXTERNAL");
-                        if (target instanceof AssociationSymbol association && !hasAssociationOid(association)) {
+                        if (target instanceof AssociationSymbol association && !oid.hasAssociationOid(association)) {
                             diagnostics.emitRule(site, "association target " + target.name().value() + " requires its own OID",
                                     "REFERENCE_ASSOCIATION_OID");
                         }
@@ -311,17 +311,10 @@ final class TopicBindings {
             SymbolId candidateScope = paths.get().scopeRoot(candidate.id());
             if (state.symbol(scope) instanceof TopicSymbol && state.symbol(candidateScope) instanceof TopicSymbol
                     && !isTopicSubtype(scope, candidateScope) && !(external && dependencies.contains(candidateScope))) continue;
-            if (candidate instanceof AssociationSymbol association && !hasAssociationOid(association)) continue;
+            if (candidate instanceof AssociationSymbol association && !oid.hasAssociationOid(association)) continue;
             return true;
         }
         return false;
-    }
-
-    private boolean hasAssociationOid(AssociationSymbol association) {
-        return association.header().oidRules().isEmpty()
-                ? inheritance.get().baseChain(association.id()).stream().map(index::byId).flatMap(Optional::stream)
-                        .anyMatch(declaration -> declaration.modifiers().contains(Modifier.OID))
-                : association.header().oidRules().stream().anyMatch(rule -> !rule.basket() && oid.oidState(rule) != 0);
     }
 
     private static boolean concreteObject(Symbol symbol) {

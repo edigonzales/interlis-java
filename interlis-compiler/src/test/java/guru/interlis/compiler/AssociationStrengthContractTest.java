@@ -66,6 +66,31 @@ class AssociationStrengthContractTest {
         }
     }
 
+    @Test void strengtheningAnInheritedRolePreservesItsLowerBoundAndLimitsItsUpperBound() {
+        for (String version : List.of("2.3", "2.4")) {
+            String base = "ASSOCIATION Base = owner -- %s A; parts (ORDERED) -- {*} B; END Base;";
+            String child = "ASSOCIATION Child EXTENDS Base = owner (EXTENDED) -<#> %s A; END Child;";
+            for (var bounds : Map.of("{*}", Cardinality.of(0, 1), "{1..*}", Cardinality.exactly(1),
+                    "{1}", Cardinality.exactly(1)).entrySet()) {
+                var schema = ok(version, base.formatted(bounds.getKey()) + child.formatted("")).schema();
+                var childRef = schema.queries().findQualifiedName(QualifiedName.of("F", "T", "Child")).getFirst();
+                var members = schema.queries().effectiveMembers(childRef).known().orElseThrow();
+                var graph = schema.semanticGraph();
+                var roles = members.stream().map(member ->
+                        assertInstanceOf(RoleSymbol.class, graph.symbol(member.declaredSymbol()).orElseThrow())).toList();
+                assertEquals(List.of("owner", "parts"), roles.stream().map(role -> role.name().value()).toList());
+                assertEquals(List.of(EffectiveMemberOrigin.OVERRIDDEN, EffectiveMemberOrigin.INHERITED),
+                        members.stream().map(EffectiveMember::origin).toList());
+                assertEquals(bounds.getValue(), roles.getFirst().cardinality());
+                assertEquals(RoleAggregation.COMPOSITION, roles.getFirst().aggregation());
+                assertTrue(roles.getLast().ordered());
+            }
+            bad(version, base.formatted("{2..*}") + child.formatted(""), "COMPOSITION_CARDINALITY");
+            bad(version, base.formatted("{1..*}") + child.formatted("{0..1}"), "ROLE_EXTENSION");
+            bad(version, base.formatted("{*}") + child.formatted("{2}"), "COMPOSITION_CARDINALITY");
+        }
+    }
+
     @Test void version23ModelLevelTargetsRetainTheApprovedCompatibilityProfile() {
         String prefix="INTERLIS 2.3;MODEL F AT \"https://example.org\" VERSION \"1\"=CLASS Outside=END Outside;TOPIC T=CLASS Local=END Local;";
         String relation="ASSOCIATION Link=a--{1}Outside;b--{*}Local;END Link;";

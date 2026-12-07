@@ -815,7 +815,6 @@ final class SyntaxTreeBuilder {
     private AssociationDeclarationSyntax buildAssociation(
             InterlisParser.AssociationDefContext context) {
         Token nameToken = context.openName;
-        String name = nameToken == null ? "<anonymous-association>" : nameToken.getText();
         Optional<SourceRange> nameRange = nameToken == null ? Optional.empty()
                 : Optional.of(tokenRange(nameToken));
         List<RoleDeclarationSyntax> roles = new ArrayList<>();
@@ -827,6 +826,8 @@ final class SyntaxTreeBuilder {
                 buildRole(role).ifPresent(roles::add);
             }
         }
+        String name = nameToken != null ? nameToken.getText() : roles.isEmpty() ? "<anonymous-association>"
+                : roles.stream().map(RoleDeclarationSyntax::name).collect(java.util.stream.Collectors.joining());
         for (InterlisParser.AttributeDefContext attribute : context.attributeDef()) {
             attributes.add(buildAttribute(attribute));
         }

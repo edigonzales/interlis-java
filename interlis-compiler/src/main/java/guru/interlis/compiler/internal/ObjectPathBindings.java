@@ -224,9 +224,10 @@ final class ObjectPathBindings {
             }
             if (!localPrefix && segment.index().isEmpty() && member.isEmpty() && !objectScopes.isEmpty()) {
                 boolean outgoing = segment.associationQualifier().isPresent();
-                List<RoleAccess> accesses = associationAccesses(objectScopes, contextTopic, name, i == 0, outgoing);
+                List<RoleAccess> accesses = associationAccesses(objectScopes, contextTopic, name, i == 0, outgoing,
+                        owner);
                 if (!outgoing && !segment.associationAccess() && accesses.isEmpty()) {
-                    accesses = associationAccesses(objectScopes, contextTopic, name, i == 0, true);
+                    accesses = associationAccesses(objectScopes, contextTopic, name, i == 0, true, owner);
                 }
                 if (segment.associationQualifier().isPresent()) {
                     var qualifier = segment.associationQualifier().orElseThrow();
@@ -462,11 +463,14 @@ final class ObjectPathBindings {
     }
 
     private List<RoleAccess> associationAccesses(List<SymbolId> fromTargets, SymbolId contextTopic,
-            guru.interlis.syntax.NameSyntax name, boolean first, boolean outgoing) {
+            guru.interlis.syntax.NameSyntax name, boolean first, boolean outgoing, SymbolId owner) {
         List<RoleAccess> result = new ArrayList<>();
         for (DeclInfo association : index.all()) {
             work.checkpoint();
             if (association.kind() != SymbolKind.ASSOCIATION) continue;
+            // A path computing a derived link cannot navigate through that link.
+            if (association.id().equals(owner)
+                    && ((AssociationDeclarationSyntax) association.syntax()).derivedFrom().isPresent()) continue;
             SymbolId topic = scopeRoot(association.id());
             // Traversing a role or projecting an object retains the role namespace
             // of that reached object, in addition to the declaring context.
@@ -594,6 +598,8 @@ final class ObjectPathBindings {
                 work.checkpoint();
                 if ((child.kind() == SymbolKind.ATTRIBUTE || child.kind() == SymbolKind.ROLE || child.kind() == SymbolKind.VIEW_BASE)
                         && child.name().equals(name)) {
+                    if (child.kind() == SymbolKind.VIEW_BASE && ensureSymbol.apply(child) instanceof guru.interlis.model.UnsupportedSymbol)
+                        continue;
                     return Optional.of(child.id());
                 }
             }

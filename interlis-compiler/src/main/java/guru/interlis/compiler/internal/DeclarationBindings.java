@@ -24,6 +24,7 @@ import guru.interlis.model.ModelSymbol;
 import guru.interlis.model.Origin;
 import guru.interlis.model.ReferenceType;
 import guru.interlis.model.ReferenceUsage;
+import guru.interlis.model.RoleAggregation;
 import guru.interlis.model.RoleSymbol;
 import guru.interlis.model.StructureSymbol;
 import guru.interlis.model.Symbol;
@@ -36,6 +37,7 @@ import guru.interlis.model.TypeId;
 import guru.interlis.model.FunctionSymbol;
 import guru.interlis.model.FunctionParameter;
 import guru.interlis.model.UnsupportedSymbol;
+import guru.interlis.model.ViewSymbol;
 import guru.interlis.source.SourceRange;
 import guru.interlis.syntax.AssociationDeclarationSyntax;
 import guru.interlis.syntax.AttributeDeclarationSyntax;
@@ -80,6 +82,10 @@ final class DeclarationBindings {
     private final Map<SymbolId, Optional<Symbol>> provisionalSymbols = new HashMap<>();
     private final Set<SymbolId> buildingAssociations = new HashSet<>();
     private final Map<String, DeclInfo> modelNames = new LinkedHashMap<>();
+
+    boolean buildingAssociation(SymbolId association) {
+        return buildingAssociations.contains(association);
+    }
 
     DeclarationBindings(SemanticGraphRead.Symbols state,
                         SemanticWork work,
@@ -127,7 +133,7 @@ final class DeclarationBindings {
         var declarations = index.all().stream().sorted(Comparator.comparingInt(DeclInfo::order)).toList();
         for (var declaration : declarations) {
             work.checkpoint();
-            if (declaration.owner().isPresent() && declaration.nameRange().isPresent()
+            if (declaration.owner().isPresent() && hasTypeName(declaration)
                     && typeKinds.contains(declaration.kind())) {
                 var scope = names.computeIfAbsent(declaration.owner().orElseThrow(), ignored -> new LinkedHashMap<>());
                 var prior = scope.putIfAbsent(declaration.name(), declaration);
@@ -137,7 +143,7 @@ final class DeclarationBindings {
         }
         for (var declaration : declarations) {
             work.checkpoint();
-            if (declaration.owner().isEmpty() || declaration.nameRange().isEmpty()
+            if (declaration.owner().isEmpty() || !hasTypeName(declaration)
                     || !typeKinds.contains(declaration.kind())) continue;
             var owner = declaration.owner().orElseThrow();
             var outer = index.byId(owner).flatMap(DeclInfo::owner);
@@ -163,6 +169,11 @@ final class DeclarationBindings {
                 }
             }
         }
+    }
+
+    private static boolean hasTypeName(DeclInfo declaration) {
+        return declaration.nameRange().isPresent()
+                || declaration.kind() == SymbolKind.ASSOCIATION && !isSyntheticName(declaration.name());
     }
 
     private static boolean allowsOuterTypeName(DeclInfo declaration, DeclInfo prior, SymbolId owner) {
@@ -484,7 +495,8 @@ final class DeclarationBindings {
             diagnostics.emitRule(decl, "association extension widens link cardinality", "ASSOCIATION_CARDINALITY_EXTENSION");
         }
         return new AssociationSymbol(header(decl), base, effectiveCardinality, roles, attributes, constraints,
-                index.children(decl.id()).stream().filter(d -> d.kind() == SymbolKind.VIEW_BASE).map(DeclInfo::id).findFirst());
+                index.children(decl.id()).stream().filter(d -> state.symbol(d.id()) instanceof ViewSymbol.Base)
+                        .map(DeclInfo::id).findFirst());
     }
 
     private guru.interlis.model.ParameterSymbol buildParameter(DeclInfo decl) {
@@ -642,7 +654,14 @@ final class DeclarationBindings {
             if (inherited.header().modifiers().contains(guru.interlis.model.Modifier.FINAL)) {
                 diagnostics.emitRule(decl, "cannot override FINAL role", "ROLE_FINAL");
             }
-            if (!syntax.explicitCardinality()) cardinality = inherited.cardinality();
+            if (!syntax.explicitCardinality()) {
+                cardinality = inherited.cardinality();
+                if (syntax.aggregation() == RoleAggregation.COMPOSITION
+                        && cardinality.lower().compareTo(java.math.BigInteger.ONE) <= 0
+                        && widerUpper(cardinality.upper(), syntax.cardinality().upper())) {
+                    cardinality = new Cardinality(cardinality.lower(), syntax.cardinality().upper());
+                }
+            }
             if (cardinality.lower().compareTo(inherited.cardinality().lower()) < 0
                     || widerUpper(cardinality.upper(), inherited.cardinality().upper())
                     || syntax.aggregation().ordinal() < inherited.aggregation().ordinal()) {
@@ -657,6 +676,11 @@ final class DeclarationBindings {
             if (targets.stream().flatMap(t -> t.allowedRoots().stream()).anyMatch(t -> !inheritance.roleAccepts(inherited, t))) {
                 diagnostics.emitRule(decl, "extended role widens its target set", "ROLE_TARGET_EXTENSION");
             }
+        }
+        if (syntax.aggregation() == RoleAggregation.COMPOSITION
+                && !(cardinality.upper() instanceof guru.interlis.model.CardinalityUpper.Finite upper
+                        && upper.value().equals(java.math.BigInteger.ONE))) {
+            diagnostics.emitRule(decl, "composition role cardinality must be 0..1 or 1", "COMPOSITION_CARDINALITY");
         }
         return new RoleSymbol(header(decl), targets, cardinality, syntax.aggregation(),
                 decl.modifiers().contains(guru.interlis.model.Modifier.ORDERED),

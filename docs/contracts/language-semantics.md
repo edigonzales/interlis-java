@@ -47,11 +47,16 @@ explizit fest. Fehlende Geometrieinhalte werden durch `INCOMPLETE_SUPPORT`
 ausgewiesen; navigierbare Teilstrukturen sind keine Schemafreigabe.
 
 `AssociationSymbol.derivedFrom` ist optional und verweist auf eine lokale
-`ViewSymbol.Base`-Identität. `RoleSymbol.derivation` verweist optional auf den
-gebundenen Ausdruck, der den Teilnehmer bestimmt. Beide sind nullfrei,
-snapshotlokal und unveränderlich. Eine inkompatible Rollenzuweisung erzeugt
-eine Typdiagnose. Diagrammprojektionen verwenden für Formationsbasen und
-abgeleitete Assoziationen `VIEW_DERIVATION`, für View-Vererbung `INHERITANCE`.
+`ViewSymbol.Base`-Identität, deren Ziel ein `ViewSymbol` ist. Eine abgeleitete
+Assoziation ist konkret. Eine Erweiterung verwendet dieselbe Sicht oder
+eine Untersicht. Ohne eigene Klausel bleiben Sichtbasis und Pfade der
+Basiseigenschaften über die Vererbung zugänglich. Alle effektiven Rollen
+und Attribute einer abgeleiteten Assoziation brauchen einen Pfad aus der
+Sichtbasis ihrer Deklaration. `RoleSymbol.derivation` hält den
+Teilnehmerpfad. Seine Zielklasse oder Zielassoziation muss zum Rollenende
+passen. Die Bindungen sind nullfrei, snapshotlokal und unveränderlich.
+Diagrammprojektionen verwenden für Formationsbasen und abgeleitete
+Assoziationen `VIEW_DERIVATION` und für View-Vererbung `INHERITANCE`.
 
 <a id="gebundene-inspektionsfaktoren"></a>
 ## Gebundene Inspektionsfaktoren

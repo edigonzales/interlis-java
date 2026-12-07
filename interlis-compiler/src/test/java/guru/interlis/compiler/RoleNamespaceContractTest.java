@@ -8,8 +8,12 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Component names belong to their actual declaration/navigation namespace. */
 class RoleNamespaceContractTest {
     private static CompilationOutcome compile(String version,String classes,String associations) {
-        var source=CompilerTestSupport.source("memory:/role-namespaces","INTERLIS "+version+";MODEL F AT \"x\" VERSION \"1\"=TOPIC T=OID AS INTERLIS.UUIDOID;"+classes+associations+"END T;END F.");
+        var source=CompilerTestSupport.source("memory:/role-namespaces",model(version, classes, associations));
         return CompilerEngines.create().compile(CompilerTestSupport.request(List.of("F"),Map.of(source.id(),source),List.of(),CompilerOptions.defaults()),CancellationToken.none());
+    }
+    private static String model(String version, String classes, String associations) {
+        return "INTERLIS " + version + ";MODEL F AT \"x\" VERSION \"1\"=TOPIC T=OID AS INTERLIS.UUIDOID;"
+                + classes + associations + "END T;END F.";
     }
     @Test void unrelatedClassAndOwnTargetAttributesDoNotPolluteTheOppositeNavigationNamespace() {
         for(var version:List.of("2.3","2.4"))for(var classes:List.of("CLASS A=a:TEXT;END A;CLASS B=END B;", "CLASS A=END A;CLASS B=END B;CLASS U=b:TEXT;END U;")) {
@@ -42,6 +46,28 @@ class RoleNamespaceContractTest {
             assertTrue(collision.analysis().diagnostics().stream().anyMatch(d->d.arguments().toString().contains("ROLE_NAMESPACE_CONFLICT")));
         }
     }
+    @Test
+    void independentRoleConflictsWithTheInheritedAccessAtItsClass() {
+        String classes = "CLASS A = END A; CLASS B = END B; CLASS D = END D;";
+        String base = "ASSOCIATION Main = src -- A; dst -- {1} B; END Main;";
+        String child = "CLASS A1 EXTENDS A = END A1;";
+        String other = "ASSOCIATION Other = otherSource -- A1; dst -- {1} D; END Other;";
+        for (String version : List.of("2.3", "2.4")) {
+            var rejected = assertInstanceOf(CompilationOutcome.Rejected.class,
+                    compile(version, classes, base + child + other));
+            assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+            var diagnostic = rejected.analysis().requestDiagnostics().stream()
+                    .filter(value -> value.arguments().toString().contains("ROLE_NAMESPACE_CONFLICT"))
+                    .findFirst().orElseThrow();
+            var range = diagnostic.primaryRange().orElseThrow();
+            assertEquals("A1", model(version, classes, base + child + other)
+                    .substring(range.startOffset(), range.endOffset()));
+            assertEquals(1, range.revision().value());
+            assertInstanceOf(CompilationOutcome.Succeeded.class,
+                    compile(version, classes, base + child + other.replace("dst", "alt")));
+        }
+    }
+
     @Test
     void externalRoleDoesNotAddANameToTheOtherTopicsClass() {
         var source = CompilerTestSupport.source("memory:/external-role.ili", """

@@ -122,7 +122,8 @@ final class GraphBuilder {
                 (constraint, fallback) -> constraints().externalConstraintTarget(constraint, fallback),
                 owner -> graphics().context(owner), ensureSymbol);
         this.views = new ViewBuilder(state, work, index, diagnostics, resolver, references, inheritance,
-                expressions, types, paths, structures, topics, lines, ensureSymbol, symbolHeader);
+                expressions, types, paths, structures, topics, lines, ensureSymbol, symbolHeader,
+                id -> declarations().buildingAssociation(id));
         this.declarations = new DeclarationBindings(state, work, index, diagnostics, resolver, closure,
                 overlays, units, lines, metadata, generics, constraints, graphics, views, names, inheritance,
                 references, types, expressions);

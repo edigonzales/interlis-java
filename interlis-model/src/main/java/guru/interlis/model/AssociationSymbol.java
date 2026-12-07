@@ -9,11 +9,11 @@ import java.util.Optional;
  *
  * @param header symbol header
  * @param baseAssociation bound base, empty for a root association
- * @param cardinality effective link multiplicity for a participant combination
+ * @param cardinality effective link multiplicity for a participant combination (root default 0..1)
  * @param roles own role identifiers in declaration order; effective members include inherited roles
  * @param attributes attribute identifiers
  * @param constraints the {@code constraints} component
- * @param derivedFrom local basis identity; empty for a stored association
+ * @param derivedFrom local view basis identity, empty when omitted
  */
 public record AssociationSymbol(SymbolHeader header, Optional<SymbolId> baseAssociation, Cardinality cardinality, List<SymbolId> roles,
                                 List<SymbolId> attributes, List<SymbolId> constraints, Optional<SymbolId> derivedFrom)

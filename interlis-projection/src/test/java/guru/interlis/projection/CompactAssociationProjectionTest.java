@@ -19,6 +19,36 @@ class CompactAssociationProjectionTest {
         ASSOCIATION Data=dataA--{1}A;dataB--{1}B;note:TEXT;END Data;
         END T;END Compact.
         """;
+
+    @Test void inheritedRoleEdgesUseTheEffectiveCompositionAndPreserveRoleOrder() {
+        for (String version : List.of("2.3", "2.4")) {
+            var source = new SourceText(new SourceId("memory:/composition.ili"), new SourceRevision(1), """
+                    INTERLIS %s; MODEL Model AT "https://example.org" VERSION "1" = TOPIC T =
+                    CLASS A = END A; CLASS B = END B;
+                    ASSOCIATION Link = owner -- {*} A; part -- {0..1} B; END Link;
+                    ASSOCIATION Child EXTENDS Link = owner (EXTENDED) -<#> A; END Child;
+                    END T; END Model.
+                    """.formatted(version));
+            var request = new CompilationRequest(List.of(new ModelSelector.BySource(source.id())),
+                    SourceSet.of(Map.of(source.id(), source)), CompilerOptions.defaults());
+            var schema = assertInstanceOf(CompilationOutcome.Succeeded.class,
+                    CompilerEngines.create().compile(request, CancellationToken.none())).schema();
+            var options = DiagramOptions.defaults(new DiagramSelection(schema.rootModels()));
+            var document = assertInstanceOf(DiagramProjectionOutcome.Produced.class, DiagramProjectors.create()
+                    .project(new DiagramInput.FromSchema(schema), options, CancellationToken.none())).document();
+            var child = document.nodes().stream().filter(node -> node.label().equals("Child")).findFirst().orElseThrow();
+            var roles = document.edges().stream().filter(edge -> edge.kind() == DiagramEdge.EdgeKind.ASSOCIATION_ROLE
+                    && edge.source().elementId().equals(child.id())).toList();
+            assertEquals(List.of("owner", "part"), roles.stream().map(edge -> edge.targetEnd().roleName().orElseThrow()).toList());
+            assertEquals(Cardinality.of(0, 1), roles.getFirst().targetEnd().cardinality().orElseThrow());
+            assertEquals(RoleAggregation.COMPOSITION, roles.getFirst().targetEnd().aggregation());
+            assertEquals(schema.queries().findQualifiedName(QualifiedName.of("Model", "T", "Child", "owner")).getFirst(),
+                    roles.getFirst().origin().orElseThrow());
+            assertEquals(schema.queries().findQualifiedName(QualifiedName.of("Model", "T", "Link", "part")).getFirst(),
+                    roles.getLast().origin().orElseThrow());
+        }
+    }
+
     @Test void selfParallelAndCompositionRemainTypedWhileNaryAndOwnAttributesStayEntities() {
         var source=new SourceText(new SourceId("memory:/compact.ili"),new SourceRevision(1),SOURCE);
         var request=new CompilationRequest(List.of(new ModelSelector.BySource(source.id())),SourceSet.of(Map.of(source.id(),source)),CompilerOptions.defaults());

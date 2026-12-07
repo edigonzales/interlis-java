@@ -235,10 +235,15 @@ sind Syntaxkinder vor den Mitgliedern und behalten ihre eigenen UTF-16-Bereiche
 für Bindung und Rename. Alle Werte sind nullfrei und immutable.
 
 `AssociationDeclarationSyntax.cardinality()` erhält eine explizite
-Assoziationskardinalität als `Optional<Cardinality>`; leer bedeutet bei einer
-Wurzel genau eine Beziehungsinstanz je Teilnehmerkombination, bei einer
-Erweiterung die geerbte Grenze. Die Rollenmultiplizität bleibt davon
-getrennt. Mehrere solche Beziehungsinstanzen verlangen eine OID-Deklaration.
+Assoziationskardinalität als `Optional<Cardinality>`. Bei leerer Angabe gilt
+an der Wurzel `0..1` je Teilnehmerkombination und in einer Erweiterung die
+geerbte Grenze. Ein explizites `{1}` verlangt genau eine Beziehungsinstanz.
+Die Rollenmultiplizität bleibt davon getrennt. Mehrere Beziehungsinstanzen
+für dasselbe Tupel verlangen eine eigene OID der Assoziation.
+
+Bei einer Assoziation ohne geschriebenen Namen bildet `name()` den
+fachlichen Namen aus den Rollennamen in Deklarationsreihenfolge.
+`nameRange()` bleibt leer.
 
 `RoleDeclarationSyntax.targets()` enthält eine nichtleere, unveränderliche Liste
 von `RoleDeclarationSyntax.Target(base, restrictions)` in Quellreihenfolge.

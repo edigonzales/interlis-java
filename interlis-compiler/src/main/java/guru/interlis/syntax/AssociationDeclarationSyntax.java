@@ -15,16 +15,17 @@ import java.util.Set;
  *
  * @param id stable identifier
  * @param range source range
- * @param name declared name
- * @param nameRange the {@code nameRange} component
+ * @param name explicit or implicit name formed from the declared role names
+ * @param nameRange revision-bound name range, empty when no name was written
  * @param endName optional name after END
  * @param baseAssociation optional base association
  * @param modifiers modifiers
  * @param roles role identifiers
  * @param attributes attribute identifiers
  * @param constraints the {@code constraints} component
- * @param cardinality declared association-instance multiplicity; absent means exactly one
+ * @param cardinality declared link multiplicity, empty to use the base or the root default of 0..1
  * @param oidRules declared OID rules in source order
+ * @param derivedFrom declared view basis, empty when omitted
  */
 public record AssociationDeclarationSyntax(SyntaxNodeId id, SourceRange range, String name,
                                            Optional<SourceRange> nameRange,

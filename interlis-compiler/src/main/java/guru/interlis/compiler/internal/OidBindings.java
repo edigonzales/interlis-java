@@ -96,7 +96,8 @@ final class OidBindings {
         List<guru.interlis.model.OidRule> inherited = state.hasBase(id)
                 ? bindOidRules(state.baseOf(id), bound, active) : List.of();
         List<guru.interlis.model.OidRule> rules = new ArrayList<>(inherited);
-        if (!(symbol instanceof TopicSymbol) && rules.isEmpty()) {
+        if (rules.isEmpty() && (symbol instanceof ClassSymbol
+                || symbol instanceof AssociationSymbol && requiresAssociationOid(id))) {
             SymbolId topic = scopeRoot.apply(id);
             if (topic != null && !topic.equals(id) && state.symbol(topic) instanceof TopicSymbol)
                 bindOidRules(topic, bound, active).stream().filter(r -> !r.basket()).forEach(rules::add);
@@ -131,11 +132,7 @@ final class OidBindings {
             Cardinality cardinality = association.cardinality();
             boolean multiple = !(cardinality.upper() instanceof guru.interlis.model.CardinalityUpper.Finite finite)
                     || finite.value().compareTo(java.math.BigInteger.ONE) > 0;
-            boolean identified = rules.isEmpty()
-                    ? inheritance.get().baseChain(id).stream().map(index::byId).flatMap(Optional::stream)
-                        .anyMatch(d -> d.modifiers().contains(guru.interlis.model.Modifier.OID))
-                    : rules.stream().anyMatch(r -> !r.basket() && oidState(r) != 0);
-            if (multiple && !identified)
+            if (multiple && !hasAssociationOid(id, rules))
                 diagnostics.emitRule(decl, "multiple links for the same participants require OID", "ASSOCIATION_CARDINALITY_OID");
         }
         var h = symbol.header();
@@ -149,6 +146,23 @@ final class OidBindings {
         };
         replaceOidOwner.accept(replacement); active.remove(id);
         var result = List.copyOf(rules); bound.put(id, result); return result;
+    }
+
+    boolean hasAssociationOid(AssociationSymbol association) {
+        return hasAssociationOid(association.id(), association.header().oidRules());
+    }
+
+    private boolean hasAssociationOid(SymbolId id, List<guru.interlis.model.OidRule> rules) {
+        return rules.isEmpty() ? requiresAssociationOid(id)
+                : rules.stream().anyMatch(rule -> !rule.basket() && oidState(rule) != 0);
+    }
+
+    private boolean requiresAssociationOid(SymbolId id) {
+        var declaration = index.byId(id).orElseThrow();
+        if (declaration.modifiers().contains(guru.interlis.model.Modifier.OID)) return true;
+        SymbolId base = state.baseOf(id);
+        return base != null && inheritance.get().baseChain(base).stream().map(index::byId).flatMap(Optional::stream)
+                .anyMatch(ancestor -> ancestor.modifiers().contains(guru.interlis.model.Modifier.OID));
     }
 
     int oidState(guru.interlis.model.OidRule rule) {

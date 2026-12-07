@@ -5,6 +5,7 @@ import guru.interlis.syntax.*;
 
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /** View construction within one run using the shared type, path and reference binders. */
 final class ViewBuilder {
@@ -23,6 +24,7 @@ final class ViewBuilder {
     private final LineForms lineForms;
     private final Function<DeclInfo, Symbol> ensureSymbol;
     private final Function<DeclInfo, SymbolHeader> symbolHeader;
+    private final Predicate<SymbolId> buildingAssociation;
     private final Map<String, SegmentContextualizer> segmentContexts = new HashMap<>();
     /** Semantic roles of wrappers created below; these are not source names. */
     enum GeometryElementRole { LINE_GEOMETRY, SURFACE_EDGE, SURFACE_BOUNDARY }
@@ -68,7 +70,8 @@ final class ViewBuilder {
                 TopicBindings topics,
                 LineForms lineForms,
                 Function<DeclInfo, Symbol> ensureSymbol,
-                Function<DeclInfo, SymbolHeader> symbolHeader) {
+                Function<DeclInfo, SymbolHeader> symbolHeader,
+                Predicate<SymbolId> buildingAssociation) {
         this.state = state;
         this.work = work;
         this.index = index;
@@ -84,6 +87,7 @@ final class ViewBuilder {
         this.lineForms = lineForms;
         this.ensureSymbol = ensureSymbol;
         this.symbolHeader = symbolHeader;
+        this.buildingAssociation = buildingAssociation;
     }
 
     void contextualMembers(SymbolId owner, List<SymbolId> attributes) { members.put(owner, List.copyOf(attributes)); }
@@ -100,10 +104,19 @@ final class ViewBuilder {
 
     Symbol buildBase(DeclInfo decl) {
         NameSyntax targetName = (NameSyntax) decl.syntax();
+        var ownerSyntax = index.byId(decl.owner().orElseThrow()).orElseThrow().syntax();
         var resolution = resolver.resolve(decl.id(), targetName,
                 Set.of(SymbolKind.CLASS, SymbolKind.STRUCTURE, SymbolKind.ASSOCIATION, SymbolKind.VIEW), false);
-        if (resolution.target().isEmpty()) {
-            diagnostics.unresolved(targetName);
+        boolean wrongAssociationBasis = ownerSyntax instanceof AssociationDeclarationSyntax
+                && resolution.target().flatMap(index::byId).filter(target -> target.kind() != SymbolKind.VIEW).isPresent();
+        boolean cyclic = resolution.target().filter(target -> building.contains(target) || buildingAssociation.test(target))
+                .isPresent();
+        if (resolution.target().isEmpty() || wrongAssociationBasis || cyclic) {
+            if (wrongAssociationBasis)
+                diagnostics.emitRule(decl, "DERIVED FROM requires a view", "ASSOCIATION_VIEW_BASE", targetName.range());
+            else if (cyclic)
+                diagnostics.emitRule(decl, "cyclic view formation", "VIEW_CYCLE", targetName.range());
+            else diagnostics.unresolved(targetName);
             if (resolution.status() == NameResolver.Status.AMBIGUOUS) {
                 references.recordResolution(decl, targetName, resolution, ReferenceUsage.EXPRESSION);
             }
@@ -114,10 +127,8 @@ final class ViewBuilder {
         }
         SymbolId target = resolution.target().orElseThrow();
         DeclInfo targetDecl = index.byId(target).orElseThrow();
-        if (!building.contains(target)) ensureSymbol.apply(targetDecl);
-        else diagnostics.emitRule(decl, "cyclic view formation", "VIEW_CYCLE");
+        ensureSymbol.apply(targetDecl);
         references.recordReference(decl, targetName, target, ReferenceUsage.EXPRESSION);
-        var ownerSyntax = index.byId(decl.owner().orElseThrow()).orElseThrow().syntax();
         boolean nullable = ownerSyntax instanceof ViewDeclarationSyntax syntax && syntax.formation().stream().flatMap(f -> f.bases().stream())
                 .anyMatch(b -> b.target().range().equals(targetName.range()) && b.orNull());
         return new ViewSymbol.Base(symbolHeader.apply(decl), target, nullable);

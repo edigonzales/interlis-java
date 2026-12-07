@@ -83,21 +83,10 @@ final class Xtf24Layout {
     }
 
     boolean identified(ObjectDescriptor descriptor) {
-        if (descriptor.kind() != SymbolKind.ASSOCIATION) {
+        if (descriptor.kind() != SymbolKind.ASSOCIATION || !descriptor.oidRules().isEmpty()) {
             return descriptor.oidRules().stream().anyMatch(rule -> !rule.basket() && rule.domain().isPresent());
         }
-        var hierarchy = ancestors(descriptor);
-        boolean requestsOid = hierarchy.stream().anyMatch(ancestor -> ancestor.modifiers().contains(Modifier.OID));
-        if (descriptor.oidRules().isEmpty()) {
-            return requestsOid;
-        }
-        // eCH-0031 §§3.7.1 and 4.3.9: a topic default provides a domain
-        // when a link requests an identifier. It does not identify every link.
-        var topicRules = hierarchy.stream().flatMap(ancestor -> ancestor.topic().stream())
-                .distinct().flatMap(topic -> plan.topic(topic).stream()).flatMap(topic -> topic.oidRules().stream())
-                .collect(java.util.stream.Collectors.toSet());
-        return descriptor.oidRules().stream().anyMatch(rule -> !rule.basket() && rule.domain().isPresent()
-                && (requestsOid || !topicRules.contains(rule)));
+        return ancestors(descriptor).stream().anyMatch(ancestor -> ancestor.modifiers().contains(Modifier.OID));
     }
 
     List<Field> fields(ObjectDescriptor descriptor) {

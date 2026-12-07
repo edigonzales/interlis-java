@@ -972,17 +972,33 @@ sein. Ein Pfad oder Funktionsargument muss für sämtliche möglichen Ziele gelt
 ein Verbraucher darf nicht stellvertretend das erste Ziel wählen.
 
 `AssociationSymbol.baseAssociation()` bewahrt die optionale gebundene Basis.
-`cardinality()` enthält die effektive Linkmultiplizität; fehlende Angaben werden
-aus der Basis übernommen, bei einer Wurzel gilt genau eins.
+`cardinality()` enthält die effektive Linkmultiplizität je Teilnehmerkombination.
+Ohne Angabe gilt an der Wurzel `0..1` und in einer Erweiterung die Grenze der
+Basis. Ein explizites `{1}` verlangt genau einen Link. Ohne geschriebenen
+Namen ist die Verkettung der Rollennamen in Deklarationsreihenfolge der
+auflösbare Assoziationsname. Sein Quellnamensbereich ist leer.
 `roles()` und `attributes()` bleiben eigene Deklarationen. Die vorhandene
 `effectiveMembers`-Abfrage liefert geerbte und überschriebene Mitglieder samt
 Herkunft und stabiler Position. Eine Erweiterung darf keine Rollen hinzufügen,
 Zielmengen oder Kardinalitäten erweitern, FINAL überschreiben oder EXTERNAL
-ändern. Fehlende Kardinalität erbt die effektive Grenze. Bei Klassenzugängen
+ändern. Eine fehlende Rollenkardinalität erbt die effektive Grenze. Bei
+Verstärkung zur Komposition wird dabei die geerbte Obergrenze auf eins
+beschränkt und die Untergrenze erhalten. Ein Intervall ausserhalb von
+`0..1` und `1..1` ist für eine Kompositionsrolle ungültig.
+Bei Klassenzugängen
 bleibt ohne HIDING der allgemeine Zugang erhalten; HIDING an der Ausgangsrolle
 unterdrückt ihn für die spezialisierte Teilnehmerhierarchie. Widersprechende
 Geschwistererweiterungen sind Fehler. Eine Qualifikation darf weder HIDING noch
 Topic-Sichtbarkeit umgehen; fehlende Unterstützung muss das Schema sperren.
+Zwei unabhängige binäre Beziehungen mit demselben Zugangsnamen im
+Klassennamensraum werden an der betroffenen Deklaration diagnostiziert,
+auch wenn der Klassenkontext einen Zugang erbt und kein Pfad ihn verwendet.
+
+Eine Topic-Objekt-OID liefert einer Assoziation die Domäne, wenn diese
+mit `(OID)` eine eigene Linkidentität verlangt. Ohne eigene oder von der
+Basis geerbte Linkidentität übernimmt die Assoziation keine OID-Regel aus
+dem Topic. Ein Assoziationsziel einer Referenz und mehrere Links zwischen
+denselben Teilnehmern setzen eine eigene Linkidentität voraus.
 
 Der Objektkontext eines externen Constraints und dessen lexikalischer Topic
 sind getrennt zu erhalten. Lokale `EXTENDED`-Klassen und -Assoziationen werden
