@@ -223,6 +223,11 @@ public final class AntlrSyntaxService implements SyntaxService {
                         && recognizer.getCurrentToken().getType() == InterlisParser.SEMI) {
                     return null;
                 }
+                // A class or structure ending here must keep its closing name.
+                if (recognizer.getContext() instanceof InterlisParser.AttributeDefContext
+                        && recognizer.getCurrentToken().getType() == InterlisParser.END) {
+                    return null;
+                }
                 return super.singleTokenDeletion(recognizer);
             }
         });
@@ -255,7 +260,7 @@ public final class AntlrSyntaxService implements SyntaxService {
             }
         }
         long nodesBefore = work.nodes();
-        SyntaxTreeBuilder builder = new SyntaxTreeBuilder(source, offsets, tokens, language, budget, work);
+        SyntaxTreeBuilder builder = new SyntaxTreeBuilder(source, offsets, tokens, language, budget, work, collector);
         DocumentSyntax document;
         if(parseLimit!=null) {
             document=new DocumentSyntax(new SyntaxNodeId("syntax-0"),source.range(source.length(),source.length()),List.of());
@@ -326,7 +331,6 @@ public final class AntlrSyntaxService implements SyntaxService {
 
     private static void collectVersionViolations(SyntaxTreeBuilder builder, LanguageVersion language,
                                                  DiagnosticCollector collector) {
-        builder.syntaxDiagnostics().forEach(collector::emit);
         for (int i = 0; i < builder.versionViolations().size(); i++) {
             LanguageProfile.Feature feature = builder.versionViolations().get(i);
             collector.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-SYN-0006"),
@@ -525,7 +529,7 @@ public final class AntlrSyntaxService implements SyntaxService {
             }
         }
         SyntaxTreeBuilder builder = new SyntaxTreeBuilder(source, offsets, fragmentTokens,
-                languageVersion, limits, work);
+                languageVersion, limits, work, collector);
         guru.interlis.syntax.SyntaxNode root;
         if (fragmentLimit != null) {
             root = failedFragment(fragment, kind, collector, fragmentLimit);

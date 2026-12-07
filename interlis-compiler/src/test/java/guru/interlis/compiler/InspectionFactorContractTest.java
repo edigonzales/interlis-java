@@ -62,6 +62,17 @@ class InspectionFactorContractTest {
             bad(v, BASE + "VIEW P PROJECTION OF A; = END P; VIEW V PROJECTION OF A; = n := INTERLIS.elementCount(INSPECTION P); END V; END T;", "INSPECTION_FACTOR_TARGET");
         }
     }
+    @Test void incompleteInspectionsAndObjectPathsAreSourceErrors() {
+        for (String version : List.of("2.3", "2.4")) {
+            for (String argument : List.of("INSPECTION", "INSPECTION OF", "INSPECTION OF A->items->",
+                    "p[", "p->")) {
+                var result = assertInstanceOf(CompilationOutcome.Rejected.class, ViewBindingContractTest.compile(version,
+                        BASE + "VIEW V PROJECTION OF p~A; = n := DEFINED(" + argument + "); END V; END T;"), argument);
+                assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), result.rejection().reasons());
+                assertTrue(result.analysis().requestDiagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-SYN-0002")));
+            }
+        }
+    }
     @Test void inheritedInspectionAndNestedParentKeepTheirIdentity() {
         for (String v : List.of("2.3", "2.4")) {
             var result = ok(v, BASE + "VIEW J EXTENDS I = END J; VIEW V PROJECTION OF A; = n := INTERLIS.elementCount(INSPECTION J OF A); END V; END T;");

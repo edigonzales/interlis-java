@@ -155,6 +155,13 @@ Die geschlossene Syntaxhierarchie verwendet `sealed interface SyntaxNode`. Jeder
 
 Die Wurzel ist `DocumentSyntax`; darunter mindestens `HeaderSyntax`, `ModelSyntax`, `TopicSyntax`, `DeclarationSyntax`, `TypeSyntax`, `ExpressionSyntax`, `NameSyntax` und die expliziten Fehlerkategorien. `DeclarationSyntax`, `TypeSyntax` und `ExpressionSyntax` sind jeweils geschlossene Unterhierarchien. Ihre vollständige Variante folgt dem Fachkatalog aus [Modellvertrag](compiler-and-model.md); eine generische Liste beliebiger Properties ersetzt diese Varianten nicht.
 
+`ErrorSyntax` kann an einer Typ- oder Ausdrucksstelle vorkommen. Seine
+`diagnosticId()` verweist auf die Ursache im Snapshot derselben Quellrevision.
+Bei fehlender Syntax hat der Knoten Nullbreite. Die Diagnose kann das
+ursprüngliche Begrenzungstoken wie `;` oder `END` umfassen. Ein unvollständiger
+Inspektionskopf in einer Sicht erhält die vorhandene Basis, soweit sie geschrieben
+ist. Ohne vollständigen Pfad bleibt die Pfadliste leer.
+
 `ObjectArgumentTypeSyntax(id, range, base, restrictions, objects)` bewahrt
 `OBJECT OF` (`objects=false`) und `OBJECTS OF` (`objects=true`) aus einer
 Funktionssignatur. `base` ist ein optionaler

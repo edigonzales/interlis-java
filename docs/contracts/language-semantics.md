@@ -480,6 +480,12 @@ die Länge bestimmt; LiteralExpression.textValue(), Lexem und SourceRange bleibe
 unverändert. Deklarierte maximale Länge muss positiv sein; Länge null eines
 Literals bleibt möglich. CR/LF/TAB erfordern MTEXT, auch bei Unicode-Escapes.
 
+Der Compiler unterstützt deklarierte TEXT- und MTEXT-Maxima bis 2’147’483’647.
+Diese Produktgrenze folgt aus dem `OptionalInt`-Wert in `TextTypeSyntax` und
+`TextType`. Das Referenzhandbuch gibt für positive Maxima keine solche Grenze
+vor. Ein grösseres Maximum unterhalb des Ziffernbudgets ergibt einen Quellfehler
+am Längenliteral. Das Ziffernbudget begrenzt die Arbeit vor der Konvertierung.
+
 Der portable Compiler verwendet gepinnte Unicode-17.0.0-Gewichtungsintervalle
 und Hanguls kanonische Zerlegung, ohne Laufzeit-Normalizer und ohne neue
 Abhängigkeit. `UnicodeWeightsTest` prüft die Tabellenwerte und das vollständige

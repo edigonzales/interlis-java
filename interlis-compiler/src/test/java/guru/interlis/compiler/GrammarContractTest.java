@@ -239,14 +239,15 @@ class GrammarContractTest {
                 .map(ViewDeclarationSyntax.class::cast).findFirst().orElseThrow();
         assertEquals("items", good.slice(view.formation().orElseThrow().paths().getFirst().range()));
         for (String malformed : List.of(inspection.replace("->items", ""),
-                inspection.replace("->items", "->"))) {
+                inspection.replace("->items", "->"), inspection.replace("->items", "->items->"),
+                "VIEW V INSPECTION; = END V;")) {
             var bad = model(version, prefix + malformed + suffix);
             for (var mode : ParseMode.values()) {
                 var damaged = parse(bad, mode);
                 assertEquals(";", bad.slice(damaged.diagnostics().getFirst().primaryRange().orElseThrow()));
                 assertEquals(bad.text(), damaged.reconstruct());
             }
-            var analysis = assertInstanceOf(CompilationOutcome.Rejected.class, compile(bad)).analysis();
+            var analysis = rejected(bad).analysis();
             int name = bad.text().indexOf("CLASS Next") + "CLASS ".length();
             assertTrue(LanguageQueries.create().symbolAt(analysis, bad.range(name, name), none()).known().isPresent());
         }

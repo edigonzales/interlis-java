@@ -160,6 +160,12 @@ final class ExpressionBindings {
             case GenericConstantExpressionSyntax constant -> genericConstantExpression(id, constant, owner);
             case guru.interlis.syntax.ParameterExpressionSyntax parameter -> parameterExpression(id, parameter, owner);
             case guru.interlis.syntax.AttributeConstantExpressionSyntax constant -> attributeConstantExpression(id, constant, owner);
+            case guru.interlis.syntax.ErrorSyntax error -> {
+                var type = typeBindings.buildType(error, owner, ownerSource(owner));
+                state.defineExpression(new ErrorExpression(id, type, guru.interlis.model.ExpressionTypeState.ERROR,
+                        error.range(), List.of(), List.of(error.diagnosticId())));
+                yield new ExpressionResult(id, type, true);
+            }
             case UnsupportedExpressionSyntax unsupported -> {
                 DiagnosticId diagnostic = diagnostics.emitUnsupported(ownerSource(owner), unsupported.range(),
                         unsupported.featureId(), unsupported.construct());

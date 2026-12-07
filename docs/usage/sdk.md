@@ -34,7 +34,7 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.16` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.17` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
 | Bridge | `interlis.compiler/3.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Browser-Buildmanifest | `4.0` | Produktversionen, Commit und Ressourcen des Browserpakets |
@@ -46,6 +46,12 @@ mit SDK 0.4 eingeführt.
 Werkzeug- und Protokollversion, die auch die Bridge beim Öffnen einer Sitzung
 zurückgibt. Snapshot- und Schemahandles gehören zu ihrer Sitzung und Generation.
 Sie werden weder persistiert noch zwischen Clients übertragen.
+
+Java-API 0.17 verwendet `ErrorSyntax` auch als Typ- und Ausdruckssyntax.
+Erschöpfende Switches über `TypeSyntax` oder `ExpressionSyntax` erfassen den
+neuen Fall. Ein Switch über `SyntaxNode` behandelt `ErrorSyntax` vor den
+beiden allgemeineren Fällen, wenn er eine eigene Behandlung benötigt.
+Die Fehlerknoten verweisen auf die Diagnose im Syntaxsnapshot.
 
 Java-API 0.16 führt die Diagramm-, Compiler- und Repository-APIs aus dem
 Compiler-SDK mit den Transfer-, Speicher- und Validierungs-APIs bis 0.15

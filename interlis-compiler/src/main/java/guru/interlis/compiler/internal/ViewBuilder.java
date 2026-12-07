@@ -221,6 +221,7 @@ final class ViewBuilder {
                             typeBindings.bindDeclaredType(aggregateId, bag); scope.add(aggregateId);
                         }
                         case INSPECTION, AREA_INSPECTION -> {
+                            if (f.paths().isEmpty()) break;
                             var basis = (ViewSymbol.Base)state.symbol(formationBases.getFirst());
                             var bound = bindInspection(decl, basis.target(), f.paths().getFirst(),
                                     f.kind() == ViewDeclarationSyntax.FormationKind.AREA_INSPECTION);

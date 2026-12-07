@@ -619,8 +619,10 @@ final class TypeBindings {
                     new Origin.DeclaredOrigin(coordinate.range()),coordinate.dimensions(),axes,coordinate.multiCoordinate(),coordinate.referenceSystem(),coordinate.rotation())
                         :new ErrorType(id,new Origin.DeclaredOrigin(coordinate.range()),invalid);
             }
+            case guru.interlis.syntax.ErrorSyntax error -> new ErrorType(id,
+                    new Origin.DeclaredOrigin(error.range()), List.of(error.diagnosticId()));
             case guru.interlis.syntax.UnsupportedTypeSyntax unsupported -> {
-                if (unsupported.featureId().equals("MISSING_ATTRIBUTE_TYPE") || unsupported.featureId().equals("MISSING_FUNCTION_RETURN_TYPE")) {
+                if (unsupported.featureId().equals("MISSING_FUNCTION_RETURN_TYPE")) {
                     DiagnosticId cause = null;
                     int distance = Integer.MAX_VALUE;
                     for (var diagnostic : diagnostics.syntaxErrors()) {

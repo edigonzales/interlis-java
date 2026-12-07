@@ -206,7 +206,9 @@ RSBR: ']';
 
 PosNumber : Digit+;
 DecimalNumber : Digit+ DOT Digit+ | Digit+ (DOT Digit+)? Exponent;
-fragment Exponent : [eE] [+-]? Digit+;
+// Keep a missing exponent's prefix with the number. The syntax adapter
+// diagnoses the incomplete literal instead of reading e as a declaration.
+fragment Exponent : [eE] [+-]? Digit*;
 
 // 3.2.2 Noms - Namen
 
