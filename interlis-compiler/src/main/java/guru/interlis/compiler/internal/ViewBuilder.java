@@ -347,9 +347,9 @@ final class ViewBuilder {
                 var derivations = concrete || checkMandatory
                         ? effectiveDerivations(attribute) : List.<ExpressionId>of();
                 if (checkMandatory) {
-                    if (union != null && !usedBases(derivations, false).containsAll(union.bases()))
+                    if (union != null && !usedBases(derivations, Set.of()).containsAll(union.bases()))
                         diagnostics.emitRule(decl, "mandatory union attribute needs every basis", "VIEW_UNION_ATTRIBUTE");
-                    if (!nullableBases.isEmpty() && !Collections.disjoint(usedBases(derivations, true), nullableBases))
+                    if (!nullableBases.isEmpty() && !Collections.disjoint(usedBases(derivations, nullableBases), nullableBases))
                         diagnostics.emitRule(decl, "mandatory view attribute uses a possibly absent basis", "VIEW_NULLABLE_ATTRIBUTE");
                 }
                 if (concrete)
@@ -615,7 +615,9 @@ final class ViewBuilder {
         state.defineSymbol(new StructureSymbol(header, Optional.empty(), attributes, List.of())); return id;
     }
 
-    private Set<SymbolId> usedBases(List<ExpressionId> derivations, boolean nullableDependencies) {
+    private Set<SymbolId> usedBases(List<ExpressionId> derivations, Set<SymbolId> nullableBases) {
+        boolean nullableDependencies = !nullableBases.isEmpty();
+        if (nullableDependencies && hasDefinedAlternative(derivations, nullableBases)) return Set.of();
         Set<SymbolId> bases = new HashSet<>();
         Set<ExpressionId> seen = new HashSet<>();
         var pending = new ArrayDeque<>(derivations);
@@ -633,7 +635,8 @@ final class ViewBuilder {
                     if (onViewRow && step instanceof PathStep.AttributeStep field
                             && state.symbol(field.target()) instanceof AttributeSymbol attribute
                             && attribute.owner().flatMap(index::byId).filter(owner -> owner.kind() == SymbolKind.VIEW).isPresent()) {
-                        pending.addAll(effectiveDerivations(attribute));
+                        var alternatives = effectiveDerivations(attribute);
+                        if (!hasDefinedAlternative(alternatives, nullableBases)) pending.addAll(alternatives);
                     }
                     onViewRow &= step instanceof PathStep.ThisStep;
                 }
@@ -643,6 +646,28 @@ final class ViewBuilder {
             pending.addAll(expression.children());
         }
         return bases;
+    }
+
+    private boolean hasDefinedAlternative(List<ExpressionId> derivations, Set<SymbolId> nullableBases) {
+        // The last defined alternative wins. A guaranteed value anywhere in
+        // the chain means the result cannot depend on an optional basis.
+        for (var id : derivations) {
+            work.checkpoint();
+            var expression = state.expression(id);
+            if (expression == null || expression.typeState() != ExpressionTypeState.RESOLVED) continue;
+            if (expression instanceof ConstantExpression || expression instanceof DefinedExpression) return true;
+            if (expression instanceof LiteralExpression literal
+                    && (literal.literalKind() == LiteralKind.NUMBER
+                        || state.type(literal.typeId()) instanceof TextType text && text.maxLength().orElse(0) > 0))
+                return true;
+            if (expression instanceof PathExpression path && path.path().steps().size() == 2
+                    && path.path().steps().getFirst() instanceof PathStep.ViewBaseStep base
+                    && !nullableBases.contains(base.base())
+                    && path.path().steps().getLast() instanceof PathStep.AttributeStep field
+                    && state.symbol(field.target()) instanceof AttributeSymbol attribute && attribute.mandatory())
+                return true;
+        }
+        return false;
     }
 
     private void validateConcreteExpression(DeclInfo owner, ExpressionId id, Set<ExpressionId> seen) {

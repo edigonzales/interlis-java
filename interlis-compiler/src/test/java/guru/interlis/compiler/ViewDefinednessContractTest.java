@@ -71,6 +71,35 @@ class ViewDefinednessContractTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"2.3", "2.4"})
+    void aDefinedAlternativeCanSupplyAMandatoryValueWithoutAnOptionalBasis(String edition) {
+        var body = """
+                CLASS A = label: MANDATORY TEXT; END A;
+                CLASS Child EXTENDS A = extra: MANDATORY TEXT; END Child;
+                VIEW P (ABSTRACT) PROJECTION OF src~A; BASE src EXTENDED BY ext~Child =
+                  w: TEXT := ext->extra;
+                END P;
+                """;
+        var override = "VIEW Q EXTENDS P = w (EXTENDED): MANDATORY TEXT := %s; END Q;";
+        for (var fallback : List.of("\"fallback\"", "src->label")) {
+            var graph = succeeds(edition, body + override.formatted(fallback));
+            var result = attribute(graph, "Q", "w");
+            assertTrue(result.mandatory());
+            assertEquals(attribute(graph, "P", "w").id(), result.overrides().orElseThrow());
+        }
+        for (var undefined : List.of("ext->extra", "UNDEFINED", "\"\"", "\"\u0301\"")) {
+            rejects(edition, body + override.formatted(undefined), "VIEW_NULLABLE_ATTRIBUTE");
+        }
+        var local = succeeds(edition, body + """
+                VIEW Q EXTENDS P =
+                  localValue: TEXT := "fallback", w;
+                  result: MANDATORY TEXT := localValue;
+                END Q;
+                """);
+        assertTrue(attribute(local, "Q", "result").mandatory());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2.3", "2.4"})
     void concreteViewsRequireConcreteFieldsInGroupingAndInheritedRules(String edition) {
         var fields = """
                 CLASS Parent (ABSTRACT) = field (ABSTRACT): TEXT; END Parent;

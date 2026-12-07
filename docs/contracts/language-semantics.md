@@ -37,9 +37,11 @@ lokale Basisidentität und fachliches Ziel.
 Basiszeile. Ein Leerpartner eines Outer Joins oder ein fehlender Untertyp bei
 `BASE EXTENDED BY` kann den Wert undefiniert lassen. Die Prüfung obligatorischer
 Ableitungen verfolgt diese Abhängigkeit auch über lokale Sichtattribute. In
-konkreten Sichten müssen die in Aggregationsschlüsseln, Selektionen,
-Constraints und Ableitungen gebundenen Grundlagenattribute konkret sein.
-Geerbte Selektionen und Constraints behalten ihre gebundenen Ziele.
+der Folge der Ableitungsalternativen sichert ein stets definierter Wert die
+Pflichtigkeit auch bei fehlender Basis. Zeichenketten der Länge null gelten
+als undefiniert. In konkreten Sichten müssen die in Aggregationsschlüsseln,
+Selektionen, Constraints und Ableitungen gebundenen Grundlagenattribute konkret
+sein. Geerbte Selektionen und Constraints behalten ihre gebundenen Ziele.
 
 Listen sind unveränderlich und nullfrei. IDs beziehen sich auf denselben
 Snapshot. Quellbereiche bleiben revisionsgebundene UTF-16-Halbintervalle.

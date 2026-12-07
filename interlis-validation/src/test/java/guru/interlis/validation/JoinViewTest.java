@@ -64,6 +64,35 @@ class JoinViewTest {
     }
 
     @Test
+    void usesTheLastDefinedAlternativeWithAndWithoutAJoinPartner() {
+        for (var edition : List.of("2.3", "2.4")) {
+            var plan = plan(edition, """
+                    CLASS LeftSide = wanted: MANDATORY 0..10; END LeftSide;
+                    CLASS RightSide = number: MANDATORY 0..10; amount: MANDATORY 0..10; END RightSide;
+                    VIEW Joined JOIN OF lhs~LeftSide,rhs~RightSide (OR NULL);
+                      WHERE lhs->wanted == rhs->number;
+                      =
+                        outval: MANDATORY 0..10 := 0, rhs->amount;
+                        MANDATORY CONSTRAINT (lhs->wanted == 1 AND outval == 0)
+                          OR (lhs->wanted == 2 AND outval == 5);
+                    END Joined;
+                    """);
+            var matched = validate(plan, DatasetScope.SUPPLIED_DATASET,
+                    primary("p", joinBasket(edition, true, 5)));
+            assertEquals(0, matched.detectedViolations(), matched.examples()::toString);
+            assertEquals(2, matched.coverage().constraints().getFirst().occurrences());
+            assertEquals(ValidationCoverage.ConstraintStatus.CHECKED,
+                    matched.coverage().constraints().getFirst().status());
+
+            var wrong = validate(plan, DatasetScope.SUPPLIED_DATASET,
+                    primary("p", joinBasket(edition, true, 6)));
+            assertEquals(1, wrong.detectedViolations(), wrong.examples()::toString);
+            assertEquals(ValidationCode.MANDATORY_CONSTRAINT_FALSE, wrong.examples().getFirst().code());
+            assertEquals("matched", wrong.examples().getFirst().data().tid().orElseThrow().value());
+        }
+    }
+
+    @Test
     void navigatesSecondAliasAcrossBasketsWithDifferentGenericBindings() {
         var schema = ValidationPlannerTest.compile("""
                 INTERLIS 2.4;
