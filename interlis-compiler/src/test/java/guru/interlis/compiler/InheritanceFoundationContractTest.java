@@ -371,6 +371,31 @@ class InheritanceFoundationContractTest {
                 + "TOPIC Child EXTENDS Middle = END Child;"));
     }
 
+    @Test void concreteUnitsResolveAbstractUnitsInTheTopicChain() {
+        String parent = "TOPIC Parent (ABSTRACT) = UNIT Extent (ABSTRACT); END Parent;";
+        String child = "TOPIC Child EXTENDS Parent = %s END Child;";
+        var open = bad(input("2.4", parent + child.formatted("UNIT Other;")), "ABSTRACT_TOPIC");
+        assertTrue(open.analysis().diagnostics().stream()
+                .anyMatch(d -> d.arguments().toString().contains("F.Parent.Extent")));
+        bad(input("2.4", parent + child.formatted("UNIT Intermediate (ABSTRACT) EXTENDS Extent;")),
+                "ABSTRACT_TOPIC");
+
+        String concrete = "UNIT Gauge EXTENDS Extent;";
+        var graph = ok(input("2.4", parent + child.formatted(concrete))).schema().semanticGraph();
+        var gauge = assertInstanceOf(UnitSymbol.class, named(graph, "Gauge"));
+        assertEquals(named(graph, "Extent").id(), gauge.base().orElseThrow());
+        assertFalse(gauge.abstractUnit());
+        ok(input("2.4", "TOPIC T = UNIT Extent (ABSTRACT); " + concrete + " END T;"));
+
+        String libraryUnit = "UNIT Standard EXTENDS F.Parent.Extent;";
+        String converted = "UNIT SmallGauge = 0.1 [Standard];";
+        graph = ok(input("2.4", libraryUnit + parent + child.formatted(converted))).schema().semanticGraph();
+        var smallGauge = assertInstanceOf(UnitSymbol.class, named(graph, "SmallGauge"));
+        var standard = assertInstanceOf(UnitSymbol.class, named(graph, "Standard"));
+        assertEquals(standard.id(), smallGauge.derivedFrom().orElseThrow());
+        assertEquals(named(graph, "Extent").id(), standard.base().orElseThrow());
+    }
+
     @Test void completeAbstractDomainsStillRequireAbstractAttributes() {
         for (String version : VERSIONS) for (String type : List.of("TEXT*8", "0.0..100.0")) {
             String domain = "DOMAIN SourceDomain (ABSTRACT) = " + type + "; ";

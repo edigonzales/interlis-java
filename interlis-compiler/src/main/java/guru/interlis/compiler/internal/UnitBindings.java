@@ -25,6 +25,7 @@ import guru.interlis.syntax.GenericTypeSyntax;
 import guru.interlis.syntax.NumericTypeSyntax;
 import guru.interlis.syntax.UnitDeclarationSyntax;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -32,6 +33,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** Builds and checks the bound unit graph and numeric unit requirements. */
@@ -144,7 +146,7 @@ final class UnitBindings {
             if (index.children(decl.owner().orElseThrow()).stream()
                     .anyMatch(other -> !other.id().equals(decl.id()) && other.name().equals(decl.name())))
                 diagnostics.emitRule(decl, "unit short name is not unique in its scope", "UNIT_NAME_UNIQUE");
-            var pending = new java.util.ArrayDeque<SymbolId>(unitDependencies(unit));
+            var pending = new ArrayDeque<>(unitDependencies(unit));
             Set<SymbolId> seen = new HashSet<>();
             while (!pending.isEmpty()) {
                 work.checkpoint();
@@ -191,17 +193,32 @@ final class UnitBindings {
         UnitSymbol target = extensionUnit(expected);
         if (target == null) return false;
         if (target.name().value().equals("INTERLIS.ANYUNIT")) return true;
-        var pending = new java.util.ArrayDeque<SymbolId>(); pending.add(actual);
+        return anyUnitInBaseChain(actual, unit -> unit.id().equals(expected)
+                || unit.header().origin() instanceof Origin.SyntheticOrigin
+                && target.header().origin() instanceof Origin.SyntheticOrigin && unit.name().equals(target.name()));
+    }
+
+    void removeConcretizedBases(UnitSymbol concrete, Set<SymbolId> open) {
+        if (concrete.base().isEmpty() && concrete.derivedFrom().isEmpty()) return;
+        anyUnitInBaseChain(concrete.id(), unit -> {
+            open.remove(unit.id());
+            return open.isEmpty();
+        });
+    }
+
+    private boolean anyUnitInBaseChain(SymbolId start, Predicate<UnitSymbol> matches) {
+        var pending = new ArrayDeque<SymbolId>();
+        pending.add(start);
         Set<SymbolId> seen = new HashSet<>();
         while (!pending.isEmpty()) {
-            work.checkpoint(); SymbolId next = pending.removeFirst();
-            if (next.equals(expected)) return true;
+            work.checkpoint();
+            SymbolId next = pending.removeFirst();
             if (!seen.add(next)) continue;
             UnitSymbol unit = extensionUnit(next);
             if (unit == null) continue;
-            if (unit.header().origin() instanceof Origin.SyntheticOrigin
-                    && target.header().origin() instanceof Origin.SyntheticOrigin && unit.name().equals(target.name())) return true;
-            unit.base().ifPresent(pending::add); unit.derivedFrom().ifPresent(pending::add);
+            if (matches.test(unit)) return true;
+            unit.base().ifPresent(pending::add);
+            unit.derivedFrom().ifPresent(pending::add);
         }
         return false;
     }

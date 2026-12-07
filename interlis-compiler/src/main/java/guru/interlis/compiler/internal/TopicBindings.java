@@ -16,6 +16,7 @@ import guru.interlis.model.SymbolId;
 import guru.interlis.model.TopicSymbol;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.model.TypeId;
+import guru.interlis.model.UnitSymbol;
 import guru.interlis.model.internal.TypeCompatibility;
 
 import java.util.ArrayDeque;
@@ -40,6 +41,7 @@ final class TopicBindings {
     private final Supplier<InheritanceBindings> inheritance;
     private final Supplier<ObjectPathBindings> paths;
     private final OidBindings oid;
+    private final UnitBindings units;
     private final Function<SymbolId, Set<SymbolId>> visibleModels;
     private final Function<TypeId, TypeDescriptor> effectiveDescriptor;
 
@@ -50,6 +52,7 @@ final class TopicBindings {
                   Supplier<InheritanceBindings> inheritance,
                   Supplier<ObjectPathBindings> paths,
                   OidBindings oid,
+                  UnitBindings units,
                   Function<SymbolId, Set<SymbolId>> visibleModels,
                   Function<TypeId, TypeDescriptor> effectiveDescriptor) {
         this.state = state;
@@ -59,6 +62,7 @@ final class TopicBindings {
         this.inheritance = inheritance;
         this.paths = paths;
         this.oid = oid;
+        this.units = units;
         this.visibleModels = visibleModels;
         this.effectiveDescriptor = effectiveDescriptor;
     }
@@ -117,7 +121,11 @@ final class TopicBindings {
                 Symbol definition = state.symbol(member);
                 if (definition == null || definition.header().has(Modifier.ABSTRACT)) continue;
                 if (!ili24 && !(definition instanceof ClassSymbol)) continue;
-                if (state.baseOf(member) != null) open.removeAll(inheritance.get().baseChain(member));
+                if (definition instanceof UnitSymbol unit) {
+                    units.removeConcretizedBases(unit, open);
+                } else if (state.baseOf(member) != null) {
+                    open.removeAll(inheritance.get().baseChain(member));
+                }
                 if (open.isEmpty()) return;
             }
         }

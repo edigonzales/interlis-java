@@ -7,8 +7,9 @@ waren beim Start sauber. Die Produktbasis ist Vorfahr des Paketstands.
 P2 und A1 im Korrekturplan, C9-Einzelentscheide und die Phasen C4.1 und C4.3
 wurden mit ihren Originalproben lesend verwendet. Die verwendeten
 Auditberichte und Modellarchive wurden byteweise gegen den Audit-Tip
-verglichen (`build/k2b/audit-inputs.log`). K2a liefert die Vorgängernachweise
-für C1 und C3.
+verglichen. Die Nachprüfung bestätigt 17 bytegleiche Dateien und hält
+deren SHA-256 in `build/k2b/verify/audit-inputs.sha256` fest. K2a liefert
+die Vorgängernachweise für C1 und C3.
 
 ## Einzelentscheide und Normbelege
 
@@ -94,7 +95,7 @@ Die sechs hashgeprüften Signatur-Originale bleiben erhalten und werden
 als Negativfälle für den Modellkopf geprüft. Ihre Variante mit
 SYMBOLOGY-Kopf prüft weiter die Originalassertionen zu Grafikparametern.
 
-## Ausgeführte Prüfungen
+## Prüfungen am ursprünglichen Kandidaten
 
 Temurin 25.0.3+9 und Gradle 9.8.1. `build/k2b/gradle.sh` setzt
 `JAVA_HOME`, das vorbereitete
@@ -129,6 +130,11 @@ sh build/k2b/gradle.sh :interlis-compiler-cli:installDist
   `red.log`. Die ausgelösten Fehlschläge waren die zulässige leere
   Topic-Erweiterung und Quellenpermutation sowie die unzulässig
   freigegebenen Negativfälle der neuen Methoden.
+- Der erste vollständige Compilerlauf der Implementierung ergibt
+  **Exit 1**, 960 Fälle und 31 Fehlschläge (`compiler-first.log`).
+  Darunter sind Metadaten- und Grafikfixtures sowie die Kontrollen
+  für das leere Kindtopic, abstrakte Domänen und `LineCoord`.
+  Der finale Compilerlauf löst diesen Zwischenstand ab.
 - Modullauf **Exit 0** in `modules-final.log`. Der vorangegangene Lauf
   `modules.log` endete mit **Exit 1** und zwei Fehlschlägen. Sie
   betrafen den Modellkopf der Original-Signaturproben und eine für den
@@ -244,12 +250,130 @@ Rohwerte, Hashes und Laststichproben stehen in
 `build/k2b/runs-{2.3,2.4}/runs.jsonl`, `timing-summary.log` und
 `host-{2.3,2.4}.tsv`.
 
+## Unabhängiges Review und Nachprüfung
+
+Das unabhängige Review meldet **PASS** für den ursprünglichen Kandidaten
+`56614add87d3a50aebb49f107a184e439b35319f`. Bei Beginn der Nachprüfung
+waren Index und Arbeitsbaum sauber. Die JUnit-XML bestätigen die neun
+erwarteten Fehlschläge am Vorgänger sowie 960 grüne Compilerfälle und
+486 grüne Fälle in den sechs beteiligten JVM-Modulen. Die grünen Läufe
+enthalten null Fehler, Fehlschläge oder Skips. Beide Distributionen,
+die Normeingaben und die Hashes der Hostmodelle wurden nachgeprüft.
+
+| Reviewbefund | Prüfung am Kandidaten |
+|---|---|
+| **C4.3-01/-02** · Klassenfortsetzung und Konkurrenz | `InheritanceBindings.baseTopicMember` überspringt Topics ohne lokale Klasse. `validateClassExtensions` vergleicht gebundene Basis-IDs innerhalb des Topic-Pfads. `InheritanceFoundationContractTest` prüft zwölf Quellenzuordnungen mit je vier Revisionen und Konflikte im Ursprungs-, Zwischen- und aktuellen Topic. `hosts-candidate.tsv` bestätigt alle zwölf gültigen Zuordnungen und die Ablehnung zusammen mit der Lücke. `sdk.log` belegt dabei die gleichen Basiskanten, Slots und Herkunftspfade je Edition. |
+| **C3-03, R-C3-02, C4.3-03** · Memberarten und Duplikate | `InheritanceBindings.collectEffective` prüft lokale Duplikate vor dem Vergleich mit der Art des geerbten Slots. Die Assoziationstests belegen `SCOPE_ATTRIBUTE_NAME_UNIQUE` beim lokalen Attributduplikat und `ROLE_ATTRIBUTE_CONFLICT` für beide Artrichtungen. Der verworfene Graph behält den geerbten Slot ohne lokale Override-Kante. `final-smoke.log` enthält je Edition den Quellanker von `rechts` in Revision 1. |
+| **C4.1-05/-06** · Topic-Abstraktion | `TopicBindings.validateTopicAbstraction` prüft gebundene Basisketten. Die Hostpaare belegen die Ablehnung der fachfremden Konkretisierung in beiden Editionen, die gültige echte Konkretisierung und die leere abstrakte Basis. Das Topic mit offener abstrakter Struktur ist in 2.3 gültig. In 2.4 weist es der Kandidat gemäss §3.5.2 ab, ili2c akzeptiert es. Die neue Domänenprobe unten bestätigt eine weitere Definitionsart. Für abstrakte Sichten wurde keine eigene Zusatzprobe ausgeführt. |
+| **C4.1-04** · Metadatenbibliotheken | `MetadataBindings.object` prüft Klassenfamilie und Modellart der Klassendeklaration. `MetadataBindingContractTest` bestätigt den importierten Klassenbezug und die Identität der vordefinierten Zeitklasse. Die sechs Hostvarianten je Edition zeigen die gültigen Bibliotheksköpfe sowie `METAOBJECT_CLASS_KIND` bei normalen oder gekreuzten Modellköpfen. |
+| **C4.3-07, R-C4.3-03** · Abstrakte Domänen | `TypeBindings.validateAbstractDomainUse` folgt dem Alias- und Elementtyp bis zur deklarierten Domäne. JUnit und die `p5`-Hostproben unterscheiden das vollständige abstrakte Intervall, die konkrete Domäne und das markierte Attribut. Der 2.4-JUnit-Fall erfasst den Listenelementtyp. `PredefinedOidIdentityContractTest` ist grün. Die `LineCoord`-Kontrolle in `CrossModelSemanticClosureContractTest` behält genau eine `NUMERIC_ABSTRACT`-Diagnose. |
+| **C4.3-04, C4.1-03** · Deklarationsköpfe | `DeclarationBindings` und `ViewBuilder` melden `EXTENDED_EXPLICIT_BASE` für die doppelten Köpfe. `InheritanceFoundationContractTest` belegt beide zulässigen Einzelvarianten. `ModelKindContractTest` und die `kontext-*`-Hostpaare bestätigen die Zurückweisung im `TYPE MODEL` und die wirksame Domänenzuordnung im normalen Modell. |
+
+Die ersten zwölf Zusatzkompilationen unter `build/k2b/verify/` prüfen die
+öffentlichen SDK-Werte mit Temurin 25. `ReviewProbe.java` verwendet den
+gepinnten `SchemaProbe.java` aus C4.3. Der Probenlauf hat **Exit 0**
+(`sdk.log`, `sdk.exit`). Die separaten CLI- und ili2c-Ausgaben stehen
+in `hosts.log` und `reference-bases.log`.
+
+- **C4.3-02, Geschwistertopic.** In beiden Editionen binden
+  `Sibling.Side` und die Fortsetzung `Next.Item` an `First.Item`.
+  Beide Hosts akzeptieren. Der SDK-Slot der Fortsetzung überschreibt
+  `First.Item.value` mit `TEXT*4`. Der IMD16-Export bestätigt
+  `Sibling.Side → First.Item`.
+- **C4.3-02, Spezialisierung einer lokalen Fortsetzung.** Ohne weitere
+  Fortsetzung akzeptieren beide Hosts in beiden Editionen
+  `Next.Side → Next.Item`. Das SDK zeigt den geerbten Slot von
+  `Next.Item` mit `TEXT*4`, der IMD16-Export dieselbe Basiskante.
+- **C4.3-02, explizit qualifizierter Vorfahr.** In beiden Editionen
+  bindet `Last.Item (EXTENDED)` an `Next.Item` mit `TEXT*4` und
+  `Last.Side EXTENDS Probe.First.Item` an `First.Item` mit `TEXT*12`.
+  Die Handbuchregel bezieht sich auf die Basis-Klasse der Fortsetzung.
+  Die Namensraumregel unterscheidet den qualifizierten Bezug auf
+  `First.Item` vom geerbten Namen im aktuellen Topic
+  (2.3 §§2.5.3–4, 2.4 §§3.5.3–4). ili2c lehnt die Probe ab und nennt
+  `Next.Item` als Basis von `Side`. Ohne die lokale Fortsetzung
+  exportiert ili2c die ausdrücklich benannte Basis `First.Item`.
+  Die direkte Konkurrenzkontrolle mit `EXTENDS Probe.Next.Item`
+  scheitert bei beiden Hosts, im Produkt mit `EXTENDED_CLASS_CONFLICT`.
+  Der Vorgänger weist beide Varianten mit der früheren
+  `EXTENDED_BASE_CLASS`-Regel zurück (`ancestor-baseline.log`).
+- **C4.1-05, abstrakte Domäne im 2.4-Topic.** Ohne Spezialisierung
+  liefert das konkrete Kindtopic `SOURCE_ERRORS` mit
+  `ABSTRACT_TOPIC` für `First.General`. Mit der konkreten Domäne
+  liefern beide Hosts Erfolg. Das SDK bindet
+  `Next.Concrete → First.General` mit `TEXT*4`. Die Ablehnung der
+  offenen Variante folgt §3.5.2. ili2c akzeptiert auch diese Variante.
+
+### C4.1-05 · Korrektur nach dem Review
+
+Eine weitere Gegenprobe zur vom Review benannten Lücke bei anderen
+2.4-Definitionsarten bestätigt eine falsche Ablehnung. In `unit-concrete`
+deklariert das abstrakte Topic `First` die abstrakte Einheit `Extent`.
+`Next EXTENDS First` konkretisiert sie mit `Gauge EXTENDS Extent`.
+Der alte Kandidat liefert trotzdem `SOURCE_ERRORS` mit
+`ABSTRACT_TOPIC` für `First.Extent`. Dieselbe falsche Ablehnung tritt
+auf, wenn beide Einheiten im selben konkreten Topic liegen. Vorgänger
+und ili2c akzeptieren beide Modelle. Die offene Variante ohne konkrete
+Einheit muss nach §3.5.2 abgelehnt werden. Der alte Kandidat meldet hier
+bereits die richtige Regel, der Vorgänger `ABSTRACT_TOPIC_EXTENSION`.
+ili2c akzeptiert auch diese offene Variante (`build/k2b/verify/units.log`).
+
+`UnitSymbol` hält die explizite Basis und das Umrechnungsziel.
+Die bisherige Topicprüfung prüfte nur die allgemeinen Basiskanten.
+`TopicBindings` verwendet jetzt für konkrete Einheiten die vorhandene
+Traversierung in `UnitBindings`, um erreichte abstrakte Basiseinheiten
+aus der offenen Menge zu nehmen. Das deckt die direkte Spezialisierung
+und die nach §3.9.2 über ein Umrechnungsziel ererbte abstrakte Basis ab.
+`concreteUnitsResolveAbstractUnitsInTheTopicChain` prüft die falsche
+Konkretisierung durch eine fremde oder abstrakte Einheit, die gültige
+lokale und geerbte Spezialisierung sowie die SDK-Basiskante und das
+Umrechnungsziel. Der neue JUnit-Test wurde vor der Korrektur ausgeführt
+und scheiterte bei der zulässigen Spezialisierung (**Exit 1**, ein Fall,
+ein Fehlschlag, null Skips, `build/k2b/verify/units-red.{log,xml}`).
+
+```sh
+sh build/k2b/gradle.sh :interlis-compiler:test --tests '*InheritanceFoundationContractTest' \
+  --tests '*UnitBindingContractTest' --tests '*Unit*ContractTest'
+sh build/k2b/gradle.sh :interlis-compiler:test :interlis-model:test \
+  :interlis-workspace:test :interlis-repository:test :interlis-compiler-cli:test \
+  :interlis-lsp:test :interlis-projection:test :interlis-compiler-cli:installDist
+```
+
+- Gezielter Lauf **Exit 0**, 60 Fälle. Der Modullauf und der
+  Distributionsbuild ergeben **Exit 0**. Der Compiler hat 961 Fälle.
+  Workspace, Repository, CLI, LSP und Projektion wurden mit 460 Fällen
+  erneut ausgeführt. Der unveränderte Modelltest wurde mit den
+  vorhandenen 26 Fällen von Gradle als aktuell erkannt. Alle Reports
+  haben null Fehler, Fehlschläge oder Skips. Die Logs stehen unter
+  `build/k2b/verify/{units-targeted,modules}.log`.
+- Die korrigierte Distribution ist in `build/k2b/verify/corrected.sha256`
+  erfasst. Die 15 SDK-Proben ergeben **Exit 0** für den Prüftreiber
+  (`sdk-corrected.log`). Die CLI bestätigt **Exit 0** für beide
+  konkreten Einheitenvarianten und **Exit 1** mit genau
+  `ABSTRACT_TOPIC` für die offene Einheit (`units-corrected.log`).
+  Im SDK bindet `Gauge` an `First.Extent`.
+- `python3 -B build/k2b/verify/guard-final.py` ergibt **Exit 0** für
+  B2, B6 und den typisierten B6-Zwilling in beiden Editionen. SDK- und
+  ili2c-Closure stimmen überein. Der typisierte Fall behält
+  `Base.T.C.a → Base.D/TEXT*5`. Die sechs instrumentierten
+  CLI-Prozesse liefern gegenüber dem Vorgänger wieder vier innere
+  Parses, einen Closurelauf und sechs Resolver-Prepare-Aufrufe.
+  B2 zählt drei Modellscans und beide B6-Varianten zählen 113.
+  Der Treiber verwendet den bereits gültigen 2.3-B2-Prozess und für
+  die übrigen fünf Prozesse gezielte JDI-Haltepunkte am Methodeneintritt.
+  Der breitere JDI-Ereignisfilter hatte bei der Wiederholung ein Timeout
+  (`build/k2b/verify/guard-corrected-replay.log`). Massgeblich für den
+  korrigierten Stand sind `guard-final.log` und `guard-final.exit`.
+  Die frühere Zeitreihe bleibt informativ.
+
+Das frühere **PASS** gilt für `56614add…`. Die fachliche Korrektur hat
+einen neuen Kandidatenstand erzeugt und braucht ein unabhängiges Review.
+
 ## Offene Nachweise
 
 Die offenen A1-Auslegungen und der Sonderfall einer erst am Kind
 definierten Beziehung sind oben einzeln begrenzt. Die vollständige
 Leistungsabnahme und zusätzliche Plattform- und Konformitätsmatrizen
-bleiben den vorgesehenen Integrationspunkten zugeordnet. Der externe
-Runner übernimmt Review, Index, Commit und Statusfortschreibung.
+bleiben den vorgesehenen Integrationspunkten zugeordnet.
 
 CANDIDATE_READY

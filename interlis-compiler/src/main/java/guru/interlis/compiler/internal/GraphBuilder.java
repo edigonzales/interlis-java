@@ -88,7 +88,7 @@ final class GraphBuilder {
                 state::defineSymbol, symbolHeader, ensureSymbol, effectiveDescriptor);
         this.oid = new OidBindings(state, work, index, diagnostics, names, this::types, this::inheritance,
                 state::defineSymbol, state::replaceSymbol, scopeRoot);
-        this.topics = new TopicBindings(state, work, index, diagnostics, this::inheritance, this::paths, oid,
+        this.topics = new TopicBindings(state, work, index, diagnostics, this::inheritance, this::paths, oid, units,
                 model -> generics().importedModels(model), effectiveDescriptor);
         this.inheritance = new InheritanceBindings(state, work, index, diagnostics, names, this::types, topics,
                 this::metadata, state::replaceSymbol, scopeRoot, ensureSymbol);

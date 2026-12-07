@@ -1008,8 +1008,9 @@ Topic-Pfad konkurrieren mit der Fortsetzung. Eine beziehungsbeteiligte
 Klasse kann über eine Topic-Grenze zusammen mit dem Basistopic übernommen
 werden. Konkretisierung folgt den gebundenen Basiskanten. Ein konkretes
 2.4-Topic erfordert konkrete Spezialisierungen seiner offenen abstrakten
-Definitionen, einschliesslich der geerbten. Die Klassenregel in 2.3
-prüft die Klassen im Topic-Bestand. Die Erweiterung eines leeren
+Definitionen, einschliesslich der geerbten. Eine konkrete Masseinheit
+kann ihre abstrakte Basis auch über den Umrechnungsbezug konkretisieren.
+Die Klassenregel in 2.3 prüft die Klassen im Topic-Bestand. Die Erweiterung eines leeren
 abstrakten Topics darf konkret sein.
 
 Ein Attribut mit einer ausdrücklich abstrakt deklarierten Quelldomäne
