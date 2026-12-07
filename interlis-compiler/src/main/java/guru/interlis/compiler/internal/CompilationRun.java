@@ -63,11 +63,11 @@ final class CompilationRun {
         token.throwIfCancellationRequested();
         IndexedDeclarations declarations = new DeclarationIndexer().index(List.copyOf(syntax.values()), previousAnalysis, token);
         var overlays = new OverlayBindings(declarations,request.options().overlays(),sourceSet.translations(),collector,token,request.options().budget());
-        ModelIndex modelIndex = new ModelIndex(syntax.values().stream().toList());
+        ModelIndex modelIndex = new ModelIndex(declarations, syntax);
         RootSelection roots;
         Closure closure;
         var indexPhase = lifecycle.beginPhase(Phase.DECLARATION_INDEXING,
-                new guru.interlis.execution.RunEvent.PhaseMetadata(modelIndex.all().size()));
+                new guru.interlis.execution.RunEvent.PhaseMetadata(declarations.models().size()));
         PhaseStatus indexStatus = PhaseStatus.FAILED;
         try {
             token.throwIfCancellationRequested();

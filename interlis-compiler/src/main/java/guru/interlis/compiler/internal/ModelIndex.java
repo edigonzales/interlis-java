@@ -1,45 +1,29 @@
 package guru.interlis.compiler.internal;
 
+import guru.interlis.compiler.ModelLocation;
 import guru.interlis.source.SourceId;
-import guru.interlis.source.SourceText;
-import guru.interlis.syntax.ModelSyntax;
 import guru.interlis.syntax.SyntaxSnapshot;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 
 /** Deterministic index of all parsed models. */
 final class ModelIndex {
-    private final List<ModelDecl> models;
     private final Map<String, List<ModelDecl>> byName;
     private final Map<SourceId, List<ModelDecl>> bySource;
     private final Map<SourceId, SyntaxSnapshot> syntaxBySource;
 
-    ModelIndex(List<SyntaxSnapshot> snapshots) {
-        List<ModelDecl> all = new ArrayList<>();
+    /** Preserves the declaration index's source and model order within each group. */
+    ModelIndex(IndexedDeclarations declarations, Map<SourceId, SyntaxSnapshot> syntax) {
         Map<String, List<ModelDecl>> names = new LinkedHashMap<>();
         Map<SourceId, List<ModelDecl>> sources = new LinkedHashMap<>();
-        Map<SourceId, SyntaxSnapshot> syntax = new LinkedHashMap<>();
-        List<SyntaxSnapshot> sorted = new ArrayList<>(Objects.requireNonNull(snapshots, "snapshots"));
-        sorted.sort(Comparator.comparing(s -> s.source().id().value()));
-        for (SyntaxSnapshot snapshot : sorted) {
-            SourceText source = snapshot.source();
-            syntax.put(source.id(), snapshot);
-            for (ModelSyntax model : snapshot.root().models()) {
-                ModelDecl declaration = new ModelDecl(model, source);
-                all.add(declaration);
-                names.computeIfAbsent(model.name(), ignored -> new ArrayList<>()).add(declaration);
-                sources.computeIfAbsent(source.id(), ignored -> new ArrayList<>()).add(declaration);
-            }
+        for (ModelDecl model : declarations.models()) {
+            names.computeIfAbsent(model.name(), ignored -> new ArrayList<>()).add(model);
+            sources.computeIfAbsent(model.sourceId(), ignored -> new ArrayList<>()).add(model);
         }
-        all.sort(Comparator.comparing((ModelDecl m) -> m.sourceId().value())
-                .thenComparingInt(ModelDecl::declarationOffset));
-        this.models = List.copyOf(all);
         Map<String, List<ModelDecl>> frozenNames = new LinkedHashMap<>();
         names.forEach((name, values) -> frozenNames.put(name, List.copyOf(values)));
         this.byName = Map.copyOf(frozenNames);
@@ -47,10 +31,6 @@ final class ModelIndex {
         sources.forEach((id, values) -> frozenSources.put(id, List.copyOf(values)));
         this.bySource = Map.copyOf(frozenSources);
         this.syntaxBySource = Map.copyOf(syntax);
-    }
-
-    List<ModelDecl> all() {
-        return models;
     }
 
     List<ModelDecl> byName(String name) {
@@ -65,10 +45,10 @@ final class ModelIndex {
         return bySource.getOrDefault(source, List.of());
     }
 
-    Optional<ModelDecl> atLocation(SourceId source, long revision, int declarationOffset) {
-        return bySource(source).stream()
-                .filter(model -> model.source().revision().value() == revision
-                        && model.declarationOffset() == declarationOffset)
+    Optional<ModelDecl> atLocation(ModelLocation location) {
+        return bySource(location.source()).stream()
+                .filter(model -> model.source().revision().equals(location.revision())
+                        && model.declarationOffset() == location.declarationOffset())
                 .findFirst();
     }
 }

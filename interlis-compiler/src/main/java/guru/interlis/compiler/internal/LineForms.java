@@ -64,7 +64,7 @@ final class LineForms {
                 diagnostics.emitRule(decl, "line form structure must extend INTERLIS.LineSegment", "LINE_FORM_STRUCTURE");
         });
         var model = index.models().stream().filter(e -> index.modelOfSymbol(decl.id()).filter(e.id()::equals).isPresent())
-                .findFirst().orElseThrow().model().syntax();
+                .findFirst().orElseThrow().syntax();
         if (decl.language() == LanguageVersion.ILI23 && !model.contracted())
             diagnostics.emitRule(decl, "custom line forms require CONTRACTED in INTERLIS 2.3", "LINE_FORM_CONTRACTED");
         if (index.children(decl.owner().orElseThrow()).stream().anyMatch(other -> !other.id().equals(decl.id())

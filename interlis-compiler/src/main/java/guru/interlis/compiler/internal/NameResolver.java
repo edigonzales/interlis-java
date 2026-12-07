@@ -25,14 +25,8 @@ final class NameResolver {
         this.index = Objects.requireNonNull(index, "index");
         Map<SymbolId, List<ImportTargets.Target>> targets = new LinkedHashMap<>();
         for (Closure.ImportEdge edge : closure.importEdges()) {
-            SymbolId importer = index.findModelId(edge.importer().name(), edge.importer().declarationOffset(),
-                    edge.importer().sourceId()).orElse(null);
-            SymbolId target = index.findModelId(edge.target().name(), edge.target().declarationOffset(),
-                    edge.target().sourceId()).orElse(null);
-            if (importer != null && target != null) {
-                targets.computeIfAbsent(importer, ignored -> new ArrayList<>())
-                        .add(new ImportTargets.Target(target, edge.site().unqualified()));
-            }
+            targets.computeIfAbsent(edge.importer().id(), ignored -> new ArrayList<>())
+                    .add(new ImportTargets.Target(edge.target().id(), edge.site().unqualified()));
         }
         Map<SymbolId, List<ImportTargets.Target>> frozen = new LinkedHashMap<>();
         targets.forEach((key, value) -> frozen.put(key, List.copyOf(value)));

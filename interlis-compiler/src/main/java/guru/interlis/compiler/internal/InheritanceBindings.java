@@ -562,7 +562,7 @@ final class InheritanceBindings {
     }
 
     void resolveOverridesAndEffectiveMembers() {
-        for (IndexedDeclarations.ModelEntry entry : index.models()) {
+        for (ModelDecl entry : index.models()) {
             work.checkpoint();
             for (DeclInfo child : index.children(entry.id())) {
                 work.checkpoint();

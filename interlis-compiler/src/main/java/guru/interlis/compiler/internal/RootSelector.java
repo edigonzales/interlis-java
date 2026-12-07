@@ -95,7 +95,7 @@ final class RootSelector {
     }
 
     private static Optional<ModelDecl> atLocation(ModelSelector.ByName selector, ModelLocation location, ModelIndex index) {
-        return index.atLocation(location.source(), location.revision().value(), location.declarationOffset())
+        return index.atLocation(location)
                 .filter(model -> model.name().equals(location.modelName())
                         && location.modelVersion().map(model.version()::equals).orElse(false)
                         && matches(selector, model));

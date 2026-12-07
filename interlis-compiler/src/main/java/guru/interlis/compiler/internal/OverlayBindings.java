@@ -19,7 +19,6 @@ final class OverlayBindings {
     private final long limit;
     private long work;
     private long order;
-    private final Map<ModelDecl,SymbolId> modelIds=new HashMap<>();
     private final Map<SymbolId,Map<Integer,SymbolId>> translationChoices=new HashMap<>();
     private final Map<SymbolId,Translation> translations=new LinkedHashMap<>();
     private final Map<SymbolId,SymbolId> selectedOriginals=new LinkedHashMap<>();
@@ -29,7 +28,7 @@ final class OverlayBindings {
     OverlayBindings(IndexedDeclarations index,SemanticOverlays input,List<TranslationBinding> selections,DiagnosticCollector diagnostics,
             CancellationToken token,AnalysisBudget budget) {
         this.index=index;this.diagnostics=diagnostics;this.token=token;limit=budget.maxSemanticWorkUnits();
-        index.models().forEach(e->{models.put(e.id(),e.model());modelIds.put(e.model(),e.id());});
+        index.models().forEach(model -> models.put(model.id(), model));
         for (var binding : selections) {
             var dependent = selectedModel(binding.translated()); var original = selectedModel(binding.original());
             if (dependent.isEmpty() || original.isEmpty()) { selectionError("translation selection has a stale or invalid identity"); continue; }
@@ -138,7 +137,7 @@ final class OverlayBindings {
         return List.copyOf(result);
     }
     Optional<ModelDecl> original(ModelDecl model) {
-        var id = modelIds.get(model);
+        var id = model.id();
         return Optional.ofNullable(translations.get(id)).map(t->models.get(t.original()))
                 .or(() -> Optional.ofNullable(selectedOriginals.get(id)).map(models::get));
     }

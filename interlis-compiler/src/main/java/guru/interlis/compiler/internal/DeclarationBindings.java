@@ -184,9 +184,9 @@ final class DeclarationBindings {
                 && declaration.kind() == SymbolKind.ASSOCIATION && prior.kind() == SymbolKind.DOMAIN;
     }
 
-    void buildModel(IndexedDeclarations.ModelEntry entry) {
-        DeclInfo decl = entry.declaration();
-        guru.interlis.syntax.ModelSyntax modelSyntax = entry.model().syntax();
+    void buildModel(ModelDecl model) {
+        DeclInfo decl = model.declaration();
+        guru.interlis.syntax.ModelSyntax modelSyntax = model.syntax();
         try {
             String issuer = modelSyntax.issuer();
             if (issuer.length() > 1023 || issuer.chars().anyMatch(c -> c > 127))
@@ -212,7 +212,7 @@ final class DeclarationBindings {
         }
         // The inventory may retain several versions. Uniqueness belongs to the
         // selected closure, not to every available source in the workspace.
-        if (closure.models().contains(entry.model())) {
+        if (closure.models().contains(model)) {
             DeclInfo previousModel = modelNames.putIfAbsent(modelSyntax.name(), decl);
             if (previousModel != null && !previousModel.id().equals(decl.id())) {
                 diagnostics.emitRule(decl, "model name must be unique in the selected closure", "MODEL_NAME_UNIQUE");
@@ -225,24 +225,22 @@ final class DeclarationBindings {
         }
         List<SymbolId> members = index.children(decl.id()).stream().map(DeclInfo::id).toList();
         List<ModelImport> imports = new ArrayList<>();
-        for (guru.interlis.syntax.ImportSyntax site : entry.model().syntax().imports()) {
+        for (guru.interlis.syntax.ImportSyntax site : modelSyntax.imports()) {
             work.checkpoint();
             SymbolId target = null;
             for (Closure.ImportEdge edge : closure.importEdges()) {
                 work.checkpoint();
-                if (edge.importer().sourceId().equals(entry.model().sourceId())
-                        && edge.importer().declarationOffset() == entry.model().declarationOffset()
+                if (edge.importer().id().equals(model.id())
                         && edge.site().range().equals(site.range())) {
-                    target = index.findModelId(edge.target().name(), edge.target().declarationOffset(),
-                            edge.target().sourceId()).orElse(null);
+                    target = edge.target().id();
                     break;
                 }
             }
-            if (site.modelName().equals("INTERLIS")) target = PredefinedModels.ensure(state, entry.declaration().language());
+            if (site.modelName().equals("INTERLIS")) target = PredefinedModels.ensure(state, decl.language());
             imports.add(new ModelImport(site.modelName(), site.unqualified(), site.range(),
                     Optional.ofNullable(target)));
         }
-        var modelOptions = entry.model().syntax().options();
+        var modelOptions = modelSyntax.options();
         modelOptions.characterSet().ifPresent(option -> {
             if (CharacterSets.canonical(option.value()).isEmpty()) diagnostics.emitRule(decl, "CHARSET name is not registered by IANA", "MODEL_CHARSET", ((Origin.DeclaredOrigin)option.origin()).range());
         });
@@ -256,14 +254,13 @@ final class DeclarationBindings {
                 diagnostics.emitRule(decl, "XMLNS must be a nonempty, unreserved namespace URI reference", "MODEL_XMLNS", ((Origin.DeclaredOrigin)option.origin()).range());
             }
         });
-        guru.interlis.syntax.ModelSyntax syntax = entry.model().syntax();
-        Optional<guru.interlis.model.ModelTranslation> translation = syntax.translationSource()
+        Optional<guru.interlis.model.ModelTranslation> translation = modelSyntax.translationSource()
                 .map(source -> new guru.interlis.model.ModelTranslation(source.text(),
-                        syntax.translationVersion(), syntax.language(), Optional.empty(), List.of()));
+                        modelSyntax.translationVersion(), modelSyntax.language(), Optional.empty(), List.of()));
         translation=overlays.translation(decl.id(),translation);
-        state.defineSymbol(new ModelSymbol(header(decl), syntax.modelKind(),
-                syntax.contracted(), entry.model().version(), syntax.issuer(), imports, members,
-                translation, syntax.options(), modelNamespace(syntax)));
+        state.defineSymbol(new ModelSymbol(header(decl), modelSyntax.modelKind(),
+                modelSyntax.contracted(), model.version(), modelSyntax.issuer(), imports, members,
+                translation, modelOptions, modelNamespace(modelSyntax)));
     }
 
     private String modelNamespace(guru.interlis.syntax.ModelSyntax syntax) {

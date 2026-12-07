@@ -1,7 +1,6 @@
 package guru.interlis.compiler.internal;
 
 import guru.interlis.model.SymbolId;
-import guru.interlis.source.SourceId;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -12,13 +11,13 @@ import java.util.Optional;
 
 /** Deterministic declaration index over all parsed models. */
 final class IndexedDeclarations {
-    private final List<ModelEntry> models;
+    private final List<ModelDecl> models;
     private final Map<SymbolId, DeclInfo> byId;
     private final Map<SymbolId, List<DeclInfo>> children;
     private final Map<String, List<DeclInfo>> byQualifiedName;
     private final Map<SymbolId, SymbolId> modelOf;
 
-    IndexedDeclarations(List<ModelEntry> models, Map<SymbolId, DeclInfo> byId,
+    IndexedDeclarations(List<ModelDecl> models, Map<SymbolId, DeclInfo> byId,
                         Map<SymbolId, List<DeclInfo>> children,
                         Map<String, List<DeclInfo>> byQualifiedName,
                         Map<SymbolId, SymbolId> modelOf) {
@@ -33,17 +32,8 @@ final class IndexedDeclarations {
         this.modelOf = Map.copyOf(Objects.requireNonNull(modelOf, "modelOf"));
     }
 
-    List<ModelEntry> models() {
+    List<ModelDecl> models() {
         return models;
-    }
-
-    Optional<SymbolId> findModelId(String name, int offset, SourceId source) {
-        return models.stream()
-                .filter(e -> e.model().sourceId().equals(source))
-                .filter(e -> e.model().name().equals(name))
-                .filter(e -> e.model().declarationOffset() == offset)
-                .map(ModelEntry::id)
-                .findFirst();
     }
 
     Optional<DeclInfo> byId(SymbolId id) {
@@ -68,16 +58,5 @@ final class IndexedDeclarations {
 
     List<DeclInfo> all() {
         return new ArrayList<>(byId.values());
-    }
-
-    record ModelEntry(ModelDecl model, DeclInfo declaration) {
-        ModelEntry {
-            Objects.requireNonNull(model, "model");
-            Objects.requireNonNull(declaration, "declaration");
-        }
-
-        SymbolId id() {
-            return declaration.id();
-        }
     }
 }

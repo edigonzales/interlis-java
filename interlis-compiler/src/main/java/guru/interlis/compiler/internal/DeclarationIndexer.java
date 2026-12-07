@@ -59,7 +59,7 @@ final class DeclarationIndexer {
     private final Map<SymbolId, List<DeclInfo>> children = new LinkedHashMap<>();
     private final Map<String, List<DeclInfo>> byQualifiedName = new LinkedHashMap<>();
     private final Map<SymbolId, SymbolId> modelOf = new LinkedHashMap<>();
-    private final List<IndexedDeclarations.ModelEntry> modelEntries = new ArrayList<>();
+    private final List<ModelDecl> modelEntries = new ArrayList<>();
 
     IndexedDeclarations index(List<SyntaxSnapshot> snapshots, Optional<AnalysisSnapshot> previousAnalysis,
                               CancellationToken cancellation) {
@@ -78,8 +78,7 @@ final class DeclarationIndexer {
                 DeclInfo declaration = create(SymbolKind.MODEL, name, Optional.empty(),
                         model.range(), declarationNameRange(model, model.name()), model.languageVersion(),
                         Set.of(), model, sourceId, name, Optional.empty(), 0);
-                modelEntries.add(new IndexedDeclarations.ModelEntry(
-                        new ModelDecl(model, snapshot.source()), declaration));
+                modelEntries.add(new ModelDecl(declaration, snapshot.source()));
                 register(snapshot.source().id(), declaration, null);
                 walkModel(model, declaration, snapshot.source().id());
             }
@@ -195,7 +194,8 @@ final class DeclarationIndexer {
         var newModels=new LinkedHashMap<SymbolId,SymbolId>();
         modelOf.forEach((id,model)->newModels.put(identities.get(id),identities.get(model)));
         var newById=new LinkedHashMap<SymbolId,DeclInfo>();declarations.values().forEach(d->newById.put(d.id(),d));
-        return new IndexedDeclarations(modelEntries.stream().map(m->new IndexedDeclarations.ModelEntry(m.model(),declarations.get(m.id()))).toList(),
+        return new IndexedDeclarations(modelEntries.stream()
+                .map(model -> new ModelDecl(declarations.get(model.id()), model.source())).toList(),
                 newById,newChildren,newNames,newModels);
     }
     private Anchor anchor(DeclInfo declaration) { return new Anchor(declaration.sourceId(),declaration.kind(),declaration.qualifiedName()); }

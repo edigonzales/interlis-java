@@ -1,6 +1,8 @@
 package guru.interlis.compiler;
 
+import guru.interlis.diagnostics.DiagnosticArgument;
 import guru.interlis.execution.CancellationToken;
+import guru.interlis.model.Origin;
 import guru.interlis.model.ScopeId;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.source.SourceId;
@@ -15,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -181,5 +184,95 @@ class CompiledSchemaSelectionTest {
                 Map.of(source.id(), source), List.of(), CompilerOptions.defaults());
         assertInstanceOf(CompilationOutcome.Rejected.class,
                 CompilerEngines.create().compile(invalid, CancellationToken.none()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2.3", "2.4"})
+    void resolvedRootUsesTheEditedLocationInAMultiModelFile(String version) {
+        var original = source("shared.ili", """
+                INTERLIS %s;
+                MODEL Neighbour AT "https://example.org" VERSION "1" =
+                  STRUCTURE Holder = value: TEXT; END Holder;
+                END Neighbour.
+                MODEL Good AT "https://example.org" VERSION "1" = END Good.
+                """.formatted(version));
+        var token = CancellationToken.none();
+        var engine = CompilerEngines.create();
+        var all = assertInstanceOf(CompilationOutcome.Succeeded.class, engine.compile(
+                new CompilationRequest(List.of(new ModelSelector.BySource(original.id())),
+                        SourceSet.of(Map.of(original.id(), original)), CompilerOptions.defaults()), token));
+        var originalGraph = all.schema().semanticGraph();
+        assertEquals(List.of("Neighbour", "Good"), originalGraph.rootModels().stream()
+                .map(id -> originalGraph.symbol(id).orElseThrow().name().value()).toList());
+
+        var edited = new SourceText(original.id(), new SourceRevision(2), original.text().replace("TEXT", "Missing"));
+        var selector = new ModelSelector.ByName("Good", Optional.empty(), Optional.empty());
+        var current = goodLocation(edited);
+        var reuse = new AnalysisReuse(Optional.of(all.analysis()), all.analysis().syntaxSnapshots());
+        var exact = rootRequest(selector, new RootResolution.Resolved(current), edited);
+        var outcomes = List.of(engine.compile(exact, token), engine.compile(exact, reuse, token));
+        for (var outcome : outcomes) {
+            var success = assertInstanceOf(CompilationOutcome.Succeeded.class, outcome);
+            var graph = success.schema().semanticGraph();
+            assertEquals(graph.rootModels(), graph.models());
+            assertEquals(1, graph.models().size());
+            var model = graph.symbol(graph.models().getFirst()).orElseThrow();
+            assertEquals("Good", model.name().value());
+            var range = assertInstanceOf(Origin.DeclaredOrigin.class, model.origin()).range();
+            assertEquals(edited.id(), range.source());
+            assertEquals(edited.revision(), range.revision());
+            assertEquals(current.declarationOffset(), range.startOffset());
+            assertTrue(success.analysis().diagnostics().stream().anyMatch(diagnostic ->
+                    diagnostic.code().value().equals("ILI-SEM-0001") && diagnostic.primaryRange()
+                            .filter(r -> r.revision().equals(edited.revision()) && edited.slice(r).equals("Missing"))
+                            .isPresent()));
+        }
+        var staleOffset = new ModelLocation(edited.id(), edited.revision(), "Good", Optional.of("1"),
+                goodLocation(original).declarationOffset());
+        var staleRevision = new ModelLocation(edited.id(), original.revision(), "Good", Optional.of("1"),
+                current.declarationOffset());
+        for (var stale : List.of(staleRevision, staleOffset)) {
+            var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, engine.compile(
+                    rootRequest(selector, new RootResolution.Resolved(stale), edited), reuse, token));
+            assertEquals(Set.of(RejectionReason.MISSING_INPUT), rejected.rejection().reasons());
+        }
+        var oldModel = originalGraph.symbol(originalGraph.rootModels().getLast()).orElseThrow();
+        assertEquals(original.revision(), assertInstanceOf(Origin.DeclaredOrigin.class, oldModel.origin()).range().revision());
+    }
+
+    @Test
+    void ambiguousResolvedRootRetainsCandidateOrderAndRejectsAnUnverifiableCandidate() {
+        var first = source("a.ili", "INTERLIS 2.4; MODEL Good AT \"https://example.org\" VERSION \"1\" = END Good.");
+        var second = source("z.ili", first.text());
+        var selector = new ModelSelector.ByName("Good", Optional.empty(), Optional.empty());
+        var engine = CompilerEngines.create();
+        var token = CancellationToken.none();
+        var ambiguous = new RootResolution.Ambiguous(List.of(goodLocation(second), goodLocation(first)));
+        var rejected = assertInstanceOf(CompilationOutcome.Rejected.class,
+                engine.compile(rootRequest(selector, ambiguous, first, second), token));
+        assertTrue(rejected.rejection().reasons().contains(RejectionReason.AMBIGUOUS_INPUT));
+        var diagnostic = rejected.analysis().diagnostics().stream()
+                .filter(d -> d.code().value().equals("ILI-RES-0002")).findFirst().orElseThrow();
+        assertTrue(diagnostic.arguments().contains(new DiagnosticArgument.IdentifierListArgument("candidates",
+                List.of(second.id().value(), first.id().value()))));
+
+        var edited = new SourceText(second.id(), new SourceRevision(2), "!! edit\n" + second.text());
+        var stale = assertInstanceOf(CompilationOutcome.Rejected.class,
+                engine.compile(rootRequest(selector, ambiguous, first, edited), token));
+        assertTrue(stale.rejection().reasons().contains(RejectionReason.MISSING_INPUT));
+        assertTrue(stale.analysis().diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-RES-0001")));
+    }
+
+    private static ModelLocation goodLocation(SourceText source) {
+        return new ModelLocation(source.id(), source.revision(), "Good", Optional.of("1"),
+                source.text().indexOf("MODEL Good"));
+    }
+
+    private static CompilationRequest rootRequest(ModelSelector.ByName selector, RootResolution resolution,
+                                                   SourceText... sources) {
+        var byId = new LinkedHashMap<SourceId, SourceText>();
+        for (var source : sources) byId.put(source.id(), source);
+        return new CompilationRequest(List.of(selector), SourceSet.of(byId, List.of(), List.of(),
+                ResolutionFingerprint.none(), List.of(), Map.of(selector, resolution)), CompilerOptions.defaults());
     }
 }

@@ -159,14 +159,14 @@ final class GraphBuilder {
                 diagnostics.emitUnsupported(source, text == null ? null : text.range(0, 0), feature, feature);
             }
         });
-        for (IndexedDeclarations.ModelEntry entry : index.models()) {
+        for (ModelDecl entry : index.models()) {
             work.checkpoint();
             for (DeclInfo child : index.children(entry.id())) {
                 work.checkpoint();
                 declarations.buildSymbol(child);
             }
         }
-        for (IndexedDeclarations.ModelEntry entry : index.models()) {
+        for (ModelDecl entry : index.models()) {
             work.checkpoint();
             declarations.buildModel(entry);
         }
@@ -196,12 +196,10 @@ final class GraphBuilder {
         translations.complete();
         declarations.bindTransferNamespaces();
         Set<SymbolId> modelIds = closure.models().stream()
-                .map(m -> index.findModelId(m.name(), m.declarationOffset(), m.sourceId()).orElse(null))
-                .filter(Objects::nonNull)
+                .map(ModelDecl::id)
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         List<SymbolId> rootIds = closure.roots().stream()
-                .map(m -> index.findModelId(m.name(), m.declarationOffset(), m.sourceId()).orElse(null))
-                .filter(Objects::nonNull)
+                .map(ModelDecl::id)
                 .toList();
         Set<guru.interlis.model.LanguageVersion> languages = new LinkedHashSet<>();
         for (ModelSymbol model : state.symbolsInBuildOrder().stream()

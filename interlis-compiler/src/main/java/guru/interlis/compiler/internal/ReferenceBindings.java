@@ -63,7 +63,7 @@ final class ReferenceBindings {
     void complete() {
         // Walk the complete declaration tree: attributes and roles also carry
         // navigable type/role references, not only model-level declarations.
-        for (IndexedDeclarations.ModelEntry entry : index.models()) {
+        for (ModelDecl entry : index.models()) {
             work.checkpoint();
             if (state.symbol(entry.id()) instanceof ModelSymbol model) {
                 for (var imported : model.imports()) {
