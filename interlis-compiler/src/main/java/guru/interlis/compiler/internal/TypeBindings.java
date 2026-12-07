@@ -593,6 +593,11 @@ final class TypeBindings {
                                     .filter(AttributeSymbol.class::isInstance).map(AttributeSymbol.class::cast)
                                     .map(AttributeSymbol::declaredType).orElse(null));
                     inherited = effectiveDescriptor(baseType);
+                    var attribute = (AttributeDeclarationSyntax) declaration.syntax();
+                    if (attribute.type() instanceof CollectionTypeSyntax collection
+                            && collection.elementType() == enumeration && inherited instanceof CollectionType baseCollection) {
+                        inherited = effectiveDescriptor(baseCollection.elementType());
+                    }
                 }
                 // Domains are merged after their base reference has been bound.
                 yield declaration.kind() == SymbolKind.DOMAIN

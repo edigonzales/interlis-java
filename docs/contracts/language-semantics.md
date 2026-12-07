@@ -549,6 +549,20 @@ nicht wachsen; TEXT/MTEXT dürfen bei Erweiterung nicht gewechselt werden. NAME/
 Attributüberschreibung unverändert wiederholt werden; ihre spezielle Bedeutung
 wird nicht durch beliebige Texttypen ersetzt.
 
+Gleichartige HALIGNMENT-/VALIGNMENT-Typen und gleichartige BLACKBOX-Varianten
+sind unabhängig von ihrer Deklarationsidentität erweiterungs- und
+zuweisungskompatibel. Ein Variantenwechsel ist unzulässig. CLASS kann ein
+unbeschränktes STRUCTURE präzisieren. Bei einer bereits eingeschränkten
+STRUCTURE-Basis bleibt die Typart erhalten. Ein Klassenwert aus der zulässigen
+Restriktionsmenge ist weiterhin einer solchen STRUCTURE zuweisbar.
+
+Eine Inline-Aufzählung in einer LIST- oder BAG-Erweiterung spezialisiert den
+effektiven Elementtyp der Basis. Die Elementrelation und die geerbte
+Aufzählungsreihenfolge entsprechen denen eines skalaren Enum-Overrides.
+Textkonstanten in Zuweisungen und Funktionsargumenten erhalten NAME oder URI,
+wenn der dekodierte Text im Wertebereich liegt. Die Konstanten behalten ihre
+exakte Länge und ihren originalen Quellbereich.
+
 Koordinaten dürfen Dimensionen ergänzen, keine entfernen. Die etablierten
 Achsen verwenden die numerische Erweiterungsregel. Einheiten, Referenz- und
 Richtungsangaben sowie Rotation werden vor der Ausdrucksbindung aus der Basis

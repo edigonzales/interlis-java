@@ -51,6 +51,10 @@ public final class TypeCompatibility {
         }
         if(derived instanceof ReferenceType a && base instanceof ReferenceType b && a.external() && !b.external())
             return disallowed("reference-external-added");
+        if (derived instanceof ClassValueType a && base instanceof ClassValueType b
+                && !a.structureValue() && b.structureValue() && !b.restrictions().isEmpty()) {
+            return disallowed("restricted-structure-cannot-extend-to-class");
+        }
         if(derived instanceof TextType a && base instanceof TextType b && a.textKind()!=b.textKind())
             return disallowed("text-extension-kind-changed");
         if(derived instanceof TextType a && base instanceof TextType b && (b.textKind()==TextKind.NAME || b.textKind()==TextKind.URI))
@@ -485,6 +489,12 @@ public final class TypeCompatibility {
         }
         if (source instanceof BooleanType && target instanceof BooleanType) {
             return allowed("boolean-compatible");
+        }
+        if (source instanceof AlignmentType s && target instanceof AlignmentType t) {
+            return s.alignment() == t.alignment() ? allowed("alignment-compatible") : disallowed("alignment-kind-differs");
+        }
+        if (source instanceof BlackboxType s && target instanceof BlackboxType t) {
+            return s.blackboxKind() == t.blackboxKind() ? allowed("blackbox-compatible") : disallowed("blackbox-kind-differs");
         }
         if (source instanceof AttributePathType s && target instanceof AttributePathType t) {
             if (t.owner().isPresent() && !s.owner().equals(t.owner())) return disallowed("attribute-path-owner-differs");

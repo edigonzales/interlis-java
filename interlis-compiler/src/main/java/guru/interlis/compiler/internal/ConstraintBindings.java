@@ -340,10 +340,6 @@ final class ConstraintBindings {
                 if (!numericValueCompatible(a.axes().get(i), b.axes().get(i))) return false;
             return true;
         }
-        if (actual instanceof guru.interlis.model.AlignmentType a && expected instanceof guru.interlis.model.AlignmentType b)
-            return a.alignment() == b.alignment();
-        if (actual instanceof guru.interlis.model.BlackboxType a && expected instanceof guru.interlis.model.BlackboxType b)
-            return a.blackboxKind() == b.blackboxKind();
         if (actual instanceof FormattedType a && expected instanceof FormattedType b) {
             if (a.predefined().isPresent() || b.predefined().isPresent()) return a.predefined().equals(b.predefined());
             return a.structure().equals(b.structure()) && a.parts().stream().map(p -> List.of(p.attribute(), p.width(), p.format(), p.literal())).toList()

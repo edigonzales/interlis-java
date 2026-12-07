@@ -45,6 +45,7 @@ import guru.interlis.model.TypeDescriptor;
 import guru.interlis.model.TypeId;
 import guru.interlis.model.TypedExpression;
 import guru.interlis.model.internal.DecimalMath;
+import guru.interlis.model.internal.TextValueRules;
 import guru.interlis.model.internal.UnitScales;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRange;
@@ -893,13 +894,33 @@ final class ExpressionBindings {
             return new ExpressionResult(call.id(), type, false);
         }
         var result=contextualEnumConstant(value,expected,owner,"ENUM_CONSTANT");
-        if(state.expression(result.id()) instanceof guru.interlis.model.LiteralExpression literal && literal.textValue().isPresent()
-                && typeBindings.effectiveDescriptor(expected) instanceof FormattedType formatted
-                && formats.formattedValues().parse(formatted,literal.textValue().orElseThrow(),true).isPresent()) {
-            state.replaceExpression(new guru.interlis.model.LiteralExpression(literal.id(),expected,literal.typeState(),literal.range(),literal.children(),literal.literalKind(),literal.lexeme(),literal.decimal(),literal.textValue()));
-            return new ExpressionResult(result.id(),expected,false);
+        if (state.expression(result.id()) instanceof guru.interlis.model.LiteralExpression literal && literal.textValue().isPresent()) {
+            var target = typeBindings.effectiveDescriptor(expected);
+            String text = literal.textValue().orElseThrow();
+            TypeId bound;
+            if (target instanceof FormattedType formatted && formats.formattedValues().parse(formatted, text, true).isPresent()) {
+                bound = expected;
+            } else if (!comparison && target instanceof TextType specialized
+                    && matchesSpecialTextKind(specialized.textKind(), text, owner)
+                    && typeBindings.effectiveDescriptor(literal.typeId()) instanceof TextType original) {
+                bound = typeBindings.nextTypeId();
+                typeBindings.defineType(new TextType(bound, original.origin(), specialized.textKind(), original.maxLength()));
+            } else {
+                return result;
+            }
+            state.replaceExpression(new guru.interlis.model.LiteralExpression(literal.id(), bound, literal.typeState(),
+                    literal.range(), literal.children(), literal.literalKind(), literal.lexeme(), literal.decimal(), literal.textValue()));
+            return new ExpressionResult(result.id(), bound, false);
         }
         return result;
+    }
+
+    private boolean matchesSpecialTextKind(TextKind kind, String value, SymbolId owner) {
+        return switch (kind) {
+            case NAME -> TextValueRules.validName(value, index.byId(owner).orElseThrow().language());
+            case URI -> TextValueRules.validUri(value);
+            default -> false;
+        };
     }
 
     private ExpressionResult conversionError(guru.interlis.model.FunctionCallExpression call, DiagnosticId diagnostic) {
