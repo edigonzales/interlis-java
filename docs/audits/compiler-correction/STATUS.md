@@ -15,8 +15,8 @@ Audit-Tip: `6c979afd3f384b89a8561785b9cd58c6c06d638f`
 | K4b | Abgenommen (Paket, keine Gesamtfreigabe) | 1c252cba0957bcc0ecdc2090e5afc4317e08a102 |
 | K4c | Abgenommen (Paket, keine Gesamtfreigabe) | d9f3ed7a4caba55e850e0642769f5373070e40a2 |
 | K5 | Abgenommen (Paket, keine Gesamtfreigabe) | 328e855683bf780cc2c3f2ec3513912596e529f0 |
-| K6 | implement |  |
-| K7 | Offen |  |
+| K6 | Abgenommen (Paket, keine Gesamtfreigabe) | 98cc24f68797235dc4482bd52962501dc6e51b88 |
+| K7 | implement |  |
 | K8 | Offen |  |
 | K9 | Offen |  |
 | K10 | Offen |  |
