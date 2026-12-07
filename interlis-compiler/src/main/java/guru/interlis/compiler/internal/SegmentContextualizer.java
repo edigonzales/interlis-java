@@ -217,7 +217,9 @@ final class SegmentContextualizer {
         var children = e.children().stream().map(this::expression).toList();
         TypedExpression result = switch (e) {
             case LiteralExpression x -> new LiteralExpression(id, type, state, range, children, x.literalKind(), x.lexeme(), x.decimal(), x.textValue());
-            case PathExpression x -> new PathExpression(id, type, state, range, children, new ObjectPath(x.path().steps().stream().map(this::step).toList()));
+            case PathExpression x -> new PathExpression(id, type, state, range, children, new ObjectPath(x.path().steps().stream().map(this::step).toList(),
+                    x.path().values().stream().map(value -> new ObjectPath.StepValue(value.inputType().map(this::type),
+                            value.outputType().map(this::type), value.cardinality())).toList()));
             case BinaryExpression x -> new BinaryExpression(id, type, state, range, children, x.operator(), expression(x.left()), expression(x.right()));
             case UnaryExpression x -> new UnaryExpression(id, type, state, range, children, x.operator(), expression(x.operand()));
             case DefinedExpression x -> new DefinedExpression(id, type, state, range, children, expression(x.operand()));

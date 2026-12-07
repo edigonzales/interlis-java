@@ -164,6 +164,22 @@ class NameVisibilityContractTest {
         return CompilerTestSupport.request(List.of("Root"), sources, bindings, CompilerOptions.defaults());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"2.3", "2.4"})
+    void ordinaryImportsShadowTheOpenPredefinedModelInCompletion(String edition) {
+        var base = source(edition, "Base", "DOMAIN UUIDOID = TEXT*13;");
+        for (String modifier : List.of("", "UNQUALIFIED ")) {
+            var root = source(edition, "Root", "IMPORTS UNQUALIFIED INTERLIS, " + modifier + "Base; "
+                    + "TOPIC T = CLASS C = local: UUIDOID; builtin: INTERLIS.UUIDOID; END C; END T;");
+            var schema = succeeded(CompilerEngines.create().compile(request(root, base), TOKEN)).schema();
+            var queries = schema.queries();
+            var owner = queries.findQualifiedName(QualifiedName.of("Root", "T", "C")).getFirst();
+            var scope = new guru.interlis.model.ScopeRef(queries.snapshotId(), guru.interlis.model.ScopeId.forOwner(owner.symbol()));
+            var selected = queries.findQualifiedName(QualifiedName.of(modifier.isEmpty() ? "INTERLIS" : "Base", "UUIDOID")).getFirst();
+            assertEquals(List.of(selected), queries.visibleSymbols(scope, new guru.interlis.model.NamePrefix("UUID")).known().orElseThrow());
+        }
+    }
+
     private static CompilationOutcome.Succeeded succeeded(CompilationOutcome outcome) {
         return assertInstanceOf(CompilationOutcome.Succeeded.class, outcome, () ->
                 outcome instanceof CompilationOutcome.Rejected rejected

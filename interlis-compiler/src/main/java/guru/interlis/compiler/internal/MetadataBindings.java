@@ -375,13 +375,15 @@ final class MetadataBindings {
             }
             var range = new guru.interlis.source.SourceRange(new guru.interlis.source.SourceId("predefined:/INTERLIS-" + context.language()),
                     guru.interlis.source.SourceRevision.initial(), 0, 0);
+            var objectType = paths.objectPathType(h.id(), range);
             for (int i = 0; i < names.size(); i++) {
                 work.checkpoint();
                 var ch = header(context.language(), name.substring(9) + "." + names.get(i) + "Unique",
                         SymbolKind.CONSTRAINT, Optional.of(h.id()), names.size() + i, Set.of());
                 var expression = new ExpressionId(ch.id().value() + ":path");
                 expressions.get().defineExpression(new PathExpression(expression, t, ExpressionTypeState.RESOLVED, range, List.of(),
-                        new ObjectPath(List.of(new PathStep.AttributeStep(names.get(i), members.get(i), range)))));
+                        new ObjectPath(List.of(new PathStep.AttributeStep(names.get(i), members.get(i), range)),
+                                List.of(new ObjectPath.StepValue(objectType, t, Cardinality.exactly(1))))));
                 state.defineSymbol(new ConstraintSymbol(ch, new UniquenessConstraint(Optional.empty(), false, Optional.empty(), List.of(expression), List.of()), Optional.empty()));
                 constraints.add(ch.id());
             }
@@ -403,7 +405,12 @@ final class MetadataBindings {
         }
         state.defineSymbol(kind == SymbolKind.CLASS ? new ClassSymbol(h, base, members, constraints) : new StructureSymbol(h, base, members, constraints));
         List<EffectiveMember> effective = new ArrayList<>();
-        base.ifPresent(id -> state.effectiveMembers(id).forEach(m -> effective.add(new EffectiveMember(m.declaredSymbol(), h.id(), List.of(id, h.id()), effective.size(), EffectiveMemberOrigin.INHERITED, false))));
+        base.ifPresent(id -> state.effectiveMembers(id).forEach(member -> {
+            var path = new ArrayList<>(member.inheritancePath());
+            path.add(h.id());
+            effective.add(new EffectiveMember(member.declaredSymbol(), h.id(), path, effective.size(),
+                    EffectiveMemberOrigin.INHERITED, member.overridden()));
+        }));
         for (var id : members) if (state.symbol(id).kind() == SymbolKind.ATTRIBUTE)
             effective.add(new EffectiveMember(id, h.id(), List.of(h.id()), effective.size(), EffectiveMemberOrigin.LOCAL, false));
         inheritance.setEffectiveMembers(h.id(), List.copyOf(effective));

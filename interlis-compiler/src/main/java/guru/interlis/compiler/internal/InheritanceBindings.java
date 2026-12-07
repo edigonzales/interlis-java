@@ -486,8 +486,15 @@ final class InheritanceBindings {
     void validateTopicInheritanceCycles() {
         for (Symbol symbol : state.symbolsInBuildOrder()) {
             work.checkpoint();
-            if (symbol instanceof TopicSymbol && hasCycle(baseChain(symbol.id())))
-                index.byId(symbol.id()).ifPresent(this::emitCycle);
+            if (symbol instanceof TopicSymbol topic && topic.baseTopic().isPresent()) {
+                var chain = baseChain(symbol.id());
+                if (hasCycle(chain)) {
+                    index.byId(symbol.id()).ifPresent(this::emitCycle);
+                    state.markIncompleteMembers(symbol.id());
+                } else if (state.hasIncompleteMembers(chain.getLast())) {
+                    state.markIncompleteMembers(symbol.id());
+                }
+            }
         }
     }
 
@@ -507,6 +514,9 @@ final class InheritanceBindings {
         if (base.isEmpty() && decl.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
             base = baseTopicMember(owner, decl.name(), Set.of(decl.kind()));
             if (base.isEmpty()) diagnostics.emitRule(decl, "EXTENDED needs a same-named inherited declaration", "EXTENDED_BASE");
+        }
+        if (base.isEmpty() && (name.isPresent() || decl.modifiers().contains(Modifier.EXTENDED))) {
+            state.markIncompleteMembers(owner);
         }
         base.ifPresent(id -> {
             state.bindBase(owner, id);
@@ -571,6 +581,7 @@ final class InheritanceBindings {
             List<SymbolId> chain = baseChain(decl.id());
             if (hasCycle(chain)) {
                 emitCycle(decl);
+                state.markIncompleteMembers(decl.id());
                 state.setEffectiveMembers(decl.id(), localMembers(decl));
                 return;
             }
@@ -579,6 +590,7 @@ final class InheritanceBindings {
             for (int depth = chain.size() - 1; depth >= 0; depth--) {
                 work.checkpoint();
                 SymbolId current = chain.get(depth);
+                if (state.hasIncompleteMembers(current)) state.markIncompleteMembers(decl.id());
                 if (state.symbol(current) != null && state.symbol(current).origin() instanceof Origin.PredefinedOrigin) {
                     var predefined = state.symbol(current);
                     var members = predefined instanceof StructureSymbol s ? s.members() : predefined instanceof ClassSymbol c ? c.members() : List.<SymbolId>of();
@@ -731,6 +743,9 @@ final class InheritanceBindings {
     }
 
     void bindBase(SymbolId symbol, SymbolId base) { state.bindBase(symbol, base); }
+
+    boolean hasIncompleteMembers(SymbolId owner) { return state.hasIncompleteMembers(owner); }
+    void markIncompleteMembers(SymbolId owner) { state.markIncompleteMembers(owner); }
 
     void setEffectiveMembers(SymbolId owner, List<EffectiveMember> members) { state.setEffectiveMembers(owner, members); }
 }

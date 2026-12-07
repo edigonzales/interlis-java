@@ -309,11 +309,12 @@ Budget. Die Extension steuert Aufzählungsdomänen und Inline-Aufzählungen
 deklarierter Attribute unabhängig.
 
 COMPACT_BINARY wird im reinen Java-Projektor aus bereits gebundenen Symbolen
-gebildet. Genau zwei eindeutige Rollen ohne eigene Attribute/Constraints,
-Vererbungs-/Ableitungsbezüge, geordnete, versteckende oder abgeleitete Rollen,
-Zielrestriktionen oder besondere Linkkardinalität dürfen eine ASSOCIATION-Kante
-ersetzen. Das Rollenmerkmal `EXTERNAL` steht der Reduktion bei eindeutig
-aufgelöstem Ziel nicht im Weg. Es bleibt im semantischen Modell erhalten.
+gebildet. Eine ASSOCIATION-Kante kann eine Assoziation mit genau zwei
+eindeutigen Rollen und effektiver Linkkardinalität 0..1 ersetzen.
+Eigene Attribute oder Constraints, Vererbungs- oder Ableitungsbezüge,
+Zielrestriktionen sowie geordnete, versteckende oder abgeleitete Rollen
+erhalten den Assoziationsknoten. Das Rollenmerkmal `EXTERNAL` ist bei
+eindeutig aufgelöstem Ziel mit der Reduktion vereinbar. Es bleibt im semantischen Modell erhalten.
 Beide Diagrammdarstellungen zeigen das Ziel ohne separate Markierung des
 Rollenmerkmals. Andere eingehende
 Bezüge auf den Assoziationsknoten verhindern die Reduktion. Alle übrigen

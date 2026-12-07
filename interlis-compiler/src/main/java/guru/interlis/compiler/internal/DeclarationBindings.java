@@ -366,6 +366,7 @@ final class DeclarationBindings {
             return resolution.target();
         });
         base.ifPresent(id -> inheritance.bindBase(decl.id(), id));
+        if (base.isEmpty() && syntax.baseTopic().isPresent()) inheritance.markIncompleteMembers(decl.id());
         if (base.filter(inheritance::isFinalDeclaration).isPresent())
             diagnostics.emitRule(decl, "cannot extend FINAL topic", "TOPIC_FINAL");
         List<SymbolId> dependencies = new ArrayList<>();
@@ -474,6 +475,9 @@ final class DeclarationBindings {
             if (child.kind() == SymbolKind.ROLE && !roleNames.add(child.name())) {
                 diagnostics.emitRule(child, "duplicate role name", "DUPLICATE_ROLE");
             }
+        }
+        if (base.isEmpty() && (explicitBase.isPresent() || syntax.modifiers().contains(guru.interlis.model.Modifier.EXTENDED))) {
+            inheritance.markIncompleteMembers(decl.id());
         }
         List<SymbolId> roles = index.children(decl.id()).stream()
                 .filter(child -> child.kind() == SymbolKind.ROLE)

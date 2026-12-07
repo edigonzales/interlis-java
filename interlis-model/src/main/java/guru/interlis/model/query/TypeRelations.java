@@ -64,7 +64,9 @@ public final class TypeRelations {
         }
         TypeDescriptor descriptor = graph.type(type.type()).orElse(null);
         if (descriptor == null) {
-            return new QueryResult.Unresolved<>(guru.interlis.model.UnresolvedReason.UNKNOWN_ID, List.of());
+            return graph.outsideSelection(type.type())
+                    ? new QueryResult.NotAnalyzed<>(NotAnalyzedReason.OUTSIDE_SELECTION)
+                    : new QueryResult.Unresolved<>(guru.interlis.model.UnresolvedReason.UNKNOWN_ID, List.of());
         }
         java.util.List<guru.interlis.model.SymbolId> aliasPath = new java.util.ArrayList<>();
         java.util.Set<TypeId> seen = new java.util.LinkedHashSet<>();
@@ -115,23 +117,25 @@ public final class TypeRelations {
         if (targetResolved instanceof QueryResult.NotAnalyzed<EffectiveType> pending) {
             return new QueryResult.NotAnalyzed<>(pending.reason());
         }
-        if (sourceResolved instanceof QueryResult.Unresolved<EffectiveType>
-                || targetResolved instanceof QueryResult.Unresolved<EffectiveType>) {
-            return new QueryResult.Unresolved<>(guru.interlis.model.UnresolvedReason.NOT_A_TYPE, List.of());
+        if (sourceResolved instanceof QueryResult.Unresolved<EffectiveType> unresolved) {
+            return new QueryResult.Unresolved<>(unresolved.reason(), unresolved.candidates());
+        }
+        if (targetResolved instanceof QueryResult.Unresolved<EffectiveType> unresolved) {
+            return new QueryResult.Unresolved<>(unresolved.reason(), unresolved.candidates());
         }
         TypeDescriptor s = graph.type(sourceResolved.known().orElseThrow().effectiveType()).orElseThrow();
         TypeDescriptor t = graph.type(targetResolved.known().orElseThrow().effectiveType()).orElseThrow();
         if(guru.interlis.model.internal.TypeCompatibility.isUndefined(s) && requiredDomain(target.type(),targetResolved.known().orElseThrow().aliasPath()))
-            return new QueryResult.Known<>(disallowed("mandatory-value-excludes-undefined"));
+            return new QueryResult.Known<>(explain(disallowed("mandatory-value-excludes-undefined"), s, t));
         if(s instanceof guru.interlis.model.AttributePathType a && t instanceof guru.interlis.model.AttributePathType b
                 && !a.owner().equals(b.owner()) && (dependentOwner(a) || dependentOwner(b))) {
             var valueOnly = new guru.interlis.model.AttributePathType(b.id(), b.origin(), Optional.empty(),
                     b.restrictions(), b.mandatoryRestrictions());
             var relation = assignment(a,valueOnly,context);
-            if(relation.decision()==RelationDecision.DISALLOWED)return new QueryResult.Known<>(relation);
+            if(relation.decision()==RelationDecision.DISALLOWED)return new QueryResult.Known<>(explain(relation, s, t));
             return new QueryResult.NotAnalyzed<>(guru.interlis.model.NotAnalyzedReason.PENDING);
         }
-        return new QueryResult.Known<>(assignment(s,t,context));
+        return new QueryResult.Known<>(explain(assignment(s, t, context), s, t));
     }
 
     private boolean requiredDomain(TypeId declared,List<guru.interlis.model.SymbolId> aliases) {
@@ -205,6 +209,13 @@ public final class TypeRelations {
         return type.owner().filter(owner -> !(owner instanceof guru.interlis.model.AttributePathType.Viewable)).isPresent();
     }
 
+    private static TypeRelation explain(TypeRelation relation, TypeDescriptor first, TypeDescriptor second) {
+        if (relation.decision() == RelationDecision.DISALLOWED && relation.related().isEmpty()) {
+            return new TypeRelation(relation.decision(), relation.reason(), List.of(first.id(), second.id()));
+        }
+        return relation;
+    }
+
     private static TypeRelation allowed(String reason) {
         return new TypeRelation(RelationDecision.ALLOWED, reason, List.of());
     }
@@ -244,7 +255,7 @@ public final class TypeRelations {
                 if (child != null && parent != null && !TypeCompatibility.specializes(child, parent, this::declarationBase))
                     relation = disallowed("oid-domain-not-specialization");
             }
-            return new QueryResult.Known<>(relation);
+            return new QueryResult.Known<>(explain(relation, actual, expected));
         }
         return canAssign(derived, base, AssignmentContext.NORMAL);
     }
@@ -264,9 +275,10 @@ public final class TypeRelations {
                 && r instanceof QueryResult.Known<EffectiveType> rk) {
             TypeDescriptor ld = graph.type(lk.value().effectiveType()).orElseThrow();
             TypeDescriptor rd = graph.type(rk.value().effectiveType()).orElseThrow();
-            return new QueryResult.Known<>(guru.interlis.model.internal.TypeCompatibility.compare(ld,rd,operator,
-                    id -> graph.type(id).orElse(null),id -> graph.declaredType(id).flatMap(type -> resolveAliases(new TypeRef(graph.snapshotId(),type)).known())
-                            .flatMap(e -> graph.type(e.effectiveType())).orElse(null)));
+            var relation = TypeCompatibility.compare(ld, rd, operator, id -> graph.type(id).orElse(null),
+                    id -> graph.declaredType(id).flatMap(type -> resolveAliases(new TypeRef(graph.snapshotId(), type)).known())
+                            .flatMap(e -> graph.type(e.effectiveType())).orElse(null));
+            return new QueryResult.Known<>(explain(relation, ld, rd));
         }
         if (l instanceof QueryResult.Invalid<EffectiveType> invalid) return new QueryResult.Invalid<>(invalid.diagnosticIds());
         if (r instanceof QueryResult.Invalid<EffectiveType> invalid) return new QueryResult.Invalid<>(invalid.diagnosticIds());
@@ -289,9 +301,14 @@ public final class TypeRelations {
             throw new guru.interlis.model.SnapshotMismatchException(graph.snapshotId(), left.snapshot());
         if (!graph.snapshotId().equals(right.snapshot()))
             throw new guru.interlis.model.SnapshotMismatchException(graph.snapshotId(), right.snapshot());
-        var l = graph.symbol(left.symbol()).orElse(null); var r = graph.symbol(right.symbol()).orElse(null);
-        if (l == null || r == null) return new QueryResult.Unresolved<>(guru.interlis.model.UnresolvedReason.UNKNOWN_ID, List.of());
-        if (!(l instanceof guru.interlis.model.UnitSymbol) || !(r instanceof guru.interlis.model.UnitSymbol))
+        var l = queries.symbol(left);
+        var r = queries.symbol(right);
+        if (l instanceof QueryResult.NotAnalyzed<Symbol> pending) return new QueryResult.NotAnalyzed<>(pending.reason());
+        if (r instanceof QueryResult.NotAnalyzed<Symbol> pending) return new QueryResult.NotAnalyzed<>(pending.reason());
+        if (l instanceof QueryResult.Unresolved<Symbol> unresolved) return new QueryResult.Unresolved<>(unresolved.reason(), unresolved.candidates());
+        if (r instanceof QueryResult.Unresolved<Symbol> unresolved) return new QueryResult.Unresolved<>(unresolved.reason(), unresolved.candidates());
+        if (!(l.known().orElseThrow() instanceof guru.interlis.model.UnitSymbol)
+                || !(r.known().orElseThrow() instanceof guru.interlis.model.UnitSymbol))
             return new QueryResult.Unresolved<>(guru.interlis.model.UnresolvedReason.NOT_A_UNIT, List.of());
         var incomplete = graph.references().stream()
                 .filter(reference -> !(reference.resolution() instanceof guru.interlis.model.BindingResolution.BoundTarget))

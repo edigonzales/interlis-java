@@ -36,7 +36,7 @@ final class LanguageQueryService implements LanguageQueries {
         Symbol match = null;
         for (Symbol symbol : snapshot.semanticGraph().symbols()) {
             if (symbol.nameRange().filter(r -> contains(r, cursor))
-                    .filter(r -> r.length() == symbol.name().value().length()).isPresent()) {
+                    .filter(r -> r.length() == editableName(symbol).length()).isPresent()) {
                 if (match == null || width(symbol) < width(match)) {
                     match = symbol;
                 }
@@ -195,10 +195,12 @@ final class LanguageQueryService implements LanguageQueries {
         if (!referenceCoverageComplete(snapshot)) {
             return new RenamePlan(List.of(),List.of(request.symbol()),false,Optional.of("analysis is incomplete"));
         }
+        var declarations = renameDeclarations(snapshot, resolved);
+        var targets = declarations.stream().map(Symbol::id).collect(java.util.stream.Collectors.toSet());
         boolean collision = snapshot.semanticGraph().symbols().stream()
-                .filter(symbol -> !symbol.id().equals(resolved.id()))
-                .filter(symbol -> symbol.name().value().equals(request.newName()))
-                .filter(symbol -> renameScopesOverlap(snapshot,resolved,symbol))
+                .filter(symbol -> !targets.contains(symbol.id()))
+                .filter(symbol -> editableName(symbol).equals(request.newName()))
+                .filter(symbol -> declarations.stream().anyMatch(declaration -> renameScopesOverlap(snapshot, declaration, symbol)))
                 .filter(symbol -> (symbol.kind() == guru.interlis.model.SymbolKind.PARAMETER)
                         == (resolved.kind() == guru.interlis.model.SymbolKind.PARAMETER))
                 .findAny().isPresent();
@@ -208,13 +210,14 @@ final class LanguageQueryService implements LanguageQueries {
         }
         Map<SourceId, List<TextEdit>> edits = new LinkedHashMap<>();
         Map<SourceId, Set<SourceRange>> seen = new LinkedHashMap<>();
-        SourceRange declaration = resolved.nameRange().get();
-        addEdit(edits, seen, declaration, request.newName());
+        for (var declaration : declarations) {
+            addEdit(edits, seen, declaration.nameRange().orElseThrow(), request.newName());
+        }
         for (var reference : snapshot.semanticGraph().references()) {
             token.throwIfCancellationRequested();
             for (var segment : reference.segments()) {
-                if (segment.target().filter(request.symbol().symbol()::equals).isPresent()
-                        && segment.range().length() == resolved.name().value().length()) {
+                if (segment.target().filter(targets::contains).isPresent()
+                        && segment.range().length() == editableName(resolved).length()) {
                     addEdit(edits, seen, segment.range(), request.newName());
                 }
             }
@@ -241,7 +244,7 @@ final class LanguageQueryService implements LanguageQueries {
                 return new RenamePlan(List.of(),List.of(request.symbol()),false,Optional.of("source revision is missing"));
             int lastStart = Integer.MAX_VALUE;
             for (TextEdit edit : sorted) {
-                if(edit.range().endOffset()>source.get().length() || !source.get().text().substring(edit.range().startOffset(),edit.range().endOffset()).equals(resolved.name().value()))
+                if(edit.range().endOffset()>source.get().length() || !source.get().text().substring(edit.range().startOffset(),edit.range().endOffset()).equals(editableName(resolved)))
                     return new RenamePlan(List.of(),List.of(request.symbol()),false,Optional.of("original name does not match the bound rename target"));
                 if (edit.range().endOffset() > lastStart) {
                     return new RenamePlan(List.of(), List.of(request.symbol()), false,
@@ -251,7 +254,8 @@ final class LanguageQueryService implements LanguageQueries {
             }
             documents.add(new DocumentEdit(entry.getKey(), expected, sorted));
         }
-        return new RenamePlan(documents, List.of(request.symbol()), true, Optional.empty());
+        var references = declarations.stream().map(declaration -> new SymbolRef(snapshot.snapshotId(), declaration.id())).toList();
+        return new RenamePlan(documents, references, true, Optional.empty());
     }
 
     private static boolean referenceCoverageComplete(AnalysisSnapshot snapshot) {
@@ -259,7 +263,47 @@ final class LanguageQueryService implements LanguageQueries {
                 && snapshot.diagnostics().stream().noneMatch(diagnostic -> diagnostic.severity()==guru.interlis.diagnostics.Severity.ERROR);
     }
 
+    private static List<Symbol> renameDeclarations(AnalysisSnapshot snapshot, Symbol resolved) {
+        if (!(resolved instanceof guru.interlis.model.EnumElementSymbol element)) return List.of(resolved);
+        var graph = snapshot.semanticGraph();
+        var original = enumOriginal(graph, element);
+        if (original.isEmpty()) return List.of(resolved);
+        return graph.symbols().stream()
+                .filter(symbol -> symbol instanceof guru.interlis.model.EnumElementSymbol candidate
+                        && candidate.path().equals(element.path()) && enumOriginal(graph, candidate).equals(original))
+                .toList();
+    }
+
+    private static Optional<guru.interlis.model.TypeId> enumOriginal(guru.interlis.model.SemanticGraph graph,
+                                                                   guru.interlis.model.EnumElementSymbol element) {
+        var type = element.owner().flatMap(graph::effectiveType).flatMap(effective -> graph.type(effective.effectiveType())).orElse(null);
+        while (type instanceof guru.interlis.model.CollectionType collection) {
+            type = graph.type(collection.elementType()).orElse(null);
+        }
+        if (!(type instanceof guru.interlis.model.EnumerationType current)) return Optional.empty();
+        String path = String.join(".", element.path());
+        Set<guru.interlis.model.TypeId> seen = new java.util.HashSet<>();
+        while (seen.add(current.id()) && current.baseType().flatMap(graph::type).orElse(null) instanceof guru.interlis.model.EnumerationType base
+                && base.values().stream().anyMatch(value -> value.path().equals(path))) {
+            current = base;
+        }
+        return Optional.of(current.id());
+    }
+
+    private static String editableName(Symbol symbol) {
+        return symbol instanceof guru.interlis.model.EnumElementSymbol element
+                ? element.path().getLast() : symbol.name().value();
+    }
+
     private static boolean renameScopesOverlap(AnalysisSnapshot snapshot,Symbol target,Symbol other) {
+        if (target instanceof guru.interlis.model.EnumElementSymbol || other instanceof guru.interlis.model.EnumElementSymbol) {
+            if (!(target instanceof guru.interlis.model.EnumElementSymbol a)
+                    || !(other instanceof guru.interlis.model.EnumElementSymbol b)) return false;
+            String first = a.name().value();
+            String second = b.name().value();
+            return a.owner().equals(b.owner())
+                    && first.substring(0, first.lastIndexOf('.') + 1).equals(second.substring(0, second.lastIndexOf('.') + 1));
+        }
         if(target.owner().equals(other.owner())) return true;
         var types=guru.interlis.compiler.internal.DeclarationNamespaces.TYPE_KINDS;
         if(types.contains(target.kind()) && types.contains(other.kind())

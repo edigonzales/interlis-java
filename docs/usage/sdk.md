@@ -34,7 +34,7 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.20` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.21` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
 | Bridge | `interlis.compiler/3.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Browser-Buildmanifest | `4.0` | Produktversionen, Commit und Ressourcen des Browserpakets |
@@ -46,6 +46,13 @@ mit SDK 0.4 eingeführt.
 Werkzeug- und Protokollversion, die auch die Bridge beim Öffnen einer Sitzung
 zurückgibt. Snapshot- und Schemahandles gehören zu ihrer Sitzung und Generation.
 Sie werden weder persistiert noch zwischen Clients übertragen.
+
+Java-API 0.21 veröffentlicht die gebundenen Zwischenwerte von `ObjectPath`
+und die Quellsegmente von Enum-Konstanten und qualifizierten Enum-Deklarationen.
+Die bisherigen Konstruktoren bleiben verfügbar. Java-Record-Patterns für
+`ObjectPath`, `EnumerationConstantExpressionSyntax` und
+`EnumerationTypeSyntax.EnumerationValueSyntax` müssen die zusätzliche
+Komponente aufnehmen.
 
 Java-API 0.20 ergänzt `DrawingRuleSymbol.MetaObjectValue` und
 `NumericRange.ReferenceSystem` um `startBasket`. Compilerergebnisse weisen

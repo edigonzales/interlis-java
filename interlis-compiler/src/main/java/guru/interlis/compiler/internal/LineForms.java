@@ -242,8 +242,12 @@ final class LineForms {
         }
         state.defineSymbol(new StructureSymbol(header, base, members, List.of()));
         List<EffectiveMember> effective = new ArrayList<>();
-        base.ifPresent(parent -> state.effectiveMembers(parent).forEach(member -> effective.add(
-                new EffectiveMember(member.declaredSymbol(), id, List.of(parent, id), effective.size(), EffectiveMemberOrigin.INHERITED, false))));
+        base.ifPresent(parent -> state.effectiveMembers(parent).forEach(member -> {
+            var path = new ArrayList<>(member.inheritancePath());
+            path.add(id);
+            effective.add(new EffectiveMember(member.declaredSymbol(), id, path, effective.size(),
+                    EffectiveMemberOrigin.INHERITED, member.overridden()));
+        }));
         for (SymbolId member : members) effective.add(new EffectiveMember(member, id, List.of(id), effective.size(), EffectiveMemberOrigin.LOCAL, false));
         inheritance.setEffectiveMembers(id, List.copyOf(effective));
         return Optional.of(id);
@@ -290,8 +294,16 @@ final class LineForms {
         SymbolId attribute = structure.members().getFirst();
         TypeId element = typeBindings.get().nextTypeId(); typeBindings.get().defineType(new StructureValueType(element, structure.origin(), Optional.of(segment), List.of()));
         ExpressionId path = new ExpressionId(line.value() + ":first");
+        var input = typeBindings.get().nextTypeId();
+        typeBindings.get().defineType(new StructureValueType(input, structure.origin(), Optional.of(line), List.of()));
+        var collectionType = state.declaredType(attribute);
+        var collection = (CollectionType) typeBindings.get().effectiveDescriptor(collectionType);
         expressions.get().defineExpression(new PathExpression(path, element, ExpressionTypeState.RESOLVED, range, List.of(), new ObjectPath(List.of(
-                new PathStep.AttributeStep("Segments", attribute, range), new PathStep.IndexStep(new PathIndex(PathIndex.Kind.FIRST, Optional.empty()), element, range)))));
+                new PathStep.AttributeStep("Segments", attribute, range),
+                new PathStep.IndexStep(new PathIndex(PathIndex.Kind.FIRST, Optional.empty()), element, range)),
+                List.of(new ObjectPath.StepValue(input, collectionType, collection.cardinality()),
+                        new ObjectPath.StepValue(collectionType, element,
+                                Cardinality.of(collection.cardinality().lower().signum() == 0 ? 0 : 1, 1))))));
         TypeId classType = typeBindings.get().nextTypeId(); typeBindings.get().defineType(new ClassValueType(classType, structure.origin(), true, List.of(start)));
         ExpressionId value = new ExpressionId(line.value() + ":start");
         expressions.get().defineExpression(new SymbolValueExpression(value, classType, ExpressionTypeState.RESOLVED, range, start));

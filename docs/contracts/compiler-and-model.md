@@ -419,8 +419,14 @@ sprachversionspassende vordefinierte Namen. Verdeckte äussere Namen werden
 nicht zusätzlich angeboten; mehrdeutige gleichrangige Kandidaten bleiben
 getrennt. Die Reihenfolge ist lokal vor aussen und innerhalb eines Rangs
 deterministisch nach Name/Identität. `membersOf` erhält deklarierte Reihenfolge
-und ergänzt geerbte Mitglieder; lokale Topic-Mitglieder verdecken geerbte
-Namen derselben Namenskategorie. Beide Ergebnisse sind unveränderlich,
+und ergänzt geerbte Mitglieder. Lokale Topic-Mitglieder verdecken geerbte
+Namen derselben Namenskategorie. `membersOf` und `effectiveMembers`
+liefern bei fehlender oder zyklischer Vererbungsbasis `NotAnalyzed(PENDING)`.
+Die Graphsicht behält die schon bekannten effektiven Mitglieder für
+Editor und Projektion und kennzeichnet deren unvollständigen Besitzer.
+Für materialisierte vordefinierte Namen liefert `Symbol.bindingName()`
+die unqualifizierte Schreibweise. `membersOf(INTERLIS)` erhält die
+Reihenfolge der materialisierten Modelldeklarationen. Beide Ergebnisse sind unveränderlich,
 nullfrei und an diese Querysicht gebunden; es erfolgen keine Mutation oder I/O.
 
 <a id="semantischer-graph-und-symbolhierarchie"></a>
@@ -686,7 +692,7 @@ QueryResult<UnitRelation> compareUnits(SymbolRef left, SymbolRef right);
 
 `TypeRelation` enthält `RelationDecision { ALLOWED, DISALLOWED }`, einen stabilen Grund und die relevanten Herkunfts-/Typverweise. Noch nicht bekannte oder fehlerhafte Typen ergeben `NotAnalyzed` beziehungsweise `Invalid`; sie sind nicht automatisch „zueinander passend“. Kontextparameter unterscheiden etwa normale Zuweisung, Attributüberschreibung, Domänenerweiterung und Funktionsargument. Eine universelle `isSubtype()`-Booleanmethode würde diese fachlichen Unterschiede unzulässig zusammenziehen.
 
-Aliaszyklen, Enum-Erweiterungen, eingeschränkte Zielklassen, Einheiten und numerische Grenzen werden mit besuchten Knoten beziehungsweise komponentenweiser Auswertung geprüft. Diagnoseerzeugung und reine Relationsberechnung sind getrennt, damit dieselbe Relation nicht bei jeder Query neue Meldungen anhängt.
+Aliaszyklen, Enum-Erweiterungen, eingeschränkte Zielklassen, Einheiten und numerische Grenzen werden mit besuchten Knoten beziehungsweise komponentenweiser Auswertung geprüft. Diagnoseerzeugung und reine Relationsberechnung sind getrennt, damit dieselbe Relation nicht bei jeder Query neue Meldungen anhängt. Bei Ablehnung enthält `related` die effektiven Operanden in Argumentreihenfolge. Scheitert die Relation an Collection-Elementen, nennt sie die innersten verglichenen Elementtypen. Die IDs sind in derselben Sicht auflösbar.
 
 <a id="ausdrücke-constraints-und-weitere-fachsprache"></a>
 ## Ausdrücke, Constraints und weitere Fachsprache
@@ -696,7 +702,7 @@ Aliaszyklen, Enum-Erweiterungen, eingeschränkte Zielklassen, Einheiten und nume
 
 `TypedExpression` ist eine geschlossene Hierarchie mit ID, Quellursprung, Ergebnis-Typzustand und geordneten Kindern. Mindestens erforderlich sind Literal-, Namens-/Pfad-, Unary-, Binary-, Funktionsaufruf-, DEFINED-, Parameter-, Klassenkonstanten-, Attributpfadkonstanten-, ALL-/Objektmengen- und Inspection-Varianten. `UNDEFINED` ist eine sprachliche Konstante mit eigener Definiertheitssemantik. Sie ist kein `ErrorType` und kein Java-null.
 
-Ein `ObjectPathExpression` besteht aus typisierten `PathStep`-Varianten: Attribut, Rolle, Assoziationspfad, THIS/PARENT, struktur-/listenbezogene Auswahl, Aggregates und die weiteren normativ zulässigen Kontextschritte. Jeder Schritt speichert Eingabe-/Ausgabetyp, Kardinalitätswirkung und aufgelöstes Ziel beziehungsweise Fehlerzustand. Ein vollständiger Pfad wird nicht nur als String gespeichert.
+Ein `ObjectPathExpression` besteht aus typisierten `PathStep`-Varianten: Attribut, Rolle, Assoziationspfad, THIS/PARENT, struktur-/listenbezogene Auswahl, Aggregates und die weiteren normativ zulässigen Kontextschritte. `ObjectPath.values()` enthält pro Schritt den Eingabe- und Ausgabetyp sowie die Kardinalitätswirkung je Eingabeobjekt, in der Reihenfolge von `steps()`. Die Typ-IDs gehören demselben Snapshot. Bei einem ungebundenen Schritt bleibt der bis dahin gebundene Eingabetyp verfügbar, soweit bekannt. Ergebnis und Kardinalität fehlen an diesem Schritt. Die Schrittvarianten bewahren Ziel und Quellbereich. Ein vollständiger Pfad wird nicht nur als String gespeichert.
 
 `THIS` übernimmt den Typ seines Kontextes: in einer Wertebereichsbedingung den
 Wertebereichstyp, in einem Objektpfad den Objekt- beziehungsweise Strukturtyp.
@@ -1079,7 +1085,11 @@ lokal deklariertes Override ist `OVERRIDDEN`. `AttributeSymbol.overrides`
 bewahrt daneben die tatsächliche Basiseigenschaft. Diese Verträge gelten
 gleich für Klassen, Strukturen und Assoziationen sowie für beide Sprachen.
 
-Eine Überschreibung darf die durch die fachlichen Regeln definierte Position nicht unbemerkt verändern. Eingebettete Assoziationsrollen werden als solche markiert; sie werden nicht zu gewöhnlichen Attributen umetikettiert. Für eine Diagrammoption „nur eigene Attribute“ wird nach Herkunft gefiltert. Für Transfer-/DB-Pläne wird die vollständige effektive Information verwendet.
+Eine Überschreibung darf die durch die fachlichen Regeln definierte Position nicht unbemerkt verändern. Assoziationsrollen behalten ihre effektive Assoziation und ihre Position.
+`TransferPlan.embeddedAssociation` liefert für XTF 2.3/2.4 das tragende
+Teilnehmerende, seine Gegenrolle und die deklarierende Gegenrolle der
+Wurzelassoziation. Beide XTF-Adapter verwenden diese Platzierung für ihre
+Drahtfelder. Für eine Diagrammoption „nur eigene Attribute“ wird nach Herkunft gefiltert. Für Transfer-/DB-Pläne wird die vollständige effektive Information verwendet.
 
 `TranslationLink` verbindet Original- und Übersetzungssymbole mit überprüfter Korrespondenz. Ein Transfername wird erst unter einem ausgewählten Transfer-/Sprachprofil bestimmt. Die Entscheidung ist nicht in `SymbolId` kodiert. Konflikte und fehlende Entsprechungen bleiben fachliche Diagnostik; eine Übersetzung ist keine globale Umbenennung aller Symbole im Graphen.
 

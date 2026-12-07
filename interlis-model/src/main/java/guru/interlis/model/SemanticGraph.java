@@ -20,6 +20,7 @@ import java.util.Set;
  */
 public final class SemanticGraph {
     private final SnapshotId snapshotId;
+    private final SemanticGraph sourceGraph;
     private final Map<SymbolId, Symbol> symbols;
     private final Map<TypeId, TypeDescriptor> types;
     private final Map<ExpressionId, TypedExpression> expressions;
@@ -27,6 +28,7 @@ public final class SemanticGraph {
     private final Map<SymbolId, TypeId> declaredTypes;
     private final Map<SymbolId, EffectiveType> effectiveTypes;
     private final Map<SymbolId, List<EffectiveMember>> effectiveMembers;
+    private final Set<SymbolId> incompleteMembers;
     private final Map<QualifiedName, List<SymbolId>> qualifiedNames;
     private final List<SymbolId> rootModels;
     private final List<SymbolId> models;
@@ -43,6 +45,29 @@ public final class SemanticGraph {
                          List<SymbolId> rootModels, List<SymbolId> models,
                          Set<LanguageVersion> languageVersions,
                          Map<SourceId, SourceRevision> sourceRevisions) {
+        this(snapshotId, symbols, types, expressions, references, declaredTypes, effectiveTypes,
+                effectiveMembers, rootModels, models, languageVersions, sourceRevisions, Set.of());
+    }
+
+    /** Creates an analysis graph with explicitly incomplete member scopes. */
+    public SemanticGraph(SnapshotId snapshotId, Collection<Symbol> symbols,
+                         Collection<TypeDescriptor> types, Collection<TypedExpression> expressions,
+                         Collection<NameReference> references, Map<SymbolId, TypeId> declaredTypes,
+                         Map<SymbolId, EffectiveType> effectiveTypes, Map<SymbolId, List<EffectiveMember>> effectiveMembers,
+                         List<SymbolId> rootModels, List<SymbolId> models, Set<LanguageVersion> languageVersions,
+                         Map<SourceId, SourceRevision> sourceRevisions, Set<SymbolId> incompleteMembers) {
+        this(snapshotId, symbols, types, expressions, references, declaredTypes, effectiveTypes,
+                effectiveMembers, rootModels, models, languageVersions, sourceRevisions, incompleteMembers, null);
+    }
+
+    private SemanticGraph(SnapshotId snapshotId, Collection<Symbol> symbols,
+                          Collection<TypeDescriptor> types, Collection<TypedExpression> expressions,
+                          Collection<NameReference> references, Map<SymbolId, TypeId> declaredTypes,
+                          Map<SymbolId, EffectiveType> effectiveTypes, Map<SymbolId, List<EffectiveMember>> effectiveMembers,
+                          List<SymbolId> rootModels, List<SymbolId> models, Set<LanguageVersion> languageVersions,
+                          Map<SourceId, SourceRevision> sourceRevisions, Set<SymbolId> incompleteMembers,
+                          SemanticGraph sourceGraph) {
+        this.sourceGraph = sourceGraph;
         this.snapshotId = Objects.requireNonNull(snapshotId, "snapshotId");
         this.symbols = index(symbols, Symbol::id, "symbol");
         this.types = index(types, TypeDescriptor::id, "type");
@@ -58,6 +83,7 @@ public final class SemanticGraph {
         Objects.requireNonNull(effectiveMembers, "effectiveMembers")
                 .forEach((key, value) -> members.put(key, List.copyOf(value)));
         this.effectiveMembers = Collections.unmodifiableMap(new LinkedHashMap<>(members));
+        this.incompleteMembers = Set.copyOf(incompleteMembers);
         this.qualifiedNames = buildQualifiedNames(this.symbols);
         validate();
     }
@@ -313,6 +339,10 @@ public final class SemanticGraph {
                 requireSymbol(inspected.source()); requireSymbol(inspected.element());
             }
             if (expression instanceof PathExpression path) {
+                for (var value : path.path().values()) {
+                    value.inputType().ifPresent(this::requireType);
+                    value.outputType().ifPresent(this::requireType);
+                }
                 for (PathStep step : path.path().steps()) {
                     if (step instanceof PathStep.ViewBaseStep base) {
                         requireKind(base.base(), SymbolKind.VIEW_BASE); requireSymbol(base.target());
@@ -487,7 +517,29 @@ public final class SemanticGraph {
         return new SemanticGraph(snapshotId, selectedSymbols,
                 selectedTypes.stream().map(types::get).filter(Objects::nonNull).toList(),
                 selectedExpressionList, selectedReferences, selectedDeclared, selectedEffective,
-                selectedMembers, selectedRoots, selectedModels, languageVersions, selectedRevisions);
+                selectedMembers, selectedRoots, selectedModels, languageVersions, selectedRevisions,
+                incompleteMembers.stream().filter(selected::contains).collect(java.util.stream.Collectors.toSet()),
+                sourceGraph == null ? this : sourceGraph);
+    }
+
+    /** Whether the symbol exists in this snapshot but outside this graph's selection. */
+    public boolean outsideSelection(SymbolId id) {
+        return sourceGraph != null && sourceGraph.symbols.containsKey(id) && !symbols.containsKey(id);
+    }
+
+    /** Whether the type exists in this snapshot but outside this graph's selection. */
+    public boolean outsideSelection(TypeId id) {
+        return sourceGraph != null && sourceGraph.types.containsKey(id) && !types.containsKey(id);
+    }
+
+    /** Whether the expression exists in this snapshot but outside this graph's selection. */
+    public boolean outsideSelection(ExpressionId id) {
+        return sourceGraph != null && sourceGraph.expressions.containsKey(id) && !expressions.containsKey(id);
+    }
+
+    /** Whether the reference exists in this snapshot but outside this graph's selection. */
+    public boolean outsideSelection(ReferenceId id) {
+        return sourceGraph != null && sourceGraph.references.containsKey(id) && !references.containsKey(id);
     }
 
     private void collectType(TypeId id, Set<TypeId> target, Set<ExpressionId> targetExpressions) {
@@ -555,6 +607,10 @@ public final class SemanticGraph {
         }
         collectType(expression.typeId(), targetTypes, targetExpressions);
         if (expression instanceof PathExpression path) {
+            for (var value : path.path().values()) {
+                value.inputType().ifPresent(type -> collectType(type, targetTypes, targetExpressions));
+                value.outputType().ifPresent(type -> collectType(type, targetTypes, targetExpressions));
+            }
             for (PathStep step : path.path().steps()) {
                 if (step instanceof PathStep.IndexStep selection) collectType(selection.resultType(), targetTypes, targetExpressions);
                 if (step instanceof PathStep.AssociationAccessStep access) collectType(access.resultType(), targetTypes, targetExpressions);
@@ -685,13 +741,8 @@ public final class SemanticGraph {
         return Optional.ofNullable(effectiveTypes.get(id));
     }
 
-    /**
-     * Executes {@code effectiveMembers}.
-     *
-     * @param viewable the {@code viewable} argument
-     *
-     * @return the result
-     */
+    /** Returns the immutable ordered members currently known, possibly partial.
+     * Use {@link #hasEffectiveMembers(SymbolId)} to test completeness. */
     public List<EffectiveMember> effectiveMembers(SymbolId viewable) {
         return effectiveMembers.getOrDefault(viewable, List.of());
     }
@@ -704,7 +755,12 @@ public final class SemanticGraph {
      * @return the result
      */
     public boolean hasEffectiveMembers(SymbolId viewable) {
-        return effectiveMembers.containsKey(viewable);
+        return effectiveMembers.containsKey(viewable) && !hasIncompleteMembers(viewable);
+    }
+
+    /** Whether binding found an incomplete member scope, including an incomplete base. */
+    public boolean hasIncompleteMembers(SymbolId owner) {
+        return incompleteMembers.contains(owner);
     }
 
     /**

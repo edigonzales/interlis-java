@@ -1,6 +1,8 @@
 package guru.interlis.transfer;
 
+import guru.interlis.model.CardinalityUpper;
 import guru.interlis.model.CompiledSchema;
+import guru.interlis.model.Modifier;
 import guru.interlis.model.ModelSymbol;
 import guru.interlis.model.OidRule;
 import guru.interlis.model.OidType;
@@ -15,7 +17,9 @@ import guru.interlis.model.TypeDescriptor;
 import guru.interlis.model.TypeRef;
 import guru.interlis.model.query.QueryResult;
 
+import java.math.BigInteger;
 import java.util.ArrayDeque;
+import java.util.Objects;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -153,6 +157,83 @@ public final class TransferPlan {
     public Optional<ObjectDescriptor> object(SymbolRef ref) {
         checkSnapshot(ref.snapshot());
         return Optional.ofNullable(objectsBySymbol.get(ref));
+    }
+
+    /** The effective roles selecting the participant that carries an embedded
+     * link and its opposite, plus the root role that supplies the wire field.
+     * All descriptors are immutable and belong to this plan's snapshot. */
+    public record EmbeddedAssociation(ObjectDescriptor association, RoleSlot owner, RoleSlot opposite,
+                                      RoleSlot rootOpposite) {
+        public EmbeddedAssociation {
+            Objects.requireNonNull(association, "association");
+            Objects.requireNonNull(owner, "owner");
+            Objects.requireNonNull(opposite, "opposite");
+            Objects.requireNonNull(rootOpposite, "rootOpposite");
+        }
+    }
+
+    /**
+     * Finds the placement of an embedded association for the common XTF
+     * 2.3/2.4 profile. Empty for a standalone association or an absent or
+     * non-association handle. The owner is chosen on the root declaration
+     * and the returned roles retain their effective IDs and slot order.
+     * @throws SnapshotMismatchException if the reference belongs to another snapshot
+     */
+    public Optional<EmbeddedAssociation> embeddedAssociation(SymbolRef ref) {
+        var association = object(ref).orElse(null);
+        if (association == null || association.kind() != SymbolKind.ASSOCIATION || associationHasTid(association)) {
+            return Optional.empty();
+        }
+        var root = association;
+        while (root.baseType().isPresent()) root = object(root.baseType().orElseThrow()).orElseThrow();
+        var rootRoles = roles(root);
+        var effective = roles(association);
+        if (rootRoles.size() != 2 || effective.size() != 2) {
+            return Optional.empty();
+        }
+        boolean firstMany = many(rootRoles.get(0));
+        boolean secondMany = many(rootRoles.get(1));
+        if (firstMany && secondMany) {
+            return Optional.empty();
+        }
+        int owner = firstMany ? 0 : 1;
+        if (!local(root, rootRoles.get(owner))) {
+            if (firstMany || secondMany || !local(root, rootRoles.getFirst())) {
+                return Optional.empty();
+            }
+            owner = 0;
+        }
+        int opposite = 1 - owner;
+        return Optional.of(new EmbeddedAssociation(association, effective.get(owner), effective.get(opposite), rootRoles.get(opposite)));
+    }
+
+    private boolean local(ObjectDescriptor association, RoleSlot role) {
+        return role.role().targets().stream().allMatch(target ->
+                object(new SymbolRef(snapshotId(), target.base()))
+                        .filter(object -> object.topic().equals(association.topic())).isPresent());
+    }
+
+    private static boolean many(RoleSlot role) {
+        return !(role.role().cardinality().upper() instanceof CardinalityUpper.Finite finite)
+                || finite.value().compareTo(BigInteger.ONE) > 0;
+    }
+
+    private static List<RoleSlot> roles(ObjectDescriptor association) {
+        return association.slots().stream().filter(RoleSlot.class::isInstance).map(RoleSlot.class::cast).toList();
+    }
+
+    /** Whether an association's own rules require a transfer identifier.
+     * The descriptor must belong to this plan's snapshot. */
+    public boolean associationHasTid(ObjectDescriptor association) {
+        checkSnapshot(association.symbol().snapshot());
+        if (!association.oidRules().isEmpty()) {
+            return association.oidRules().stream().anyMatch(rule -> !rule.basket() && rule.domain().isPresent());
+        }
+        for (var current = association; current != null;
+             current = current.baseType().flatMap(this::object).orElse(null)) {
+            if (current.modifiers().contains(Modifier.OID)) return true;
+        }
+        return false;
     }
 
     /**

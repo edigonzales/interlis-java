@@ -40,8 +40,11 @@ public final class TypeCompatibility {
                 return disallowed("collection-kind-differs");
             if(a.cardinality().lower().compareTo(b.cardinality().lower())<0 || upperCompare(a,b)>0)
                 return disallowed("collection-cardinality-widens");
-            var element=extend(resolve.apply(a.elementType()),resolve.apply(b.elementType()),language,resolve,baseOf,domainType,units);
-            return element.decision()==RelationDecision.ALLOWED?allowed("collection-extension"):disallowed("collection-element-"+element.reason());
+            var ae = resolve.apply(a.elementType());
+            var be = resolve.apply(b.elementType());
+            var element = extend(ae, be, language, resolve, baseOf, domainType, units);
+            return element.decision() == RelationDecision.ALLOWED ? allowed("collection-extension")
+                    : collectionElementFailure(element, ae, be);
         }
         if(derived instanceof ReferenceType a && base instanceof ReferenceType b && a.external() && !b.external())
             return disallowed("reference-external-added");
@@ -604,7 +607,7 @@ public final class TypeCompatibility {
             TypeDescriptor te = resolve.apply(t.elementType());
             TypeRelation element = assign(se, te, resolve, baseOf, domainType, units, context);
             if (element.decision() != RelationDecision.ALLOWED) {
-                return disallowed("collection-element-" + element.reason());
+                return collectionElementFailure(element, se, te);
             }
             if (s.cardinality().lower().compareTo(t.cardinality().lower()) < 0
                     || upperCompare(s, t) > 0) {
@@ -672,6 +675,14 @@ public final class TypeCompatibility {
         BigDecimal v = value.get().exactValue();
         BigDecimal b = bound.get().exactValue();
         return minimum ? v.compareTo(b) >= 0 : v.compareTo(b) <= 0;
+    }
+
+    private static TypeRelation collectionElementFailure(TypeRelation relation, TypeDescriptor source, TypeDescriptor target) {
+        var related = relation.related();
+        if (related.isEmpty() && source != null && target != null) {
+            related = List.of(source.id(), target.id());
+        }
+        return new TypeRelation(RelationDecision.DISALLOWED, "collection-element-" + relation.reason(), related);
     }
 
     private static TypeRelation allowed(String reason) {

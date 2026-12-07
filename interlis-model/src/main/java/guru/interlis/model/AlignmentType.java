@@ -1,5 +1,6 @@
 package guru.interlis.model;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -16,6 +17,14 @@ public record AlignmentType(TypeId id, Origin origin, AlignmentKind alignment)
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(origin, "origin");
         Objects.requireNonNull(alignment, "alignment");
+    }
+
+    /** Returns the immutable value lexemes in language order for this alignment. */
+    public List<String> values() {
+        return switch (alignment) {
+            case HORIZONTAL -> List.of("Left", "Center", "Right");
+            case VERTICAL -> List.of("Top", "Cap", "Half", "Base", "Bottom");
+        };
     }
 
     @Override

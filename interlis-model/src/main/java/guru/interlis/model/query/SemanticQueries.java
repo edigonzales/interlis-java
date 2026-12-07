@@ -11,6 +11,7 @@ import guru.interlis.model.ReferenceId;
 import guru.interlis.model.ScopeRef;
 import guru.interlis.model.SemanticGraph;
 import guru.interlis.model.SnapshotId;
+import guru.interlis.model.SnapshotMismatchException;
 import guru.interlis.model.Symbol;
 import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolRef;
@@ -21,7 +22,14 @@ import guru.interlis.model.TypedExpression;
 import java.util.List;
 import java.util.Optional;
 
-/** Read-only semantic view bound to exactly one snapshot. */
+/**
+ * Read-only semantic view bound to exactly one snapshot. Handles and results
+ * are nonnull. Queries that take snapshot-qualified handles reject foreign
+ * snapshots with {@link SnapshotMismatchException}. In selected graph views,
+ * a query that returns {@link QueryResult} reports
+ * {@code NotAnalyzed(OUTSIDE_SELECTION)} for an existing excluded identity.
+ * An unknown identity reports {@code Unresolved(UNKNOWN_ID)}.
+ */
 public interface SemanticQueries {
 
     /**
@@ -39,7 +47,7 @@ public interface SemanticQueries {
     SemanticGraph graph();
 
     /**
-     * Resolves a symbol reference; a foreign snapshot or missing symbol is a typed rejection.
+     * Resolves a symbol reference in this view.
      *
      * @param ref symbol reference
      * @return resolved symbol or a typed rejection
@@ -47,7 +55,7 @@ public interface SemanticQueries {
     QueryResult<Symbol> symbol(SymbolRef ref);
 
     /**
-     * Resolves a type reference; a foreign snapshot is a typed rejection.
+     * Resolves a type reference in this view.
      *
      * @param ref type reference
      * @return resolved type or a typed rejection
@@ -55,7 +63,7 @@ public interface SemanticQueries {
     QueryResult<TypeDescriptor> type(TypeRef ref);
 
     /**
-     * Resolves an expression reference; a foreign snapshot is a typed rejection.
+     * Resolves an expression reference in this view.
      *
      * @param ref expression reference
      * @return resolved expression or a typed rejection
@@ -80,8 +88,9 @@ public interface SemanticQueries {
 
     /**
      * Returns effective members in their deterministic INTERLIS order.
+     * Incomplete inheritance yields {@code NotAnalyzed(PENDING)}.
      *
-     * @param viewable class, structure or association reference
+     * @param viewable class, structure, association or view reference
      * @return ordered effective members or a typed rejection
      */
     QueryResult<List<EffectiveMember>> effectiveMembers(SymbolRef viewable);
@@ -107,9 +116,10 @@ public interface SemanticQueries {
      * Returns members of a known qualifier without climbing its outer scopes.
      * Uses published effective viewable members and topic inheritance, with local
      * declarations before inherited ones. Results are immutable and snapshot-bound.
+     * Incomplete inheritance yields {@code NotAnalyzed(PENDING)}.
      *
      * @param owner qualifier declaration in this snapshot
-     * @return members, or the same typed unknown/foreign-reference result as symbol
+     * @return members or a typed query state
      */
     QueryResult<List<SymbolRef>> membersOf(SymbolRef owner);
 

@@ -36,6 +36,98 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DiagramProjectionTest {
+    @Test
+    void neighbourhoodIncludesViewExtensionsInBothDirections() {
+        for (String edition : List.of("2.3", "2.4")) {
+            var schema = compile("INTERLIS " + edition + "; " + """
+                    MODEL DiagramModel AT "x" VERSION "1" =
+                      TOPIC T =
+                        CLASS A = x: TEXT; END A;
+                        VIEW V PROJECTION OF a~A; = ALL OF a; END V;
+                        VIEW W EXTENDS V = y := a->x; END W;
+                      END T;
+                    END DiagramModel.
+                    """);
+            for (String name : List.of("V", "W")) {
+                var ref = schema.queries().findQualifiedName(QualifiedName.of("DiagramModel", "T", name)).getFirst();
+                var selection = new DiagramSelection(List.of(ref));
+                var defaults = DiagramOptions.defaults(selection);
+                var options = new DiagramOptions(selection, DiagramScope.NEIGHBOURHOOD, defaults.visibleKinds(),
+                        defaults.inheritedMembers(), true, true, true, true, defaults.labelPolicy(),
+                        defaults.associationPresentation(), defaults.budget(), Optional.empty(), OptionalInt.of(1));
+                var document = assertInstanceOf(DiagramProjectionOutcome.Produced.class, DiagramProjectors.create()
+                        .project(new DiagramInput.FromSchema(schema), options, CancellationToken.none())).document();
+                for (String view : List.of("V", "W")) {
+                    assertEquals(DiagramNodeKind.VIEW, document.nodes().stream().filter(node -> node.label().equals(view))
+                            .findFirst().orElseThrow().kind());
+                }
+                assertTrue(document.edges().stream().anyMatch(edge -> edge.kind() == DiagramEdge.EdgeKind.INHERITANCE));
+                assertTrue(schema.semanticGraph().references().stream().anyMatch(reference ->
+                        reference.usage() == guru.interlis.model.ReferenceUsage.BASE_TYPE
+                                && reference.segments().getLast().text().equals("V")));
+            }
+        }
+    }
+
+    @Test
+    void incompleteBaseKeepsLocalDiagramMembersButMarksTheDescendantPartial() {
+        for (String base : List.of("Missing", "Child")) {
+            var source = new SourceText(new SourceId("memory:/partial.ili"), SourceRevision.initial(), """
+                    INTERLIS 2.4;
+                    MODEL DiagramModel AT "x" VERSION "1" =
+                      TOPIC T =
+                        CLASS Base EXTENDS %s = x: TEXT; END Base;
+                        CLASS Child EXTENDS Base = y: TEXT; END Child;
+                      END T;
+                    END DiagramModel.
+                    """.formatted(base));
+            var request = new CompilationRequest(List.of(new ModelSelector.ByName("DiagramModel", Optional.empty(), Optional.empty())),
+                    SourceSet.of(Map.of(source.id(), source)), CompilerOptions.defaults());
+            var analysis = assertInstanceOf(CompilationOutcome.Rejected.class,
+                    CompilerEngines.create().compile(request, CancellationToken.none())).analysis();
+            var child = analysis.queries().findQualifiedName(QualifiedName.of("DiagramModel", "T", "Child")).getFirst();
+            var diagram = assertInstanceOf(DiagramProjectionOutcome.Produced.class, DiagramProjectors.create().project(
+                    new DiagramInput.FromAnalysis(analysis), DiagramOptions.defaults(new DiagramSelection(List.of(child))),
+                    CancellationToken.none())).document();
+            assertEquals(ProjectionCompleteness.PARTIAL, diagram.completeness());
+            var node = diagram.nodes().stream().filter(n -> n.symbol().filter(child::equals).isPresent()).findFirst().orElseThrow();
+            assertEquals(DiagramNodeStatus.PARTIAL, node.status());
+            assertTrue(node.compartments().stream().flatMap(c -> c.members().stream()).anyMatch(member -> member.label().equals("y")));
+        }
+    }
+
+    @Test
+    void compactAssociationsPreserveExactLinkMultiplicity() {
+        String body = """
+                MODEL DiagramModel AT "x" VERSION "1" =
+                  TOPIC T =
+                    CLASS A = END A;
+                    CLASS B = END B;
+                    ASSOCIATION Link =
+                      first -- {1} A;
+                      second -- {0..*} B;
+                      %s
+                    END Link;
+                  END T;
+                END DiagramModel.
+                """;
+        for (String edition : List.of("2.3", "2.4")) {
+            for (String cardinality : List.of("", "CARDINALITY = {0..1};", "CARDINALITY = {1};")) {
+                var schema = compile("INTERLIS " + edition + "; " + body.formatted(cardinality));
+                var selection = new DiagramSelection(schema.rootModels());
+                var defaults = DiagramOptions.defaults(selection);
+                var options = new DiagramOptions(selection, defaults.scope(), defaults.visibleKinds(),
+                        defaults.inheritedMembers(), true, true, true, true, defaults.labelPolicy(),
+                        AssociationPresentation.COMPACT_BINARY, defaults.budget());
+                var document = assertInstanceOf(DiagramProjectionOutcome.Produced.class, DiagramProjectors.create()
+                        .project(new DiagramInput.FromSchema(schema), options, CancellationToken.none())).document();
+                boolean exact = cardinality.equals("CARDINALITY = {1};");
+                assertEquals(exact, document.nodes().stream().anyMatch(node -> node.kind() == DiagramNodeKind.ASSOCIATION));
+                assertEquals(!exact, document.edges().stream().anyMatch(edge -> edge.kind() == DiagramEdge.EdgeKind.ASSOCIATION));
+            }
+        }
+    }
+
     @Test void inlineEnumerationValuesHaveOriginalAnchorsAndInheritedOwners() {
         var schema=compile("INTERLIS 2.4;MODEL DiagramModel AT \"x\" VERSION \"1\"=TOPIC T=CLASS A=flag:(first,group(child));END A;CLASS B EXTENDS A=END B;END T;END DiagramModel.");
         var document=assertInstanceOf(DiagramProjectionOutcome.Produced.class,DiagramProjectors.create().project(new DiagramInput.FromSchema(schema),DiagramOptions.defaults(new DiagramSelection(schema.rootModels())),CancellationToken.none())).document();

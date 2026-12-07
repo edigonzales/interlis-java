@@ -53,6 +53,7 @@ final class ViewBuilder {
     private final Map<SymbolId, ViewSymbol.Inspection> inspections = new LinkedHashMap<>();
     private final Map<SymbolId, SymbolId> inspectedTargets = new LinkedHashMap<>();
     private final Map<SymbolId, Set<SymbolId>> factorSources = new LinkedHashMap<>();
+    private final Map<SymbolId, Set<SymbolId>> buildingNullableBases = new HashMap<>();
     private final Set<SymbolId> building = new HashSet<>();
     private final Map<SymbolId, List<SymbolId>> members = new LinkedHashMap<>();
 
@@ -138,6 +139,7 @@ final class ViewBuilder {
         var syntax = (ViewDeclarationSyntax) decl.syntax();
         if (!building.add(decl.id())) {
             diagnostics.emitRule(decl, "cyclic view inheritance", "VIEW_CYCLE");
+            inheritance.markIncompleteMembers(decl.id());
             return new ViewSymbol(symbolHeader.apply(decl), Optional.empty(), Optional.empty(), List.of(), List.of(), List.of(), List.of(), List.of());
         }
         try {
@@ -158,13 +160,10 @@ final class ViewBuilder {
                                 "EXTENDED_EXPLICIT_BASE");
                     var resolution = resolver.resolve(decl.id(), name, Set.of(SymbolKind.VIEW), false);
                     parent = resolution.target();
-                    if (resolution.status() == NameResolver.Status.AMBIGUOUS) {
-                        references.recordResolution(decl, name, resolution, ReferenceUsage.EXPRESSION);
-                    }
+                    references.recordResolution(decl, name, resolution, ReferenceUsage.BASE_TYPE);
                 }
                 if (parent.isEmpty()) { if (name != null) diagnostics.unresolved(name); else diagnostics.emitRule(decl, "EXTENDED view needs an inherited view", "EXTENDED_BASE"); }
                 else {
-                    if (name != null) references.recordReference(decl, name, parent.orElseThrow(), ReferenceUsage.EXPRESSION);
                     var base = (ViewSymbol) ensureSymbol.apply(index.byId(parent.orElseThrow()).orElseThrow());
                     inheritance.bindBase(decl.id(), base.id());
                     if (base.header().has(Modifier.FINAL)) diagnostics.emitRule(decl, "cannot extend FINAL view", "VIEW_FINAL");
@@ -206,6 +205,8 @@ final class ViewBuilder {
                 }
                 extensionsByBase.add(new ViewSymbol.BaseExtension(original.id(), extensions));
             }
+            var nullableBases = nullableBases(bases, extensionsByBase);
+            if (!nullableBases.isEmpty()) buildingNullableBases.put(decl.id(), nullableBases);
             if (parent.isPresent() && syntax.formation().isPresent()) diagnostics.emitRule(decl, "extended view cannot change formation", "VIEW_FORMATION_OVERRIDE");
             if (syntax.formation().isPresent()) {
                 var f = syntax.formation().orElseThrow();
@@ -247,7 +248,6 @@ final class ViewBuilder {
                     }
                 }
             } else if (parent.isEmpty()) diagnostics.emitRule(decl, "view needs a formation or inherited view", "VIEW_FORMATION");
-            var nullableBases = nullableBases(bases, extensionsByBase);
             for (var item : syntax.members()) {
                 work.checkpoint();
                 if (item instanceof ViewDeclarationSyntax.AllOf all) {
@@ -276,7 +276,7 @@ final class ViewBuilder {
                         }
                         AttributeSymbol copy;
                         if (original instanceof RoleSymbol role) {
-                            copy = copyRole(decl, basis, all, role, copyId, result.size());
+                            copy = copyRole(decl, basis, all, role, copyId, result.size(), nullableBases.contains(basis.id()));
                         } else {
                             var attribute = (AttributeSymbol) original;
                             var h = new SymbolHeader(copyId, SymbolKind.ATTRIBUTE, attribute.name(), Optional.of(decl.id()), result.size(),
@@ -284,8 +284,10 @@ final class ViewBuilder {
                                     attribute.header().documentation(), attribute.header().metaAttributes(), attribute.header().modifiers(), List.of());
                             var expressionId = new ExpressionId(copyId.value() + ":expression");
                             expressions.defineExpression(new PathExpression(expressionId, attribute.declaredType(), ExpressionTypeState.RESOLVED,
-                                    all.base().range(), List.of(), new ObjectPath(List.of(new PathStep.ViewBaseStep(basis.id(), basisTarget(basis), all.base().range()),
-                                    new PathStep.AttributeStep(attribute.name().value(), attribute.id(), all.base().range())))));
+                                    all.base().range(), List.of(), copiedPath(decl.id(), basis,
+                                            new PathStep.AttributeStep(attribute.name().value(), attribute.id(), all.base().range()),
+                                            attribute.declaredType(), paths.attributeCardinality(id,
+                                                    typeBindings.effectiveDescriptor(attribute.declaredType())), nullableBases.contains(basis.id()))));
                             copy = new AttributeSymbol(h, attribute.declaredType(), attribute.mandatory() && !nullableBases.contains(basis.id()),
                                     attribute.transientAttribute(), attribute.continuous(), attribute.subdivision(), Optional.empty(), List.of(expressionId));
                         }
@@ -366,9 +368,24 @@ final class ViewBuilder {
                         local ? (attribute.overrides().isPresent() ? EffectiveMemberOrigin.OVERRIDDEN : EffectiveMemberOrigin.LOCAL)
                                 : EffectiveMemberOrigin.INHERITED, attribute.overrides().isPresent()));
             }
+            if ((syntax.baseView().isPresent() || syntax.modifiers().contains(Modifier.EXTENDED))
+                    && (parent.isEmpty() || inheritance.hasIncompleteMembers(parent.orElseThrow()))) {
+                inheritance.markIncompleteMembers(decl.id());
+            }
             inheritance.setEffectiveMembers(decl.id(), List.copyOf(effective));
             return new ViewSymbol(symbolHeader.apply(decl), parent, formation, bases, extensionsByBase, selections, result, constraints);
-        } finally { building.remove(decl.id()); }
+        } finally {
+            buildingNullableBases.remove(decl.id());
+            building.remove(decl.id());
+        }
+    }
+
+    boolean isNullableBase(SymbolId view, SymbolId base) {
+        if (state.symbol(view) instanceof ViewSymbol declaration) {
+            return nullableBases(declaration.bases(), declaration.baseExtensions()).contains(base);
+        }
+        return buildingNullableBases.getOrDefault(view, Set.of()).contains(base)
+                || state.symbol(base) instanceof ViewSymbol.Base basis && basis.orNull();
     }
 
     private Set<SymbolId> nullableBases(List<SymbolId> bases, List<ViewSymbol.BaseExtension> extensions) {
@@ -427,7 +444,7 @@ final class ViewBuilder {
      * of the relationship cardinality. The source role stays reachable through
      * both origin and path; optional joins do not promise a mandatory value. */
     private AttributeSymbol copyRole(DeclInfo owner, ViewSymbol.Base basis, ViewDeclarationSyntax.AllOf all,
-            RoleSymbol role, SymbolId id, int position) {
+            RoleSymbol role, SymbolId id, int position, boolean nullable) {
         var type=paths.roleValueType(role,owner.id(),all.base().range());
         var modifiers=new HashSet<>(role.header().modifiers());modifiers.retainAll(Set.of(Modifier.ABSTRACT,Modifier.FINAL));
         var header=new SymbolHeader(id,SymbolKind.ATTRIBUTE,role.name(),Optional.of(owner.id()),position,
@@ -435,8 +452,8 @@ final class ViewBuilder {
                 role.header().documentation(),role.header().metaAttributes(),modifiers,List.of());
         var expressionId=new ExpressionId(id.value()+":expression");
         expressions.defineExpression(new PathExpression(expressionId,type,ExpressionTypeState.RESOLVED,all.base().range(),List.of(),
-                new ObjectPath(List.of(new PathStep.ViewBaseStep(basis.id(),basisTarget(basis),all.base().range()),
-                        new PathStep.RoleStep(role.name().value(),role.id(),all.base().range())))));
+                copiedPath(owner.id(), basis, new PathStep.RoleStep(role.name().value(), role.id(), all.base().range()),
+                        type, Cardinality.exactly(1), nullable)));
         return new AttributeSymbol(header,type,false,false,false,false,Optional.empty(),List.of(expressionId));
     }
 
@@ -535,6 +552,17 @@ final class ViewBuilder {
         expressions.defineExpression(new InspectionExpression(id, bag, error ? ExpressionTypeState.ERROR : ExpressionTypeState.RESOLVED,
                 syntax.range(), view, source, inspected.element(), inspected.path(), restriction.map(ExpressionBindings.ExpressionResult::id), inspected.area()));
         return new ExpressionBindings.ExpressionResult(id, bag, error);
+    }
+
+    private ObjectPath copiedPath(SymbolId view, ViewSymbol.Base basis, PathStep member,
+                                  TypeId result, Cardinality cardinality, boolean nullable) {
+        var target = basisTarget(basis);
+        var range = member.range();
+        var input = paths.objectPathType(view, range);
+        var intermediate = paths.objectPathType(target, range);
+        return new ObjectPath(List.of(new PathStep.ViewBaseStep(basis.id(), target, range), member),
+                List.of(new ObjectPath.StepValue(input, intermediate, Cardinality.of(nullable ? 0 : 1, 1)),
+                        new ObjectPath.StepValue(intermediate, result, cardinality)));
     }
 
     private void requireDependency(DeclInfo decl, SymbolId source) {

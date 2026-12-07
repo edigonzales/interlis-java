@@ -153,7 +153,12 @@ Lauf berücksichtigt den gemessenen Aufwand des Snapshots im gemeinsamen Budget.
 
 Die geschlossene Syntaxhierarchie verwendet `sealed interface SyntaxNode`. Jeder Knoten besitzt `SyntaxNodeId id()`, `SyntaxKind kind()`, `SourceRange range()` und eine unveränderliche geordnete Kindliste. Ein fehlender Knoten besitzt einen Nullbreitenbereich, eine erwartete Syntaxkategorie und die Diagnose-ID. Übersprungener Quelltext wird über `SkippedSyntax` mit originalem Bereich und Ursache repräsentiert. `RecoveredSyntax` enthält sowohl bekannte Teilknoten als auch den Recoverygrund.
 
-Die Wurzel ist `DocumentSyntax`; darunter mindestens `HeaderSyntax`, `ModelSyntax`, `TopicSyntax`, `DeclarationSyntax`, `TypeSyntax`, `ExpressionSyntax`, `NameSyntax` und die expliziten Fehlerkategorien. `DeclarationSyntax`, `TypeSyntax` und `ExpressionSyntax` sind jeweils geschlossene Unterhierarchien. Ihre vollständige Variante folgt dem Fachkatalog aus [Modellvertrag](compiler-and-model.md); eine generische Liste beliebiger Properties ersetzt diese Varianten nicht.
+Die Wurzel `DocumentSyntax` führt die Modellknoten in Quellreihenfolge.
+`SyntaxSnapshot.language()` liefert den Erkennungszustand, die Version und
+den optionalen Quellbereich des Sprachheaders. Ein Dokument mit gültigem
+Header und ohne Modell hat eine leere Kindliste. Unter den Modellknoten
+liegen `TopicSyntax`, `DeclarationSyntax`, `TypeSyntax`,
+`ExpressionSyntax`, `NameSyntax` und die expliziten Fehlerkategorien. `DeclarationSyntax`, `TypeSyntax` und `ExpressionSyntax` sind jeweils geschlossene Unterhierarchien. Ihre vollständige Variante folgt dem Fachkatalog aus [Modellvertrag](compiler-and-model.md); eine generische Liste beliebiger Properties ersetzt diese Varianten nicht.
 
 `ErrorSyntax` kann an einer Typ- oder Ausdrucksstelle vorkommen. Seine
 `diagnosticId()` verweist auf die Ursache im Snapshot derselben Quellrevision.

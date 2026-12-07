@@ -67,7 +67,7 @@ final class PredefinedTemporal {
                         Optional.of(DecimalLiteral.parse(factor)), new guru.interlis.source.SourceRange(new guru.interlis.source.SourceId("predefined:/INTERLIS-" + context.language()), guru.interlis.source.SourceRevision.initial(), 0, 0)));
         var h = header(context, name, SymbolKind.UNIT, Optional.empty(), 0, Set.of());
         state.defineSymbol(new UnitSymbol(h, switch (name) { case "min" -> "Minute"; case "h" -> "Hour";
-            case "d" -> "Day"; case "M" -> "Month"; default -> "Year"; }, false, factor == null ? base : Optional.empty(),
+            case "d" -> "Day"; case "M" -> "Month"; default -> "Year"; }, false, units.builtinUnit(context.id(), "INTERLIS.TIME"),
                 factor == null ? Optional.empty() : base, List.of(), factors, Optional.empty(), Optional.empty()));
     }
 
@@ -109,7 +109,9 @@ final class PredefinedTemporal {
             typeBindings.get().bindDeclaredType(parameter.id(), unitType);
             state.defineSymbol(new ClassSymbol(h, Optional.of(base), List.of(parameter.id()), List.of()));
             inheritance.setEffectiveMembers(h.id(), state.effectiveMembers(base).stream().map(m ->
-                    new EffectiveMember(m.declaredSymbol(), h.id(), List.of(base, h.id()), m.position(), EffectiveMemberOrigin.INHERITED, false)).toList());
+                    new EffectiveMember(m.declaredSymbol(), h.id(),
+                            java.util.stream.Stream.concat(m.inheritancePath().stream(), java.util.stream.Stream.of(h.id())).toList(),
+                            m.position(), EffectiveMemberOrigin.INHERITED, m.overridden())).toList());
             classes.add(h.id());
         }
         state.defineSymbol(new TopicSymbol(topic, Optional.empty(), classes, List.of(), List.of(), List.of()));
@@ -149,8 +151,12 @@ final class PredefinedTemporal {
         List<EffectiveMember> effective = new ArrayList<>();
         base.ifPresent(id -> state.effectiveMembers(id).forEach(m -> {
             var replacement = members.stream().filter(member -> ((AttributeSymbol)state.symbol(member)).overrides().filter(m.declaredSymbol()::equals).isPresent()).findFirst();
-            effective.add(new EffectiveMember(replacement.orElse(m.declaredSymbol()), h.id(), List.of(id, h.id()), effective.size(),
-                    replacement.isPresent() ? EffectiveMemberOrigin.OVERRIDDEN : EffectiveMemberOrigin.INHERITED, replacement.isPresent()));
+            var path = new ArrayList<SymbolId>();
+            if (replacement.isEmpty()) path.addAll(m.inheritancePath());
+            path.add(h.id());
+            effective.add(new EffectiveMember(replacement.orElse(m.declaredSymbol()), h.id(), path, effective.size(),
+                    replacement.isPresent() ? EffectiveMemberOrigin.OVERRIDDEN : EffectiveMemberOrigin.INHERITED,
+                    replacement.isPresent() || m.overridden()));
         }));
         for (var member : members) if (effective.stream().noneMatch(m -> m.declaredSymbol().equals(member)))
             effective.add(new EffectiveMember(member, h.id(), List.of(h.id()), effective.size(), EffectiveMemberOrigin.LOCAL, false));

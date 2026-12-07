@@ -285,6 +285,18 @@ final class TypeBindings {
             String parent = path.contains(".") ? path.substring(0, path.lastIndexOf('.')) : "";
             if (value.qualified() && (base == null || base.values().stream().noneMatch(v -> v.path().equals(path))))
                 diagnostics.emitRule(declaration, "qualified enum name must identify an inherited element", "ENUM_PARENT");
+            if (base != null && !value.qualifiers().isEmpty()) {
+                var prefixes = new ArrayList<guru.interlis.model.ReferenceSegment>();
+                String prefix = path;
+                for (var qualifier : value.qualifiers().reversed()) {
+                    prefix = prefix.substring(0, prefix.lastIndexOf('.'));
+                    prefixes.addFirst(new guru.interlis.model.ReferenceSegment(qualifier.text(), qualifier.range(),
+                            Optional.ofNullable(expressions.get().enumMember(base, prefix))));
+                }
+                var first = prefixes.getFirst().range();
+                var range = new SourceRange(first.source(), first.revision(), first.startOffset(), prefixes.getLast().range().endOffset());
+                references.recordEnumReference(declaration.id(), range, prefixes, prefixes.getLast().target().orElse(null));
+            }
             if (!own.add(path)) {
                 diagnostics.emitRule(declaration, "duplicate enumeration value " + path, "ENUM_VALUE_UNIQUE", value.range());
                 continue;

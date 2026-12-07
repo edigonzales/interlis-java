@@ -43,12 +43,20 @@ public record EnumerationTypeSyntax(SyntaxNodeId id, SourceRange range,
      * @param range source range
      * @param hasChildren whether the value declares nested enumeration values
      * @param qualified whether the declared name itself contains dots, excluding enclosing nodes
+     * @param qualifiers written qualifier segments before the terminal name, in source order
      */
-    public record EnumerationValueSyntax(String path, SourceRange range, boolean hasChildren, boolean qualified) {
+    public record EnumerationValueSyntax(String path, SourceRange range, boolean hasChildren, boolean qualified,
+                                         List<NameSyntax.NameSegmentSyntax> qualifiers) {
+        /** Creates a value without individually supplied qualifier ranges. */
+        public EnumerationValueSyntax(String path, SourceRange range, boolean hasChildren, boolean qualified) {
+            this(path, range, hasChildren, qualified, List.of());
+        }
+
         /** Creates a validated instance. */
         public EnumerationValueSyntax {
             Objects.requireNonNull(path, "path");
             Objects.requireNonNull(range, "range");
+            qualifiers = List.copyOf(qualifiers);
         }
     }
 }

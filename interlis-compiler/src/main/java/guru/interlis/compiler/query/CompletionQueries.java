@@ -30,8 +30,9 @@ final class CompletionQueries {
             for (var reference : visible) {
                 token.throwIfCancellationRequested();
                 Symbol symbol = snapshot.semanticGraph().symbol(reference.symbol()).orElseThrow();
-                if (symbol.kind() == guru.interlis.model.SymbolKind.UNSUPPORTED || !symbol.name().value().startsWith(query.prefix().value())) continue;
-                candidates.add(new CompletionCandidate(symbol.name().value(), symbol.name().value(), kind(symbol), symbol.kind().name()));
+                String name = symbol.bindingName().orElse(null);
+                if (symbol.kind() == SymbolKind.UNSUPPORTED || name == null || !name.startsWith(query.prefix().value())) continue;
+                candidates.add(new CompletionCandidate(name, name, kind(symbol), symbol.kind().name()));
             }
         }
         var language = scope == null ? syntax.flatMap(value -> value.language().version())
@@ -43,6 +44,7 @@ final class CompletionQueries {
                 }));
         boolean incomplete = candidates.size() > query.limit() || scope == null
                 || !qualifier.complete()
+                || scope != null && snapshot.semanticGraph().hasIncompleteMembers(scope.id())
                 || !snapshot.coverage().incompleteEntries().isEmpty()
                 || syntax.stream().flatMap(value -> value.diagnostics().stream())
                         .anyMatch(diagnostic -> diagnostic.severity() == guru.interlis.diagnostics.Severity.ERROR);
@@ -70,7 +72,8 @@ final class CompletionQueries {
                 if (segment.range().startOffset()==replacement.startOffset()
                         && reference.segments().get(i-1).target().isPresent()) {
                     var target = new SymbolRef(snapshot.snapshotId(),reference.segments().get(i-1).target().orElseThrow());
-                    return new CompletionQualifier(true,completionMembers(snapshot,target,token),true);
+                    return new CompletionQualifier(true, completionMembers(snapshot, target, token),
+                            !snapshot.semanticGraph().hasIncompleteMembers(target.symbol()));
                 }
             }
         }
@@ -85,13 +88,9 @@ final class CompletionQueries {
         if (parts.isEmpty() || scope==null) return new CompletionQualifier(true,List.of(),false);
         List<SymbolRef> choices;
         if (parts.getFirst().equals("INTERLIS")) {
-            choices = snapshot.semanticGraph().symbols().stream()
-                    .filter(symbol -> symbol.origin() instanceof guru.interlis.model.Origin.PredefinedOrigin
-                            && symbol.owner().isEmpty() && symbol.languageVersion()==scope.languageVersion())
-                    .map(symbol -> new SymbolRef(snapshot.snapshotId(),symbol.id())).toList();
-            if (parts.size()==1) return new CompletionQualifier(true,choices,true);
-            choices = exactCompletionName(snapshot,choices,parts.get(1));
-            parts = new ArrayList<>(parts.subList(1,parts.size()));
+            choices = snapshot.queries().findQualifiedName(new QualifiedName(List.of("INTERLIS"))).stream()
+                    .filter(ref -> snapshot.semanticGraph().symbol(ref.symbol()).orElseThrow().languageVersion()
+                            == scope.languageVersion()).toList();
         } else choices = exactCompletionName(snapshot,snapshot.queries().visibleSymbols(
                 new guru.interlis.model.ScopeRef(snapshot.snapshotId(),guru.interlis.model.ScopeId.forOwner(scope.id())),
                 new NamePrefix(parts.getFirst())).known().orElse(List.of()),parts.getFirst());
@@ -99,20 +98,28 @@ final class CompletionQueries {
             if (choices.size()!=1) return new CompletionQualifier(true,List.of(),false);
             choices = exactCompletionName(snapshot,completionMembers(snapshot,choices.getFirst(),token),parts.get(i));
         }
-        return choices.size()==1 ? new CompletionQualifier(true,completionMembers(snapshot,choices.getFirst(),token),true)
-                : new CompletionQualifier(true,List.of(),false);
+        if (choices.size() != 1) return new CompletionQualifier(true, List.of(), false);
+        var target = choices.getFirst();
+        return new CompletionQualifier(true, completionMembers(snapshot, target, token),
+                !snapshot.semanticGraph().hasIncompleteMembers(target.symbol()));
     }
 
     private static List<SymbolRef> exactCompletionName(AnalysisSnapshot snapshot,List<SymbolRef> choices,String name) {
-        return choices.stream().filter(ref -> snapshot.semanticGraph().symbol(ref.symbol()).orElseThrow().name().value().equals(name))
+        return choices.stream().filter(ref -> snapshot.semanticGraph().symbol(ref.symbol()).orElseThrow().bindingName().filter(name::equals).isPresent())
                 .filter(ref -> switch(snapshot.semanticGraph().symbol(ref.symbol()).orElseThrow().kind()) {
-                    case MODEL, TOPIC, CLASS, STRUCTURE, ASSOCIATION, VIEW, DOMAIN, ATTRIBUTE, ROLE, VIEW_BASE -> true;
+                    case MODEL, TOPIC, CLASS, STRUCTURE, ASSOCIATION, VIEW, DOMAIN, ATTRIBUTE, ROLE, VIEW_BASE, METADATA_BASKET -> true;
                     default -> false;
                 }).toList();
     }
 
     private static List<SymbolRef> completionMembers(AnalysisSnapshot snapshot,SymbolRef target,CancellationToken token) {
         token.throwIfCancellationRequested();
+        if (snapshot.semanticGraph().hasIncompleteMembers(target.symbol())) {
+            return snapshot.semanticGraph().symbols().stream()
+                    .filter(symbol -> symbol.owner().filter(target.symbol()::equals).isPresent())
+                    .filter(symbol -> symbol.bindingName().isPresent())
+                    .map(symbol -> new SymbolRef(snapshot.snapshotId(), symbol.id())).toList();
+        }
         var direct = snapshot.queries().membersOf(target).known().orElse(List.of());
         Symbol symbol = snapshot.semanticGraph().symbol(target.symbol()).orElseThrow();
         if (!(symbol instanceof guru.interlis.model.AttributeSymbol) && !(symbol instanceof guru.interlis.model.RoleSymbol)) return direct;

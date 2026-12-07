@@ -1378,8 +1378,10 @@ final class SyntaxTreeBuilder {
                     .collect(java.util.stream.Collectors.joining("."));
             String path = prefix.isEmpty() ? ownPath : prefix + "." + ownPath;
             var nested = element.enumTree();
-            values.add(new EnumerationTypeSyntax.EnumerationValueSyntax(path, tokenRange(first),
-                    nested != null && (!nested.enumElement().isEmpty() || nested.FINAL() != null), names.size() > 1));
+            values.add(new EnumerationTypeSyntax.EnumerationValueSyntax(path, tokenRange(names.getLast().getSymbol()),
+                    nested != null && (!nested.enumElement().isEmpty() || nested.FINAL() != null), names.size() > 1,
+                    names.subList(0, names.size() - 1).stream().map(node ->
+                            new NameSyntax.NameSegmentSyntax(node.getText(), tokenRange(node.getSymbol()))).toList()));
             if (nested != null) collectEnumTree(nested, path, values, finals);
         }
     }
@@ -1719,8 +1721,9 @@ final class SyntaxTreeBuilder {
                     nameFromToken(constant.Name().getSymbol()));
         }
         if (context.enumerationConst() != null) {
-            return new EnumerationConstantExpressionSyntax(nextId(), range(context),
-                    context.enumerationConst().getText());
+            var constant = context.enumerationConst();
+            return new EnumerationConstantExpressionSyntax(nextId(), range(context), constant.getText(),
+                    constant.Name().stream().map(TerminalNode::getSymbol).map(this::tokenRange).toList());
         }
         unsupportedFeatures.add("CONSTANT_KIND");
         return unsupportedExpression(context, "CONSTANT_KIND", "unsupported constant");

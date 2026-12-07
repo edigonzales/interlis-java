@@ -53,6 +53,16 @@ final class Xtf23WriterRoundTripTest {
                 """;
         var embedded = compileInline("Checks", model.formatted(""));
         var independent = compileInline("Checks", model.formatted("OID AS INTERLIS.UUIDOID;"));
+        var placement = embedded.embeddedAssociation(embedded.objects().stream()
+                .filter(object -> object.kind() == guru.interlis.model.SymbolKind.ASSOCIATION)
+                .findFirst().orElseThrow().symbol()).orElseThrow();
+        assertEquals("b", placement.owner().name().declared().last());
+        assertEquals("a", placement.opposite().name().declared().last());
+        assertEquals(placement.opposite(), placement.rootOpposite());
+        assertEquals(1, placement.owner().member().position());
+        assertTrue(independent.embeddedAssociation(independent.objects().stream()
+                .filter(object -> object.kind() == guru.interlis.model.SymbolKind.ASSOCIATION)
+                .findFirst().orElseThrow().symbol()).isEmpty());
         String objects = "<Checks.T.A TID='a'/>";
         String field = "<a REF='a' ORDER_POS='2'/>";
         String label = "<label>second</label>";
