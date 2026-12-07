@@ -1,7 +1,8 @@
 # Compiler-Modellauflösung
 
-**Gesamtabnahme offen.** B4, B4v und B6 erfüllen die Laufzeitgrenze.
-B1, B2, B3, B5 und B7 liegen weiterhin über dem Faktor 1,10.
+**Gesamtabnahme offen.** Im historischen Vergleich erfüllt B6 die Laufzeitgrenze.
+B1, B2, B3 und B7 überschreiten den Faktor 1,10. Bei Original-ARP
+(B4, B4v, B5) unterscheiden sich die Compilerurteile.
 Der volle ARP-Lauf erreicht die fachliche Prüfung mit fünf vollständigen
 Parses und liefert dieselben sieben Diagnosen wie der isolierte Lauf.
 
@@ -39,24 +40,33 @@ Launcher hinzu. Verwende für jede Reihe ein neues Ausgabeverzeichnis.
 Die ARP-Caches müssen die drei Indexdateien und die vier in der Closure
 benötigten Modelldateien aus demselben Repositoryzustand enthalten. Das
 Skript vergleicht deren SHA-256 über die beiden Cacheformate hinweg und
-frischt ausschliesslich die Versuchskopien auf. Der lokale Proxy erfasst
-ARP-Netzwerkversuche und leitet sie nicht weiter.
+frischt die Versuchskopien auf. Jeder Launcher hat einen eigenen
+beschreibbaren Cache. Der lokale Proxy erfasst ARP-Netzwerkversuche
+und leitet sie nicht weiter.
 Das ARP-Eingabemodell hat SHA-256
 `ca064853cfb332295094b4c110fd33ed0cd7182a299e7f1d7f995c453fff702c`.
 
 | Fall | Eingaben |
 |---|---|
-| B1 | Eigenständiges INTERLIS-2.3-Modell. |
+| B1 | Eigenständiges Modell der gewählten Edition (Standard 2.3). |
 | B2 | Wurzel mit zwei direkten und einer gemeinsam transitiven lokalen Abhängigkeit. Eine Datei enthält zwei Modelle. |
-| B3 | Zwei HTTP-Abhängigkeiten über einen IliRepository09-Index auf Loopback. Der Cache nach dem ersten vorbereitenden Lauf gefüllt. |
+| B3 | Zwei HTTP-Abhängigkeiten über Loopback. Der erste Vorlauf lädt Index und beide Modelle und schreibt beim Produkt den Lock. Alle Messläufe verwenden den gefüllten Cache. |
 | B4 | `SO_ARP_SEin_Konfiguration_20250115.ili` im vollständigen ARP-Verzeichnis aus dem gepinnten Stand, mit 54 unmittelbaren Nachbarn und 38 Modelldateien in Unterverzeichnissen. |
 | B4v | B4 mit der ausführlichen CLI-Ausgabe (`--verbose` bzw. `--trace`). |
 | B5 | Byteidentische ARP-Eingabe, allein im Modellverzeichnis. |
 | B6 | B2 mit 110 weiteren Dateien zu je 25 Klassen mit je 15 Attributen, darunter syntaktisch und semantisch fehlerhafte Nachbarn. |
+| B6typed | Optionaler B6-Zwilling mit benanntem Attributtyp `Base.T.C.a → Base.D` und `TEXT*5`. |
 | B7 | B3 mit leeren Cacheverzeichnissen vor jedem Aufruf. |
 
 Je Fall und Compiler gibt es drei vorbereitende und zehn gemessene Prozesse
-in rotierender Reihenfolge. Das Skript speichert alle Zeiten, Exits,
+in zyklisch rotierender Reihenfolge einschliesslich ili2c. Für die
+synthetische 2.4-Reihe z. B. `--edition 2.4 --cases B1 B2 B3 B6 B6typed B7`
+verwenden. 2.4 verwendet einen IliRepository20-Index, 2.3 IliRepository09.
+B3 und die darauf aufbauenden warmen Fälle erfordern mindestens einen
+Vorlauf. B7 beginnt auch mit `--warmups 0` bei jedem Prozess mit leerem Cache.
+Die Wallzeit reicht vom Prozessstart bis zur Rückkehr von `wait4`. Der
+Kindprozess liefert Userzeit, Systemzeit und Peak-RSS (Bytes auf macOS,
+KiB auf Linux, im Rohlog einheitlich Bytes). Das Skript speichert alle Zeiten, Exits,
 HTTP-Requests und Prozessausgaben im Ausgabeverzeichnis. Es protokolliert
 Median, Minimum, Maximum, das 90. Perzentil nach Nearest Rank, den Median der
 CPU-Zeit und das höchste Peak-RSS der Reihe. Die Fälle `pin`, `offline`
@@ -318,9 +328,9 @@ gemessene Laufzeit für B4 und B4v.
 | B1 | 0.122 | 0.261 | 0.284 | 2.337 | Nein |
 | B2 | 0.127 | 0.310 | 0.309 | 2.445 | Nein |
 | B3 | 0.140 | 0.324 | 0.320 | 2.288 | Nein |
-| B4 * | 1.307 | 9.577 † | 1.170 | 0.895 | Ja |
-| B4v * | 1.206 | 8.988 † | 0.997 | 0.827 | Ja |
-| B5 * | 0.302 | 0.917 | 0.796 | 2.634 | Nein |
+| B4 * | 1.307 | 9.577 † | 1.170 | 0.895 | Fachlich verschieden |
+| B4v * | 1.206 | 8.988 † | 0.997 | 0.827 | Fachlich verschieden |
+| B5 * | 0.302 | 0.917 | 0.796 | 2.634 | Fachlich verschieden |
 | B6 | 0.927 | 4.638 | 0.394 | 0.425 | Ja |
 | B7 | 0.177 | 0.526 | 0.509 | 2.871 | Nein |
 
@@ -364,9 +374,9 @@ gemessene Laufzeit für B4 und B4v.
 | Lock-Replay offline | Neu | 0.316 | 0.346 | 0.330 | 0.640 | 114.2 |
 
 Die Pin-, Offline- und Replay-Mediane liegen unter den jeweiligen
-Baseline-Medianen. Der Offline-p90 liegt 0,012 s darüber. Zur
-isolierten Wiederholung dieser drei Pfade bleibt B3 in der Fallauswahl,
-weil der erste B3-Lauf den Cache und den Replay-Lock erstellt.
+Baseline-Medianen. Der Offline-p90 liegt 0,012 s darüber. Bei isolierter
+Auswahl dieser drei Pfade bereitet das Skript Cache und Replay-Lock mit
+einem separaten B3-Aufruf je Produktlauncher vor.
 
 ## Review und Commitübersicht
 
@@ -377,7 +387,8 @@ Parse-Wiederverwendung und den geprüften Produktstand `a6fc322a`.
 Das abschliessende Messreview bestätigte die Methode, alle einzelnen
 Entscheidungen in der Tabelle und die offene Gesamtabnahme. Selbst der
 schnellste neue Messlauf gegenüber dem langsamsten ili2c-Lauf liegt in
-jedem der fünf verfehlten Szenarien über dem Faktor 1,10.
+B1, B2, B3 und B7 über dem Faktor 1,10. Bei B5 unterscheiden sich auch
+die fachlichen Ergebnisse.
 Die zusätzlichen Prüfungen zu lexikalischer Identität, Mehrdeutigkeit,
 Quelllängenbudget, Lock-Kollisionen sowie Revisions- und Moduswechseln
 stehen in den direkten Vertragstests. Die erweiterte Prüfung von
