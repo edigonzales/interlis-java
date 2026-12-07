@@ -36,7 +36,7 @@ Diese Einschränkung ist Teil der öffentlichen Javadoc. Sie darf nicht durch ei
 
 `SourceRevision` ist eine streng zunehmende, positive Revision je `SourceId`. Der Workspace vergibt sie. `WorkspaceRevision` beginnt bei 0 und steigt bei jeder tatsächlich wirksamen Quell- oder Konfigurationsänderung. Die Zähler sind sitzungslokal; ihre Werte begründen keine Gleichheit zwischen Sitzungen.
 
-Entfernte Quellen behalten intern einen kleinen Revisions-Tombstone. Wird dieselbe URI erneut angelegt, darf ihre Revision nicht wieder bei 1 beginnen. Das verhindert die irrtümliche Akzeptanz alter Quellverweise. Ein Überlauf wird vor einer Mutation als `REVISION_EXHAUSTED` zurückgewiesen; ein Wrap-around ist verboten.
+Bis zum Schliessen behalten entfernte Quellen intern einen kleinen Revisions-Tombstone. Wird dieselbe URI erneut angelegt, darf ihre Revision nicht wieder bei 1 beginnen. Das verhindert die irrtümliche Akzeptanz alter Quellverweise. Ein Überlauf wird vor einer Mutation als `REVISION_EXHAUSTED` zurückgewiesen; ein Wrap-around ist verboten.
 
 Identischer Text mit identischer fachlicher Konfiguration ist ein No-op: keine neue SourceRevision und keine neue WorkspaceRevision. Die eingehende LSP-Dokumentversion kann trotzdem steigen. Diese Zuordnung hält der LSP-Adapter separat.
 
@@ -103,7 +103,7 @@ Collections sind defensiv kopiert, null ist in Pflichtfeldern oder Optional-Cont
 | `remove(id,r)` | Quelle vorhanden mit Revision r. | Quelle aus aktivem Zustand entfernt; Tombstone fortgeführt; Dependents invalidiert. | Fehlende Quelle und falsche Revision werden unterschieden. |
 | `configure(config,r)` | WorkspaceRevision genau r; Konfiguration konsistent. | Vollständig neue Konfiguration oder unveränderter Zustand bei No-op. | Konflikt oder ungültige Konfiguration ohne Teilübernahme. |
 | `source(id)` | Workspace offen. | Optionaler unveränderlicher Text des aktuellen Stands; kein Laden. | Kein Fehler für unbekannte URI. |
-| `close()` | Keine besondere Vorbedingung; laufender synchroner Aufruf vorher beendet. | Interne Caches und Referenzen freigegeben; idempotent. | Bestehende externe Snapshots bleiben gültig; neue Operationen melden `WORKSPACE_CLOSED`. |
+| `close()` | Keine besondere Vorbedingung; laufender synchroner Aufruf vorher beendet. | Idempotent. Quelltexte, Tombstones und Caches des Workspace werden freigegeben. `state()`, `currentRevision()` und `metrics()` bleiben verfügbar. | Bestehende externe Snapshots bleiben gültig. Andere Workspace-Operationen melden `WORKSPACE_CLOSED`. |
 
 `SourceUpdate` enthält keine vom Aufrufer frei gewählte neue SourceRevision. Konflikte werden als `UpdateRejectedException` mit stabilem `UpdateRejectionCode`, erwarteter und beobachteter Revision gemeldet. Sie sind API-/Synchronisationsprobleme, keine INTERLIS-Compilerdiagnosen. Ausnahmeobjekte enthalten keinen vollständigen Quelltext.
 

@@ -39,9 +39,9 @@ import java.util.Set;
 final class DefaultWorkspace implements Workspace {
     private final CompilerEngine engine;
     private final Object origin = new Object();
-    private final Map<SourceId, SourceText> sources = new LinkedHashMap<>();
+    private Map<SourceId, SourceText> sources = new LinkedHashMap<>();
     private final Map<SourceId, SourceRevision> revisions = new LinkedHashMap<>();
-    private final Map<SourceId, SourceRevision> tombstones = new LinkedHashMap<>();
+    private Map<SourceId, SourceRevision> tombstones = new LinkedHashMap<>();
     private WorkspaceConfiguration configuration;
     private WorkspaceRevision revision = WorkspaceRevision.initial();
     private AnalysisSnapshot lastAnalysis;
@@ -460,6 +460,8 @@ final class DefaultWorkspace implements Workspace {
         closed = true;
         lastAnalysis = null;
         syntaxCache.clear();
+        sources = Map.of();
+        tombstones = Map.of();
     }
 
     private UpdateReceipt applyChecked(SourceUpdate update) {
