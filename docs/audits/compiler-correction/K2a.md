@@ -19,7 +19,7 @@ sowie C1 und C3 mit ihren Schlussberichten, Reviews und Originalproben.
 | R-C3-02 | **BEHOBEN** für die lokale falsche Kante im zurückgewiesenen Graphen. Bei Rolle und Attribut gleichen Namens bleibt `ROLE_ATTRIBUTE_CONFLICT` erhalten und `AttributeSymbol.overrides` ist leer. Die im Audit widerlegte Annahme einer Schemafreigabe bleibt **WIDERLEGT/ERLEDIGT**. |
 | C3-05 | **BEHOBEN.** `DOMAIN_TYPE_CYCLE` enthält die geschlossene Folge der Deklarationsanker in Abhängigkeitsreihenfolge. Der gemischte Zweierzyklus enthält beide Namen und den ersten nochmals als Abschluss. Der 4’000er-Zyklus enthält alle 4’001 Positionen in der tatsächlichen Kantenreihenfolge und Quellrevision. Das Gate meldet weiter `SOURCE_ERRORS`. Der Klassen-, Struktur- und Topiczyklustest behält `ILI-SEM-0006`. |
 | R-C3-03 | **WIDERLEGT/ERLEDIGT** als eigener Produktbefund. Der redaktionelle Reviewpunkt ist mit den vier 2.3-Originalblöcken in `C3/evidence/final/vorwaerts-23.log` geschlossen. Die Codekorrektur und beide Editionsnachweise stehen unter C3-01. |
-| R-C9-01 | **WIDERLEGT/ERLEDIGT** als eigenständiger Defekt. Der typisierte B6-Zwilling ergänzt die Closure-Kontrolle. Der spät überschattete Zweig ist unter C3-01 korrigiert. Die konkreten Ergebnisse stehen beim Leistungsnachweis. |
+| R-C9-01 | **WIDERLEGT/ERLEDIGT** als eigenständiger Produktdefekt in K2a. Der typisierte B6-Zwilling ergänzt die Closure-Kontrolle. Der spät überschattete Zweig ist unter C3-01 korrigiert. Die Freigabe eines produktiven Zielbestands mit eigenem Zeitnachweis bleibt gemäss P12 offen. |
 
 Die übrigen P2-IDs betreffen die zugrunde liegende Vererbung und den
 Deklarationsinhalt. C4.1-03, C4.1-04, C4.1-05, C4.1-06, C4.3-01,
@@ -243,6 +243,75 @@ identischen Zähler liefern keinen belastbaren Hinweis auf zusätzliche
 Parse- oder Resolverarbeit. Rohbelege stehen in
 `build/k2a/runs-2.4-b6-aa/runs.jsonl` und `build/k2a/aa-summary.log`.
 
+## Reviewverifikation
+
+Das unabhängige Review des Kandidaten
+`c5988a41f683175b6219687e3e0338f422a770b9` endete mit **PASS**.
+Die Originalausgabe ist in den Runnerdaten unter
+`compiler-correction/logs/K2a-review-4b6501cc1b/{result.md,stdout.log}` im
+Git-Worktree-Metadatenverzeichnis erhalten. Beim Beginn der Verifikation
+waren Index und Arbeitsbaum sauber. Normen, Referenz-JAR und beide
+Distributionen stimmen mit den erfassten SHA-256 überein. Die CLI bestätigt
+die Vertragsversionen 0.17 und `interlis-diagnostics/v4`. Ihre Build-Metadaten
+stammen aus der Installation vor dem Kandidatencommit und nennen den
+damaligen HEAD `0b9bdb25`.
+
+| Reviewbefund | Verifikation |
+|---|---|
+| C3-01, C3-02 | `NameResolver.visibleAt` filtert bei den betroffenen Bindungen vor der Kandidatenwahl. Mehrteilige externe Namen verwenden die gebundene Modellidentität. Die erneute Auswertung der C3-Rohdaten bestätigt in beiden Editionen `Root.Mark/33 → Left.Mark/11`, die drei Qualifikationsfälle und die vier Vorwärtsfälle. Die acht nativen Sichtbarkeitstests prüfen zusätzlich 13/47, die SDK-Ziel-ID, die effektive Länge, die Quellrevision, frische und wiederverwendete Analyse sowie die getrennten Diagnosen für fehlende und mehrdeutige Ziele. |
+| C1-06 | `validateTypeNamespaces` verwendet den bestehenden `TYPE_KINDS`-Umfang und übernimmt nach Entfernen der Modell- und Topic-Doppelprüfungen die Typkollisionen je Owner. Der native Test prüft genau eine Meldung an der zweiten Klassendeklaration und den Namensanker der ersten. |
+| C3-03, R-C3-02 | `collectEffective` prüft die Owner vor dem Override. Die nativen Klassen-, Struktur- und Assoziationsfälle prüfen die fehlende lokale Override-Kante. Die C3-Gegenprobe `override-real` bestätigt den gültigen Basisoverride. |
+| C3-05 | `TypeBindings` sammelt die aktiven Domänen in Traversalreihenfolge. Die nativen Tests prüfen die geschlossenen Pfade und Quellrevisionen. Die zusätzliche SDK-Probe bestätigt beim tiefen Zyklus `SOURCE_ERRORS` und alle 4’001 Namensanker in Kantenreihenfolge. Der Vorgänger liefert bei demselben Testbudget `SOURCE_ERRORS` ohne verwandte Stellen. |
+| R-C3-03, R-C9-01 | Die vier 2.3-Originalblöcke in `vorwaerts-23.log` schliessen den redaktionellen Einwand. `guard-final.log` und die IMD16-Prüfung bestätigen in beiden Editionen `Base.D/TEXT*5` im korrigierten C9-Zweig. B2, B6 und der typisierte Zwilling behalten Graph, Parse- und Resolverzahlen. Die produktive Zeitabnahme bleibt offen. |
+| A1 | Die archivierten ARP-JSON-Ausgaben stimmen überein und enthalten sieben `SCOPE_OUTER_TYPE_NAME`. `profiles-sdk.log` belegt die Bindung an `Left.UUIDOID/TEXT*17` und beide Importkanten des Ein-Datei-Zyklus in beiden Editionen. Die C3- und nativen Profilkontrollen stützen die oben erfassten A1-Entscheide. |
+
+1. **Überholte C3-Exits.** `c3.exit=1` gehört zum fehlenden `expect`-Feld,
+   `c3-final.exit=1` zur früheren Inline-Assertion. Beide sind historische
+   Fehlläufe. Massgeblich sind die vollständigen `c3-{baseline,candidate}.log`
+   und `c3-compare.exit=0`. `python3 -B build/k2a/c3-compare.py` bestätigte
+   erneut je 24 Fälle pro Edition und Distribution mit Exit **0**.
+2. **Budget des tiefen Zyklus.** Beide Stände liefern für dasselbe Modell mit
+   4’000 Domänen beim Standardbudget von 10 Mio. Arbeitseinheiten
+   `Cancelled / RESOURCE_LIMIT`. `mandatoryDomain` traversiert beim Aufbau
+   der Domänenköpfe in beiden Ständen die Basiskette für jede Domäne und hat
+   für diesen Zyklus quadratischen Aufwand. Der explizite Testwert von
+   25 Mio. Arbeitseinheiten ermöglicht die Prüfung des Diagnosepfads.
+3. **Diagnoseformatierung.** Die SDK-Probe prüft mit echten Diagnosen die
+   vollständigen DE- und EN-Texte für `BASE_BEFORE_DECLARATION`,
+   `SCOPE_ATTRIBUTE_NAME_UNIQUE`, die drei vorhandenen Typnamensregeln und
+   den verwandten Zyklusanker. Die bestehenden Katalogcodes und
+   Argumentformen bleiben gültig.
+4. **Lokales Attributduplikat in einer Basisklasse.** Die SDK-Probe mit
+   `Base.a`, `Base.a (EXTENDED)` und `Derived EXTENDS Base` ergibt in 2.3
+   und 2.4 genau eine `SCOPE_ATTRIBUTE_NAME_UNIQUE`-Meldung mit dem ersten
+   Namen als verwandter Stelle. Beide Attributsymbole haben leere
+   Override-Kanten. `Derived` erbt den ersten Slot. Beim erneuten Besuch
+   derselben Deklaration dedupliziert `DiagnosticCollector` über die ID aus
+   Code, Phase, Primärbereich, Message-Key und Argumenten.
+
+Die SDK-Gegenproben liefen mit Temurin 25.0.3+9 gegen die geprüften JARs.
+
+```sh
+"$JAVA_HOME/bin/javac" -cp 'build/k2a/baseline/lib/*' \
+  -d build/k2a/verify/classes build/k2a/verify/ReviewProbe.java
+"$JAVA_HOME/bin/java" -cp 'build/k2a/verify/classes:build/k2a/baseline/lib/*' \
+  ReviewProbe baseline
+"$JAVA_HOME/bin/java" \
+  -cp 'build/k2a/verify/classes:interlis-compiler-cli/build/install/interlis-compiler/lib/*' \
+  ReviewProbe candidate
+```
+
+Kompilierung und beide JVM-Prozesse endeten mit Exit **0**. Die unveränderten
+nativen XML-Berichte bestätigen 1’403 ausgeführte JVM-Tests ohne Fehler,
+Fehlschläge oder Skips. Der frühere Rotlauf führte sechs Fälle aus, die alle
+fachlich fehlschlugen. Die damalige Fixture-Diagnose für `REFERENCE TO B`
+und der Diff bestätigen, dass die Umstellung allein die Deklarationsfolge
+korrigiert. Die erneute Auswertung von `summarize.py`, `repeat-summary.py`
+und `aa-summary.py` stimmt mit den archivierten Messtabellen überein.
+
+Der geprüfte Kandidat erfüllt die K2a-Paketpflichten. Die Verifikation
+ergänzt nur diesen Bericht und lokale Belege unter `build/k2a/verify/`.
+
 ## Offene Nachweise
 
 Die formale Leistungsmessung unter mindestens 85 % Leerlauf und das
@@ -250,11 +319,15 @@ CLI-Gesamtziel bleiben offen. B2 liegt in den informativen Reihen bei
 2,521× bzw. 2,468× ili2c. Beide B6-Varianten liegen unter 1,10×.
 Die ausgewiesenen A1-Auslegungen bleiben fachlich offen. Die breiten
 Konformitäts- und portablen Läufe sind Integrationsnachweise.
-Kandidatenreview und Übernahme liegen beim externen Runner.
+Der externe Runner übernimmt den dokumentierten Abnahmeentscheid.
 
 `git diff --check` und `git diff --cached --check` endeten mit Exit **0**.
 Die Distributionen wurden nach den Messungen per SHA-256 gegen die
 gesicherten Dateilisten geprüft. Die nativen XML-Berichte des
 Abschlusslaufs liegen zusätzlich unter `build/k2a/junit.tar.gz`.
 
-CANDIDATE_READY
+ACCEPT
+
+## Runner-Abnahme
+
+Unabhängig geprüft: `c5988a41f683175b6219687e3e0338f422a770b9`. OpenCode: PASS. Angeforderte Modelle erfolgreicher CLI-Aufrufe: gpt-6.2-sol (xhigh), deepseek/deepseek-flash (Provider-Standard), gpt-6.2-sol (high)
