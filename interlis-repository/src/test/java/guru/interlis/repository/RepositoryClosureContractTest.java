@@ -94,6 +94,37 @@ class RepositoryClosureContractTest {
         }
     }
 
+    @Test void offlineFileRepositoryReplaysVerifiedBytesFromTheLock() throws Exception {
+        String base = directory.toUri().toString();
+        for (var entry : closure(base).entrySet()) Files.writeString(Path.of(URI.create(entry.getKey())), entry.getValue());
+        var archive = new InMemoryContentStore();
+        var service = new RepositoryClosureService(new RoutingSourceLoader(directory), archive);
+        var offline = new RepositoryConfig(List.of(source(base)), new FetchPolicy(true, 100_000,
+                Duration.ofSeconds(1), Duration.ofSeconds(1), Optional.empty()));
+        var offlineOptions = RepositoryResolveOptions.defaults(offline);
+        String root = model("Root", "1", "IMPORTS Middle; DOMAIN D EXTENDS Middle.D=TEXT*7;");
+        ResolutionLock lock;
+        try (var w = workspace(root)) {
+            assertEquals(SourceLoadException.Reason.OFFLINE, problem(service.resolve(w, request(w), offlineOptions, TOKEN))
+                    .loadReason().orElseThrow());
+            lock = prepared(service.resolve(w, request(w), RepositoryResolveOptions.defaults(config(base)), TOKEN)).lock();
+            assertEquals(SourceLoadException.Reason.OFFLINE, problem(service.resolve(w, request(w), offlineOptions, TOKEN))
+                    .loadReason().orElseThrow());
+            assertEquals(1, w.state().sourceRevisions().size());
+        }
+        try (var w = workspace(root)) {
+            var update = prepared(new RepositoryClosureService((l, p, t) -> fail("lock replay provider"), archive)
+                    .resolve(w, request(w), new RepositoryResolveOptions(offline, Map.of(), Map.of(), Optional.of(lock)), TOKEN));
+            assertEquals(lock, update.lock());
+            update.apply(w);
+            var graph = compile(w, "Root").schema().semanticGraph();
+            assertEquals(named(graph, "Leaf").id(), ((ModelSymbol) named(graph, "Middle")).imports()
+                    .getFirst().targetModel().orElseThrow());
+            var pin = lock.models().get("Leaf").getFirst();
+            assertEquals(pin.digest(), ContentDigest.sha256(w.source(pin.source()).orElseThrow().text().getBytes(StandardCharsets.UTF_8)));
+        }
+    }
+
     @Test void resolvesViaRealHttpAndReplaysLockOfflineWithoutCallingAnyProvider() throws Exception {
         var contents = new HashMap<String, String>();
         var calls = new AtomicInteger();
@@ -311,6 +342,30 @@ class RepositoryClosureContractTest {
         var partial=new ResolutionLock(Map.of("Middle",lock.models().get("Middle")),lock.indexes(),lock.steps(),lock.unavailable());
         try(var w=workspace(model("Root","1","IMPORTS Middle;"))) {
             assertEquals(RepositoryProblem.Reason.LOCK_MISMATCH,problem(service.resolve(w,request(w),new RepositoryResolveOptions(config(base),Map.of(),Map.of(),Optional.of(partial)),TOKEN)).reason());
+        }
+    }
+
+    @Test void lockedIndexCannotTurnBrowseOnlyMetadataIntoACompileCandidate() {
+        String base = "https://repo.example/";
+        var source = id(base + "middle.ili");
+        var indexId = id(base + "ilimodels.xml");
+        var modelBytes = model("Middle", "1", "DOMAIN D=TEXT;").getBytes(StandardCharsets.UTF_8);
+        var indexBytes = index(entry("Middle", "1", "middle.ili")
+                .replace("</File>", "</File><browseOnly>true</browseOnly>")).getBytes(StandardCharsets.UTF_8);
+        var modelDigest = ContentDigest.sha256(modelBytes);
+        var indexDigest = ContentDigest.sha256(indexBytes);
+        var archive = new InMemoryContentStore();
+        archive.put(new VerifiedContent(source, modelDigest, modelBytes));
+        archive.put(new VerifiedContent(indexId, indexDigest, indexBytes));
+        var lock = new ResolutionLock(Map.of("Middle", List.of(new ModelPin("Middle", "1", source, modelDigest))),
+                Map.of(indexId, indexDigest), List.of(), Map.of());
+        var offline = new RepositoryConfig(config(base).sources(), new FetchPolicy(true, 100_000,
+                Duration.ofSeconds(1), Duration.ofSeconds(1), Optional.empty()));
+        var service = new RepositoryClosureService((l, p, t) -> fail("lock replay provider"), archive);
+        try (var w = workspace(model("Root", "1", "IMPORTS Middle;"))) {
+            assertEquals(RepositoryProblem.Reason.LOCK_MISMATCH, problem(service.resolve(w, request(w),
+                    new RepositoryResolveOptions(offline, Map.of(), Map.of(), Optional.of(lock)), TOKEN)).reason());
+            assertEquals(1, w.state().sourceRevisions().size());
         }
     }
 

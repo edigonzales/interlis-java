@@ -129,6 +129,7 @@ public final class CompileService {
                     RepositoryResolveOptions.defaults(repositories), token);
             switch (resolved) {
                 case RepositoryResolutionOutcome.Prepared(var update) -> {
+                    token.throwIfCancellationRequested();
                     state.lock = Optional.of(update.lock());
                     state.steps = update.lock().steps();
                     try {

@@ -1283,7 +1283,8 @@ final class InterlisTextDocumentService implements TextDocumentService {
         };
     }
 
-    private void applyRepositoryUpdate(guru.interlis.repository.PreparedRepositoryUpdate update) {
+    private void applyRepositoryUpdate(guru.interlis.repository.PreparedRepositoryUpdate update,
+                                       guru.interlis.execution.CancellationToken token) {
         var texts = new LinkedHashMap<SourceId, String>();
         for (var source : update.sources()) {
             // Repository updates supply complete texts for absent sources.
@@ -1291,6 +1292,7 @@ final class InterlisTextDocumentService implements TextDocumentService {
         }
         long limit = update.configuration().compilerOptions().budget().maxTotalSourceUtf16Length();
         var prefixes = externalSources.prepare(texts, limit);
+        token.throwIfCancellationRequested();
         var applied = update.apply(workspace);
 
         var retired = new LinkedHashSet<String>();

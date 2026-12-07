@@ -22,7 +22,7 @@ import java.util.function.*;
 final class AnalysisScheduler implements AutoCloseable {
     private final Workspace workspace;
     private final RepositoryHostCoordinator repositories;
-    private Consumer<PreparedRepositoryUpdate> applyRepositoryUpdate;
+    private BiConsumer<PreparedRepositoryUpdate, CancellationToken> applyRepositoryUpdate;
     private Predicate<guru.interlis.source.SourceId> localSource=ignored -> true;
     private final CompilerEngine engine;
     private final CompilerServices services;
@@ -54,7 +54,10 @@ final class AnalysisScheduler implements AutoCloseable {
                       BiConsumer<AnalysisSnapshot, Optional<RepositoryResolutionOutcome.Rejected>> accepted,
                       Consumer<String> operations) {
         this.workspace = Objects.requireNonNull(workspace);
-        this.applyRepositoryUpdate = update -> update.apply(workspace);
+        this.applyRepositoryUpdate = (update, token) -> {
+            token.throwIfCancellationRequested();
+            update.apply(workspace);
+        };
         this.engine = Objects.requireNonNull(engine);
         this.services = Objects.requireNonNull(services);
         this.accepted = Objects.requireNonNull(accepted);
@@ -63,7 +66,7 @@ final class AnalysisScheduler implements AutoCloseable {
     }
 
     void repositorySettings(RepositorySettings settings) { requireOwner(); repositories.reconfigure(settings); }
-    void repositorySources(Consumer<PreparedRepositoryUpdate> apply,
+    void repositorySources(BiConsumer<PreparedRepositoryUpdate, CancellationToken> apply,
                            Predicate<guru.interlis.source.SourceId> local) {
         applyRepositoryUpdate = apply;
         localSource = local;
@@ -230,7 +233,7 @@ final class AnalysisScheduler implements AutoCloseable {
                         result.completeExceptionally(LspFailures.response(failure, operations));
                         return;
                     }
-                    if (initial.resolution().complete() && !verifiesLoadedSources) {
+                    if (!RepositoryHostCoordinator.needsResolution(initial, configuration, verifiesLoadedSources)) {
                         compileCaptured(result, initialGeneration, initial, initial.workspaceRevision(), token);
                         return;
                     }
@@ -277,8 +280,13 @@ final class AnalysisScheduler implements AutoCloseable {
                 runCompile(result, initialGeneration, initial, null, token);
             }
             case RepositoryResolutionOutcome.Prepared success -> {
-                applyRepositoryUpdate.accept(success.update());
-                var request = new AnalysisRequest(workspace.currentRevision(), roots);
+                if (token.isCancellationRequested()) {
+                    result.complete(new CompilationOutcome.Cancelled(Optional.empty(), token.reason()));
+                    return;
+                }
+                applyRepositoryUpdate.accept(success.update(), token);
+                var revision = workspace.currentRevision();
+                var request = revision.equals(initial.workspaceRevision()) ? null : new AnalysisRequest(revision, roots);
                 runCompile(result, initialGeneration, initial, request, token);
             }
         }
@@ -355,7 +363,7 @@ final class AnalysisScheduler implements AutoCloseable {
                     }
                     try {
                         requireCurrent(job.generation, capture.workspaceRevision());
-                        if (!repositories.needsResolution(capture)) {
+                        if (!RepositoryHostCoordinator.needsResolution(capture, job.configuration, repositories.verifiesLoadedSources())) {
                             analyze(job, capture, null);
                             return;
                         }
@@ -384,8 +392,10 @@ final class AnalysisScheduler implements AutoCloseable {
                     analyze(job, capture, null);
                 }
                 case RepositoryResolutionOutcome.Prepared prepared -> {
-                    applyRepositoryUpdate.accept(prepared.update());
-                    analyze(job, capture, new AnalysisRequest(workspace.currentRevision(), job.request.roots()));
+                    applyRepositoryUpdate.accept(prepared.update(), job.token);
+                    var revision = workspace.currentRevision();
+                    var request = revision.equals(capture.workspaceRevision()) ? null : new AnalysisRequest(revision, job.request.roots());
+                    analyze(job, capture, request);
                 }
             }
         } catch (RuntimeException problem) {

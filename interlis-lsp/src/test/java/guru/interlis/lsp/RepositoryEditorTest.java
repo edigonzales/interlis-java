@@ -153,6 +153,29 @@ class RepositoryEditorTest {
         }
     }
 
+    @Test void cachedIndexedSourceCannotSatisfyANewImporterOfADifferentEdition() throws Exception {
+        String base = serve();
+        var s = server(base, false, directory.resolve("mixed-cache"));
+        try {
+            open(s, URI, 1, ROOT);
+            assertEquals("succeeded", compile(s, URI, 1).outcome());
+            var loaded = s.workspaceForTest().source(new SourceId(base + "Dep.ili")).orElseThrow();
+            int before = requests.get();
+            String old = "untitled:Old.ili";
+            open(s, old, 1, ROOT.replace("INTERLIS 2.4;", "INTERLIS 2.3;")
+                    .replace("MODEL Root", "MODEL Old").replace("END Root.", "END Old."));
+            var failure = assertThrows(ExecutionException.class, () -> compile(s, old, 1));
+            var response = assertInstanceOf(ResponseErrorException.class, failure.getCause());
+            assertEquals(ResponseErrorCode.RequestFailed.getValue(), response.getResponseError().getCode());
+            assertTrue(response.getMessage().contains("VERSION_MISMATCH"));
+            assertEquals(loaded, s.workspaceForTest().source(loaded.id()).orElseThrow());
+            assertEquals(before, requests.get());
+            assertEquals("succeeded", compile(s, URI, 1).outcome());
+        } finally {
+            s.shutdown().get(5, TimeUnit.SECONDS);
+        }
+    }
+
     @Test void localDirtySourcesWinAndCurrentCompileExcludesBrokenNeighbour() throws Exception {
         String base=serve();var s=server(base,false,directory.resolve("cache"));
         try {

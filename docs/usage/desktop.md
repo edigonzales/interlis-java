@@ -38,9 +38,11 @@ unaufgelösten Importen kann der Baum unvollständig sein.
    **Check**. Eine lokale Datei ist für diesen Lauf nicht nötig.
    Einträge mit `browseOnly` sind von der Rootübernahme ausgeschlossen.
 
-Aktiviere **Offline**, um Netzwerkzugriffe zu unterbinden. Lokale
-Repositorys und zuvor im Cache gespeicherte HTTP(S)-Inhalte bleiben
-verfügbar. **Settings…** enthält Cache, Proxy, Timeouts, Theme und
+Aktiviere **Offline**, um Netzwerkzugriffe zu unterbinden. Explizit
+hinzugefügte Modelldateien und verifizierte HTTP(S)-Inhalte aus dem Cache
+bleiben verfügbar. **Reload** und **Preview source** für lokale
+Dateirepositorys setzen den Onlinebetrieb voraus. **Settings…** enthält
+Cache, Proxy, Timeouts, Theme und
 Diagnosesprache. Einstellungen werden unter
 `~/.interlis/gui/settings.properties` gespeichert.
 

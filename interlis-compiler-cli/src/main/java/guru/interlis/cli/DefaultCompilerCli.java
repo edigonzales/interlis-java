@@ -505,6 +505,7 @@ public final class DefaultCompilerCli implements CliApplication {
                                 }, token);
                 switch (resolution.outcome()) {
                     case RepositoryResolutionOutcome.Prepared prepared -> {
+                        token.throwIfCancellationRequested();
                         update = prepared.update();
                         invocation.resolutionLock=update.lock(); invocation.repositorySteps=update.lock().steps();
                         try { update.apply(workspace); }

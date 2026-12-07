@@ -36,9 +36,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 /** Deterministic pure resolver over an in-memory inventory. */
 public final class DefaultModelResolutionService implements ModelResolutionService {
+    private static final BiPredicate<ModelSelector.ByName, ModelHeader> ALL_HEADERS = (query, header) -> true;
     private static long failures;
     @Override
     public ResolutionOutcome prepare(ResolutionRequest request, SourceInventory inventory,
@@ -54,6 +56,21 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
      */
     public ResolutionOutcome prepare(ResolutionRequest request, SourceInventory inventory,
                                      List<ModelHeader> localCandidates, CancellationToken cancellation) {
+        return prepare(request, inventory, localCandidates, ALL_HEADERS, cancellation);
+    }
+
+    /**
+     * Prepares the same lookup with the host's permitted parsed declarations.
+     * The non-null predicate narrows named lookup before ranking. Source roots
+     * still select every declaration of the explicitly requested source.
+     * Detached host discovery uses this overload while acquiring candidates.
+     * The predicate must remain stable during the lookup. Its decisions are
+     * provisional until the host can install the same bindings.
+     */
+    public ResolutionOutcome prepare(ResolutionRequest request, SourceInventory inventory,
+                                     List<ModelHeader> localCandidates, BiPredicate<ModelSelector.ByName, ModelHeader> visible,
+                                     CancellationToken cancellation) {
+        Objects.requireNonNull(visible, "visible");
         Objects.requireNonNull(request, "request");
         Objects.requireNonNull(inventory, "inventory");
         Objects.requireNonNull(cancellation, "cancellation");
@@ -83,7 +100,7 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
             for (ModelSelector root : request.roots()) {
                 if (root instanceof ModelSelector.ByName name) {
                     var query = request.policy().qualify(name);
-                    var found = select(request.policy(), name, byName, work);
+                    var found = select(request.policy(), query, byName, work, visible);
                     if (loaded(found, inventory)) {
                         roots.add(found.getFirst());
                         rootResolutions.put(name, new RootResolution.Resolved(location(found.getFirst())));
@@ -124,7 +141,7 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
                 for(var originalSelector:originalDependencies) {
                     String original = originalSelector.modelName();
                     originalSelector = request.policy().qualify(originalSelector);
-                    List<ModelHeader> candidates = select(request.policy(), originalSelector, byName, work);
+                    List<ModelHeader> candidates = select(request.policy(), originalSelector, byName, work, visible);
                     boolean loaded = loaded(candidates, inventory);
                     var dependency = new ResolutionDependency(
                             originalSelector, List.of(),
@@ -153,7 +170,7 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
                             importSyntax.modelName());
                     var query = request.policy().qualify(new ModelSelector.ByName(importSyntax.modelName(),
                             Optional.empty(), Optional.empty()));
-                    List<ModelHeader> candidates = select(request.policy(), query, byName, work);
+                    List<ModelHeader> candidates = select(request.policy(), query, byName, work, visible);
                     if (loaded(candidates, inventory)) {
                         ModelHeader target = candidates.getFirst();
                         bindings.add(new ImportBinding(site, new ImportResolution.Resolved(
@@ -230,9 +247,12 @@ public final class DefaultModelResolutionService implements ModelResolutionServi
     }
 
     private static List<ModelHeader> select(ResolutionPolicy policy, ModelSelector.ByName selector,
-                                            Map<String, List<ModelHeader>> byName, Work work) {
+                                            Map<String, List<ModelHeader>> byName, Work work,
+                                            BiPredicate<ModelSelector.ByName, ModelHeader> visible) {
         var candidates = byName.getOrDefault(selector.modelName(), List.of());
         work.scan(candidates.size());
+        if (visible != ALL_HEADERS) candidates = candidates.stream()
+                .filter(header -> visible.test(selector, header)).toList();
         return policy.select(selector, candidates);
     }
 

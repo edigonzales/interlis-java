@@ -273,7 +273,11 @@ ausgewählte Modelldatei wird bei einem Fehler nicht durch einen anderen Kandida
 Online richtet sich die Wiederverwendung nach Cachealter und optionaler
 Index-MD5 gemäss [Cachevertrag](#cache-nach-ili2c); eine zweite Online-Abschlussprüfung entfällt. Liefert die
 normale Beschaffung widersprüchliche Bytes derselben Quelle, bleiben
-CHANGED_SOURCE bzw. verletzte Pins/Locks Fehler. Spätere Workspaceänderungen
+CHANGED_SOURCE bzw. verletzte Pins/Locks Fehler. Bei ungesicherten lokalen
+Dateien belegt ein neu ermittelter Digest die tatsächlich gelesenen Bytes.
+Ein vom Erzeuger atomar veröffentlichter Dateistand oder ein vorher bekannter
+und geprüfter Digest ist Voraussetzung für eine zugesicherte konsistente
+Dateisicht bei gleichzeitiger Änderung. Spätere Workspaceänderungen
 werden beim Apply erkannt. IO und Parserarbeit liegen ausserhalb des Monitors
 des Zielworkspaces.
 
@@ -368,8 +372,25 @@ Modelldateien kanonisiert; HTTP und HTTPS bleiben verschiedene Identitäten.
 
 `RepositoryModelMetadata` ergänzt `boolean browseOnly`; der bisherige
 Konstruktor setzt `false`. Die Auswahl erhält die originale Indexreihenfolge.
-Für Imports gilt die Sprachfassung des importierenden Modells; bei einer
-unqualifizierten benannten Root wird zuerst 2.4, dann 2.3 gesucht.
+Für indexiert beschaffte Imports gilt die Sprachfassung sämtlicher
+Importeure derselben Auswahl. Benötigen sie unterschiedliche Sprachfassungen,
+wird die Beschaffung mit `VERSION_MISMATCH` abgelehnt. Mit einschlägigem
+Modellpin oder Lock lautet der Grund `PIN_MISMATCH` bzw. `LOCK_MISMATCH`.
+Dies gilt auch für einen neuen Import aus bereits beschafftem Inhalt. Die
+Wahl zwischen 2.4 und 2.3 für eine unqualifizierte benannte Root ohne
+Importkontext erfolgt weiterhin in dieser Reihenfolge innerhalb des
+jeweils besuchten Indexes.
+
+Jede benannte Auswahl für heruntergeladene Modelle folgt ihrem eigenen
+Indexlookup. Eine andere Deklaration derselben Datei nimmt erst nach ihrer
+Auswahl an der laufenden Namensauflösung teil. Der Host verwendet Text und
+Syntax für weitere ausgewählte Einträge derselben Datei erneut. Explizite
+Indexe behalten ihre konfigurierte Reihenfolge. Aus Siteverknüpfungen
+erreichte Indexe folgen der bestehenden Suchreihenfolge je Abfrage.
+Kann der installierte Workspace wegen konkurrierender Deklarationen
+eine Bindung dieser Auswahl nicht erhalten, wird der ganze Batch mit
+`AMBIGUOUS` abgelehnt. Exakte Pins bleiben zur Auflösung solcher
+Kollisionen verfügbar.
 Nach Filtern nach Modellname und Sprachfassung werden `browseOnly`-Einträge
 ignoriert. Exakte Version-/Quellenanforderungen werden vor der Kettenreduktion
 angewendet und dürfen historische Versionen auswählen.
@@ -437,7 +458,12 @@ Eine Online-Policy ist an diesem Port ein API-Fehler.
 `new HttpSourceLoader()` verwendet keinen persistenten Cache.
 
 Offline führt der Host denselben konfigurierten Suchpfad anhand der lokal
-verfügbaren Indexe aus. Optionale Site-Ausfälle bleiben Warnungen. Fehlt das
+verfügbaren verifizierten Indexe aus. Beim Standardhost kommt der freie
+Offline-Lookup aus dem HTTP-URL-Cache. Für lokale Dateiindizes stellt der
+Dateiloader keinen Offlinecache bereit. Ein verifizierter Lock kann ihre
+gespeicherten Index- und Modellbytes direkt laden. Explizit bereitgestellte
+Quellen und die lokale CLI-Nachbarsuche bleiben verfügbar. Optionale
+Site-Ausfälle bleiben Warnungen. Fehlt das
 Modell in den verfügbaren Indizes, bleibt `NOT_FOUND` oder
 `VERSION_MISMATCH` erhalten. Fehlende erforderliche Indizes oder Quellen
 führen zu `OFFLINE` mit Quellidentität. Die unavailable-Provenienz hält auch

@@ -10,6 +10,7 @@ import guru.interlis.execution.CancellationToken;
 import guru.interlis.execution.CancellationReason;
 import guru.interlis.execution.OperationCancelledException;
 import guru.interlis.execution.RunContext;
+import guru.interlis.model.CoverageStatus;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRevision;
 import guru.interlis.source.SourceText;
@@ -334,11 +335,11 @@ final class DefaultWorkspace implements Workspace {
             if (capture.origin() != origin) {
                 throw new IllegalArgumentException("capture belongs to another workspace");
             }
+            verifySnapshot(capture, analysis);
             if (!revision.equals(capture.workspaceRevision())) {
                 stale++;
                 return AnalysisAcceptance.STALE_NO_COMMIT;
             }
-            verifySnapshot(capture, analysis);
             syntaxCache.clear();
             syntaxCache.putAll(analysis.syntaxSnapshots());
             lastAnalysis = analysis;
@@ -361,6 +362,11 @@ final class DefaultWorkspace implements Workspace {
         }
         if (!capture.request().provenance().equals(analysis.provenance())) {
             throw new IllegalArgumentException("analysis provenance does not match capture");
+        }
+        for (var entry : analysis.coverage().entries()) {
+            if (entry.status() == CoverageStatus.CANCELLED || entry.status() == CoverageStatus.BUDGET_EXCEEDED) {
+                throw new IllegalArgumentException("analysis did not finish: " + entry.phase() + " " + entry.status());
+            }
         }
     }
 

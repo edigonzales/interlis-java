@@ -1,5 +1,6 @@
 package guru.interlis.lsp;
 
+import guru.interlis.compiler.ImportResolution;
 import guru.interlis.execution.*;
 import guru.interlis.repository.*;
 import guru.interlis.workspace.*;
@@ -33,8 +34,26 @@ final class RepositoryHostCoordinator implements AutoCloseable {
         });
         loader=new CoalescingSourceLoader(access.loader());
     }
-    boolean needsResolution(WorkspaceCapture capture) {
-        return !capture.resolution().complete() || verifiesLoadedSources();
+    static boolean needsResolution(WorkspaceCapture capture, WorkspaceConfiguration configuration,
+                                   boolean verifiesLoadedSources) {
+        if (!capture.resolution().complete() || verifiesLoadedSources) return true;
+        var ranked = configuration.resolutionPolicy().sourcePriorities();
+        if (ranked.isEmpty()) return false;
+        var syntax = capture.reuse().previousSyntax();
+        for (var binding : capture.request().sources().imports()) {
+            if (binding.resolution() instanceof ImportResolution.Resolved resolved
+                    && ranked.containsKey(resolved.target().source())) {
+                var importer = syntax.get(binding.site().nameRange().source()).root().models().getFirst();
+                var target = syntax.get(resolved.target().source()).root().models().getFirst();
+                if (importer.languageVersion() != target.languageVersion()) return true;
+            }
+        }
+        // A previously installed bundle can contain an unchecked declaration
+        // which a new root, import or translation now selects.
+        return java.util.stream.Stream.concat(capture.resolution().rootLocations().stream(),
+                        capture.resolution().dependencies().stream().flatMap(dependency -> dependency.candidates().stream()))
+                .anyMatch(location -> ranked.containsKey(location.source())
+                        && syntax.get(location.source()).root().models().size() > 1);
     }
     boolean verifiesLoadedSources() {
         var options = settings.options();
