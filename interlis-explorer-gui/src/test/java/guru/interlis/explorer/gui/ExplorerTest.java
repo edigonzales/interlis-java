@@ -357,8 +357,8 @@ class ExplorerTest {
                 MODEL Relations AT "https://example.org" VERSION "1" =
                   DOMAIN Point = COORD 0.00..100.00, 0.00..100.00;
                   TOPIC Data =
-                    CLASS Item = viaPoint : REFERENCE TO Waypoint; END Item;
                     CLASS Waypoint = OID AS INTERLIS.UUIDOID; END Waypoint;
+                    CLASS Item = viaPoint : REFERENCE TO Waypoint; END Item;
                     ASSOCIATION Peer =
                       source -- {0..*} Item;
                       destination -- {0..*} Item;
@@ -399,7 +399,9 @@ class ExplorerTest {
             var modelNode = (DefaultMutableTreeNode) root.getFirstChild();
             var topicNode = (DefaultMutableTreeNode) modelNode.getFirstChild();
             assertEquals(3, topicNode.getChildCount());
-            var itemNode = (DefaultMutableTreeNode) topicNode.getFirstChild();
+            var waypointNode = (DefaultMutableTreeNode) topicNode.getFirstChild();
+            assertEquals(type(dataset, "Relations", "Waypoint"), waypointNode.getUserObject());
+            var itemNode = (DefaultMutableTreeNode) topicNode.getChildAt(1);
             assertEquals(type(dataset, "Relations", "Item"), itemNode.getUserObject());
             var peerNode = (DefaultMutableTreeNode) topicNode.getLastChild();
             var peer = assertInstanceOf(ObjectDescriptor.class, peerNode.getUserObject());

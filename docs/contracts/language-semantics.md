@@ -178,7 +178,9 @@ Deklarationsreihenfolge; geerbte Objekte behalten ihre ursprüngliche Identität
 `topic` und `objectClass` sind nur bei fehlgeschlagener Bindung leer; solche
 Analysen erzeugen kein gültiges Schema. `baseBasket` ist optional. Basketbasen
 müssen hinsichtlich Art, FINAL und Topic-Vererbung verträglich sein. Objektklassen
-binden im referenzierten Topic einschliesslich dessen Vererbung. Ein Korb kann
+binden im referenzierten Topic einschliesslich dessen Vererbung. Eine benutzerdefinierte Klasse für
+Referenzsystemobjekte muss in einem REFSYSTEM MODEL deklariert sein (2.3 §2.10.1 S. 57, 2.4 §3.10.1 S. 73–74). Der Korb darf im
+verbrauchenden Modell stehen. Ein Korb kann
 das vordefinierte Topic `INTERLIS.TIMESYSTEMS` und dessen Klassen referenzieren.
 `INTERLIS.BaseTimeSystems` ist ein vordefinierter Referenzsystemkorb.
 Qualifizierte Bezüge auf seine Objekte und Erweiterungen dieses Korbs
@@ -1417,9 +1419,11 @@ Nutzerentscheidung vom 29.10.2026: `TYPE MODEL` darf in INTERLIS 2.3 und 2.4
 neben Units, Domains, Funktionen und Linienformen auch Strukturen und abstrakte
 Klassen deklarieren. Dies entspricht dem frisch geprüften ili2c-5.6.9-Verhalten
 und ist das ausdrücklich gewählte Kompatibilitätsprofil zur engeren Aufzählung
-in 2.3 §2.5.1 bzw. 2.4 §3.5.1. TOPIC, konkrete Klassen, Laufzeitparameter und
-Metadatenbehälter bleiben dort unzulässig. Andere Modell- und Vererbungsregeln
-werden nicht aufgehoben. Originalquellen und Suitepins bleiben unverändert.
+in 2.3 §2.5.1 bzw. 2.4 §3.5.1. In beiden Ausgaben ist auch
+`REFSYSTEM BASKET` zulässig. Andere Korbarten, Topics, konkrete Klassen und
+Laufzeitparameter bleiben dort unzulässig. Die übrigen Modell- und
+Vererbungsregeln gelten weiterhin. Originalquellen und Suitepins bleiben
+unverändert. [Entscheid 03](norm-decisions.md#decision-03)
 
 <a id="freigegebene-numerische-kompatibilitätsprofile"></a>
 ## freigegebene numerische Kompatibilitätsprofile

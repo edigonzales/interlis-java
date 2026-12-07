@@ -125,7 +125,7 @@ Paket `guru.interlis.repository`, Modul `interlis-repository`. Diese APIs dürfe
 |---|---|---|
 | `RepositoryClient` | `discover(ModelQuery, RepositoryConfig, CancellationToken)` | Kandidaten plus Provenienz; Netzwerkfehler getrennt von fachlich leerer Trefferliste |
 | `SourceLoader` | `load(SourceLocator, FetchPolicy, CancellationToken)` | `LoadedSource` oder typisierter Ladefehler; keine Quellenrevision vergeben |
-| `LoadedSource` | `sourceId()`, `text()`, `byteProvenance()`, `origin()` | text exakt dekodiert; schreibgeschützte Daten; kein Live-Stream |
+| `LoadedSource` | `sourceId()`, `text()`, `byteSha256()`, `origin()` | text exakt dekodiert; schreibgeschützte Daten; kein Live-Stream |
 | `FileSourceLoader` | implementiert `load` | feste Pfad-/Symlink-/Zeichensatzpolitik, begrenzte Dateigrösse |
 | `HttpSourceLoader` | implementiert `load` | expliziter HTTP-Client, Timeout, Redirect-/Grössenlimits, Abbruch |
 | `RepositoryIndexReader` | `read(IndexPayload, RepositoryBase)` | standardkonforme Indexauswertung und sichere relative URI-Auflösung |
@@ -133,7 +133,7 @@ Paket `guru.interlis.repository`, Modul `interlis-repository`. Diese APIs dürfe
 
 `FetchPolicy` benennt `offline`, `maxBytes`, `connectTimeout`, `readTimeout` und optionalen `requestTimeout`. Die [HTTP-Netzwerkpolicy](#http-netzwerkpolicy-res-009-arch-005) legt die Defaults fest. Redirects sind auf fünf begrenzt; Cache und Proxy werden separat im Host konfiguriert. Der Kern kennt keine HTTP-Authentisierung. Tokens, Cookies oder signierte Querywerte dürfen weder zu DiagnosticArgument noch in öffentliche ResolutionTrace-Werte gelangen.
 
-Originalbytes und Java-Text haben getrennte Digests: `byteProvenance.sha256` gilt für geladene Bytes. `SourceText.contentFingerprint()` gilt gemäss [Quellen und Syntax](sources-and-syntax.md) für UTF-16-BE-Codeeinheiten ohne BOM. Dekodierungsfehler werden gemeldet, nicht durch stilles Ersetzen unbekannter Bytes im Modell behoben. BOM-/Zeichensatzregeln für Legacyprofile werden als Inputvertrag getestet.
+`LoadedSource.byteSha256()` liefert den SHA-256-Digest der geladenen Originalbytes. `SourceText.contentFingerprint()` gilt gemäss [Quellen und Syntax](sources-and-syntax.md) für UTF-16-BE-Codeeinheiten ohne BOM. Dekodierungsfehler werden gemeldet, nicht durch stilles Ersetzen unbekannter Bytes im Modell behoben. BOM-/Zeichensatzregeln für Legacyprofile werden als Inputvertrag getestet.
 
 <a id="ablauf-mit-fehlendem-remote-modell"></a>
 ## Ablauf mit fehlendem Remote-Modell

@@ -12,7 +12,7 @@ Workspace und Adapter besitzen Versionen und Nebenläufigkeit explizit. Signatur
 |---|---|---|
 | `Workspace` | `guru.interlis.workspace` | Öffentliche synchrone API für Quellen, Analysen und Kompilierung. |
 | `Workspaces` | `guru.interlis.workspace` | Öffentliche Fabrik für einen unmittelbar nutzbaren leeren Workspace. |
-| `DefaultWorkspace` | `guru.interlis.workspace.internal` | Zustandsautomat, Cachebesitz und Orchestrierung; keine Host-I/O. |
+| `DefaultWorkspace` (package-private) | `guru.interlis.workspace` | Zustandsautomat, Cachebesitz und Orchestrierung; keine Host-I/O. |
 | `WorkspaceState` | `guru.interlis.workspace` | Unveränderliche Übersicht über Revision, Quellrevisionen und Konfigurationsfingerprint. |
 | `SourceUpdate` | `guru.interlis.workspace` | Eine bedingte Änderung genau einer Quelle. |
 | `SourceExpectation` | `guru.interlis.workspace` | `Absent` oder `At(SourceRevision)` als optimistische Vorbedingung. |
@@ -24,7 +24,6 @@ Workspace und Adapter besitzen Versionen und Nebenläufigkeit explizit. Signatur
 | `WorkspaceCapture` | `guru.interlis.workspace` | Eingefrorener Eingabesatz für einen einzelnen Lauf. |
 | `WorkspaceCompilation` | `guru.interlis.workspace` | Ergebnis und strikter Capture desselben Compilerlaufs. |
 | `AnalysisAcceptance` | `guru.interlis.workspace` | `ACCEPTED` oder `STALE_NO_COMMIT` für die bedingte Übernahme eines abgeschlossenen Analyselaufs. |
-| `PublicationController` | JVM-/Browser-Hostadapter | Vergleicht Ergebnisstand mit aktuellem Dokumentstand vor Veröffentlichung. |
 | `LanguageQueries` | `guru.interlis.compiler.query` | Reine IDE-Abfragen auf einem expliziten `AnalysisSnapshot`. |
 
 Der Workspace gehört genau einem orchestrierenden Aufrufer. Seine mutierenden Methoden und Methoden, die interne Caches ändern, sind nicht reentrant und nicht gleichzeitig auf derselben Instanz aufrufbar. Der JVM-Host serialisiert solche Aufrufe. Mehrere Instanzen dürfen unabhängig parallel laufen. Unveränderliche Snapshots dürfen gleichzeitig gelesen werden.
@@ -80,7 +79,7 @@ Die öffentliche SDK-Fabrik lautet `Workspaces.create(CompilerEngine engine, Wor
 | `WorkspaceCapture` | `WorkspaceRevision workspaceRevision`, `CompilationRequest request`, `AnalysisReuse reuse`, `PreparedClosure resolution`. |
 | `AnalysisAcceptance` | Enum `ACCEPTED`, `STALE_NO_COMMIT`; kein neues Analyse- oder Kompilierungsoutcome. |
 | `ConfigurationReceipt` | Alte/neue WorkspaceRevision, alter/neuer fachlicher Konfigurationsfingerprint, `boolean changed`, Invalidierungsgründe. |
-| `WorkspaceMetrics` | Unveränderliche Zähler für Parses, Reuse, semantische Neuanalysen, Cacheeinträge/-Evictions und Abbrüche. Laufzeiten und verworfene Veröffentlichungen erfasst der zuständige Host-Observer beziehungsweise PublicationController. |
+| `WorkspaceMetrics` | Unveränderliche Zähler für Parses, Reuse, semantische Neuanalysen, Cacheeinträge/-Evictions und Abbrüche. Laufzeiten und verworfene Veröffentlichungen erfasst der zuständige Host. |
 
 `parses` zählt tatsächliche Parseraufrufe des Workspace, `syntaxReuses` tatsächlich
 übernommene passende Syntaxsnapshots. `semanticAnalyses` zählt vom Workspace
@@ -171,7 +170,7 @@ Eine wiederholte Übernahme desselben Captures und desselben Snapshots ist bei w
 
 Der synchrone Komfortpfad `Workspace.analyze` verwendet intern diesen Commit. `Workspace.compile` verwendet ihn für die abgeschlossene Analyse in `Succeeded` und `Rejected`, während `Cancelled` und `Failed` keinen Analysecommit auslösen. Der Compiler darf den Erfolg eines alten eingefrorenen Requests weiterhin korrekt beschreiben; der Workspace entscheidet getrennt über aktuelle Wiederverwendung und Veröffentlichung.
 
-`PublicationController.accept(capture, snapshot, currentState)` bleibt ein Hostvertrag für die Veröffentlichung und ersetzt `Workspace.acceptAnalysis` nicht. Der Host übernimmt zuerst die Analyse. Nur nach `ACCEPTED` prüft er zusätzlich Dokumentgeneration, LSP-Version beziehungsweise Worker-Epoche und sendet die darauf bezogene Darstellung. Zwischen Annahme und Einreihen der Veröffentlichung darf kein ungeprüftes Workspace-Update auftreten: Beide Schritte laufen in derselben Ownerqueue-Aktion, oder der Publisher prüft unmittelbar vor dem Versand nochmals den erfassten Stand. `STALE_NO_COMMIT` veröffentlicht keine aktuellen Diagnosen und erzeugt keinen aktuellen Diagramm-/Renamezustand.
+Vor der Veröffentlichung übernimmt der Host die Analyse im Workspace. Nur nach `ACCEPTED` prüft er zusätzlich Dokumentgeneration, LSP-Version beziehungsweise Worker-Epoche und sendet die darauf bezogene Darstellung. Zwischen Annahme und Einreihen der Veröffentlichung darf kein ungeprüftes Workspace-Update auftreten: Beide Schritte laufen in derselben Ownerqueue-Aktion, oder der Publisher prüft unmittelbar vor dem Versand nochmals den erfassten Stand. `STALE_NO_COMMIT` veröffentlicht keine aktuellen Diagnosen und erzeugt keinen aktuellen Diagramm-/Renamezustand.
 
 Später darf eine unabhängig geänderte Quelle bei der Annahme oder Veröffentlichung ignoriert werden, falls der vollständige Abhängigkeitsfingerprint nachweislich unverändert ist. Diese Optimierung benötigt eigene Tests und muss auch negative Lookups und den Resolverkatalog berücksichtigen.
 
@@ -234,7 +233,7 @@ Ein Resolverfehler durch temporär fehlenden Netz-/Dateizugriff ist kein unbegre
 
 Ein `SymbolRef` enthält `SnapshotId` und `SymbolId`. Auch wenn die SymbolId einer unveränderten Klasse erhalten bleibt, ist der Ref eines alten Snapshots kein Ref des neuen Snapshots. Querydienste prüfen beides. Eine explizite `rebind(previousRef, newSnapshot)`-Funktion darf später angeboten werden; sie muss `Unresolved` liefern, wenn die Identitätskontinuität nicht belegbar ist.
 
-Der interne `IdentityReconciler` des Compilers vergleicht vorherige Syntax und Analyse mit dem neuen Stand. Geeignete Anker sind dokumentierte Deklarationsart, zugeordneter Container, eindeutige lokale Namen und editbedingte Positionszuordnung. Ein globaler Zähler oder der komplette FQN allein ist kein geeigneter Identitätsvertrag. Bei zwei gleichnamigen fehlerhaften Deklarationen darf der Reconciler nicht anhand einer zufälligen Map-Reihenfolge raten.
+Der `DeclarationIndexer` des Compilers gleicht die Deklarationen mit der vorherigen Analyse ab. Die Zuordnung benötigt einen eindeutigen Anker aus Quelle, Art und qualifiziertem Namen sowie eine eindeutige Besitzerkette. Bei mehrdeutigen Deklarationen vergibt er neue IDs.
 
 Öffentliche Positionsbereiche sind halb offen und in UTF-16-Codeeinheiten angegeben. Die Quelltextschicht stellt eine `LineMap` und die Abbildung von ANTLR-Codepoint-Offsets bereit. CRLF zählt als ein Zeilenwechsel; Originaltext und absolute Offsets bleiben unverändert. Endpositionen nach einem abschliessenden Zeilenwechsel müssen auf die vorhandene leere letzte Zeile zeigen können.
 

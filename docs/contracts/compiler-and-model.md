@@ -180,28 +180,12 @@ Eine frische Kompilierung und eine wiederverwendende Kompilierung müssen fachli
 
 Die endgültige Graphfreeze-Operation überprüft Referenzintegrität und Collectionbesitz. Ein Fehler während Freeze darf keine halb veränderliche Sicht an LSP oder CLI herausgeben. Der Observer ist ein Port nach [Diagnosevertrag](diagnostics.md); der Kern kennt kein Loggingbackend.
 
-| Klasse | Zentrale Methode | Verantwortung und Nachbedingung |
-|---|---|---|
-| `CompilationOrchestrator` | `run(request,reuse,mode,token)` | Koordiniert Phasen; klassifiziert Ergebnisse, hält keine globale Sitzung. |
-| `CompilationRun` | `execute()` | Besitzt alle veränderlichen Laufdaten und Fortschritts-/Budgetzähler. |
-| `ReusePlanner` | `plan(request,reuse)` | Klassifiziert zulässige Wiederverwendung mit überprüfbaren Gründen. |
-| `SourceSetVerifier` | `verify(SourceSet)` | Prüft IDs/Revisionen/Importstellen, bevor Bindinginformationen verwendet werden. |
-| `SyntaxPhase` | `parseSources(runInputs)` | Liefert Syntaxsnapshots und Coverage je Quelle. |
-| `DeclarationIndexer` | `index(syntaxSnapshots,builtins)` | Deklarationen, Owner, Namen, Quellanker, Duplikate; löst keine unzulässige Sichtbarkeit vorzeitig auf. |
-| `RootSelector` | `select(roots,index)` | Liefert genaue Rootmenge und Diagnose für fehlende/mehrdeutige/leere Auswahl. |
-| `ImportBinder` | `bind(importSites,sourceSet,index)` | Verifiziert Ziele und baut Abhängigkeitskanten mit Importursprung. |
-| `ScopeBuilder` | `build(declarations,imports,profile)` | Explizite Scopes mit Sichtbarkeit und Deklarationsreihenfolge. |
-| `ReferenceBinder` | `bind(reference,context)` | Geprüftes Ziel je Namenssegment oder typisierter Fehlerzustand. |
-| `DependencyAnalyzer` | `analyze(graphDraft)` | Fachliche Abhängigkeiten, Komponenten und unzulässige Zyklen. |
-| `TypeResolver` | `resolve(typeSyntax,context)` | Eigene Typdeskriptoren; Alias-/Generic-/Errorzustände getrennt. |
-| `EffectiveMemberResolver` | `resolve(viewable,context)` | Effektive Reihenfolge, Überschreibungs-/Vererbungsherkunft. |
-| `ExpressionTypeChecker` | `check(expression,context)` | Typisierte Ausdrücke und Pfade; keine Datenobjektauswertung. |
-| `SemanticRuleEngine` | `check(declaration,context)` | Fachliche Regeln der jeweiligen Deklarationsart. |
-| `TranslationChecker` | `check(translation,base,context)` | Korrespondenz und erlaubte Unterschiede. |
-| `GraphFreezer` | `freeze(draft,coverage,provenance)` | Vollständige unveränderliche Graphintegrität. |
-| `CompilationGate` | `evaluate(snapshot,request,closure)` | Erzeugt entweder geprüfte Sicht oder dokumentierte Ablehnungsgründe. |
-
-Kontextobjekte sind kleine interne Klassen: `BindingContext`, `TypeCheckingContext` und `RuleContext`. Sie verweisen auf den laufbezogenen Builder, Sprachprofil, Scope, Diagnosecollector und Budget/Cancellation. Sie dürfen nicht jeweils eine versteckte zweite Kopie des ganzen Modells aufbauen.
+| Verantwortliche Klassen | Arbeit im Lauf |
+|---|---|
+| `CompilationOrchestrator`, `CompilationRun` | Der Orchestrator prüft die Herkunft einer wiederverwendeten Analyse. Der Lauf prüft die Quellen mit `SourceSetVerifier` und vergleicht die früheren Syntaxsichten mit den aktuellen Quellen und Parseoptionen. |
+| `DeclarationIndexer`, `ModelIndex`, `RootSelector`, `ImportBinder` | Sie erfassen Deklarationen mit Owner und Quellanker, wählen die angeforderten Wurzeln und bilden die Closure aus den gebundenen Importen. |
+| `GraphBuilder`, `SemanticBuildState` | Der Builder koordiniert die Fachbinder für Namen, Vererbung, Typen, Ausdrücke und Übersetzungen. Der lauflokale Aufbauzustand friert den Graphen ein. |
+| `AnalysisCoverageBuilder`, `CompilationGate` | Die Coverage hält Abdeckung und Fehlerzustände fest. Das Gate entscheidet anhand der geprüften Closure über die Veröffentlichung des Schemas. |
 
 <a id="phasenreihenfolge-und-erlaubte-rückkopplung"></a>
 ### Phasenreihenfolge und erlaubte Rückkopplung
@@ -224,7 +208,7 @@ Für jede iterative Auflösung wird eine endliche Zustandsmenge beziehungsweise 
 <a id="namen-imports-und-sichtbarkeit"></a>
 ### Namen, Imports und Sichtbarkeit
 
-`ReferenceBinder.bind(NameReference reference, BindingContext context)` liefert `BindingResolution`. Es nimmt den tatsächlichen Verwendungsscope, die Sprachversion und die Quellposition entgegen. Es unterscheidet lokalen Namen, geerbten Namen, qualifizierten Import, UNQUALIFIED-Import und Builtin. Der globale Index dient Kandidatensuche, nicht der Überschreibung von Sprachregeln.
+`NameResolver` entscheidet anhand des Verwendungsscopes, der Importkanten und bei ortsgebundenen Verwendungen des Quellbereichs. `NameBindings` bindet auch die vordefinierten Namen. `ReferenceBindings` hält die Referenzen und ihre Herkunft fest. Der globale Index dient Kandidatensuche, nicht der Überschreibung von Sprachregeln.
 
 Benannte Attributdomänen, explizite Klassen- und Strukturbasen sowie Ziele von
 Rollen und Referenzattributen müssen im verwendenden Modell bereits am
@@ -241,7 +225,7 @@ Mehrdeutigkeit bleibt ein eigener Ausgang. Ein expliziter Name darf nicht nach D
 <a id="vererbung-und-restriktionen"></a>
 ### Vererbung und Restriktionen
 
-`InheritanceChecker.check(SymbolId derived, SymbolId base, RuleContext context)` prüft zulässige Elementarten, Final-/Abstract-/Extended-Regeln, Topickontext, Zyklen und weitere versionierte Bedingungen. `AttributeOverrideChecker.check(...)` prüft den Bezug zur tatsächlichen Basiseigenschaft, Typ-/Kardinalitäts-/Definiertheitseinschränkungen und erlaubte Modifier. Ein gleicher Name allein ist kein bestätigtes Override.
+Die Vererbungsbindung prüft zulässige Elementarten, Final-/Abstract-/Extended-Regeln, Topickontext, Zyklen und weitere versionierte Bedingungen. Die Override-Prüfung in `InheritanceBindings` prüft den Bezug zur tatsächlichen Basiseigenschaft, Typ-/Kardinalitäts-/Definiertheitseinschränkungen und erlaubte Modifier. Ein gleicher Name allein ist kein bestätigtes Override.
 
 FINAL wird anhand der gebundenen Deklaration geprüft, auch wenn ein importierter
 Basistyp in der kanonischen Quellenordnung erst später aufgebaut wird.
@@ -256,7 +240,7 @@ Assoziationen müssen geerbte abstrakte Attribute konkretisieren. Die bestehende
 Behandlung geerbter abstrakter Rollendeklarationen wird dadurch nicht erweitert
 oder verschärft: Deren ursprüngliche Marker und Identitäten bleiben sichtbar.
 
-`EffectiveMemberResolver` arbeitet danach auf einer nachweislich verwertbaren Vererbungskette. Bei ungültiger Basis kann es die sicher bekannten lokalen Mitglieder für IDE-Zwecke ausgeben, muss aber die vollständige effektive Sicht als blockiert beziehungsweise ungültig markieren. Es darf nicht eine lokale Liste als vollständige Transferreihenfolge ausgeben.
+`InheritanceBindings.collectEffective` bestimmt die effektiven Mitglieder entlang der Basiskette. Bei ungültiger Basis bleiben sicher bekannte lokale Mitglieder für Editorabfragen sichtbar. Die vollständige effektive Sicht trägt in diesem Fall einen Fehlerzustand.
 
 <a id="typen-und-ausdrücke"></a>
 ### Typen und Ausdrücke
@@ -268,32 +252,32 @@ an den abgeschlossenen Typ gebunden. Die Schemasicht verfolgt die Basistypen
 effektiver Enumerationen iterativ. Arbeitsbudget und Benutzerabbruch gelten
 für die Vorbindung und den Typabschluss.
 
-`TypeResolver.resolve` delegiert auf kleine Fachregeln wie `NumericTypeRules`, `EnumerationRules`, `GeometryTypeRules`, `ReferenceTypeRules`, `FormattedTypeRules` und `GenericBindingRules`. Diese Dienste rufen die Relationselemente aus05 auf und ergänzen kontextbezogene Diagnostik. Methoden und Tests werden je Fachfamilie benannt; eine monolithische mehrere tausend Zeilen lange Visitor-Methode ist zu vermeiden.
+`TypeBindings` bindet die Typausdrücke und verwendet unter anderem `LineForms` für Geometrien und `UnitBindings` für Einheiten. Die Fachbinder melden Diagnosen am jeweiligen Quellausdruck.
 
 Seit API 0.3 umfasst `BinaryOperator` bei Arithmetik die Operatoren
 `PLUS`, `MINUS`, `MUL` und `DIV`. Die bisherige Potenzoperation `POW` entfällt
 aus Syntax und semantischem Modell. Die Versionsänderung betrifft den
 öffentlichen Java-Modellvertrag.
 
-`ExpressionTypeChecker.check(ExpressionSyntax syntax, ExpressionContext context)` ermittelt Ergebnisart und Definiertheits-/Kardinalitätswirkung. `ObjectPathResolver.resolve(...)` prüft jeden Pfadschritt. `FunctionCallChecker.check(...)` prüft Aufrufziel, Argumentanzahl, Sonderargumentformen, Typverträglichkeit und Rückgabetyp. Ein unbekanntes Argument wird nicht automatisch als `ANY` passend gemacht.
+`ExpressionBindings` ermittelt Ergebnisart und Definiertheits-/Kardinalitätswirkung. `ObjectPathBindings` prüft jeden Pfadschritt. Die Aufrufbindung prüft Aufrufziel, Argumentanzahl, Sonderargumentformen, Typverträglichkeit und Rückgabetyp. Ein unbekanntes Argument wird nicht automatisch als `ANY` passend gemacht.
 
 Jede Regel gibt bekannte Teilinformationen zurück, wenn diese unabhängig vom Fehler sicher sind. Sie darf aber keine provisorische Schlussfolgerung als bestätigt speichern. Zum Beispiel kann das Ziel einer Funktion bekannt sein, während der Typ eines Arguments noch blockiert ist; Hover darf die Signatur zeigen, während die Gesamtprüfung unvollständig bleibt.
 
 <a id="constraints-views-translation-und-graphics"></a>
 ### Constraints, Views, Translation und Graphics
 
-`ConstraintChecker.check(ConstraintSymbol,RuleContext)` dispatcht exhaustiv über die Constraintvarianten aus05. Es prüft den erlaubten Ausführungskontext, boolesche Bedingungen, Pfad-/Zielverträglichkeit, lokale beziehungsweise globale Schlüssel und versionsabhängige Optionen. Es zählt keine realen Transferobjekte.
+`ConstraintBindings` unterscheidet die Constraintvarianten und prüft den erlaubten Ausführungskontext, boolesche Bedingungen, Pfad-/Zielverträglichkeit, lokale beziehungsweise globale Schlüssel und versionsabhängige Optionen. Die Datensatzprüfung zählt die betroffenen Transferobjekte.
 
-`ViewChecker.check(ViewSymbol,RuleContext)` besitzt getrennte Methoden für Projection, Join, Union, Aggregation und Inspection. Es prüft Basisaliase, Selektionen, Attributableitungen, Ergebnistypen und zulässige Erweiterungen. Für einen gültigen aber noch nicht implementierten Viewzweig wird eine `NOT_IMPLEMENTED`-Coverage erzeugt, kein leerer View als Erfolg.
+`ViewBuilder` bindet Projection, Join, Union, Aggregation und Inspection und prüft Basisaliase, Selektionen, Attributableitungen, Ergebnistypen und zulässige Erweiterungen. Für einen gültigen aber noch nicht implementierten Viewzweig wird eine `NOT_IMPLEMENTED`-Coverage erzeugt, kein leerer View als Erfolg.
 
-`TranslationChecker` bindet Original und Übersetzung anhand überprüfter fachlicher Korrespondenz. Eine Übersetzung darf nicht durch globalen Stringersatz „geprüft“ werden. `GraphicChecker` prüft Signaturklassen, Parameter und bedingte Zuordnungen; es zeichnet kein UML-Diagramm. Diese Fachprüfungen gehören zum vollständigen Compiler, auch wenn ein erster Consumer sie nicht verwendet.
+`TranslationBindings` bindet Original und Übersetzung anhand überprüfter fachlicher Korrespondenz. Eine Übersetzung darf nicht durch globalen Stringersatz „geprüft“ werden. `GraphicBuilder` prüft Signaturklassen, Parameter und bedingte Zuordnungen; es zeichnet kein UML-Diagramm. Diese Fachprüfungen gehören zum vollständigen Compiler, auch wenn ein erster Consumer sie nicht verwendet.
 
 <a id="regeln-als-überprüfbare-einzelverträge"></a>
 ### Regeln als überprüfbare Einzelverträge
 
-Die folgenden Methoden sind zusätzlich zu den Orchestrierungsmethoden verbindliche fachliche Verantwortlichkeiten. Sie können als Package-private Methoden der genannten Dienste umgesetzt werden; pro Methode eine neue öffentliche Klasse ist nicht verlangt. `RuleResult` enthält `RuleStatus { SATISFIED, VIOLATED, BLOCKED }`, erzeugte Diagnose-IDs und die für das Ergebnis benutzten Abhängigkeiten. `SATISFIED` darf nur nach Prüfung aller benötigten Eingaben entstehen. `BLOCKED` ist kein bestandenes Ergebnis und verweist auf seine Ursache.
+Die Methoden und Ergebnistypen dieses Abschnitts beschreiben die fachlichen Prüfpflichten in Pseudocode. `RuleResult` enthält `RuleStatus { SATISFIED, VIOLATED, BLOCKED }`, erzeugte Diagnose-IDs und die für das Ergebnis benutzten Abhängigkeiten. `SATISFIED` darf nur nach Prüfung aller benötigten Eingaben entstehen. `BLOCKED` verweist auf die fehlende Voraussetzung. Die verantwortlichen Klassen stehen im Abschnitt [Laufbesitz](#laufbesitz).
 
-| Dienst/Methode | Erforderliche Prüfung und Ergebnisinformation |
+| Prüfung im Pseudocode | Erforderliche Prüfung und Ergebnisinformation |
 |---|---|
 | `SyntaxService.parse` (END-Namen) | Anfangs- und Endname vergleichen; Fehler nennt beide Originalbereiche. Recovery darf den falschen Endnamen nicht automatisch ersetzen. |
 | `ModelRules.checkTranslationTarget(model,target)` | Modellart, explizite Zielversion und erlaubte Translationbeziehung prüfen; Zielversion niemals nach Semver raten. |
@@ -589,7 +573,7 @@ Bindungsfehler verhindert ein gültiges Schema für die betroffene Closure.
 | Aufzählungen | `EnumerationType`, `EnumTreeValueType`; Baum, ORDERED/CIRCULAR, FINAL-Teile und Erweiterung. |
 | Formatierte Werte | `FormattedType`; Basisstruktur/-domäne, Formatteile, Teilattributbezüge und Grenzen. |
 | Zeit | Vordefinierte `DomainSymbol`-/`FormattedType`-Werte mit gebundenen Basisstrukturen und Attributen; `TemporalKind` bezeichnet ihre Zeitart. Die 2.4-Schlüsselwörter verwenden dieselben Domänen. |
-| Geometrie | `CoordinateType`, `MultiCoordinateType`, `LineType`, `MultiLineType`, `SurfaceType`, `MultiSurfaceType`, `AreaType`, `MultiAreaType`. |
+| Geometrie | `CoordinateType.multiCoordinate()` unterscheidet einfache und mehrfache Koordinaten. `GeometryType.geometryKind()` liefert POLYLINE, SURFACE, AREA oder die jeweilige MULTI-Variante. |
 | Identifikation | `OidType` mit ANY/numerisch/Text/UUID-Semantik und eigener Herkunft. |
 | Blackbox | `BlackboxType` mit XML/BINARY-Art. |
 | Strukturen/Collections | `StructureValueType`, `CollectionType` mit BAG/LIST, Kardinalität und Restriktionen. |
@@ -892,9 +876,12 @@ Sie ist Voraussetzung für den Übergang zur konkreten OID. In 2.3 bleibt die
 ausdrücklich geerbte NO-OID-Regel bestehen. Eine einmal zugewiesene
 Topic-OID bleibt in beiden Versionen unverändert. Die eingebaute
 NOOID-Domäne kann nicht durch beliebige eigene OID-Domänen erweitert werden.
-Domänenziele müssen OID-Typen sein. In 2.3 verlangen explizite OID-AS-Angaben
-CONTRACTED; 2.4 hat diese Pflicht aufgehoben. Die Regeln für unveränderliche
-konkrete OID-Zuordnung und legale Konkretisierung gelten auch bei Vererbung.
+Domänenziele müssen OID-Typen sein. Das 2.3-Bestandsprofil erlaubt `OID AS`
+und `BASKET OID AS` auch ohne `CONTRACTED`. In 2.4 entfällt die Kontraktpflicht.
+[Entscheid 01](norm-decisions.md#decision-01)
+
+Die Regeln für unveränderliche konkrete OID-Zuordnung und legale
+Konkretisierung gelten auch bei Vererbung.
 Die Regel einer übernommenen Klasse ergibt sich im Topic des Vorkommens.
 `TransferPlan.objectOidRule` gibt sie mit gebundener Domäne und Quellursprung
 zurück. Die Deklarationssicht auf dem Klassensymbol bleibt erhalten.
@@ -1078,7 +1065,7 @@ Jede Zeile erhält in der Implementierung mindestens einen positiven, einen rele
 <a id="effektive-mitglieder-und-übersetzungen"></a>
 ## Effektive Mitglieder und Übersetzungen
 
-`EffectiveMember` enthält das deklarierende Symbol, den effektiven Besitzer, den Überschreibungs-/Vererbungsweg, die fachliche Position und die Herkunftsart. Die Reihenfolge wird durch `EffectiveMemberResolver.resolve(SymbolRef)` aus den Sprach- und Transferregeln ermittelt. Eine alphabetische Sortierung oder eine zufällige Mapiteration ist unzulässig.
+`EffectiveMember` enthält das deklarierende Symbol, den effektiven Besitzer, den Überschreibungs-/Vererbungsweg, die fachliche Position und die Herkunftsart. Die Reihenfolge wird durch `InheritanceBindings.collectEffective` aus den Sprach- und Transferregeln ermittelt. Eine alphabetische Sortierung oder eine zufällige Mapiteration ist unzulässig.
 
 Der `inheritancePath` führt vom Besitzer der tatsächlich ausgewählten
 Memberdeklaration über jede Zwischenstufe zum effektiven Besitzer, jeweils
