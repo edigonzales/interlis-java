@@ -2,7 +2,6 @@ package guru.interlis.validation;
 
 import guru.interlis.model.CoordinateType;
 import guru.interlis.model.DecimalLiteral;
-import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.SymbolId;
@@ -23,10 +22,8 @@ final class GeometryParameters {
     }
 
     static CoordinateType coordinate(ValidationPlan plan, java.util.Map<SymbolId, SymbolId> domains, SymbolId id) {
-        var symbol = plan.symbol(id).orElse(null);
-        var type = symbol instanceof DomainSymbol domain && domain.generic()
-                ? Optional.ofNullable(domains.get(id)).flatMap(plan::domainType) : plan.domainType(id);
-        return type.filter(CoordinateType.class::isInstance).map(CoordinateType.class::cast).orElse(null);
+        return plan.coordinateDomainType(id, domains)
+                .filter(CoordinateType.class::isInstance).map(CoordinateType.class::cast).orElse(null);
     }
 
     private static Optional<BigDecimal> quantum(CoordinateType type) {

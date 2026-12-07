@@ -220,16 +220,34 @@ final class MetadataBindings {
             if (decl == null) continue;
             if (symbol instanceof ParameterSymbol parameter && index.byId(decl.owner().orElseThrow()).orElseThrow().kind() != SymbolKind.MODEL)
                 validateParameter(decl, parameter);
+            if (symbol instanceof FunctionSymbol function) {
+                for (var parameter : function.parameters()) validateType(decl, parameter.typeId());
+                validateType(decl, function.returnType());
+            }
         }
         for (var entry : List.copyOf(state.declaredTypesInBuildOrder())) {
-            var decl = index.byId(entry.getKey()).orElse(null); if (decl == null) continue;
-            var type = typeBindings.get().effectiveDescriptor(entry.getValue());
-            if (type instanceof NumericType n) validateRange(decl, n.range());
-            if (type instanceof CoordinateType c) {
-                c.axes().forEach(axis -> validateRange(decl, axis));
-                c.rotation().ifPresent(r -> { if (r.zeroAxis() < 1 || r.quarterTurnAxis() < 1 || r.zeroAxis() > c.dimensions()
-                        || r.quarterTurnAxis() > c.dimensions() || r.zeroAxis() == r.quarterTurnAxis())
-                    diagnostics.emitRule(decl, "coordinate rotation needs two distinct existing axes", "COORDINATE_ROTATION"); });
+            var decl = index.byId(entry.getKey()).orElse(null);
+            if (decl != null) validateType(decl, entry.getValue());
+        }
+    }
+
+    private void validateType(DeclInfo declaration, TypeId id) {
+        var type = typeBindings.get().effectiveDescriptor(id);
+        while (type instanceof CollectionType collection) {
+            work.checkpoint();
+            type = typeBindings.get().effectiveDescriptor(collection.elementType());
+        }
+        if (type instanceof NumericType numeric) validateRange(declaration, numeric.range());
+        if (type instanceof CoordinateType coordinate) {
+            coordinate.axes().forEach(axis -> validateRange(declaration, axis));
+            var rotation = coordinate.rotation().orElse(null);
+            if (rotation != null && (rotation.zeroAxis() < 1 || rotation.quarterTurnAxis() < 1
+                    || rotation.zeroAxis() > coordinate.dimensions() || rotation.quarterTurnAxis() > coordinate.dimensions()
+                    || rotation.zeroAxis() == rotation.quarterTurnAxis())) {
+                if (declaration.kind() == SymbolKind.FUNCTION && coordinate.origin() instanceof Origin.DeclaredOrigin origin)
+                    diagnostics.emitRule(declaration, "coordinate rotation needs two distinct existing axes", "COORDINATE_ROTATION", origin.range());
+                else
+                    diagnostics.emitRule(declaration, "coordinate rotation needs two distinct existing axes", "COORDINATE_ROTATION");
             }
         }
     }

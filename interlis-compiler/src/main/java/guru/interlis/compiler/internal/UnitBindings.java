@@ -252,10 +252,19 @@ final class UnitBindings {
     }
 
     void validateNumericUnit(NumericRange range,DeclInfo declaration,SourceRange sourceRange,List<DiagnosticId> errors) {
-        if(range.minimum().isPresent() && range.maximum().isPresent() && range.unit().isPresent()) {
-            UnitSymbol unit=extensionUnit(range.unit().orElseThrow());
-            if(unit!=null && unit.abstractUnit())errors.add(diagnostics.emitRule(declaration,"concrete numeric range requires a concrete unit","NUMERIC_ABSTRACT_UNIT",sourceRange));
-        }
+        if (range.minimum().isPresent() && range.maximum().isPresent())
+            validateConcreteUnit(range, declaration, sourceRange, errors, "concrete numeric range");
+    }
+
+    void validateCoordinateUnit(NumericRange range, DeclInfo declaration, SourceRange sourceRange, List<DiagnosticId> errors) {
+        validateConcreteUnit(range, declaration, sourceRange, errors, "coordinate axis");
+    }
+
+    private void validateConcreteUnit(NumericRange range, DeclInfo declaration, SourceRange sourceRange,
+                                      List<DiagnosticId> errors, String use) {
+        var unit = range.unit().map(this::extensionUnit).orElse(null);
+        if (unit != null && unit.abstractUnit())
+            errors.add(diagnostics.emitRule(declaration, use + " requires a concrete unit", "NUMERIC_ABSTRACT_UNIT", sourceRange));
     }
 
     void validateNumericUses() {

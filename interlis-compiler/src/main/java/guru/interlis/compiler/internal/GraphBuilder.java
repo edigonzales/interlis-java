@@ -92,7 +92,7 @@ final class GraphBuilder {
                 model -> generics().importedModels(model), effectiveDescriptor);
         this.inheritance = new InheritanceBindings(state, work, index, diagnostics, names, this::types, topics,
                 this::metadata, state::replaceSymbol, scopeRoot, ensureSymbol);
-        this.generics = new GenericBindings(state, work, index, diagnostics, names, inheritance, this::metadata,
+        this.generics = new GenericBindings(state, work, index, diagnostics, names, inheritance, this::metadata, this::lines,
                 state::replaceSymbol, symbolHeader, effectiveDescriptor, scopeRoot);
         this.structures = new StructureBindings(state, work, index, diagnostics, names, inheritance,
                 this::paths, generics, effectiveDescriptor);

@@ -116,6 +116,32 @@ class DocumentationTest {
     }
 
     @Test
+    void cataloguePreservesTheDeclaredVertexOfAnImplicitTrackWidth() {
+        for (String selection : List.of("", "G = F", "G = F OR B")) {
+            var vertex = selection.isEmpty() ? "F" : "G";
+            var schema = compile("""
+                    INTERLIS 2.4;
+                    MODEL Catalog AT "https://example.org" VERSION "1" =
+                      DOMAIN F = COORD 0.000..10.000, 0.000..10.000;
+                             B = COORD 20.00..30.00, 20.00..30.00;
+                      %s
+                      TOPIC T =
+                        %s
+                        CLASS Item =
+                          face : SURFACE WITH (STRAIGHTS) VERTEX %s;
+                        END Item;
+                      END T;
+                    END Catalog.
+                    """.formatted(selection.isEmpty() ? "" : "DOMAIN G (GENERIC) = COORD NUMERIC, NUMERIC; CONTEXT Ctx = " + selection + ";",
+                    selection.contains("OR") ? "DEFERRED GENERICS G;" : "", vertex));
+            var item = document(schema, DocumentationOptions.Language.EN, DocumentationOptions.Inheritance.INLINE)
+                    .sections().stream().filter(section -> section.name().equals("Catalog.T.Item")).findFirst().orElseThrow();
+            assertEquals("SURFACE WITH (INTERLIS.STRAIGHTS) VERTEX Catalog." + vertex
+                    + " WITHOUT OVERLAPS > trackWidth(Catalog." + vertex + ")", item.members().getFirst().type());
+        }
+    }
+
+    @Test
     void allFourLanguagesAndOverridesEscapeUntrustedModelText() {
         var schema = compile(MODEL);
         for (var l : DocumentationOptions.Language.values()) {

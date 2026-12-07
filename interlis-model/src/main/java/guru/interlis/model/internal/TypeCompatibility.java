@@ -31,19 +31,10 @@ public final class TypeCompatibility {
             var layout=formattedPrefix(a,b,baseOf,domainType);
             return layout && formattedContained(a,b,domainType) ? allowed("formatted-extension") : disallowed("formatted-layout-or-range-widens");
         }
-        if (derived instanceof GeometryType a && base instanceof GeometryType b) return geometryExtension(a,b,baseOf,domainType);
-        if (derived instanceof CoordinateType a && base instanceof CoordinateType b) {
-            if (a.dimensions()<b.dimensions() || a.multiCoordinate()!=b.multiCoordinate()) return disallowed("coordinate-dimensions");
-            if (b.rotation().isPresent() && !a.rotation().equals(b.rotation())
-                    || b.referenceSystem().isPresent() && !a.referenceSystem().equals(b.referenceSystem()))
-                return disallowed("coordinate-reference-changed");
-            for(int i=0;i<b.dimensions();i++) {
-                var relation=numericExtension(new NumericType(a.id(),a.origin(),a.axes().get(i)),
-                        new NumericType(b.id(),b.origin(),b.axes().get(i)),language,units);
-                if(relation.decision()!=RelationDecision.ALLOWED)return disallowed("coordinate-axis-"+relation.reason());
-            }
-            return allowed("coordinate-extension");
-        }
+        if (derived instanceof GeometryType a && base instanceof GeometryType b)
+            return geometryExtension(a, b, language, baseOf, domainType, units);
+        if (derived instanceof CoordinateType a && base instanceof CoordinateType b)
+            return coordinateExtension(a, b, language, units);
         if(derived instanceof CollectionType a && base instanceof CollectionType b) {
             if(a.collectionKind()!=b.collectionKind() && b.collectionKind()!=CollectionKind.BAG)
                 return disallowed("collection-kind-differs");
@@ -86,12 +77,25 @@ public final class TypeCompatibility {
         return disallowed("oid-definition-cannot-be-extended");
     }
 
-    /** Geometry extension over effective, alias-resolved definitions. Unlike value
-     * assignment, an established tolerance is immutable and SURFACE may become AREA.
-     * The base lookup includes domain and structure inheritance in the same graph. */
-    public static TypeRelation geometryExtension(GeometryType derived, GeometryType base,
+    private static TypeRelation coordinateExtension(CoordinateType derived, CoordinateType base, LanguageVersion language,
+            java.util.function.Function<SymbolId, UnitSymbol> units) {
+        if (derived.dimensions() < base.dimensions() || derived.multiCoordinate() != base.multiCoordinate())
+            return disallowed("coordinate-dimensions");
+        if (base.rotation().isPresent() && !derived.rotation().equals(base.rotation())
+                || base.referenceSystem().isPresent() && !derived.referenceSystem().equals(base.referenceSystem()))
+            return disallowed("coordinate-reference-changed");
+        for (int i = 0; i < base.dimensions(); i++) {
+            var relation = numericExtension(new NumericType(derived.id(), derived.origin(), derived.axes().get(i)),
+                    new NumericType(base.id(), base.origin(), base.axes().get(i)), language, units);
+            if (relation.decision() != RelationDecision.ALLOWED) return disallowed("coordinate-axis-" + relation.reason());
+        }
+        return allowed("coordinate-extension");
+    }
+
+    private static TypeRelation geometryExtension(GeometryType derived, GeometryType base, LanguageVersion language,
             java.util.function.Function<SymbolId, SymbolId> baseOf,
-            java.util.function.Function<SymbolId, TypeDescriptor> domainType) {
+            java.util.function.Function<SymbolId, TypeDescriptor> domainType,
+            java.util.function.Function<SymbolId, UnitSymbol> units) {
         boolean family = derived.geometryKind() == base.geometryKind()
                 || base.geometryKind() == GeometryKind.SURFACE && derived.geometryKind() == GeometryKind.AREA
                 || base.geometryKind() == GeometryKind.MULTISURFACE && derived.geometryKind() == GeometryKind.MULTIAREA;
@@ -99,11 +103,13 @@ public final class TypeCompatibility {
         if (base.directed() && !derived.directed()) return disallowed("geometry-direction-removed");
         if (!base.lineForms().isEmpty() && (derived.lineForms().isEmpty() || !base.lineForms().containsAll(derived.lineForms())))
             return disallowed("geometry-line-forms-widen");
-        if (base.vertexDomain().isPresent()) {
+        if (base.vertexDomain().isPresent() && !derived.vertexDomain().equals(base.vertexDomain())) {
             if (derived.vertexDomain().isEmpty()) return disallowed("geometry-vertex-missing");
             var a = domainType.apply(derived.vertexDomain().orElseThrow());
             var b = domainType.apply(base.vertexDomain().orElseThrow());
-            if (!(a instanceof CoordinateType ac && b instanceof CoordinateType bc) || !coordinateRefines(ac, bc))
+            if (!(a instanceof CoordinateType ac && b instanceof CoordinateType bc)
+                    || ac.dimensions() != bc.dimensions()
+                    || !ac.id().equals(bc.id()) && coordinateExtension(ac, bc, language, units).decision() != RelationDecision.ALLOWED)
                 return disallowed("geometry-vertex-widens");
         }
         if (base.overlap().isPresent() && !sameTolerance(derived.overlap(), base.overlap()))

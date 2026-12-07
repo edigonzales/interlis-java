@@ -2,6 +2,7 @@ package guru.interlis.validation;
 
 import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.DomainSymbol;
+import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.DomainConstraint;
 import guru.interlis.model.EnumerationType;
 import guru.interlis.model.MandatoryConstraint;
@@ -294,6 +295,20 @@ public final class ValidationPlan {
     Optional<TypeDescriptor> domainType(SymbolId id) {
         return graph.symbol(id).filter(DomainSymbol.class::isInstance).map(DomainSymbol.class::cast)
                 .flatMap(domain -> effectiveType(domain.typeId()));
+    }
+
+    Optional<TypeDescriptor> coordinateDomainType(SymbolId id, Map<SymbolId, SymbolId> selections) {
+        while (graph.symbol(id).orElse(null) instanceof DomainSymbol domain) {
+            if (domain.generic()) {
+                return Optional.ofNullable(selections.get(id)).flatMap(this::domainType);
+            }
+            // The compiled schema has an acyclic domain alias chain.
+            if (!(graph.type(domain.typeId()).orElse(null) instanceof DomainReferenceType alias)) {
+                return graph.type(domain.typeId());
+            }
+            id = alias.targetDomain();
+        }
+        return Optional.empty();
     }
 
     boolean assignable(StructureValueType type, ObjectValidationPlan child) {

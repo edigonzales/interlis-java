@@ -362,23 +362,40 @@ Werte, Fehlerbereiche, importierte Bindungen, Vererbung, Typqueries,
 ## Effektive Geometrie und versionsgerechte Toleranz
 
 Vor Ausdrucksbindung erhalten Domain- und Attributerweiterungen ihre effektiven
-Linienformen, Vertexdomäne und etablierte Toleranz. Eine explizite neue
-POLYLINE-Deklaration bleibt ohne DIRECTED ungerichtet; MANDATORY allein übernimmt
-den Basistyp. Gemeinsame Erweiterungsregeln prüfen Familie, Formenreduktion,
+Linienformen, Vertexdomäne und etablierte Toleranz, auch im Elementtyp einer
+LIST oder BAG. Eine explizite neue POLYLINE-Deklaration bleibt ohne DIRECTED
+ungerichtet. MANDATORY allein übernimmt den Basistyp. Gemeinsame
+Erweiterungsregeln prüfen Familie, Formenreduktion,
 Vertexrestriktion, Richtung, unveränderliche Toleranz und in 2.3 die
 Linienattributstruktur. SURFACE kann zu AREA präzisiert werden. Öffentliche
 `TypeRelations.canExtend` verwendet dieselbe Regel; Wertzuweisung bleibt davon
 getrennt. Zuweisungsvergleiche mit Spurbreitentoleranzen verwenden exakte
 quadrierte Grössen ohne Quadratwurzelapproximation.
 
-Eine konkrete Geometrie benötigt Formen und konkrete Stützpunkte. In 2.3
-benötigen SURFACE/AREA eine explizite oder geerbte positive Toleranz. In 2.4 ist
-die Spurbreite zulässig; GENERIC kann eine legale aufgeschobene Konkretisierung
-tragen. Die explizite 2.4-Toleranz und alle Stützpunktachsen haben dieselbe
-Stellenzahl. Eine feste Untergrenze 0.001 ist keine Sprachregel.
-Grundlage: 2.3 §2.8.12.2–3 und §2.8.13.4; 2.4 §3.8.12.2–3 und §3.8.13.4.
-Die zusätzliche 2.3-Referenzerwartung zur Toleranzpräzision bleibt eine offene
-Normprüfung; daraus folgt keine automatische Ausnahme im Konformitätslauf.
+Eine Vertexrestriktion behält die Dimensionenzahl und verwendet dieselbe
+Koordinatenerweiterung wie eine Koordinatendomäne. In 2.3 werden die
+Achsenbereiche nach Rundung auf die Basisgenauigkeit verglichen. In 2.4
+gelten Bereichseinschluss und die numerische Präzisionsregel der Basis.
+Konkrete Linien benötigen Formen und einen konkreten oder im Topic
+konkretisierbaren Vertex. Ein Attribut mit abstrakter Geometrie muss selbst
+ABSTRACT sein. AREA ist als Strukturattribut unzulässig, auch über einen
+benannten Wertebereich. Offene Funktionsformale wie POLYLINE und SURFACE aus
+Anhang A bleiben zulässig. Explizite Toleranzen und Koordinatenangaben in
+Funktionsargumenten, Resultaten und Laufzeitparametern werden geprüft.
+
+In 2.4 unterliegen alle wirksamen Vertexalternativen denselben
+kartesischen Einheiten- und Präzisionsregeln wie ein direkter Vertex.
+Bei impliziter Toleranz enthält der globale Typ auch für feste und deferred
+Kontexte `TrackWidth` mit seiner deklarierten Domäne. Der Validator bestimmt
+die Rasterweite anhand der Auswahl im Korb. Der Katalog zeigt die
+deklarierte Domäne. Geerbte Toleranzen behalten ihre bestimmende Domäne.
+
+SURFACE und AREA benötigen in 2.3 eine explizite oder geerbte positive
+Toleranz. Eine explizite 2.4-Toleranz hat dieselbe Stellenzahl wie alle
+Stützpunktachsen. [Entscheid 14](norm-decisions.md#decision-14) hält die
+editionsbezogene Regel auch für Werte unter 0.001 fest.
+Massgeblich sind 2.3 §§2.8.12.2–3 und 2.8.13.3–4 sowie 2.4 §§3.8.12.2–3 und
+3.8.13.3–4.
 `GeometryRulesContractTest` und `GeometryInspectionContractTest` prüfen die
 öffentlichen Inhalte und positiven/negativen Fälle.
 
@@ -737,9 +754,11 @@ META-003/006/014 und SEM-005/010/014: NUMERIC ohne beide Grenzen ist in einer
 Domänen- oder Attributdeklaration abstrakt. Ein Attribut muss dafür selbst als
 ABSTRACT deklariert sein; ein abstrakter Eigentümer allein konkretisiert den Typ
 nicht. Koordinaten mit unvollständigen Achsen erfordern ABSTRACT oder in 2.4 eine
-zulässige GENERIC-Deklaration samt den gesonderten Kontextregeln. Abstrakte
-Einheiten sind bei konkreten numerischen Grenzen unzulässig. Die Prüfung nutzt
-die effektiven geerbten Typen und verändert keine gemeinsam benutzten Aliasse.
+zulässige GENERIC-Deklaration samt den gesonderten Kontextregeln. GENERIC
+benötigt mindestens eine ausdrücklich angegebene Achse. Abstrakte Einheiten
+sind bei konkreten skalaren Grenzen und an Koordinatenachsen unzulässig.
+Die Prüfung verwendet die effektiven geerbten Typen. Gemeinsam benutzte
+Aliasse bleiben unverändert.
 Unbeschränktes NUMERIC in Funktionssignaturen bleibt ein zulässiger formaler Typ.
 Fehlende Einheiten-/Referenzziele ergeben ErrorType mit tatsächlichen Diagnosen.
 

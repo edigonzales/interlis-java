@@ -1230,7 +1230,7 @@ final class SyntaxTreeBuilder {
                 lineAttributes, overlap, context.DIRECTED() != null, context.intersectionDef() != null);
     }
 
-    private CoordinateTypeSyntax coordinateType(InterlisParser.CoordinateTypeContext context) {
+    private TypeSyntax coordinateType(InterlisParser.CoordinateTypeContext context) {
         boolean multi = context.MULTICOORD() != null;
         List<NumericTypeSyntax> axes = new ArrayList<>();
         for (ParseTree child : context.children) {
@@ -1239,8 +1239,13 @@ final class SyntaxTreeBuilder {
                 axes.add(numericTypeUnbounded(numeric));
         }
         if (axes.isEmpty()) {
-            unsupportedFeatures.add("COORDINATE_WITHOUT_AXES");
-            axes.add(numericTypeUnbounded(context));
+            if (language == LanguageVersion.ILI24
+                    && context.getParent().getParent().getParent() instanceof InterlisParser.DomainDefContext domain
+                    && !domain.ABSTRACT().isEmpty() && domain.GENERIC().isEmpty()) {
+                return unsupportedType(context, "COORDINATE_WITHOUT_AXES", "abstract coordinate with unspecified dimensions");
+            }
+            String expected = "coordinate axis";
+            return new ErrorSyntax(nextId(), range(context), expected, unexpected(context.getStart(), expected));
         }
         if (axes.size() > 3) {
             unsupportedFeatures.add("COORDINATE_TOO_MANY_AXES");

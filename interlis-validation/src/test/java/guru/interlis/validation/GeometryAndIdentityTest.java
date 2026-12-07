@@ -367,6 +367,67 @@ class GeometryAndIdentityTest {
     }
 
     @Test
+    void suppliesTheSameImplicitTrackWidthForDirectFixedAndDeferredVertices() {
+        var calls = new java.util.ArrayList<GeometryEngine.Input>();
+        var engine = new GeometryEngine() {
+            public Check checkValue(Input input, Control control) {
+                calls.add(input);
+                return Check.VALID;
+            }
+            public Measurement measure(Measure measure, Input input, Control control) {
+                throw new AssertionError();
+            }
+            public Check checkCoverage(Source source, CoveragePurpose purpose, Control control) {
+                throw new AssertionError();
+            }
+        };
+        var start = coord("1.000", "1.000");
+        var part = new CurvePart(start, List.of(new Straight(coord("2.000", "1.000")),
+                new Straight(coord("1.000", "2.000")), new Straight(start)));
+        var surface = new Surface(new Ring(List.of(new Polyline(List.of(part)))), List.of());
+        var quantum = new BigDecimal("0.001");
+        var trackWidth = new BigDecimal("0.0007071067811865475244008443621048491");
+        for (String mode : List.of("direct", "fixed", "deferred", "alias", "explicit")) {
+            boolean deferred = mode.equals("deferred");
+            boolean explicit = mode.equals("explicit");
+            var schema = compile(HEADER + """
+                    DOMAIN F = COORD 0.000..10.000, 0.000..10.000;
+                           B = COORD 0.00..10.00, 0.00..10.00;
+                    %s
+                    TOPIC T =
+                      %s
+                      CLASS Item = face : SURFACE WITH (STRAIGHTS) VERTEX %s%s; END Item;
+                    END T;
+                    END Checks.
+                    """.formatted(mode.equals("direct") ? "" : "DOMAIN G (GENERIC) = COORD NUMERIC, NUMERIC; "
+                            + "CONTEXT Ctx = G = F" + (deferred ? " OR B;" : ";")
+                            + (mode.equals("alias") ? " DOMAIN Alias EXTENDS G = MANDATORY;" : ""),
+                    deferred ? "DEFERRED GENERICS G;" : "",
+                    mode.equals("direct") ? "F" : mode.equals("alias") ? "Alias" : "G",
+                    explicit ? " WITHOUT OVERLAPS > 0.001" : ""));
+            var fixture = new Fixture(schema, RuntimeBindings.empty().withGeometry(engine));
+            var basket = fixture.basket("b", deferred ? List.of(fixture.binding("F")) : List.of(),
+                    Optional.empty(), TransferEvent.Consistency.COMPLETE);
+            try (var session = fixture.session()) {
+                session.accept(basket, RUN);
+                session.accept(object(basket, fixture.ref("Checks", "T", "Item"),
+                        Map.of(fixture.field("face"), surface), Optional.empty(), Optional.empty()), RUN);
+                session.accept(new TransferEvent.EndBasket(basket.id()), RUN);
+                assertEquals(List.of(), codes(finish(session)), mode);
+            }
+            var vertex = assertInstanceOf(guru.interlis.model.DomainSymbol.class,
+                    schema.semanticGraph().symbol(fixture.ref("Checks", "F").symbol()).orElseThrow());
+            assertEquals(1, calls.size(), mode);
+            var input = calls.removeFirst();
+            assertEquals(Optional.of(vertex.typeId()), input.coordinateDomain(), mode);
+            assertEquals(Optional.of(quantum), input.quantum(), mode);
+            assertEquals(explicit ? Optional.empty() : Optional.of(quantum), input.overlapTrackQuantum(), mode);
+            assertEquals(Optional.of(explicit ? quantum : trackWidth), input.overlap(), mode);
+            assertEquals(surface, input.value(), mode);
+        }
+    }
+
+    @Test
     void resolvesInheritedGenericDomainsPerBasketAndSession() {
         var fixture = new Fixture(GENERICS);
         var item = fixture.ref("Checks", "T", "Item");

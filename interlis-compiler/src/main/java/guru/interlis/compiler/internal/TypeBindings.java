@@ -224,16 +224,12 @@ final class TypeBindings {
         if (base.filter(inheritance::isFinalDeclaration).isPresent()) {
             diagnostics.emitRule(decl, "cannot extend FINAL domain", "DOMAIN_FINAL");
         }
+        TypeDescriptor inherited = base.map(state::declaredType).map(this::effectiveDescriptor).orElse(null);
         TypeId type;
         if (syntax.type() instanceof GenericTypeSyntax generic && "INHERITED".equals(generic.name()) && base.isPresent()) {
             type = nextTypeId();
             state.defineType(new DomainReferenceType(type, new Origin.DeclaredOrigin(syntax.type().range()), base.orElseThrow()));
-        } else type = buildType(syntax.type(), decl.id(), decl.sourceId());
-        TypeDescriptor inherited = base.map(state::declaredType).map(this::effectiveDescriptor).orElse(null);
-        inheritTypeProperties(type, syntax.type(), inherited,decl);
-        if (syntax.type() instanceof LineTypeSyntax) lineForms.effective(type, inherited, decl);
-        else if (inherited instanceof GeometryType && !(effectiveDescriptor(type) instanceof GeometryType))
-            diagnostics.emitRule(decl, "geometry base requires a geometric extension", "GEOMETRY_EXTENSION");
+        } else type = buildType(syntax.type(), decl.id(), decl.sourceId(), inherited);
         if (effectiveDescriptor(type) instanceof NumericType numeric && inherited instanceof NumericType parent) {
             var relation = units.numericExtension(numeric, parent, decl.language());
             if (relation.decision() == guru.interlis.model.RelationDecision.DISALLOWED)
@@ -252,11 +248,13 @@ final class TypeBindings {
         }
         TypeDescriptor own=effectiveDescriptor(type);
         if(inherited!=null && !(inherited instanceof NumericType && own instanceof NumericType)
-                && !(own instanceof GeometryType) && !(inherited instanceof guru.interlis.model.OidType)
+                && !(inherited instanceof guru.interlis.model.OidType)
                 && !(own instanceof ErrorType) && !(inherited instanceof ErrorType)) {
             var relation=extension(own,inherited,decl.language());
-            if(relation.decision()==guru.interlis.model.RelationDecision.DISALLOWED)
-                diagnostics.emitRule(decl,"domain does not specialize its base: "+relation.reason(),"TYPE_EXTENSION");
+            if(relation.decision()==guru.interlis.model.RelationDecision.DISALLOWED) {
+                String reason = own instanceof GeometryType || inherited instanceof GeometryType ? "GEOMETRY_EXTENSION" : "TYPE_EXTENSION";
+                diagnostics.emitRule(decl, "domain does not specialize its base: " + relation.reason(), reason);
+            }
         }
         if (inherited instanceof guru.interlis.model.OidType oid && !(own instanceof ErrorType)) {
             if (!(own instanceof guru.interlis.model.OidType derived) || oid.isNoOid()) {
@@ -338,25 +336,6 @@ final class TypeBindings {
         return false;
     }
 
-    /** Complete only owned inline types; referenced alias descriptors are never mutated. */
-    private void inheritTypeProperties(TypeId id, TypeSyntax syntax, TypeDescriptor base,DeclInfo declaration) {
-        if (syntax instanceof NumericTypeSyntax own && state.type(id) instanceof NumericType numeric && base instanceof NumericType parent) {
-            var range=inheritRange(numeric.range(),parent.range(),own);var errors=new ArrayList<DiagnosticId>();
-            units.validateNumericUnit(range,declaration,syntax.range(),errors);
-            state.replaceType(errors.isEmpty()?new NumericType(id,numeric.origin(),range):new ErrorType(id,numeric.origin(),errors));
-        }
-        else if(syntax instanceof CoordinateTypeSyntax own && state.type(id) instanceof CoordinateType coordinate && base instanceof CoordinateType parent) {
-            List<NumericRange> axes=new ArrayList<>(coordinate.axes());
-            for(int i=0;i<Math.min(axes.size(),parent.axes().size());i++)axes.set(i,inheritRange(axes.get(i),parent.axes().get(i),own.axes().get(i)));
-            var errors=new ArrayList<DiagnosticId>();
-            for(int i=0;i<axes.size();i++)units.validateNumericUnit(axes.get(i),declaration,own.axes().get(i).range(),errors);
-            state.replaceType(errors.isEmpty()?new CoordinateType(id,coordinate.origin(),coordinate.dimensions(),axes,coordinate.multiCoordinate(),
-                    coordinate.referenceSystem().isPresent()?coordinate.referenceSystem():parent.referenceSystem(),
-                    coordinate.rotation().isPresent()?coordinate.rotation():parent.rotation()):new ErrorType(id,coordinate.origin(),errors));
-        } else if(syntax instanceof CollectionTypeSyntax own && state.type(id) instanceof CollectionType collection && base instanceof CollectionType parent)
-            inheritTypeProperties(collection.elementType(),own.elementType(),effectiveDescriptor(parent.elementType()),declaration);
-    }
-
     private NumericRange inheritRange(NumericRange own, NumericRange base, NumericTypeSyntax syntax) {
         return new NumericRange(own.minimum(),own.maximum(),own.circular()||base.circular(),
                 syntax.direction()==guru.interlis.model.NumericDirection.NONE?base.direction():own.direction(),
@@ -413,13 +392,9 @@ final class TypeBindings {
                             "MANDATORY without a type requires an inherited attribute", "ATTRIBUTE_INHERITED_TYPE"))));
                 }
             } else {
-                type = buildType(syntax.type(), decl.id(), decl.sourceId());
-                TypeDescriptor inherited = null;
-                if (decl.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                    inherited = inheritedAttributeType(decl);
-                    inheritTypeProperties(type, syntax.type(), inherited, decl);
-                }
-                if (syntax.type() instanceof LineTypeSyntax) lineForms.effective(type, inherited, decl);
+                TypeDescriptor inherited = decl.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)
+                        ? inheritedAttributeType(decl) : null;
+                type = buildType(syntax.type(), decl.id(), decl.sourceId(), inherited);
             }
             state.bindDeclaredType(decl.id(), type);
             return type;
@@ -462,6 +437,11 @@ final class TypeBindings {
     }
 
     TypeId buildType(TypeSyntax syntax, SymbolId context, SourceId source) {
+        return buildType(syntax, context, source, null);
+    }
+
+    /** Completes owned inline types from their corresponding bases, including collection elements. */
+    private TypeId buildType(TypeSyntax syntax, SymbolId context, SourceId source, TypeDescriptor inherited) {
         work.checkpoint();
         Objects.requireNonNull(syntax, "syntax");
         TypeId id = nextTypeId();
@@ -589,27 +569,19 @@ final class TypeBindings {
                 });
                 yield new guru.interlis.model.MetaObjectType(id, new Origin.DeclaredOrigin(meta.range()), target);
             }
-            case LineTypeSyntax line -> lineForms.buildType(id, line, index.byId(context).orElseThrow());
+            case LineTypeSyntax line -> lineForms.buildType(id, line, inherited, index.byId(context).orElseThrow());
             case FormattedTypeSyntax formatted -> formats.buildFormattedType(id, formatted, context);
             case guru.interlis.syntax.NumericTypeSyntax numeric -> {
                 var invalid = new ArrayList<>(units.numericErrors(numeric, index.byId(context).orElseThrow()));
                 if (!invalid.isEmpty()) yield new ErrorType(id, new Origin.DeclaredOrigin(numeric.range()), invalid);
                 var range=metadata.numeric(numeric,index.byId(context).orElseThrow(),invalid);
+                if (inherited instanceof NumericType parent) range = inheritRange(range, parent.range(), numeric);
                 units.validateNumericUnit(range,index.byId(context).orElseThrow(),numeric.range(),invalid);
                 yield invalid.isEmpty()?new NumericType(id,new Origin.DeclaredOrigin(numeric.range()),range)
                         :new ErrorType(id,new Origin.DeclaredOrigin(numeric.range()),invalid);
             }
             case EnumerationTypeSyntax enumeration -> {
                 DeclInfo declaration = index.byId(context).orElseThrow();
-                TypeDescriptor inherited = null;
-                if (declaration.kind() == SymbolKind.ATTRIBUTE && declaration.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                    inherited = inheritedAttributeType(declaration);
-                    var attribute = (AttributeDeclarationSyntax) declaration.syntax();
-                    if (attribute.type() instanceof CollectionTypeSyntax collection
-                            && collection.elementType() == enumeration && inherited instanceof CollectionType baseCollection) {
-                        inherited = effectiveDescriptor(baseCollection.elementType());
-                    }
-                }
                 // Domains are merged after their base reference has been bound.
                 yield declaration.kind() == SymbolKind.DOMAIN
                         ? new EnumerationType(id, new Origin.DeclaredOrigin(enumeration.range()), List.of(),
@@ -644,7 +616,8 @@ final class TypeBindings {
                 yield new ReferenceType(id, new Origin.DeclaredOrigin(reference.range()), target, restrictions, reference.external());
             }
             case CollectionTypeSyntax collection -> {
-                TypeId element = buildType(collection.elementType(), context, source);
+                var baseElement = inherited instanceof CollectionType parent ? effectiveDescriptor(parent.elementType()) : null;
+                TypeId element = buildType(collection.elementType(), context, source, baseElement);
                 var bounds = collection.cardinality();
                 if (!collection.explicitCardinality()) {
                     var declaration = index.byId(context).orElseThrow();
@@ -659,17 +632,24 @@ final class TypeBindings {
                         collection.collectionKind(), bounds, element);
             }
             case CoordinateTypeSyntax coordinate -> {
+                var declaration = index.byId(context).orElseThrow();
+                var parent = inherited instanceof CoordinateType base ? base : null;
                 List<DiagnosticId> invalid = new ArrayList<>();
-                for (var axis : coordinate.axes()) invalid.addAll(units.numericErrors(axis, index.byId(context).orElseThrow()));
+                for (var axis : coordinate.axes()) invalid.addAll(units.numericErrors(axis, declaration));
                 if (!invalid.isEmpty()) yield new ErrorType(id, new Origin.DeclaredOrigin(coordinate.range()), invalid);
-                var axes=new ArrayList<NumericRange>();
-                for(var axis:coordinate.axes()) {
-                    var range=metadata.numeric(axis,index.byId(context).orElseThrow(),invalid);
-                    units.validateNumericUnit(range,index.byId(context).orElseThrow(),axis.range(),invalid);axes.add(range);
+                var axes = new ArrayList<NumericRange>();
+                for (var axis : coordinate.axes()) {
+                    var range = metadata.numeric(axis, declaration, invalid);
+                    if (parent != null && axes.size() < parent.dimensions())
+                        range = inheritRange(range, parent.axes().get(axes.size()), axis);
+                    units.validateCoordinateUnit(range, declaration, axis.range(), invalid);
+                    axes.add(range);
                 }
-                yield invalid.isEmpty()?new guru.interlis.model.CoordinateType(id,
-                    new Origin.DeclaredOrigin(coordinate.range()),coordinate.dimensions(),axes,coordinate.multiCoordinate(),coordinate.referenceSystem(),coordinate.rotation())
-                        :new ErrorType(id,new Origin.DeclaredOrigin(coordinate.range()),invalid);
+                var origin = new Origin.DeclaredOrigin(coordinate.range());
+                yield invalid.isEmpty() ? new CoordinateType(id, origin, coordinate.dimensions(), axes, coordinate.multiCoordinate(),
+                        parent == null ? coordinate.referenceSystem() : coordinate.referenceSystem().or(parent::referenceSystem),
+                        parent == null ? coordinate.rotation() : coordinate.rotation().or(parent::rotation))
+                        : new ErrorType(id, origin, invalid);
             }
             case guru.interlis.syntax.ErrorSyntax error -> new ErrorType(id,
                     new Origin.DeclaredOrigin(error.range()), List.of(error.diagnosticId()));

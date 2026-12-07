@@ -156,6 +156,126 @@ class GeometryRulesContractTest {
         ok("2.4",COORD.replace("0.000..100.000", "0.000..100.000 [INTERLIS.m]")+"DOMAIN L=POLYLINE WITH (STRAIGHTS) VERTEX P;");
     }
 
+    @Test void vertexExtensionUsesTheCoordinateRulesOfItsEdition() {
+        String lines = " Base = POLYLINE WITH (STRAIGHTS) VERTEX P; Child EXTENDS Base = POLYLINE VERTEX Q;";
+        String rounded = COORD + "DOMAIN Q EXTENDS P = COORD 0.0000..100.0004, 0.0000..100.0004;" + lines;
+        var graph = ok("2.3", rounded).schema().semanticGraph();
+        var relations = new TypeRelations(graph);
+        assertEquals(RelationDecision.ALLOWED, relations.canExtend(ref(graph, "Child"), ref(graph, "Base"),
+                ExtensionContext.DOMAIN_EXTENSION, LanguageVersion.ILI23).known().orElseThrow().decision());
+        var point = assertInstanceOf(CoordinateType.class, graph.type(domain(graph, "Q").typeId()).orElseThrow());
+        assertEquals("100.0004", point.axes().getFirst().maximum().orElseThrow().lexeme());
+        bad("2.4", COORD + "DOMAIN Q = COORD 0.0000..99.0000, 0.0000..99.0000;" + lines, "GEOMETRY_EXTENSION");
+        for (String edition : List.of("2.3", "2.4")) {
+            bad(edition, COORD + "DOMAIN Q = COORD 0.000..99.000 [INTERLIS.m], 0.000..99.000 [INTERLIS.m];" + lines,
+                    "GEOMETRY_EXTENSION");
+            ok(edition, COORD + "DOMAIN Q EXTENDS P = COORD 1.000..99.000, 1.000..99.000;" + lines);
+        }
+    }
+
+    @Test void listElementsAndDirectFieldsUseTheSameGeometryRules() {
+        for (String prefix : List.of("", "LIST OF ")) {
+            String field = COORD + "TOPIC T = CLASS C = item : " + prefix;
+            String end = "; END C; END T;";
+            String coordinate = "COORD 0.000..10.000, 0.000..10.000, ROTATION 2 -> ";
+            bad("2.4", field + coordinate + "2" + end, "COORDINATE_ROTATION");
+            ok("2.4", field + coordinate + "1" + end);
+            bad("2.4", field + "COORD 0.000..10.000 <P[3]>, 0.000..10.000" + end, "REFSYSTEM_DOMAIN");
+            bad("2.4", field + "POLYLINE VERTEX P" + end, "GEOMETRY_INCOMPLETE");
+            String surface = field + "SURFACE WITH (STRAIGHTS) VERTEX P";
+            bad("2.4", surface + " WITHOUT OVERLAPS > 0.000" + end, "OVERLAP_POSITIVE");
+            var graph = ok("2.4", surface + end).schema().semanticGraph();
+            var attribute = graph.symbols().stream().filter(s -> s instanceof AttributeSymbol && s.name().value().equals("item"))
+                    .map(AttributeSymbol.class::cast).findFirst().orElseThrow();
+            var type = graph.type(attribute.declaredType()).orElseThrow();
+            if (type instanceof CollectionType list) type = graph.type(list.elementType()).orElseThrow();
+            var geometry = assertInstanceOf(GeometryType.class, type);
+            assertEquals(1, geometry.lineForms().size());
+            assertEquals(new GeometryType.TrackWidth(domain(graph, "P").id()), geometry.overlap().orElseThrow());
+        }
+        ok("2.4", COORD + """
+                TOPIC T =
+                  CLASS Base = item : LIST OF SURFACE WITH (STRAIGHTS) VERTEX P; END Base;
+                  CLASS Child EXTENDS Base = item (EXTENDED) : LIST OF SURFACE; END Child;
+                END T;
+                """);
+    }
+
+    @Test void geometryAndCoordinatesInSignaturesAreValidated() {
+        for (String edition : List.of("2.3", "2.4")) {
+            for (String signature : List.of("FUNCTION f(p : %s) : BOOLEAN;", "FUNCTION f(p : BOOLEAN) : %s;",
+                    "PARAMETER p : %s;")) {
+                String rotation = "COORD 0.0..1.0, 0.0..1.0, ROTATION 2 -> ";
+                bad(edition, COORD + signature.formatted(rotation + "2"), "COORDINATE_ROTATION");
+                ok(edition, COORD + signature.formatted(rotation + "1"));
+                String face = "SURFACE WITH (STRAIGHTS) VERTEX P";
+                bad(edition, COORD + signature.formatted(face + " WITHOUT OVERLAPS > 0.000"), "OVERLAP_POSITIVE");
+                ok(edition, COORD + signature.formatted(face + " WITHOUT OVERLAPS > 0.001"));
+                if (edition.equals("2.4")) {
+                    var graph = ok(edition, COORD + signature.formatted(face)).schema().semanticGraph();
+                    var type = graph.symbols().stream().filter(s -> s.origin() instanceof Origin.DeclaredOrigin)
+                            .map(s -> switch (s) {
+                                case FunctionSymbol f -> signature.startsWith("FUNCTION f(p : %s") ?
+                                        f.parameters().getFirst().typeId() : f.returnType();
+                                case ParameterSymbol p -> p.typeId();
+                                default -> null;
+                            }).filter(Objects::nonNull).findFirst().orElseThrow();
+                    assertEquals(new GeometryType.TrackWidth(domain(graph, "P").id()),
+                            assertInstanceOf(GeometryType.class, graph.type(type).orElseThrow()).overlap().orElseThrow());
+                }
+            }
+        }
+        ok("2.4", "FUNCTION f(p : POLYLINE) : SURFACE;");
+    }
+
+    @Test void structureAreaAndConcreteFieldsInAbstractClassesRequireValidTypes() {
+        for (String edition : List.of("2.3", "2.4")) {
+            String area = "AREA WITH (STRAIGHTS) VERTEX P WITHOUT OVERLAPS > 0.001";
+            String structure = "TOPIC T = STRUCTURE S = g : %s; END S; CLASS C = s : S; END C; END T;";
+            bad(edition, COORD + structure.formatted(area), "GEOMETRY_AREA_STRUCTURE");
+            bad(edition, COORD + "DOMAIN A = " + area + "; " + structure.formatted("A"), "GEOMETRY_AREA_STRUCTURE");
+            ok(edition, COORD + structure.formatted(area.replace("AREA", "SURFACE")));
+            ok(edition, COORD + "TOPIC T = CLASS C = g : " + area + "; END C; END T;");
+            String abstractLine = "DOMAIN P (ABSTRACT) = COORD NUMERIC, NUMERIC; "
+                    + "TOPIC T (ABSTRACT) = CLASS C (ABSTRACT) = g %s : POLYLINE WITH (STRAIGHTS) VERTEX P; END C; END T;";
+            bad(edition, abstractLine.formatted(""), "GEOMETRY_INCOMPLETE");
+            ok(edition, abstractLine.formatted("(ABSTRACT)"));
+            bad(edition, "DOMAIN P (ABSTRACT) = COORD NUMERIC [INTERLIS.LENGTH], NUMERIC;", "NUMERIC_ABSTRACT_UNIT");
+            ok(edition, "DOMAIN P (ABSTRACT) = COORD NUMERIC [INTERLIS.m], NUMERIC;");
+        }
+    }
+
+    @Test void genericVerticesNeedFormsAndEveryContextAlternativeMustFitTheLine() {
+        String model = "DOMAIN G (GENERIC) = COORD NUMERIC, NUMERIC; F = COORD %s; "
+                + "CONTEXT Ctx = G = F; TOPIC T = CLASS C = g : %s; END C; END T;";
+        String axes = "0.000..10.000, 0.000..10.000";
+        String face = "SURFACE WITH (STRAIGHTS) VERTEX G";
+        ok("2.4", model.formatted(axes, face));
+        bad("2.4", model.formatted(axes, "POLYLINE VERTEX G"), "GEOMETRY_INCOMPLETE");
+        bad("2.4", model.formatted("0.000..10.000, 0.00..10.00", face), "LINE_VERTEX_PRECISION");
+        bad("2.4", model.formatted("0.000..10.000 [INTERLIS.rad], 0.000..10.000 [INTERLIS.rad]", face),
+                "LINE_VERTEX_CARTESIAN");
+        bad("2.4", model.formatted(axes, face + " WITHOUT OVERLAPS > 0.0001"), "OVERLAP_PRECISION");
+        String deferred = model.formatted(axes, face).replace("CONTEXT Ctx", "DOMAIN B = COORD 0.000..10.000, 0.00..10.00; CONTEXT Ctx")
+                .replace("G = F; TOPIC T =", "G = F OR B; TOPIC T = DEFERRED GENERICS G;");
+        bad("2.4", deferred, "LINE_VERTEX_PRECISION");
+        ok("2.4", deferred.replace("0.00..10.00;", "0.000..10.000;"));
+    }
+
+    @Test void dimensionlessGenericCoordinatesAreSourceErrorsWithoutAFabricatedAxis() {
+        var result = assertInstanceOf(CompilationOutcome.Rejected.class,
+                CompilerEngines.create().compile(request("2.4", "DOMAIN G (GENERIC) = COORD;", 7), TOKEN));
+        assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), result.rejection().reasons());
+        var graph = result.analysis().semanticGraph();
+        assertInstanceOf(ErrorType.class, graph.type(domain(graph, "G").typeId()).orElseThrow());
+        var syntax = result.analysis().diagnostics().stream()
+                .filter(d -> d.code().value().equals("ILI-SYN-0002")).findFirst().orElseThrow();
+        assertEquals(new SourceRevision(7), syntax.primaryRange().orElseThrow().revision());
+        assertEquals(5, syntax.primaryRange().orElseThrow().endOffset() - syntax.primaryRange().orElseThrow().startOffset());
+        var sized = ok("2.4", "DOMAIN G (GENERIC) = COORD NUMERIC;").schema().semanticGraph();
+        assertEquals(1, assertInstanceOf(CoordinateType.class, sized.type(domain(sized, "G").typeId()).orElseThrow()).dimensions());
+    }
+
     @Test void importedVertexUnitsBindBeforeTheCartesianCheckRegardlessOfFileOrder() {
         for(String version:List.of("2.3","2.4")) for(boolean reverse:List.of(false,true)) {
             var base=CompilerTestSupport.source(reverse?"memory:/a-base.ili":"memory:/z-base.ili", "INTERLIS "+version+"; MODEL Base AT \"https://example.org\" VERSION \"1\" = UNIT Kilometre[km]=1000 [INTERLIS.m]; Short[short]=0.001 [km]; DOMAIN P=COORD 0.000..100.000 [short],0.000..100.000 [short]; END Base.");
