@@ -94,8 +94,12 @@ final class CompilationRun {
         token.throwIfCancellationRequested();
 
         Map<SourceId, java.util.Set<String>> syntaxUnsupported = new LinkedHashMap<>();
-        syntax.forEach((id, snapshot) -> {
-            var unmatched = new java.util.LinkedHashSet<>(snapshot.coverage().unsupportedFeatures());
+        for (var entry : syntax.entrySet()) {
+            token.throwIfCancellationRequested();
+            var snapshot = entry.getValue();
+            var unsupportedFeatures = snapshot.coverage().unsupportedFeatures();
+            if (unsupportedFeatures.isEmpty()) continue;
+            var unmatched = new java.util.LinkedHashSet<>(unsupportedFeatures);
             var nodes = new java.util.ArrayDeque<guru.interlis.syntax.SyntaxNode>();
             nodes.add(snapshot.root());
             while (!nodes.isEmpty()) {
@@ -109,8 +113,8 @@ final class CompilationRun {
                 }
                 nodes.addAll(node.children());
             }
-            syntaxUnsupported.put(id, unmatched);
-        });
+            if (!unmatched.isEmpty()) syntaxUnsupported.put(entry.getKey(), unmatched);
+        }
         GraphBuilder builder = new GraphBuilder(declarations, sourceSet, closure, collector,
                 snapshotId, syntaxUnsupported, token, request.options().budget(),overlays);
         var bindingPhase = lifecycle.beginPhase(Phase.BINDING,

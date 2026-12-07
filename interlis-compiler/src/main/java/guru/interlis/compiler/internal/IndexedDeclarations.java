@@ -2,7 +2,7 @@ package guru.interlis.compiler.internal;
 
 import guru.interlis.model.SymbolId;
 
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,7 +56,7 @@ final class IndexedDeclarations {
         return Optional.ofNullable(modelOf.get(id));
     }
 
-    List<DeclInfo> all() {
-        return new ArrayList<>(byId.values());
+    Collection<DeclInfo> all() {
+        return byId.values();
     }
 }

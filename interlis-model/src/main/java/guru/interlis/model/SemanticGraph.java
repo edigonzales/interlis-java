@@ -82,7 +82,7 @@ public final class SemanticGraph {
         Map<SymbolId, List<EffectiveMember>> members = new LinkedHashMap<>();
         Objects.requireNonNull(effectiveMembers, "effectiveMembers")
                 .forEach((key, value) -> members.put(key, List.copyOf(value)));
-        this.effectiveMembers = Collections.unmodifiableMap(new LinkedHashMap<>(members));
+        this.effectiveMembers = Collections.unmodifiableMap(members);
         this.incompleteMembers = Set.copyOf(incompleteMembers);
         this.qualifiedNames = buildQualifiedNames(this.symbols);
         validate();
@@ -102,7 +102,7 @@ public final class SemanticGraph {
                 throw new IllegalArgumentException("duplicate " + category + " id");
             }
         }
-        return Collections.unmodifiableMap(new LinkedHashMap<>(map));
+        return Collections.unmodifiableMap(map);
     }
 
     private static Map<QualifiedName, List<SymbolId>> buildQualifiedNames(Map<SymbolId, Symbol> symbols) {
@@ -113,9 +113,8 @@ public final class SemanticGraph {
                 result.computeIfAbsent(name, ignored -> new ArrayList<>()).add(symbol.id());
             }
         }
-        Map<QualifiedName, List<SymbolId>> frozen = new LinkedHashMap<>();
-        result.forEach((key, value) -> frozen.put(key, List.copyOf(value)));
-        return Collections.unmodifiableMap(new LinkedHashMap<>(frozen));
+        result.replaceAll((key, value) -> List.copyOf(value));
+        return Collections.unmodifiableMap(result);
     }
 
     private static QualifiedName qualifiedName(Symbol symbol, Map<SymbolId, Symbol> symbols) {
@@ -131,10 +130,10 @@ public final class SemanticGraph {
         int guard = 0;
         while (current != null && guard++ < 64) {
             segments.addFirst(current.name().value());
-            Optional<SymbolId> owner = current.owner();
-            current = owner.map(symbols::get).orElse(null);
+            SymbolId owner = current.owner().orElse(null);
+            current = owner == null ? null : symbols.get(owner);
         }
-        return segments.isEmpty() ? null : new QualifiedName(segments);
+        return new QualifiedName(segments);
     }
 
     /**
@@ -436,12 +435,9 @@ public final class SemanticGraph {
                     selected.add(symbol.id());
                     break;
                 }
-                Optional<SymbolId> owner = symbols.get(current) == null
-                        ? Optional.empty() : symbols.get(current).owner();
-                current = owner.orElse(null);
+                current = ancestor == null ? null : ancestor.owner().orElse(null);
             }
         }
-        selected.retainAll(symbols.keySet());
         List<Symbol> selectedSymbols = selected.stream().map(symbols::get).toList();
         Set<TypeId> selectedTypes = new LinkedHashSet<>();
         Set<ExpressionId> selectedExpressions = new LinkedHashSet<>();
