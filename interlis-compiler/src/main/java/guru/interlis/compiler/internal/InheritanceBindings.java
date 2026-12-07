@@ -437,16 +437,15 @@ final class InheritanceBindings {
 
     private void validateDerivedAssociation(DeclInfo decl, AssociationSymbol association) {
         if (association.derivedFrom().isEmpty() && association.baseAssociation().isEmpty()) return;
-        var local = association.derivedFrom().map(state::symbol).map(ViewSymbol.Base.class::cast);
-        var inherited = association.baseAssociation().stream().flatMap(base -> baseChain(base).stream())
-                .map(state::symbol).filter(AssociationSymbol.class::isInstance).map(AssociationSymbol.class::cast)
-                .flatMap(base -> base.derivedFrom().stream()).map(state::symbol).map(ViewSymbol.Base.class::cast)
-                .findFirst();
-        if (local.isEmpty() && inherited.isEmpty()) return;
+        var local = association.derivedFrom();
+        var inherited = inheritedAssociationViewBase(association);
+        var effective = local.or(() -> inherited);
+        if (effective.isEmpty()) return;
         if (association.header().has(Modifier.ABSTRACT))
             diagnostics.emitRule(decl, "a derived association cannot be abstract", "ASSOCIATION_DERIVED_ABSTRACT");
         if (local.isPresent() && inherited.isPresent()
-                && !targetSpecializes(local.orElseThrow().target(), inherited.orElseThrow().target())) {
+                && !targetSpecializes(((ViewSymbol.Base) state.symbol(local.orElseThrow())).target(),
+                        ((ViewSymbol.Base) state.symbol(inherited.orElseThrow())).target())) {
             diagnostics.emitRule(decl, "a derived association must use the same view or a specialization",
                     "ASSOCIATION_VIEW_EXTENSION");
         } else if (local.isPresent() && inherited.isEmpty() && association.baseAssociation()
@@ -463,17 +462,25 @@ final class InheritanceBindings {
                 default -> List.<ExpressionId>of();
             };
             var owner = (AssociationSymbol) state.symbol(symbol.owner().orElseThrow());
+            var ownerView = owner.id().equals(association.id()) ? effective
+                    : owner.derivedFrom().or(() -> inheritedAssociationViewBase(owner));
             if (expressions.isEmpty() || expressions.stream()
                     .map(state::expression).anyMatch(expression -> expression.typeState() != ExpressionTypeState.ERROR
                             && (!(expression instanceof PathExpression path) || path.path().steps().isEmpty()
                                 || !(path.path().steps().getFirst() instanceof PathStep.ViewBaseStep step)
-                                || owner.derivedFrom().filter(step.base()::equals).isEmpty()))) {
+                                || ownerView.filter(step.base()::equals).isEmpty()))) {
                 var site = owner.id().equals(decl.id()) ? index.byId(symbol.id()).orElseThrow() : decl;
                 diagnostics.emitRule(site,
                         "derived association member " + symbol.name().value() + " requires a path from its view",
                         "ASSOCIATION_DERIVED_PATH");
             }
         }
+    }
+
+    private Optional<SymbolId> inheritedAssociationViewBase(AssociationSymbol association) {
+        return association.baseAssociation().stream().flatMap(base -> baseChain(base).stream())
+                .map(state::symbol).filter(AssociationSymbol.class::isInstance).map(AssociationSymbol.class::cast)
+                .flatMap(base -> base.derivedFrom().stream()).findFirst();
     }
 
     void validateTopicInheritanceCycles() {

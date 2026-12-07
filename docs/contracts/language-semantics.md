@@ -49,10 +49,10 @@ ausgewiesen; navigierbare Teilstrukturen sind keine Schemafreigabe.
 `AssociationSymbol.derivedFrom` ist optional und verweist auf eine lokale
 `ViewSymbol.Base`-Identität, deren Ziel ein `ViewSymbol` ist. Eine abgeleitete
 Assoziation ist konkret. Eine Erweiterung verwendet dieselbe Sicht oder
-eine Untersicht. Ohne eigene Klausel bleiben Sichtbasis und Pfade der
-Basiseigenschaften über die Vererbung zugänglich. Alle effektiven Rollen
-und Attribute einer abgeleiteten Assoziation brauchen einen Pfad aus der
-Sichtbasis ihrer Deklaration. `RoleSymbol.derivation` hält den
+eine Untersicht. Ohne eigene Klausel gilt die Sichtbasis der nächsten
+Basisassoziation mit einer `DERIVED FROM`-Klausel. Alle effektiven Rollen und
+Attribute einer abgeleiteten Assoziation brauchen einen Pfad aus der Sichtbasis,
+die für ihre deklarierende Assoziation gilt. `RoleSymbol.derivation` hält den
 Teilnehmerpfad. Seine Zielklasse oder Zielassoziation muss zum Rollenende
 passen. Die Bindungen sind nullfrei, snapshotlokal und unveränderlich.
 Diagrammprojektionen verwenden für Formationsbasen und abgeleitete

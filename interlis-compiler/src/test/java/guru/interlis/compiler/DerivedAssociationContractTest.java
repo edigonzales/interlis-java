@@ -5,6 +5,8 @@ import guru.interlis.model.*;
 import guru.interlis.source.SourceRevision;
 import guru.interlis.source.SourceText;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
@@ -91,6 +93,50 @@ class DerivedAssociationContractTest {
                     diagnostic -> diagnostic.primaryRange().orElseThrow().revision().equals(edited.revision())));
             assertEquals(last.id(), association(before.schema(), "Last").id());
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2.3", "2.4"})
+    void localPathsUseTheNearestInheritedViewBasis(String version) {
+        String declarations = VIEWS + LINK + """
+                ASSOCIATION Middle EXTENDS Link = END Middle;
+                ASSOCIATION Child EXTENDS Middle =
+                  childActive: BOOLEAN := Pair->A->mark;
+                END Child;
+                ASSOCIATION Special EXTENDS Child DERIVED FROM SubView = END Special;
+                ASSOCIATION Last EXTENDS Special =
+                  a (EXTENDED) -- {1} A := SubView->A;
+                  lastActive: BOOLEAN := SubView->A->mark;
+                END Last;
+                """;
+        var outcome = compile(version, declarations);
+        var schema = assertInstanceOf(CompilationOutcome.Succeeded.class, outcome,
+                () -> outcome instanceof CompilationOutcome.Rejected rejected
+                        ? rejected.analysis().requestDiagnostics().toString() : outcome.toString()).schema();
+        var graph = schema.semanticGraph();
+        var child = association(schema, "Child");
+        var last = association(schema, "Last");
+        var linkBasis = association(schema, "Link").derivedFrom().orElseThrow();
+        var specialBasis = association(schema, "Special").derivedFrom().orElseThrow();
+        assertTrue(child.derivedFrom().isEmpty());
+        assertTrue(last.derivedFrom().isEmpty());
+        for (var owner : List.of(child, last)) {
+            var attribute = assertInstanceOf(AttributeSymbol.class, graph.symbol(owner.attributes().getFirst()).orElseThrow());
+            var path = assertInstanceOf(PathExpression.class, graph.expression(attribute.derivations().getFirst()).orElseThrow());
+            var start = assertInstanceOf(PathStep.ViewBaseStep.class, path.path().steps().getFirst());
+            assertEquals(owner.equals(child) ? linkBasis : specialBasis, start.base());
+            var target = assertInstanceOf(PathStep.AttributeStep.class, path.path().steps().getLast()).target();
+            assertEquals(schema.queries().findQualifiedName(QualifiedName.of("F", "T", "A", "mark")).getFirst().symbol(), target);
+            assertInstanceOf(BooleanType.class, graph.type(path.typeId()).orElseThrow());
+        }
+        var role = assertInstanceOf(RoleSymbol.class, graph.symbol(last.roles().getFirst()).orElseThrow());
+        var path = assertInstanceOf(PathExpression.class, graph.expression(role.derivation().orElseThrow()).orElseThrow());
+        assertEquals(specialBasis, assertInstanceOf(PathStep.ViewBaseStep.class, path.path().steps().getFirst()).base());
+
+        rejected(compile(version, declarations.replace("childActive: BOOLEAN := Pair->A->mark", "childActive: BOOLEAN")),
+                "ASSOCIATION_DERIVED_PATH");
+        rejected(compile(version, declarations.replace("lastActive: BOOLEAN := SubView", "lastActive: BOOLEAN := Pair")),
+                "ASSOCIATION_DERIVED_PATH");
     }
 
     @Test void aViewAndItsDerivedAssociationCannotDependOnEachOther() {
