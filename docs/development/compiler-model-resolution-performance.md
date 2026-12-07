@@ -3,8 +3,12 @@
 **Gesamtabnahme offen.** Im historischen Vergleich erfüllt B6 die Laufzeitgrenze.
 B1, B2, B3 und B7 überschreiten den Faktor 1,10. Bei Original-ARP
 (B4, B4v, B5) unterscheiden sich die Compilerurteile.
-Der volle ARP-Lauf erreicht die fachliche Prüfung mit fünf vollständigen
-Parses und liefert dieselben sieben Diagnosen wie der isolierte Lauf.
+Mit umbenannten ARP-Deklarationen erzielen beide Compiler dasselbe fachliche
+Ergebnis. Der isolierte Fall B5 erreicht in dieser K13a-Kontrolle den Faktor
+2,34 gegenüber ili2c. [Messbeleg K13a](../audits/compiler-correction/K13a.md)
+Der volle Lauf mit Original-ARP erreicht die fachliche Prüfung mit fünf
+vollständigen Parses und liefert dieselben sieben Diagnosen wie der
+isolierte Lauf mit Original-ARP.
 
 Die [Performanceanalyse des Compilerpfads](compiler-performance-analysis.md)
 schlüsselt den verbleibenden Laufzeitabstand nach Prio 1 auf.
@@ -58,10 +62,18 @@ Das ARP-Eingabemodell hat SHA-256
 | B6typed | Optionaler B6-Zwilling mit benanntem Attributtyp `Base.T.C.a → Base.D` und `TEXT*5`. |
 | B7 | B3 mit leeren Cacheverzeichnissen vor jedem Aufruf. |
 
-Je Fall und Compiler gibt es drei vorbereitende und zehn gemessene Prozesse
-in zyklisch rotierender Reihenfolge einschliesslich ili2c. Für die
-synthetische 2.4-Reihe z. B. `--edition 2.4 --cases B1 B2 B3 B6 B6typed B7`
-verwenden. 2.4 verwendet einen IliRepository20-Index, 2.3 IliRepository09.
+Die Standardreihe verwendet je Fall und teilnehmendem Launcher drei
+vorbereitende und zehn gemessene Prozesse in zyklisch rotierender Reihenfolge.
+Die regulären B-Fälle beziehen ili2c ein. Pin, Offline und Replay sowie die
+zusätzlichen Diagnose- und Detailvarianten ausser B4v messen die
+Produktlauncher. Für Original-ARP erwartet der Standardtreiber einen
+Produktfehler. Die umbenannte ARP-Kontrolle mit Erfolg auf beiden Seiten
+verwendet einen separaten Treiber und vergleicht den aktuellen Produktlauncher
+mit ili2c. [Reproduktion K13a](../audits/compiler-correction/K13a.md#reproduktion-und-rohbelege)
+
+Für die synthetische 2.4-Reihe z. B.
+`--edition 2.4 --cases B1 B2 B3 B6 B6typed B7` verwenden. 2.4 verwendet
+einen IliRepository20-Index, 2.3 IliRepository09.
 B3 und die darauf aufbauenden warmen Fälle erfordern mindestens einen
 Vorlauf. B7 beginnt auch mit `--warmups 0` bei jedem Prozess mit leerem Cache.
 Die Wallzeit reicht vom Prozessstart bis zur Rückkehr von `wait4`. Der
