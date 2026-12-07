@@ -8,7 +8,8 @@ Collection-Erweiterungen und prüft NAME-/URI-Konstanten im Zielkontext.
 |---|---|
 | Produktbasis | `9eca0c4218729e0ebf6970b605eaac4fddbde9f0` |
 | Audit-Tip | `6c979afd3f384b89a8561785b9cd58c6c06d638f` |
-| Paket-Ausgang und HEAD | `ee0f88620f2914531beea7949242dcf5922afc8f` |
+| Paket-Ausgang | `ee0f88620f2914531beea7949242dcf5922afc8f` |
+| Geprüfter Kandidat | `1b5ae17c27f39323ada1e197a8aa98c16865c930` |
 
 Der Index war leer und der Arbeitsbaum zu Beginn sauber auf
 `codex/compiler-correction`. Korrekturplan und C9-Einzelentscheide im
@@ -127,8 +128,69 @@ Resolvervorbereitungen und einen Repository-Closure-Aufruf. Die
 überladenen Einstiege zeigen denselben Aufruf auf zwei Ebenen.
 Beleg in `build/k4a/closure-and-traces.log`.
 
-Die Ausführung des unabhängigen Reviews und der Kandidatencommit liegen beim
-Runner. Eine ruhige Leistungsmessung sowie die portable Laufzeitprüfung und
-die Gesamtmatrizen bleiben offene Nachweise.
+## Abnahme nach unabhängigem Review
 
-CANDIDATE_READY
+Das vom Runner übergebene Review lautet **PASS** für den oben genannten
+Kandidaten. Branch, leerer Index und sauberer Arbeitsbaum wurden vor der
+Verifikation geprüft. Die einschlägigen Auditakten stimmen bytegleich mit
+dem Audit-Tip überein. Die SHA-256 der Norm-PDFs, des Referenz-JARs und aller
+JARs beider Distributionen stimmen mit den gesicherten Werten überein.
+
+| Reviewbefund | Verifikation am Kandidaten |
+|---|---|
+| C4.2-02, R-C4.2-01 | `TypeCompatibility.assign` vergleicht die jeweilige Variante und `extend` nutzt dieselbe Regel. Die acht Variantenfälle im JUnit-Beleg prüfen Erweiterung, Zuweisung und Argumente. Zusätzlich ausgeführte EXISTENCE-Gegenproben mit unabhängig deklarierten Typen bestätigen dieselbe Entscheidung vor und nach dem Entfernen der Sonderzweige in `ConstraintBindings`. |
+| C4.2-03 | Die Normstelle in 2.3 §2.8.11 und 2.4 §3.8.11 bestätigt die Sperre im Erweiterungspfad. Die beiden JUnit-Fälle bestätigen die Ablehnung der direkten Erweiterung, die zulässige CLASS-Erweiterung einer freien STRUCTURE und das zulässige Argument `>B` bei passender Restriktionsmenge. |
+| C4.2-06 | `ExpressionBindings` übernimmt die Länge des ursprünglichen Literals. `TypeCompatibility.assign` prüft die Zielgrenze. `validName` und `validUri` entsprechen den bisherigen Validatorregeln. Der Abgleich mit den Normtabellen ergibt 154 reservierte Wörter in 2.3 und 168 in 2.4. Die Längenprobe des Reviews wurde an die Sprachsyntax angepasst, wie unten beschrieben. |
+| C4.5-01, R-C4.5-02 | Die Grammatik bindet `RESTRICTION` an die dafür vorgesehenen Typformen. Die archivierten Skalar- und doppelten Referenzzusätze ergeben bei beiden Distributionen `SOURCE_ERRORS`. Die SDK-Kontrollen bestätigen BOOLEAN als Elementtyp und `Child` als einzige erlaubte Referenzwurzel. |
+| C4.5-03 | `TypeBindings` gibt den effektiven Basiselementtyp an die bestehende Enum-Zusammenführung. LIST und BAG sind durch die nativen Fälle und die archivierte SDK-Ausgabe abgedeckt. Die neue Probe belegt die LIST-Erweiterung über eine Modellgrenze samt Basisbindung, Ordnung und Quellrevisionen. |
+| R-C4.5-04 | Die fünf Elementproben aus dem achtteiligen P5-Nachweis sind durch die nativen und SDK-Gegenproben belegt. Die beiden reservierten Enum-Pfadformen sind in K1a belegt. Die Primärduplikatdiagnose `R-C4.5-03` gehört zum verbleibenden K4/P3-Umfang. Die öffentlichen Enum-Quellbereiche und Navigation `C4.5-07/-08/-09` sind K10/P9 zugeordnet. |
+| A2 | Die drei K4-Fragen sind in K0 so zugeordnet. Die archivierten Proben zeigen für offenes TEXT, die leere FORMAT-Form und neu eingeführtes CIRCULAR jeweils dasselbe Produktverhalten am Paket-Ausgang und am Kandidaten. |
+
+Die Gegenproben liegen unter `build/k4a/verify/` und liefen mit Temurin 25.
+
+- `python3 -B build/k4a/verify/existence.py` liefert Exit 0. Die 16 Modelle
+  ergeben je Distribution acht Erfolge und acht Ablehnungen mit
+  `SOURCE_ERRORS` und `ILI-SEM-0005` am Zielpfad. [Rohlog](../../../build/k4a/verify/existence.log)
+- `bin/interlis-compiler check --offline --no-cache --json --root Derived`
+  mit `cross-model/Base.ili` und `cross-model/Derived.ili` liefert beim
+  Vorgänger Exit 1 mit `SOURCE_ERRORS` und `ENUM_BASE`, beim Kandidaten
+  Exit 0. Die Java-Quellprobe `ReviewSchema.java` nutzt die SDK-JARs aus
+  `final-dist/lib/*` und liefert Exit 0. Sie prüft `LIST {1..3}`,
+  `ordered=true`, die Basisbindung sowie `ALLOWED` für `canExtend` und
+  `canAssign`. Die Blattfolge ist `open.daily, open.weekend, closed`.
+  Die geerbten Knoten stammen aus `Base.ili@7`, die neuen aus `Derived.ili@11`.
+  [CLI-Zusammenfassung](../../../build/k4a/verify/cli-summary.log) · [SDK-Rohlog](../../../build/k4a/verify/sdk.log)
+- `NAME*3` ist in beiden Editionen syntaktisch ungültig. Beide
+  vorgeschlagenen Literale ergeben an diesem Ziel Exit 1 mit
+  `SOURCE_ERRORS` und `ILI-SYN-0002`. Die zulässigen Grenzpaare beim
+  CLI-Aufruf mit denselben Offline-Optionen sind `NAME` mit 255/256 und
+  `URI` mit 1023/1024 Zeichen sowie `TEXT*3` mit `"Ale"`/`"Alex"`.
+  In beiden Editionen gelingt der Wert an der Grenze. Jedes zusätzliche
+  Zeichen ergibt Exit 1 mit `SOURCE_ERRORS` und `ILI-SEM-0005`.
+  Die SDK-Probe bestätigt Typart, exakte Länge, Quelllexem und Revision
+  der gültigen Literale. [CLI-Zusammenfassung](../../../build/k4a/verify/cli-summary.log) · [SDK-Rohlog](../../../build/k4a/verify/sdk.log)
+- Der Rotlauf belegt 23 Fälle mit den erwarteten 16 Fehlschlägen. Die
+  gezielte Selektion am finalen Produktcode belegt 73 Fälle ohne Fehler,
+  Fehlschläge oder Skips, darunter neun EXISTENCE-Fälle. Der Modullauf mit
+  981 Compiler- und 26 Modellfällen stammt vom Stand vor dem Entfernen
+  der doppelten EXISTENCE-Zweige. Für diesen letzten Eingriff genügen die
+  gezielte Selektion und die direkten Vorher/Nachher-Gegenproben.
+  Der gezielte Offline-Aufruf `sh build/k4a/gradle.sh :interlis-compiler:test
+  --tests '*TextLiteralContractTest'` bestätigt alle zwölf Textfälle
+  ohne Fehler, Fehlschläge oder Skips, einschliesslich der Revisionsprobe.
+  Gradle meldete `BUILD SUCCESSFUL`. Der Kontrollaufruf lieferte Exit 0
+  mit `UP-TO-DATE` und bytegleichem XML. [Gradle-Rohlog](../../../build/k4a/verify/text-tests.log) · [JUnit-XML](../../../build/k4a/verify/TEST-guru.interlis.compiler.TextLiteralContractTest.xml)
+
+Die B1/B2-Rohbelege bestätigen gleiche Closure sowie gleiche Parse- und
+Resolverzahlen. Die Zeitreihe bleibt bei 74,125 % CPU-Leerlauf informativ.
+Das Gesamtziel, eine ruhige Leistungsmessung und die portable
+Laufzeitprüfung bleiben offene Nachweise.
+
+K4a ist auf dem geprüften Kandidaten abgenommen. In der Verifikation war
+ein Berichtsnachtrag erforderlich.
+
+ACCEPT
+
+## Runner-Abnahme
+
+Unabhängig geprüft: `1b5ae17c27f39323ada1e197a8aa98c16865c930`. OpenCode: PASS. Angeforderte Modelle erfolgreicher CLI-Aufrufe: gpt-6.2-sol (xhigh), deepseek/deepseek-flash (Provider-Standard), gpt-6.2-sol (high)
