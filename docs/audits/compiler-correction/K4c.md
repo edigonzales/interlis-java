@@ -4,7 +4,8 @@
 |---|---|
 | Produktbasis | `9eca0c4218729e0ebf6970b605eaac4fddbde9f0` |
 | Audit-Tip | `6c979afd3f384b89a8561785b9cd58c6c06d638f` |
-| Paket-Ausgang und HEAD | `e2212009f6dc6468ca359abc16fe563514450e76` |
+| Paket-Ausgang | `e2212009f6dc6468ca359abc16fe563514450e76` |
+| Unabhängig geprüfter Kandidat (HEAD bei der Verifikation) | `d9f3ed7a4caba55e850e0642769f5373070e40a2` |
 
 Branch `codex/compiler-correction`, Index leer, Arbeitsbaum zu Beginn sauber.
 Die Produktbasis ist Vorfahr. Korrekturplan und C9-Einzelentscheide wurden
@@ -136,12 +137,36 @@ und der entsprechende IMD16-Export von ili2c liefert Ziel `Base.D`
 mit `MaxLength=5`. Rohbelege liegen in `verify-perf.log`,
 `benchmark-inputs.sha256` und `distributions.sha256`.
 
-## Offene Nachweise
+## Unabhängiger Review und Verifikation
 
-Die formale Leistungsabnahme bei wenigstens 85 % CPU-Leerlauf und die
-Voll-CLI-Reihe bleiben offen. Externe Konformität und portable Laufzeiten
-wurden in diesem Paket nicht erneut gemessen. Der unabhängige Review und
-die Git-Abnahme gehören zum Runner. Der Kandidat entspricht dem
-Arbeitsbaum auf dem angegebenen Paket-Ausgang.
+Das vom Runner übergebene Review ergab **PASS** für `d9f3ed7a`. Vor der
+Verifikation waren Index und Arbeitsbaum sauber. Die Verifikation verglich
+den Kandidatendiff, die gepinnten Auditakten und die Originalnormstellen
+mit den nativen Testberichten und den Einzelresultaten der gebauten CLI.
 
-CANDIDATE_READY
+| Reviewbefund | Ergebnis der Verifikation |
+|---|---|
+| C4.2-05 · zusätzliche Pflicht in Signaturen | Bestätigt. `DeclarationBindings.signatureMandatory` prüft den gebundenen Verweis und die wirksame Pflicht am jeweiligen Verwendungspunkt. Die nativen Proben belegen für beide Editionen die vier abgewiesenen Signaturkontexte, die erlaubte Pflicht an Klasse und Struktur sowie die übereinstimmende Diagnose an `Base.Wide` in Revision 1 bei frischer und wiederverwendeter Analyse. Der vorherige Snapshot bleibt erfolgreich. Eine zusätzliche CLI-Probe akzeptiert die Wiederholung der von `Parent` geerbten Pflicht am FINAL-Typ `Child`. Mit optionalem `Parent` wird die hinzugefügte Pflicht am Ergebnistyp `Child` genau an diesem Verweis abgewiesen. |
+| C4.2-05 · vordefinierte Basistypen und gewöhnliche Domänen | Bestätigt. Die CLI akzeptiert in 2.3 und 2.4 ausdrücklich obligatorische direkte Basistypen `BOOLEAN`, `NAME`, `URI`, `HALIGNMENT` und `VALIGNMENT` sowie `PARAMETER numeric: MANDATORY 0..10` und `flag: MANDATORY Flag` bei einer gewöhnlichen Domäne. `INTERLIS.BOOLEAN` bindet als Verweis auf die vordefinierte FINAL-Domäne. Eine zusätzliche Pflicht in der Signatur liefert dafür `MANDATORY_FINAL_DOMAIN` am qualifizierten Namen. Eine Gleichbehandlung der unqualifizierten Basistypschreibweisen wäre eine separate Auslegungsfrage für A2/A3. |
+| C4.6-01 · exakte Prozentgrenzen und Datenwirkung | Bestätigt. `ConstraintBindings` vergleicht mit `BigDecimal` und meldet am Zahlenlexem. Die nativen Proben belegen `0.000` und `100.000` einschliesslich Skala, Richtung und gebundenem Prädikat sowie `-0.1` und `100.0000001` in beiden Richtungen. Die ergänzende CLI-Probe akzeptiert `0.0000000000000000001` und `99.9999999999999999999`. Die Werte `-0.0000000000000000001` und `100.0000000000000000001` ergeben genau einen Fehler am ganzen Lexem. Die Validator-XMLs belegen die beiden Verstösse mit `[1, 2, LTE, 0]` und `[1, 2, GTE, 100]`, die beiden erfüllten Gegenrichtungen sowie die bestehenden Drittel- und Leerpopulationsfälle. Die vier separaten XTF-CLI-Läufe bestätigen die Pflichtwerte an `/required` und `/nested/required`. |
+| P3 · Testumfang und Regressionen | Alle 14 IDs aus P3 sind zugeordnet. Die nativen XMLs belegen 1’197 JVM-Tests ohne Fehler, Fehlschläge oder Skips, einschliesslich der direkten und geerbten Pflicht formaler Argumente und der Attributpfadrestriktionen. Die zwei roten Assertions am Ausgang ergaben jeweils `Succeeded` für ein fachlich ungültiges Modell. Die acht gepinnten P5-Methoden bestehen. Die 34 extrahierten Auditmodelle stimmen byteweise mit den Originalen überein. Die CLI-Rohdaten bestätigen die erwarteten Wechsel und die erhaltenen Attributpfadkontrollen. |
+| Performance · B1/B2/B6/B6typed | Die 312 Rohdatensätze bestätigen drei Vorläufe und zehn Messprozesse pro Edition, Fall und Launcher, durchgehend Exit 0 und null HTTP-Anfragen. Die nachgerechneten Wandzeitfaktoren zum Vorgänger liegen zwischen 0,972 und 1,003. Der CPU-Leerlauf vor den Reihen lag bei 60,079 % und 65,818 %. Die formale Leistungsabnahme gegen ili2c bleibt für K13 offen. |
+
+`python3 -B build/k4c/verify/probe.py` endete mit Exit 0. Die 16
+zusätzlichen Modelle liefen mit Vorgänger und Kandidat in 32 frischen
+Compilerprozessen offline. Der Treiber prüft bei jeder erwarteten Ablehnung
+`SOURCE_ERRORS`, `ILI-SEM-0010`, die Regelkennung und den genauen Bereich
+in Revision 1. Er gleicht ausserdem die 21 Distributions-JARs mit den
+protokollierten SHA-256-Werten ab. `python3 -B build/k4c/verify/evidence.py`
+prüfte die vorhandenen Rohbelege mit Exit 0. Modelle, JSON-Antworten und
+Logs liegen unter `build/k4c/verify/`.
+
+Die K4c-Paketpflichten sind erfüllt. Die Verifikation ergänzt ausschliesslich
+diesen Bericht. Externe Konformität und portable Laufzeiten bleiben Teil der
+übergreifenden Prüfungen. Der Runner führt die Git-Abnahme aus.
+
+ACCEPT
+
+## Runner-Abnahme
+
+Unabhängig geprüft: `d9f3ed7a4caba55e850e0642769f5373070e40a2`. OpenCode: PASS. Angeforderte Modelle erfolgreicher CLI-Aufrufe: gpt-6.2-sol (xhigh), deepseek/deepseek-flash (Provider-Standard), gpt-6.2-sol (high)
