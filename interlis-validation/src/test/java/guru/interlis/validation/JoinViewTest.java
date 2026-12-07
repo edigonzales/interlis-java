@@ -65,18 +65,20 @@ class JoinViewTest {
 
     @Test
     void usesTheLastDefinedAlternativeWithAndWithoutAJoinPartner() {
-        for (var edition : List.of("2.3", "2.4")) {
+        for (var edition : List.of("2.3", "2.4")) for (var alternatives : List.of("0, rhs->amount", "fallback, partner")) {
             var plan = plan(edition, """
                     CLASS LeftSide = wanted: MANDATORY 0..10; END LeftSide;
                     CLASS RightSide = number: MANDATORY 0..10; amount: MANDATORY 0..10; END RightSide;
                     VIEW Joined JOIN OF lhs~LeftSide,rhs~RightSide (OR NULL);
                       WHERE lhs->wanted == rhs->number;
                       =
-                        outval: MANDATORY 0..10 := 0, rhs->amount;
+                        fallback: 0..10 := 0;
+                        partner := rhs->amount;
+                        outval: MANDATORY 0..10 := %s;
                         MANDATORY CONSTRAINT (lhs->wanted == 1 AND outval == 0)
                           OR (lhs->wanted == 2 AND outval == 5);
                     END Joined;
-                    """);
+                    """.formatted(alternatives));
             var matched = validate(plan, DatasetScope.SUPPLIED_DATASET,
                     primary("p", joinBasket(edition, true, 5)));
             assertEquals(0, matched.detectedViolations(), matched.examples()::toString);

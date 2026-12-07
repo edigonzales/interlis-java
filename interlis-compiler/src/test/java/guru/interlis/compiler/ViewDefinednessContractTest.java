@@ -100,6 +100,51 @@ class ViewDefinednessContractTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"2.3", "2.4"})
+    void aJoinCanUseADefinedLocalOrStructuredFallback(String edition) {
+        var body = """
+                STRUCTURE Detail = label: MANDATORY TEXT; END Detail;
+                CLASS A = detail: MANDATORY Detail; END A;
+                CLASS B = code: MANDATORY TEXT; END B;
+                VIEW Joined JOIN OF lhs~A,rhs~B (OR NULL); =
+                  safe: TEXT := "fallback";
+                  copied := safe;
+                  partner := rhs->code;
+                  result: MANDATORY TEXT := %s, partner;
+                END Joined;
+                """;
+        for (var fallback : List.of("copied", "lhs->detail->label", "THIS->lhs->detail->label")) {
+            var graph = succeeds(edition, body.formatted(fallback));
+            assertTrue(attribute(graph, "Joined", "result").mandatory());
+        }
+        rejects(edition, body.formatted("copied").replace("\"fallback\"", "UNDEFINED"), "VIEW_NULLABLE_ATTRIBUTE");
+        rejects(edition, body.formatted("lhs->detail->label").replace("detail: MANDATORY", "detail:"),
+                "VIEW_NULLABLE_ATTRIBUTE");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2.3", "2.4"})
+    void thisPreservesDefinednessOfTheCurrentStructure(String edition) {
+        var model = """
+                STRUCTURE Detail = label: MANDATORY TEXT; END Detail;
+                CLASS A = detail: %s Detail; END A;
+                CLASS B = other: MANDATORY Detail; END B;
+                VIEW Joined JOIN OF lhs~A,rhs~B (OR NULL); =
+                  ALL OF lhs;
+                  partner := rhs->other;
+                  %s
+                END Joined;
+                """;
+        for (var declaration : List.of(
+                "result: MANDATORY TEXT := lhs->detail->THIS->label, partner->label;",
+                "result: MANDATORY Detail := detail->THIS, partner;")) {
+            var graph = succeeds(edition, model.formatted("MANDATORY", declaration));
+            assertTrue(attribute(graph, "Joined", "result").mandatory());
+            rejects(edition, model.formatted("", declaration), "VIEW_NULLABLE_ATTRIBUTE");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2.3", "2.4"})
     void concreteViewsRequireConcreteFieldsInGroupingAndInheritedRules(String edition) {
         var fields = """
                 CLASS Parent (ABSTRACT) = field (ABSTRACT): TEXT; END Parent;

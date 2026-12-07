@@ -617,7 +617,8 @@ final class ViewBuilder {
 
     private Set<SymbolId> usedBases(List<ExpressionId> derivations, Set<SymbolId> nullableBases) {
         boolean nullableDependencies = !nullableBases.isEmpty();
-        if (nullableDependencies && hasDefinedAlternative(derivations, nullableBases)) return Set.of();
+        Set<ExpressionId> withoutDefinedAlternative = nullableDependencies ? new HashSet<>() : Set.of();
+        if (nullableDependencies && hasDefinedAlternative(derivations, nullableBases, withoutDefinedAlternative)) return Set.of();
         Set<SymbolId> bases = new HashSet<>();
         Set<ExpressionId> seen = new HashSet<>();
         var pending = new ArrayDeque<>(derivations);
@@ -634,9 +635,10 @@ final class ViewBuilder {
                     if (step instanceof PathStep.ViewBaseStep base) bases.add(base.base());
                     if (onViewRow && step instanceof PathStep.AttributeStep field
                             && state.symbol(field.target()) instanceof AttributeSymbol attribute
-                            && attribute.owner().flatMap(index::byId).filter(owner -> owner.kind() == SymbolKind.VIEW).isPresent()) {
+                            && isViewAttribute(attribute)) {
                         var alternatives = effectiveDerivations(attribute);
-                        if (!hasDefinedAlternative(alternatives, nullableBases)) pending.addAll(alternatives);
+                        if (!hasDefinedAlternative(alternatives, nullableBases, withoutDefinedAlternative))
+                            pending.addAll(alternatives);
                     }
                     onViewRow &= step instanceof PathStep.ThisStep;
                 }
@@ -648,10 +650,20 @@ final class ViewBuilder {
         return bases;
     }
 
-    private boolean hasDefinedAlternative(List<ExpressionId> derivations, Set<SymbolId> nullableBases) {
+    private boolean isViewAttribute(AttributeSymbol attribute) {
+        return attribute.owner().flatMap(index::byId).filter(owner -> owner.kind() == SymbolKind.VIEW).isPresent();
+    }
+
+    private boolean hasDefinedAlternative(List<ExpressionId> derivations, Set<SymbolId> nullableBases,
+                                          Set<ExpressionId> withoutDefinedAlternative) {
         // The last defined alternative wins. A guaranteed value anywhere in
         // the chain means the result cannot depend on an optional basis.
-        for (var id : derivations) {
+        var pending = new ArrayDeque<>(derivations);
+        Set<ExpressionId> seen = new HashSet<>();
+        alternatives:
+        while (!pending.isEmpty()) {
+            var id = pending.removeFirst();
+            if (withoutDefinedAlternative.contains(id) || !seen.add(id)) continue;
             work.checkpoint();
             var expression = state.expression(id);
             if (expression == null || expression.typeState() != ExpressionTypeState.RESOLVED) continue;
@@ -660,13 +672,36 @@ final class ViewBuilder {
                     && (literal.literalKind() == LiteralKind.NUMBER
                         || state.type(literal.typeId()) instanceof TextType text && text.maxLength().orElse(0) > 0))
                 return true;
-            if (expression instanceof PathExpression path && path.path().steps().size() == 2
-                    && path.path().steps().getFirst() instanceof PathStep.ViewBaseStep base
-                    && !nullableBases.contains(base.base())
-                    && path.path().steps().getLast() instanceof PathStep.AttributeStep field
-                    && state.symbol(field.target()) instanceof AttributeSymbol attribute && attribute.mandatory())
-                return true;
+            if (!(expression instanceof PathExpression path)) continue;
+            var steps = path.path().steps();
+            AttributeSymbol local = null;
+            boolean onViewRow = true;
+            boolean hasAttribute = false;
+            for (int i = 0; i < steps.size(); i++) {
+                work.checkpoint();
+                var step = steps.get(i);
+                if (step instanceof PathStep.ThisStep) continue;
+                if (step instanceof PathStep.ViewBaseStep base && onViewRow && !nullableBases.contains(base.base())) {
+                    onViewRow = false;
+                    continue;
+                }
+                if (!(step instanceof PathStep.AttributeStep field)
+                        || !(state.symbol(field.target()) instanceof AttributeSymbol attribute)) continue alternatives;
+                // Only embedded single structures guarantee the next object.
+                if (i + 1 < steps.size()
+                        && !(typeBindings.effectiveDescriptor(attribute.declaredType()) instanceof StructureValueType))
+                    continue alternatives;
+                if (onViewRow && isViewAttribute(attribute)) local = attribute;
+                else if (!attribute.mandatory()) continue alternatives;
+                onViewRow = false;
+                hasAttribute = true;
+            }
+            if (!hasAttribute) continue;
+            if (local == null) return true;
+            pending.addAll(effectiveDerivations(local));
         }
+        // A failed search rules out each reachable alternative examined here.
+        withoutDefinedAlternative.addAll(seen);
         return false;
     }
 
