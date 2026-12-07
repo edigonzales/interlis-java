@@ -11,6 +11,7 @@ import guru.interlis.model.StructureValueType;
 import guru.interlis.model.CollectionType;
 import guru.interlis.model.DeclaredName;
 import guru.interlis.model.Documentation;
+import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.EnumElementSymbol;
 import guru.interlis.model.EnumerationType;
@@ -35,6 +36,7 @@ import guru.interlis.model.TypeId;
 import guru.interlis.model.FunctionSymbol;
 import guru.interlis.model.FunctionParameter;
 import guru.interlis.model.UnsupportedSymbol;
+import guru.interlis.source.SourceRange;
 import guru.interlis.syntax.AssociationDeclarationSyntax;
 import guru.interlis.syntax.AttributeDeclarationSyntax;
 import guru.interlis.syntax.ClassDeclarationSyntax;
@@ -496,7 +498,8 @@ final class DeclarationBindings {
         if (index.byId(decl.owner().orElseThrow()).orElseThrow().kind() == SymbolKind.MODEL && containsArea(type, new HashSet<>()))
             diagnostics.emitRule(decl, "runtime parameters cannot contain AREA values", "PARAMETER_AREA");
         typeBindings.bindDeclaredType(decl.id(), type);
-        return new guru.interlis.model.ParameterSymbol(header(decl), type, syntax.mandatory() || typeBindings.mandatoryType(type), Optional.empty());
+        return new guru.interlis.model.ParameterSymbol(header(decl), type,
+                signatureMandatory(decl, type, syntax.mandatory(), syntax.type().range()), Optional.empty());
     }
 
     private boolean containsArea(TypeId type, Set<TypeId> seen) {
@@ -531,16 +534,30 @@ final class DeclarationBindings {
             diagnostics.emitRule(decl, "functions require CONTRACTED in INTERLIS 2.3", "FUNCTION_CONTRACTED");
         }
         Set<String> names = new LinkedHashSet<>();
-        for (var parameter : syntax.parameters()) {
+        List<FunctionParameter> parameters = new ArrayList<>();
+        for (int i = 0; i < syntax.parameters().size(); i++) {
             work.checkpoint();
+            var parameter = syntax.parameters().get(i);
             if (!names.add(parameter.name())) {
                 diagnostics.emitRule(decl, "duplicate function parameter", "FUNCTION_PARAMETER_DUPLICATE");
             }
+            TypeId type = typeBindings.functionArgumentType(decl, i);
+            parameters.add(new FunctionParameter(parameter.name(), type,
+                    signatureMandatory(decl, type, parameter.mandatory(), parameter.type().range())));
         }
-        List<FunctionParameter> parameters = java.util.stream.IntStream.range(0, syntax.parameters().size())
-                .mapToObj(i -> new FunctionParameter(syntax.parameters().get(i).name(), typeBindings.functionArgumentType(decl, i), syntax.parameters().get(i).mandatory() || typeBindings.mandatoryType(typeBindings.functionArgumentType(decl,i)))).toList();
-        TypeId result=typeBindings.buildType(syntax.returnType(), decl.id(), decl.sourceId());
-        return new FunctionSymbol(header(decl), parameters,result,syntax.returnMandatory() || typeBindings.mandatoryType(result),syntax.explanation().map(e->new Documentation(e.text(),List.of(e.range()))).orElseGet(Documentation::empty));
+        TypeId result = typeBindings.buildType(syntax.returnType(), decl.id(), decl.sourceId());
+        return new FunctionSymbol(header(decl), parameters, result,
+                signatureMandatory(decl, result, syntax.returnMandatory(), syntax.returnType().range()),
+                syntax.explanation().map(e -> new Documentation(e.text(), List.of(e.range()))).orElseGet(Documentation::empty));
+    }
+
+    private boolean signatureMandatory(DeclInfo decl, TypeId type, boolean explicit, SourceRange range) {
+        if (!explicit) return typeBindings.mandatoryType(type);
+        if (state.type(type) instanceof DomainReferenceType reference
+                && inheritance.isFinalDeclaration(reference.targetDomain()) && !typeBindings.mandatoryType(type)) {
+            diagnostics.emitRule(decl, "a signature cannot add MANDATORY to a FINAL domain", "MANDATORY_FINAL_DOMAIN", range);
+        }
+        return true;
     }
 
     private DomainSymbol buildDomain(DeclInfo decl) {

@@ -37,6 +37,7 @@ import guru.interlis.syntax.ExternalConstraintSyntax;
 import guru.interlis.syntax.PathExpressionSyntax;
 import guru.interlis.syntax.TopicSyntax;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -260,9 +261,15 @@ final class ConstraintBindings {
         }
         ConstraintDefinition definition = switch (syntax.constraintKind()) {
             case MANDATORY -> new MandatoryConstraint(syntax.name(), expression.id());
-            case PLAUSIBILITY -> new PlausibilityConstraint(syntax.name(),
-                    syntax.plausibility().orElseThrow().percentage().exactValue(), syntax.plausibility().orElseThrow().comparison(),
-                    expression.id());
+            case PLAUSIBILITY -> {
+                var plausibility = syntax.plausibility().orElseThrow();
+                BigDecimal percentage = plausibility.percentage().exactValue();
+                if (percentage.signum() < 0 || percentage.compareTo(BigDecimal.valueOf(100)) > 0) {
+                    diagnostics.emitRule(decl, "plausibility percentage must be between 0 and 100",
+                            "PLAUSIBILITY_PERCENTAGE", plausibility.range());
+                }
+                yield new PlausibilityConstraint(syntax.name(), percentage, plausibility.comparison(), expression.id());
+            }
             case DOMAIN -> new DomainConstraint(expression.id());
             case SET -> new guru.interlis.model.SetConstraint(syntax.name(),
                     syntax.basket()?guru.interlis.model.SetConstraint.SetConstraintScope.BASKET: guru.interlis.model.SetConstraint.SetConstraintScope.GLOBAL, setWhere,

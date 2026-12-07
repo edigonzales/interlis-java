@@ -456,6 +456,9 @@ MANDATORY wird im Domain-Syntaxmodifier und im effektiven DomainSymbol erhalten;
 `DomainSymbol.mandatory()` liest den effektiven Flag. MANDATORY allein übernimmt
 bei einer Erweiterung den gebundenen Basistyp; ohne Basis ist es ein Quellfehler.
 Attribute und Parameter übernehmen den Pflichtflag verwendeter Domänen.
+Eine optionale FINAL-Domäne darf in Parameter- und Funktionssignaturen
+keine zusätzliche Pflicht erhalten. Klassen- und Strukturattribute dürfen
+sie obligatorisch verwenden (2.3 §2.8 S. 37, 2.4 §3.8 S. 47).
 Aliastypen werden nicht mutiert. CLASS-Domänen behalten ihre gebundenen
 Restriktionen und ihre typisierten CONSTRAINTS. resolveAliases/canAssign/
 canExtend/areComparable bewahren Invalid und Pending-Ursachen; Aliaszyklen
@@ -752,7 +755,9 @@ veröffentlichten Werte. Vererbte/projizierte Werte bewahren auch die vollständ
 Vorkommensliste und ihre ursprüngliche Herkunft. Andere Schlüssel und
 `fn.param` ausserhalb von Funktionen behalten die bisherigen Konfliktregeln.
 
-`PlausibilityConstraint` bewahrt tatsächlichen Prozentsatz und Operator;
+`PlausibilityConstraint` bewahrt tatsächlichen Prozentsatz und Operator.
+Für beide Operatoren verlangt ein gültiges Schema einen exakten Prozentsatz
+im geschlossenen Intervall 0 bis 100 (2.3 §2.12, 2.4 §3.12).
 `SetConstraint.where()` ist der gebundene individuelle Filter und `condition()`
 die anschliessende Mengenbedingung. `SetConstraintScope.GLOBAL` bezeichnet den
 konzeptionell globalen Geltungsbereich, auch über einen Transfer hinaus. BASKET
