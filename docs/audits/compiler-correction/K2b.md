@@ -366,8 +366,44 @@ sh build/k2b/gradle.sh :interlis-compiler:test :interlis-model:test \
   korrigierten Stand sind `guard-final.log` und `guard-final.exit`.
   Die frühere Zeitreihe bleibt informativ.
 
-Das frühere **PASS** gilt für `56614add…`. Die fachliche Korrektur hat
-einen neuen Kandidatenstand erzeugt und braucht ein unabhängiges Review.
+## Abnahme des korrigierten Kandidaten
+
+Das zweite unabhängige Review ergibt **PASS** für
+`d4669d528487d21e3db48db1155ff6060ac5bd35`. HEAD, Index und Arbeitsbaum
+wurden vor der Nachprüfung abgeglichen. Das bereitgestellte Review liegt
+unter `build/k2b/verify/acceptance/independent-review.md`.
+
+| Reviewbefund | Nachprüfung |
+|---|---|
+| **C4.1-05 · Einheiten und Reihenfolge** | Die gepinnten §§3.5.2 und 3.9.2 der 2.4-Norm decken die Regel. `TopicBindings.validateTopicAbstraction` erfasst zuerst die offenen Definitionen und verwendet danach für konkrete Einheiten die `base`- und `derivedFrom`-Kanten aus `UnitBindings`. Die direkten Proben ergeben CLI-Exits 0/0/1. Im SDK bindet `Gauge` an `First.Extent`. Der offene Fall meldet genau `ABSTRACT_TOPIC` für `First.Extent`. Die Produkt- und Paketbasis liefern je 0/0/1 mit `ABSTRACT_TOPIC_EXTENSION` im offenen Fall. In zwei vertauschten Deklarationsreihenfolgen löst `SmallGauge` über `Standard` die abstrakte Einheit `Extent` auf und `Clock` bindet an `Duration`. Mit einem fachfremden Umrechnungsziel bleibt `Extent` offen. Ein abstraktes `Tick` lässt `Duration` und `Tick` offen. |
+| **C4.1-05 · Editionen und Sichten** | In 2.3 bleibt eine abstrakte Struktur im konkreten Topic zulässig. In 2.4 folgt `ABSTRACT_TOPIC`. Das konkrete 2.3-Kindtopic mit einer fachfremden Klasse gelingt auf der Produktbasis. Der Kandidat und ili2c 5.6.8 weisen es zurück und akzeptieren die echte Spezialisierung. Das SDK zeigt deren Klassenbasis. Die Zusatzprobe mit einer offenen abstrakten Sicht in 2.4 meldet `ABSTRACT_TOPIC` für `T.Original`. Die konkrete Erweiterung bindet `T2.Concrete → T.Original` und übernimmt den Slot 0 `code` mit `TEXT*8` und Herkunft `T.Original`. |
+| **C4.3-07, R-C4.3-03 · LineCoord** | `TypeBindings.validateAbstractDomainUse` beschränkt `ATTRIBUTE_ABSTRACT_DOMAIN` auf deklarierte Quelldomänen. In beiden Editionen bekommen das konkrete und das abstrakte Besitzerpaar für das konkrete `LineCoord`-Attribut jeweils genau eine `NUMERIC_ABSTRACT`-Diagnose. Die deklarierte Domänenreferenz bleibt `INTERLIS.LineCoord`. Der Compiler-Modulreport enthält auch den Fall im Liniensegment. |
+| **C4.3-01/-04, C4.1-03 · Namensraum und Deklarationsköpfe** | In beiden Editionen meldet die Namensraumprüfung für eine gleichnamige Domäne über zwei Topic-Stufen genau `SCOPE_INHERITED_TYPE_NAME` mit der älteren Deklaration als verwandter Stelle. Der freie Name bindet mit `TEXT*4`. Klassen, Strukturen, Assoziationen und Sichten mit doppeltem Kopf liefern je `EXTENDED_EXPLICIT_BASE`. Die gleichnamige Fortsetzung mit `EXTENDED` allein behält jeweils die öffentliche Basiskante. Der `CONTEXT` im `TYPE MODEL` ergibt `TYPE_MODEL_CONTENT`. Das Typenmodell mit allein den Domänen und das normale Modell mit der SDK-Zuordnung `General → [Local]` sind gültig. |
+
+Die 39 Zusatzfälle liefen mit Temurin 25 über die korrigierte CLI
+(`check --offline --no-cache --json`) und das öffentliche SDK.
+`python3 -B build/k2b/verify/acceptance/probes.py` und die Wiederholung
+der drei Einheitenfälle in `original-and-baseline.py` ergaben **Exit 0**.
+Die vier Kopfvarianten für Strukturen sind in `structures.log` belegt.
+Quellen, Treiber, SDK-Werte und Prozessausgaben liegen unter
+`build/k2b/verify/acceptance/`.
+
+Die 17 Auditdateien stimmen mit dem gepinnten Audit-Tip und dem
+Hashmanifest überein. Die Norm- und JAR-Hashes sind bestätigt.
+Die JUnit-Rotprobe belegt den Fehlschlag an der gültigen Spezialisierung.
+Die nachfolgenden Reports enthalten 24 grüne Fälle in der gezielt
+geprüften Testklasse, 961 grüne Compilerfälle und 486 grüne Fälle der
+übrigen Module, jeweils ohne Fehler oder Skips. Der erste Compilerlauf
+mit 31 Fehlschlägen bleibt oben ausgewiesen. Der vorhandene Modulnachweis
+deckt die übrigen P2-Regressionen einschliesslich Frisch/Reuse und
+Editfolge ab. Der B2/B6-Guard bestätigt die Closures und das typisierte
+Ziel `Base.D/TEXT*5`. Die Aufrufzahlen entsprechen dem Vorgänger mit
+vier inneren Parses, einem Closurelauf, zwei Aufrufen von `prepare/3`
+und sechs Aufrufen von `prepare/4`. Der alternative JDI-Lauf mit Timeout
+bleibt als solcher dokumentiert.
+
+K2b ist für diesen Commit abgenommen. Die Nachprüfung erforderte
+ausschliesslich diesen Berichtsnachtrag.
 
 ## Offene Nachweise
 
@@ -376,4 +412,8 @@ definierten Beziehung sind oben einzeln begrenzt. Die vollständige
 Leistungsabnahme und zusätzliche Plattform- und Konformitätsmatrizen
 bleiben den vorgesehenen Integrationspunkten zugeordnet.
 
-CANDIDATE_READY
+ACCEPT
+
+## Runner-Abnahme
+
+Unabhängig geprüft: `d4669d528487d21e3db48db1155ff6060ac5bd35`. OpenCode: PASS. Angeforderte Modelle erfolgreicher CLI-Aufrufe: gpt-6.2-sol (xhigh), deepseek/deepseek-flash (Provider-Standard), gpt-6.2-sol (high), deepseek/deepseek-flash (Provider-Standard), gpt-6.2-sol (high)
