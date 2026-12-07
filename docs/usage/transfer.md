@@ -122,7 +122,7 @@ Anzahl eindeutiger IDs. In einer direkten Reader-Writer-Pipeline existieren die
 Identitätsindizes beider Instanzen. Die Einzelgrenzen für XML liefern keine
 feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.18. Ein
+Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.19. Ein
 `TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
 `TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
 Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe
@@ -212,8 +212,16 @@ ihre Domäne geprüft. INITIAL und UPDATE benötigen stabile Identifikatoren.
 
 Bei XTF 2.3 gelten für die Basket-OID auch die Domänen zusätzlicher Topics
 aus `TOPICS`. Eine gemeinsam geerbte Domäne wird pro Basket einmal geprüft.
-Objekt-OIDs folgen der wirksamen Regel der Klasse oder ihres deklarierenden
-Topics.
+Objekt-OIDs folgen der gebundenen Klassenregel oder dem Objektdefault des
+Topics, in dem die Klasse im Basket vorkommt. Bei `TOPICS` hat das primäre
+Topic Vorrang, wenn es die Klasse enthält. Sonst gilt das eindeutige
+zusätzliche Topic oder bei mehreren möglichen Topics das Deklarationstopic.
+Links verwenden ihre eigene Regel. XTF 2.4 überträgt bei gebundener
+`INTERLIS.NOOID` die TID bzw. BID als transferlokale Kennung. Auch eine
+Referenz auf ein Ziel mit dieser Regel verwendet einen transferlokalen Schlüssel.
+Bei Referenzen ohne gebundene stabile Zielregel bleibt der Schlüssel
+transferlokal, auch wenn das tatsächlich referenzierte Objekt durch sein
+Topic zusätzlich eine stabile OID erhält.
 
 `PASSED_CHECKED_SCOPE` bedeutet, dass die ausgeführten Regeln keinen Verstoss
 ergaben. `coverage()` zeigt geplante, aber nicht ausgeführte Regeln und

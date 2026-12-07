@@ -136,7 +136,15 @@ class ExistenceValueFamiliesContractTest {
             bad(version, "TOPIC T = DOMAIN Base = OID ANY; Id EXTENDS Missing.Base = OID TEXT*10; END T;");
             ok(version, existence("", "INTERLIS.I32OID", "INTERLIS.ANYOID"));
             ok(version, "TOPIC T = DOMAIN Id EXTENDS INTERLIS.ANYOID = OID TEXT*10; END T;");
-            bad(version, "TOPIC T = DOMAIN Id EXTENDS INTERLIS.I32OID = OID 0..10; END T;");
+            String numericOid = "TOPIC T = DOMAIN Id EXTENDS INTERLIS.I32OID = OID 0..10; END T;";
+            if (version.equals("2.3")) {
+                var narrowed = ok(version, numericOid).schema().semanticGraph();
+                var type = assertInstanceOf(OidType.class, domain(narrowed, "Id"));
+                var numeric = assertInstanceOf(NumericType.class, narrowed.type(type.valueType().orElseThrow()).orElseThrow());
+                assertEquals(DecimalLiteral.parse("10"), numeric.range().maximum().orElseThrow());
+            } else {
+                bad(version, numericOid);
+            }
             bad(version, existence("", "OID 0..10", "OID TEXT*10"));
             bad(version, "TOPIC T = DOMAIN Id = OID TEXT*36; Narrow EXTENDS Id = OID TEXT*10; END T;");
             ok(version, "TOPIC T = DOMAIN Id (ABSTRACT) = OID ANY; Concrete EXTENDS Id = OID TEXT*10; END T;");

@@ -2,10 +2,13 @@ package guru.interlis.transfer;
 
 import guru.interlis.model.CompiledSchema;
 import guru.interlis.model.ModelSymbol;
+import guru.interlis.model.OidRule;
+import guru.interlis.model.OidType;
 import guru.interlis.model.SchemaFingerprint;
 import guru.interlis.model.SnapshotId;
 import guru.interlis.model.SnapshotMismatchException;
 import guru.interlis.model.Symbol;
+import guru.interlis.model.SymbolKind;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.model.TypeRef;
@@ -134,6 +137,38 @@ public final class TransferPlan {
     public Optional<ObjectDescriptor> object(SymbolRef ref) {
         checkSnapshot(ref.snapshot());
         return Optional.ofNullable(objectsBySymbol.get(ref));
+    }
+
+    /**
+     * Resolves the OID rule for a class or link occurring in the supplied topic.
+     * Both descriptors must belong to this plan, and the topic must admit the
+     * occurrence. Class rules take precedence over the topic's object default.
+     * A link uses its own bound rule. The result preserves the rule's origin,
+     * including explicit NO OID. It is empty when no rule applies.
+     * @throws SnapshotMismatchException if either descriptor is from another snapshot
+     */
+    public Optional<OidRule> objectOidRule(ObjectDescriptor object, TopicDescriptor topic) {
+        checkSnapshot(object.symbol().snapshot());
+        checkSnapshot(topic.symbol().snapshot());
+        var rules = object.oidRules();
+        if (rules.isEmpty() && object.kind() == SymbolKind.CLASS) {
+            rules = topic.oidRules();
+        }
+        for (var rule : rules) {
+            if (!rule.basket()) return Optional.of(rule);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Whether a bound rule from this plan assigns a stable identity space.
+     * Explicit NO OID and the effective predefined NOOID domain are unstable.
+     * An abstract ANYOID rule still requires a stable identity in a concrete specialization.
+     */
+    public boolean hasStableOid(OidRule rule) {
+        var graph = schema.semanticGraph();
+        return rule.domain().flatMap(graph::effectiveType).flatMap(type -> graph.type(type.effectiveType()))
+                .filter(type -> type instanceof OidType oid && !oid.isNoOid()).isPresent();
     }
 
     /**

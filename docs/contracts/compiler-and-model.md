@@ -884,6 +884,13 @@ NOOID-Domäne kann nicht durch beliebige eigene OID-Domänen erweitert werden.
 Domänenziele müssen OID-Typen sein. In 2.3 verlangen explizite OID-AS-Angaben
 CONTRACTED; 2.4 hat diese Pflicht aufgehoben. Die Regeln für unveränderliche
 konkrete OID-Zuordnung und legale Konkretisierung gelten auch bei Vererbung.
+Die Regel einer übernommenen Klasse ergibt sich im Topic des Vorkommens.
+`TransferPlan.objectOidRule` gibt sie mit gebundener Domäne und Quellursprung
+zurück. Die Deklarationssicht auf dem Klassensymbol bleibt erhalten.
+`TypeRelations.canExtend` berücksichtigt die gebundene Domänenvererbung
+benannter OID-Typen. In 2.3 darf eine eigenständige konkrete OID-Domäne
+ihren numerischen Trägerbereich einschränken. In 2.4 ist
+die Erweiterung einer konkreten OID-Domäne unzulässig.
 Syntax, Diagnose, Navigation/Rename und Schema-Closure benutzen dieselben
 gebundenen Ziele. Fehler sperren das Schema, der Teilgraph bleibt inspizierbar.
 `FormatPrecisionOidBindingContractTest` prüft positive/negative Regeln,

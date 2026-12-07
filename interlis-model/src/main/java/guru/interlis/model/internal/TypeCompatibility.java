@@ -22,6 +22,8 @@ public final class TypeCompatibility {
                 || derived instanceof PendingType || base instanceof PendingType) return disallowed("unresolved-type");
         if (isUndefined(derived) || isUndefined(base)) return disallowed("undefined-is-a-value-not-a-type-extension");
         if (derived.id().equals(base.id())) return allowed("same-type");
+        if (derived instanceof OidType a && base instanceof OidType b)
+            return oidExtension(a, b, language, resolve, units);
         if(derived instanceof EnumerationType a && base instanceof EnumerationType b && a.treeValues()!=b.treeValues())
             return disallowed("enumeration-value-kind-changed");
         if (derived instanceof NumericType a && base instanceof NumericType b) return numericExtension(a,b,language,units);
@@ -62,6 +64,26 @@ public final class TypeCompatibility {
             return a.textKind()==b.textKind() && a.maxLength().equals(b.maxLength())
                     ? allowed("unchanged-final-text-type") : disallowed("final-text-type");
         return assign(derived,base,resolve,baseOf,domainType,units,AssignmentContext.NORMAL);
+    }
+
+    /** Restriction of an OID definition. Named attribute overrides also require domain inheritance. */
+    public static TypeRelation oidExtension(OidType derived, OidType base, LanguageVersion language,
+            java.util.function.Function<TypeId, TypeDescriptor> resolve,
+            java.util.function.Function<SymbolId, UnitSymbol> units) {
+        if (base.isNoOid()) {
+            return language == LanguageVersion.ILI24 && derived.origin() instanceof Origin.PredefinedOrigin predefined
+                    && predefined.key().equals("INTERLIS.ANYOID")
+                    ? allowed("oid-open-definition") : disallowed("oid-nooid-base");
+        }
+        if (base.oidKind() == OidKind.ANY && derived.oidKind() != OidKind.ANY)
+            return allowed("oid-concretization");
+        if (language == LanguageVersion.ILI23 && derived.oidKind() == base.oidKind()) {
+            var narrow = derived.valueType().map(resolve).orElse(null);
+            var broad = base.valueType().map(resolve).orElse(null);
+            if (narrow instanceof NumericType a && broad instanceof NumericType b)
+                return numericExtension(a, b, language, units);
+        }
+        return disallowed("oid-definition-cannot-be-extended");
     }
 
     /** Geometry extension over effective, alias-resolved definitions. Unlike value

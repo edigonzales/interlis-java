@@ -258,13 +258,16 @@ final class TypeBindings {
             if(relation.decision()==guru.interlis.model.RelationDecision.DISALLOWED)
                 diagnostics.emitRule(decl,"domain does not specialize its base: "+relation.reason(),"TYPE_EXTENSION");
         }
-        if (base.isPresent() && effectiveDescriptor(state.declaredType(base.orElseThrow())) instanceof guru.interlis.model.OidType oid
-                && (Optional.ofNullable(state.symbol(base.orElseThrow()))
-                        .filter(s -> s.name().value().equals("INTERLIS.NOOID")).isPresent()
-                || oid.oidKind() != guru.interlis.model.OidKind.ANY
-                || !(effectiveDescriptor(type) instanceof guru.interlis.model.OidType derived)
-                || derived.oidKind() == guru.interlis.model.OidKind.ANY))
-            diagnostics.emitRule(decl, "concrete OID domain cannot be extended", "OID_EXTENSION");
+        if (inherited instanceof guru.interlis.model.OidType oid && !(own instanceof ErrorType)) {
+            if (!(own instanceof guru.interlis.model.OidType derived) || oid.isNoOid()) {
+                diagnostics.emitRule(decl, "OID domain does not specialize its base", "OID_EXTENSION");
+            } else {
+                var relation = guru.interlis.model.internal.TypeCompatibility.oidExtension(derived, oid, decl.language(),
+                        this::effectiveDescriptor, units::extensionUnit);
+                if (relation.decision() == guru.interlis.model.RelationDecision.DISALLOWED)
+                    diagnostics.emitRule(decl, "OID domain does not specialize its base: " + relation.reason(), "OID_EXTENSION");
+            }
+        }
     }
 
     private EnumerationType effectiveEnumeration(TypeId id, EnumerationTypeSyntax syntax,

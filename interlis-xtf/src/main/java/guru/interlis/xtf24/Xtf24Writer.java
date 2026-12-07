@@ -8,6 +8,7 @@ import guru.interlis.transfer.TransferEvent.*;
 import guru.interlis.transfer.TransferIdentity.ObjectOid;
 import guru.interlis.transfer.TransferIdentity.TransferId;
 import guru.interlis.transfer.TransferPlan;
+import guru.interlis.transfer.TopicDescriptor;
 import guru.interlis.transfer.TransferWriter;
 
 import javax.xml.namespace.QName;
@@ -45,6 +46,7 @@ public final class Xtf24Writer extends TransferWriter {
     private Set<SymbolRef> activeTypes = Set.of();
     private Set<SymbolRef> structureTypes = Set.of();
     private Map<SymbolRef, TypeRef> concreteTypes = Map.of();
+    private TopicDescriptor basketTopic;
 
     /** Creates a writer with default limits, without writing to the nonnull destination. */
     public Xtf24Writer(TransferPlan plan, OutputStream output) {
@@ -77,6 +79,7 @@ public final class Xtf24Writer extends TransferWriter {
                     concreteTypes = Map.of();
                     activeTypes = Set.of();
                     values.basketConsistency(Consistency.COMPLETE);
+                    basketTopic = null;
                 }
                 case EndTransfer ignored -> {
                     output.end();
@@ -170,7 +173,7 @@ public final class Xtf24Writer extends TransferWriter {
         if (!names.topic(topicName, coveredModels).symbol().equals(start.topic())) {
             throw Xtf24Wire.failure(UNSUPPORTED, "XTF basket name would select a different translation");
         }
-        boolean stable = topic.oidRules().stream().anyMatch(rule -> rule.basket());
+        boolean stable = layout.stableBasket(topic);
         String bid = start.id().value();
         if (start.stableOid().filter(oid -> !stable || !oid.equals(bid)).isPresent()) {
             throw Xtf24Wire.failure(UNSUPPORTED, "Independent stable basket identity");
@@ -178,6 +181,7 @@ public final class Xtf24Writer extends TransferWriter {
         concreteTypes = domains.resolve(topic, start.domainBindings());
         activeTypes = Set.copyOf(topic.objectTypes());
         values.basketConsistency(start.consistency());
+        basketTopic = topic;
         identities.add(bid);
         output.start(topicName);
         output.attribute(ili("bid"), bid);
@@ -205,7 +209,7 @@ public final class Xtf24Writer extends TransferWriter {
         }
         if (identity.originalBasket().filter(original -> !original.value().equals(identity.currentBasket().value())).isPresent()
                 || identity.oid().map(ObjectOid::value)
-                .filter(oid -> !layout.identified(type) || tid.filter(oid::equals).isEmpty()).isPresent()) {
+                .filter(oid -> !layout.stableObject(type, basketTopic) || tid.filter(oid::equals).isEmpty()).isPresent()) {
             throw Xtf24Wire.failure(UNSUPPORTED, "Independent original basket or stable object identity");
         }
         tid.ifPresent(identities::add);
@@ -232,6 +236,7 @@ public final class Xtf24Writer extends TransferWriter {
     protected void release() {
         identities.clear();
         values.basketConsistency(Consistency.COMPLETE);
+        basketTopic = null;
         coveredModels = Set.of();
         activeTypes = Set.of();
         structureTypes = Set.of();

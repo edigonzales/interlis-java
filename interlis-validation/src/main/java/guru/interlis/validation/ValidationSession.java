@@ -987,15 +987,17 @@ public final class ValidationSession implements AutoCloseable {
 
     private void checkObjectIdentity(TransferObject object, ObjectValidationPlan objectPlan) {
         var descriptor = objectPlan.descriptor();
-        var rule = descriptor.oidRules().stream().filter(candidate -> !candidate.basket()).findFirst();
-        if (rule.isEmpty() && descriptor.kind() == SymbolKind.CLASS) {
-            rule = descriptor.topic().flatMap(plan.transferPlan()::topic)
-                    .flatMap(topic -> topic.oidRules().stream().filter(candidate -> !candidate.basket()).findFirst());
+        var topic = basket.topics().getFirst();
+        if (basket.topics().size() > 1 && !topic.objectTypes().contains(object.type())) {
+            var candidates = basket.topics().stream().filter(active -> active.objectTypes().contains(object.type())).toList();
+            topic = candidates.size() == 1 ? candidates.getFirst()
+                    : descriptor.topic().flatMap(plan.transferPlan()::topic).orElse(topic);
         }
+        var rule = plan.transferPlan().objectOidRule(descriptor, topic);
         var id = object.identity();
         if (rule.isPresent() && rule.orElseThrow().domain().isPresent()) {
             var data = location(object, List.of());
-            boolean stableRequired = requiresStableOid(descriptor.model());
+            boolean stableRequired = requiresStableOid(topic.model());
             var tid = id.tid().filter(value -> value.origin() == IdOrigin.SOURCE).map(TransferId::value);
             identity(rule.orElseThrow(), object.type(), id.oid().map(oid -> oid.value()), tid, stableRequired, data);
             if (id.tid().isEmpty() && (id.oid().isPresent() || !stableRequired)) {
@@ -1018,6 +1020,9 @@ public final class ValidationSession implements AutoCloseable {
                           Optional<String> transferId, boolean stableRequired, DataLocation data) {
         var domain = plan.ref(rule.domain().orElseThrow());
         var type = plan.domainType(domain.symbol()).orElse(null);
+        if (type instanceof OidType oid && oid.isNoOid()) {
+            return;
+        }
         boolean local = stableOid.isEmpty() && !stableRequired;
         if (local && (transferId.isEmpty() || !(type instanceof OidType oid && oid.oidKind() == OidKind.UUID))) {
             return;

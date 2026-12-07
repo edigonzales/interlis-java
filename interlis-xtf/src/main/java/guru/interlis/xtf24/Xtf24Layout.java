@@ -15,6 +15,7 @@ import guru.interlis.transfer.AttributeSlot;
 import guru.interlis.transfer.ObjectDescriptor;
 import guru.interlis.transfer.RoleSlot;
 import guru.interlis.transfer.TransferPlan;
+import guru.interlis.transfer.TopicDescriptor;
 import guru.interlis.transfer.TransferSlot;
 
 import javax.xml.namespace.QName;
@@ -74,16 +75,29 @@ final class Xtf24Layout {
     }
 
     boolean stableTargets(List<SymbolId> roots) {
+        // The wire reference supplies neither the target basket nor its concrete type.
         return !roots.isEmpty() && roots.stream().allMatch(id -> plan.object(new SymbolRef(plan.snapshotId(), id))
-                .filter(this::identified).isPresent());
+                .filter(object -> object.oidRules().isEmpty()
+                        ? object.kind() == SymbolKind.ASSOCIATION && linkHasTid(object)
+                        : object.oidRules().stream().anyMatch(plan::hasStableOid))
+                .isPresent());
     }
 
     boolean hasTid(ObjectDescriptor object) {
-        return object.kind() == SymbolKind.CLASS || identified(object);
+        return object.kind() == SymbolKind.CLASS || object.kind() == SymbolKind.ASSOCIATION && linkHasTid(object);
     }
 
-    boolean identified(ObjectDescriptor descriptor) {
-        if (descriptor.kind() != SymbolKind.ASSOCIATION || !descriptor.oidRules().isEmpty()) {
+    boolean stableBasket(TopicDescriptor topic) {
+        return topic.oidRules().stream().anyMatch(rule -> rule.basket() && plan.hasStableOid(rule));
+    }
+
+    boolean stableObject(ObjectDescriptor object, TopicDescriptor topic) {
+        return plan.objectOidRule(object, topic).map(plan::hasStableOid)
+                .orElseGet(() -> object.kind() == SymbolKind.ASSOCIATION && linkHasTid(object));
+    }
+
+    private boolean linkHasTid(ObjectDescriptor descriptor) {
+        if (!descriptor.oidRules().isEmpty()) {
             return descriptor.oidRules().stream().anyMatch(rule -> !rule.basket() && rule.domain().isPresent());
         }
         return ancestors(descriptor).stream().anyMatch(ancestor -> ancestor.modifiers().contains(Modifier.OID));
@@ -200,7 +214,7 @@ final class Xtf24Layout {
     }
 
     private Optional<Embedded> placement(ObjectDescriptor association) {
-        if (identified(association)) {
+        if (linkHasTid(association)) {
             return Optional.empty();
         }
         var root = ancestors(association).getFirst();

@@ -4,6 +4,7 @@ import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.SymbolRef;
 import guru.interlis.model.TypeRef;
 import guru.interlis.source.SourceId;
+import guru.interlis.transfer.TopicDescriptor;
 import guru.interlis.transfer.TransferEvent;
 import guru.interlis.transfer.TransferEvent.*;
 import guru.interlis.transfer.TransferIdentity;
@@ -38,7 +39,7 @@ import static javax.xml.stream.XMLStreamConstants.*;
 public final class Xtf24Reader extends TransferReader {
     private enum Position { BEFORE_TRANSFER, BETWEEN_BASKETS, IN_BASKET, DONE }
 
-    private record BasketContext(StartBasket event, Set<SymbolRef> activeTypes,
+    private record BasketContext(StartBasket event, TopicDescriptor topic, Set<SymbolRef> activeTypes,
                                  Map<SymbolRef, TypeRef> concreteTypes) {}
 
     private final TransferPlan plan;
@@ -234,12 +235,12 @@ public final class Xtf24Reader extends TransferReader {
             default -> throw input.error(INVALID_WIRE, "Unrecognized basket consistency");
         };
         var bindings = domains.parse(topic, attribute("domains").orElse(""));
-        var stableOid = topic.oidRules().stream().anyMatch(rule -> rule.basket())
+        var stableOid = layout.stableBasket(topic)
                 ? Optional.of(bid) : Optional.<String>empty();
         var start = new StartBasket(new BasketId(bid, IdOrigin.SOURCE), topic.symbol(), List.of(),
                 BasketKind.FULL, consistency, Optional.empty(), Optional.empty(), stableOid, bindings);
         values.basketConsistency(consistency);
-        basket = new BasketContext(start, Set.copyOf(topic.objectTypes()), domains.resolve(topic, bindings));
+        basket = new BasketContext(start, topic, Set.copyOf(topic.objectTypes()), domains.resolve(topic, bindings));
         position = Position.IN_BASKET;
         return start;
     }
@@ -269,7 +270,8 @@ public final class Xtf24Reader extends TransferReader {
         }
         value.ifPresent(identities::add);
         var tid = value.map(id -> new TransferId(id, IdOrigin.SOURCE));
-        var oid = layout.identified(type) ? value.map(ObjectOid::new) : Optional.<ObjectOid>empty();
+        var oid = layout.stableObject(type, basket.topic())
+                ? value.map(ObjectOid::new) : Optional.<ObjectOid>empty();
         var data = values.read(type, basket.concreteTypes(), structureTypes, basket.activeTypes());
         var identity = new TransferIdentity(basket.event().id(), Optional.empty(), tid, oid, source);
         var object = new TransferObject(identity, data);
