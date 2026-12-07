@@ -73,6 +73,10 @@ public final class DiagnosticMessageFormatter {
                 .filter(DiagnosticArgument.TextArgument.class::isInstance)
                 .map(DiagnosticArgument.TextArgument.class::cast).map(DiagnosticArgument.TextArgument::value)
                 .findFirst().orElse("");
+        if (diagnostic.code().value().equals("ILI-SEM-0004") && rule.equals("BASE_BEFORE_DECLARATION"))
+            return new DiagnosticMessage(
+                    replace(language == DiagnosticLanguage.DE ? "Die Basis '{name}' muss vor ihrer Verwendung deklariert sein."
+                            : "The base '{name}' must be declared before it is used.", values), Optional.empty());
         if (diagnostic.code().value().equals("ILI-SEM-0010")) {
             if (rule.endsWith("/SCOPE_OUTER_TYPE_NAME")) return new DiagnosticMessage(
                     replace(language == DiagnosticLanguage.DE
@@ -84,6 +88,9 @@ public final class DiagnosticMessageFormatter {
             if (rule.endsWith("/SCOPE_TYPE_NAME_UNIQUE")) return new DiagnosticMessage(
                     replace(language == DiagnosticLanguage.DE ? "Der Typname '{element}' ist in diesem Namensraum bereits deklariert."
                             : "The type name '{element}' is already declared in this namespace.", values), Optional.empty());
+            if (rule.endsWith("/SCOPE_ATTRIBUTE_NAME_UNIQUE")) return new DiagnosticMessage(
+                    replace(language == DiagnosticLanguage.DE ? "Das Attribut '{element}' ist in diesem Namensraum bereits deklariert."
+                            : "The attribute '{element}' is already declared in this namespace.", values), Optional.empty());
             if (rule.endsWith("/SCOPE_INHERITED_TYPE_NAME")) return new DiagnosticMessage(
                     replace(language == DiagnosticLanguage.DE ? "Der geerbte Typname '{element}' benötigt eine explizite EXTENDED-Deklaration."
                             : "The inherited type name '{element}' requires an explicit EXTENDED declaration.", values), Optional.empty());
@@ -138,6 +145,9 @@ public final class DiagnosticMessageFormatter {
         if (location.messageKey().equals("diagnostic.related.conflictingDeclaration"))
             return replace(language == DiagnosticLanguage.DE ? "Kollidierende Deklaration von '{name}'."
                     : "Conflicting declaration of '{name}'.", arguments(location.arguments()));
+        if (location.messageKey().equals("diagnostic.related.cycleMember"))
+            return replace(language == DiagnosticLanguage.DE ? "'{name}' ist Teil der zyklischen Abhängigkeit."
+                    : "'{name}' is part of the dependency cycle.", arguments(location.arguments()));
         return language == DiagnosticLanguage.DE ? "Verwandte Quellstelle." : "Related source location.";
     }
 

@@ -129,7 +129,7 @@ final class DeclarationBindings {
                     && typeKinds.contains(declaration.kind())) {
                 var scope = names.computeIfAbsent(declaration.owner().orElseThrow(), ignored -> new LinkedHashMap<>());
                 var prior = scope.putIfAbsent(declaration.name(), declaration);
-                if (prior != null) emitNamespaceRule(declaration, prior,
+                if (prior != null) diagnostics.nameConflict(declaration, prior,
                         "type names must be unique in their declaring scope", "SCOPE_TYPE_NAME_UNIQUE");
             }
         }
@@ -143,7 +143,7 @@ final class DeclarationBindings {
                 work.checkpoint();
                 var prior = names.getOrDefault(outer.orElseThrow(), Map.of()).get(declaration.name());
                 if (prior != null && !allowsOuterTypeName(declaration, prior, owner)) {
-                    emitNamespaceRule(declaration, prior,
+                    diagnostics.nameConflict(declaration, prior,
                             "local type names must not shadow an enclosing type name", "SCOPE_OUTER_TYPE_NAME");
                     break;
                 }
@@ -155,7 +155,7 @@ final class DeclarationBindings {
                 work.checkpoint();
                 var prior = names.getOrDefault(inherited, Map.of()).get(declaration.name());
                 if (prior != null) {
-                    emitNamespaceRule(declaration, prior,
+                    diagnostics.nameConflict(declaration, prior,
                             "inherited type names require an explicit EXTENDED declaration", "SCOPE_INHERITED_TYPE_NAME");
                     break;
                 }
@@ -169,13 +169,6 @@ final class DeclarationBindings {
         // IlisMeta16 declares a topic association with the name of a model domain.
         return declaration.language() == LanguageVersion.ILI24
                 && declaration.kind() == SymbolKind.ASSOCIATION && prior.kind() == SymbolKind.DOMAIN;
-    }
-
-    private void emitNamespaceRule(DeclInfo declaration, DeclInfo prior, String rule, String reason) {
-        var related = new guru.interlis.diagnostics.RelatedLocation(prior.nameRange().orElseThrow(),
-                "diagnostic.related.conflictingDeclaration",
-                List.of(new DiagnosticArgument.IdentifierArgument("name", prior.name())));
-        diagnostics.emitRule(declaration, rule, reason, List.of(related));
     }
 
     void buildModel(IndexedDeclarations.ModelEntry entry) {
@@ -215,27 +208,6 @@ final class DeclarationBindings {
         for (var child : index.children(decl.id())) {
             if (child.kind() == SymbolKind.PARAMETER && !parameterNames.add(child.name()))
                 diagnostics.emitRule(child, "runtime parameter name must be unique in its model", "PARAMETER_NAME_UNIQUE");
-        }
-        Set<String> modelLevelNames = new LinkedHashSet<>();
-        for (DeclInfo child : index.children(decl.id())) {
-            work.checkpoint();
-            if (child.kind() == SymbolKind.DOMAIN || child.kind() == SymbolKind.TOPIC) {
-                if (!modelLevelNames.add(child.name())) {
-                    diagnostics.emitRule(child, "topic/domain name must be unique in a model",
-                            "MODEL_MEMBER_NAME_UNIQUE");
-                }
-            }
-            if (child.kind() == SymbolKind.TOPIC) {
-                Set<String> classNames = new LinkedHashSet<>();
-                for (DeclInfo topicChild : index.children(child.id())) {
-                    work.checkpoint();
-                    if (topicChild.kind() == SymbolKind.CLASS
-                            && !classNames.add(topicChild.name())) {
-                        diagnostics.emitRule(topicChild, "class name must be unique in a topic",
-                                "TOPIC_CLASS_NAME_UNIQUE");
-                    }
-                }
-            }
         }
         List<SymbolId> members = index.children(decl.id()).stream().map(DeclInfo::id).toList();
         List<ModelImport> imports = new ArrayList<>();
@@ -462,15 +434,6 @@ final class DeclarationBindings {
             if (resolved.isEmpty()) diagnostics.unresolved(dependency);
             resolved.ifPresent(dependencies::add);
             references.recordResolution(decl, dependency, resolution, ReferenceUsage.TYPE_USE);
-        }
-        Set<String> memberNames = new LinkedHashSet<>();
-        for (DeclInfo child : index.children(decl.id())) {
-            work.checkpoint();
-            if (child.kind() == SymbolKind.CLASS || child.kind() == SymbolKind.DOMAIN) {
-                if (!memberNames.add(child.name())) {
-                    diagnostics.emitRule(child, "name conflict in topic", "TOPIC_MEMBER_NAME");
-                }
-            }
         }
         if (!syntax.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)) {
             List<DeclInfo> classes = index.children(decl.id()).stream()
@@ -785,17 +748,8 @@ final class DeclarationBindings {
             return target;
         }
         var kinds = Set.of(SymbolKind.CLASS, SymbolKind.ASSOCIATION);
-        var resolution = resolver.resolve(decl.id(), name, kinds);
-        if (resolution.status() == NameResolver.Status.UNRESOLVED && name.segments().size() == 1) {
-            var inherited = inheritance.baseTopicMember(decl.id(), name.text(), kinds);
-            if (inherited.isPresent()) {
-                references.recordReference(decl, name, inherited.orElseThrow(), usage);
-                return inherited.orElseThrow();
-            }
-        }
-        if (resolution.target().isEmpty()) diagnostics.unresolved(name);
-        references.recordResolution(decl, name, resolution, usage);
-        return resolution.target().orElseGet(() -> syntheticClass(decl, name));
+        return names.bindEarlierTarget(decl, name, kinds, usage, new ArrayList<>())
+                .orElseGet(() -> syntheticClass(decl, name));
     }
 
     private SymbolId bindRoleTarget(DeclInfo decl, guru.interlis.syntax.NameSyntax name) {

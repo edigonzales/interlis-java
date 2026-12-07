@@ -132,6 +132,14 @@ Ein Anzeige-Limit muss als Anzeige-Limit erkennbar bleiben, etwa über `hiddenCo
 Die nullfreien Typen `DiagnosticLanguage { DE, EN }`, `DiagnosticMessage(String text, Optional<String> hint)` und `DiagnosticMessageFormatter` gehören zu `interlis-model/guru.interlis.diagnostics`. `format(Diagnostic, DiagnosticLanguage)` und `formatRelated(RelatedLocation, DiagnosticLanguage)` bilden ausschliesslich strukturierte Werte auf Text ab: kein IO, kein veränderlicher Sprachzustand, keine Norm-/Binderheuristik. Message und Hinweis sind immutable; der Formatter besitzt nur immutable Templates. Unbekannte externe Codes/Keys liefern einen neutralen Fallback, fehlende Argumente ein sichtbares `?`; null ist ein Aufruferfehler. Alle aktuellen Katalogcodes und Argumentplätze müssen durch sinnvolle DE-/EN-Templates abgedeckt sein. Zahlen bleiben exakt; Steuerzeichen, ANSI und Zeilen-/Bidi-Steuerung in Argumenten werden sichtbar escaped. Die normale Prosa enthält keine rohen Keys oder Recorddumps.
 
 Namenskonflikte tragen die tatsächliche kollidierende Deklaration als `RelatedLocation` mit `diagnostic.related.conflictingDeclaration` und Identifierargument `name`. Primärargumente, Regelkennung und Akzeptanz bleiben unverändert. `SCOPE_OUTER_TYPE_NAME` wird als Namenskonflikt mit Modellierungshinweis erklärt, ohne behaupteten Normabschnitt. Hostrenderer berechnen 1-basierte UTF-16-Zeile/Spalte nur aus explizit bereitgestellten passenden Revisionen; sonst nennen sie URI, Revision und Offsets. Verwandte Stellen verändern die Rootauswahl nicht.
+Domänenabhängigkeitszyklen behalten `ILI-SEM-0010` und die Regel
+`DOMAIN_TYPE_CYCLE`. Die verwandten Stellen führen die Deklarationsnamen des
+Zyklus in Abhängigkeitsreihenfolge und wiederholen am Schluss den ersten Namen.
+Ein eindeutiger später Klassen- oder Strukturbasiskandidat führt zu
+`ILI-SEM-0004` an der Verwendung und einer Referenz mit `InvalidTarget`.
+Eine daraus rekonstruierte Basiskante im abgelehnten Teilgraphen ermöglicht die
+zusätzliche Zyklusdiagnose.
+
 
 `ConsoleDiagnosticRenderer.render(Diagnostic diagnostic, Map<SourceId, SourceText> sources, DiagnosticLanguage language)` gehört zu `interlis-compiler-cli/guru.interlis.cli`, liefert einen String und verändert keinen Diagnosezustand. Der Komfortaufruf ohne Sprache verwendet EN. Alle Eingaben sind nullfrei; Quellen bleiben im Besitz des Aufrufers und werden nur bei passender Revision zur Positionsberechnung verwendet. Der Renderer hat keine Zugriffsmöglichkeiten auf Dateisystem, Repository oder Datenbank.
 

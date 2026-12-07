@@ -490,7 +490,7 @@ final class InheritanceBindings {
             diagnostics.emitRule(decl, "EXTENDED and EXTENDS cannot be combined in one declaration", "EXTENDED_EXPLICIT_BASE");
         Set<SymbolKind> kinds = decl.kind() == SymbolKind.CLASS
                 ? Set.of(SymbolKind.CLASS, SymbolKind.STRUCTURE) : Set.of(SymbolKind.STRUCTURE);
-        Optional<SymbolId> base=name.flatMap(n->names.bindTarget(decl,n,kinds,ReferenceUsage.BASE_TYPE,new ArrayList<>()));
+        Optional<SymbolId> base=name.flatMap(n->names.bindObjectBase(decl, n, kinds));
 
         if (base.isEmpty() && decl.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
             base = baseTopicMember(owner, decl.name(), Set.of(decl.kind()));
@@ -589,10 +589,18 @@ final class InheritanceBindings {
                     ensureSymbol.apply(attribute);
                     Integer existing = positions.get(attribute.name());
                     if (existing != null) {
+                        EffectiveMember old = result.get(existing);
+                        DeclInfo previous = index.byId(old.declaredSymbol()).orElse(null);
+                        if (previous != null && previous.owner().filter(current::equals).isPresent()) {
+                            if (attribute.kind() == SymbolKind.ATTRIBUTE && previous.kind() == SymbolKind.ATTRIBUTE) {
+                                diagnostics.nameConflict(attribute, previous,
+                                        "attribute name must be unique in its declaring scope", "SCOPE_ATTRIBUTE_NAME_UNIQUE");
+                            }
+                            continue;
+                        }
                         if (depth == 0 && !attribute.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
                             diagnostics.emitRule(attribute, "override requires EXTENDED", "OVERRIDE");
                         }
-                        EffectiveMember old = result.get(existing);
                         if (depth == 0 && attribute.kind() == SymbolKind.ATTRIBUTE && isFinalDeclaration(old.declaredSymbol()))
                             diagnostics.emitRule(attribute, "cannot override FINAL attribute", "ATTRIBUTE_FINAL");
                         result.set(existing, new EffectiveMember(attribute.id(), decl.id(),

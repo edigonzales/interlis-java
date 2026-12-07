@@ -2,6 +2,7 @@ package guru.interlis.compiler;
 
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.AssociationSymbol;
+import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.BindingResolution;
 import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.QualifiedName;
@@ -126,6 +127,60 @@ class ScopeNamespaceContractTest {
                         diagnostic.code().value().equals("ILI-SEM-0010")
                                 && diagnostic.arguments().toString().contains("SCOPE_TYPE_NAME_UNIQUE")));
             }
+        }
+    }
+
+    @Test
+    void duplicateClassesHaveOneDeclarationDiagnosticWithTheOriginalLocation() {
+        for (String version : List.of("2.3", "2.4")) {
+            var result = assertInstanceOf(CompilationOutcome.Rejected.class, CompilerEngines.create().compile(
+                    request(version, "TOPIC T = CLASS A = END A; CLASS A = END A; END T;"),
+                    CancellationToken.none()));
+            var source = result.analysis().syntaxSnapshots().values().iterator().next().source();
+            var diagnostics = result.analysis().requestDiagnostics();
+            assertEquals(1, diagnostics.size(), diagnostics.toString());
+            var conflict = diagnostics.getFirst();
+            assertTrue(conflict.arguments().toString().contains("SCOPE_TYPE_NAME_UNIQUE"));
+            assertEquals(source.text().lastIndexOf("CLASS A"), conflict.primaryRange().orElseThrow().startOffset());
+            int originalName = source.text().indexOf("CLASS A") + "CLASS ".length();
+            assertEquals(List.of(source.range(originalName, originalName + 1)),
+                    conflict.relatedLocations().stream().map(location -> location.range()).toList());
+        }
+    }
+
+    @Test
+    void aLocalDuplicateCannotBecomeAnOverride() {
+        for (String version : List.of("2.3", "2.4")) {
+            for (String owner : List.of("CLASS Item =", "STRUCTURE Item =",
+                    "ASSOCIATION Item = first -- A; second -- B;")) {
+                String declarations = "TOPIC T = CLASS A = END A; CLASS B = END B; " + owner;
+                var result = assertInstanceOf(CompilationOutcome.Rejected.class, CompilerEngines.create().compile(
+                        request(version, declarations + "value: TEXT; value (EXTENDED): TEXT; END Item; END T;"),
+                        CancellationToken.none()));
+                assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), result.rejection().reasons());
+                var conflict = result.analysis().requestDiagnostics().stream()
+                        .filter(d -> d.arguments().toString().contains("SCOPE_ATTRIBUTE_NAME_UNIQUE"))
+                        .findFirst().orElseThrow();
+                var source = result.analysis().syntaxSnapshots().values().iterator().next().source();
+                assertEquals("value", source.slice(conflict.relatedLocations().getFirst().range()));
+                var graph = result.analysis().semanticGraph();
+                var attributes = graph.qualifiedNames().get(QualifiedName.of("F", "T", "Item", "value"));
+                assertEquals(2, attributes.size());
+                for (var id : attributes) assertTrue(assertInstanceOf(AttributeSymbol.class,
+                        graph.symbol(id).orElseThrow()).overrides().isEmpty());
+            }
+            var result = assertInstanceOf(CompilationOutcome.Rejected.class, CompilerEngines.create().compile(
+                    request(version, "TOPIC T = CLASS A = END A; CLASS B = END B; "
+                            + "ASSOCIATION Item = value -- A; second -- B; value (EXTENDED): TEXT; END Item; END T;"),
+                    CancellationToken.none()));
+            assertTrue(result.analysis().requestDiagnostics().stream()
+                    .anyMatch(d -> d.arguments().toString().contains("ROLE_ATTRIBUTE_CONFLICT")));
+            var graph = result.analysis().semanticGraph();
+            var members = graph.qualifiedNames().get(QualifiedName.of("F", "T", "Item", "value"));
+            assertEquals(2, members.size());
+            var attribute = members.stream().map(id -> graph.symbol(id).orElseThrow())
+                    .filter(AttributeSymbol.class::isInstance).map(AttributeSymbol.class::cast).findFirst().orElseThrow();
+            assertTrue(attribute.overrides().isEmpty());
         }
     }
 

@@ -2,7 +2,9 @@ package guru.interlis.compiler.internal;
 
 import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolKind;
+import guru.interlis.source.SourceRange;
 import guru.interlis.syntax.NameSyntax;
+import guru.interlis.syntax.TopicSyntax;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -23,9 +25,9 @@ final class NameResolver {
         this.index = Objects.requireNonNull(index, "index");
         Map<SymbolId, List<ImportTargets.Target>> targets = new LinkedHashMap<>();
         for (Closure.ImportEdge edge : closure.importEdges()) {
-            SymbolId importer = findModelId(edge.importer().name(), edge.importer().declarationOffset(),
+            SymbolId importer = index.findModelId(edge.importer().name(), edge.importer().declarationOffset(),
                     edge.importer().sourceId()).orElse(null);
-            SymbolId target = findModelId(edge.target().name(), edge.target().declarationOffset(),
+            SymbolId target = index.findModelId(edge.target().name(), edge.target().declarationOffset(),
                     edge.target().sourceId()).orElse(null);
             if (importer != null && target != null) {
                 targets.computeIfAbsent(importer, ignored -> new ArrayList<>())
@@ -37,163 +39,122 @@ final class NameResolver {
         this.importsByModel = Map.copyOf(frozen);
     }
 
-    private Optional<SymbolId> findModelId(String name, int offset, guru.interlis.source.SourceId source) {
-        return index.models().stream()
-                .filter(e -> e.model().sourceId().equals(source))
-                .filter(e -> e.model().name().equals(name))
-                .filter(e -> e.model().declarationOffset() == offset)
-                .map(IndexedDeclarations.ModelEntry::id)
-                .findFirst();
-    }
-
     Resolution resolve(SymbolId owner, NameSyntax name, Set<SymbolKind> expected) {
         return resolve(owner, name, expected, true);
     }
 
-    /** Named references that require a model-qualified spelling disable relative qualifiers. */
     Resolution resolve(SymbolId owner, NameSyntax name, Set<SymbolKind> expected, boolean relativeQualifiers) {
-        Objects.requireNonNull(owner, "owner");
-        Objects.requireNonNull(name, "name");
-        Objects.requireNonNull(expected, "expected");
-        LinkedHashSet<SymbolId> candidates = new LinkedHashSet<>();
-        List<String> segments = name.segments().stream()
-                .map(NameSyntax.NameSegmentSyntax::text).toList();
-        String joined = String.join(".", segments);
-        if (segments.size() > 1) {
-            candidates.addAll(index.byQualifiedName(joined).stream()
-                    .filter(d -> expected.contains(d.kind()))
-                    .filter(d -> visibleModel(owner, d.id()))
-                    .map(DeclInfo::id).toList());
-            String modelPrefix = modelQualifiedName(owner);
-            if (relativeQualifiers && !modelPrefix.isEmpty()) {
-                candidates.addAll(index.byQualifiedName(modelPrefix + "." + joined).stream()
-                        .filter(d -> expected.contains(d.kind()))
-                        .map(DeclInfo::id).toList());
+        return resolve(owner, name, expected, relativeQualifiers, false);
+    }
+
+    /**
+     * Resolves a name at its source location. For uses that require prior declaration, only
+     * declarations in the using model are subject to its source order. Imports are already
+     * bound to their provider models by the closure.
+     */
+    Resolution resolve(SymbolId owner, NameSyntax name, Set<SymbolKind> expected,
+                       boolean relativeQualifiers, boolean preceding) {
+        var model = index.modelOfSymbol(owner).orElse(null);
+        var imports = model == null ? List.<ImportTargets.Target>of()
+                : importsByModel.getOrDefault(model, List.of());
+        SourceRange cutoff = preceding ? name.range() : null;
+        var segments = name.segments();
+        if (segments.size() == 1) {
+            String simple = segments.getFirst().text();
+            for (SymbolId scope = owner; scope != null; ) {
+                var declaration = index.byId(scope).orElse(null);
+                if (declaration == null) break;
+                var candidates = declaration.kind() == SymbolKind.TOPIC && !expected.contains(SymbolKind.TOPIC)
+                        ? topicMembers(scope, simple, expected, model, cutoff)
+                        : members(scope, simple, expected, model, cutoff);
+                if (!candidates.isEmpty()) return resolution(candidates);
+                scope = declaration.owner().orElse(null);
             }
-            for (ImportTargets.Target target : relativeQualifiers ? importsOf(owner) : List.<ImportTargets.Target>of()) {
-                String targetName = modelQualifiedName(target.target());
-                candidates.addAll(index.byQualifiedName(targetName + "." + joined).stream()
-                        .filter(d -> expected.contains(d.kind()))
-                        .map(DeclInfo::id).toList());
+            var candidates = new LinkedHashSet<SymbolId>();
+            for (var target : imports) {
+                if (target.unqualified()) candidates.addAll(members(target.target(), simple, expected, model, cutoff));
             }
-        } else {
-            String simple = segments.getFirst();
-            for (SymbolId scope : scopeChain(owner)) {
-                candidates.addAll(lexicalMembers(scope, simple, expected));
-                if (!candidates.isEmpty()) break;
+            return resolution(candidates);
+        }
+
+        String qualifier = segments.getFirst().text();
+        var ownModel = model == null ? null : index.byId(model).orElseThrow();
+        var qualifiers = new LinkedHashSet<SymbolId>();
+        if (ownModel != null && ownModel.name().equals(qualifier)) qualifiers.add(model);
+        for (var target : imports) {
+            if (index.byId(target.target()).orElseThrow().name().equals(qualifier)) qualifiers.add(target.target());
+        }
+        // A model qualifier identifies the owner, including when the requested member is absent.
+        if (!qualifiers.isEmpty()) {
+            var exact = qualifiedMembers(name.text(), expected, qualifiers, model, cutoff);
+            if (!exact.isEmpty()) return resolution(exact);
+            if (segments.size() == 3) {
+                return qualifiedTopicMember(qualifier + "." + segments.get(1).text(),
+                        segments.getLast().text(), expected, qualifiers, model, cutoff);
             }
-            for (ImportTargets.Target target : candidates.isEmpty() ? importsOf(owner) : List.<ImportTargets.Target>of()) {
-                if (!target.unqualified()) {
-                    continue;
-                }
-                for (DeclInfo child : index.children(target.target())) {
-                    if (child.name().equals(simple) && expected.contains(child.kind())) {
-                        candidates.add(child.id());
-                    }
-                }
+        } else if (relativeQualifiers && ownModel != null) {
+            Set<SymbolId> local = Set.of(model);
+            var exact = qualifiedMembers(ownModel.name() + "." + name.text(), expected, local, model, cutoff);
+            if (!exact.isEmpty()) return resolution(exact);
+            if (segments.size() == 2) {
+                return qualifiedTopicMember(ownModel.name() + "." + qualifier,
+                        segments.getLast().text(), expected, local, model, cutoff);
             }
         }
-        if (candidates.isEmpty() && segments.size() > 1 && (relativeQualifiers || segments.size() > 2)) {
-            var prefix = new NameSyntax(name.id(), name.range(), name.segments().subList(0, name.segments().size()-1));
-            var topic = resolve(owner, prefix, Set.of(SymbolKind.TOPIC), relativeQualifiers).target();
-            if (topic.isPresent()) candidates.addAll(topicMembers(topic.get(),segments.getLast(),expected,new LinkedHashSet<>()));
+        return resolution(List.of());
+    }
+
+    private List<SymbolId> qualifiedMembers(String name, Set<SymbolKind> kinds, Set<SymbolId> models,
+                                           SymbolId useModel, SourceRange cutoff) {
+        return index.byQualifiedName(name).stream()
+                .filter(d -> kinds.contains(d.kind()) && index.modelOfSymbol(d.id()).filter(models::contains).isPresent())
+                .filter(d -> visibleAt(d, useModel, cutoff))
+                .map(DeclInfo::id).toList();
+    }
+
+    private Resolution qualifiedTopicMember(String topicName, String member, Set<SymbolKind> expected,
+                                            Set<SymbolId> models, SymbolId useModel, SourceRange cutoff) {
+        var topics = qualifiedMembers(topicName, Set.of(SymbolKind.TOPIC), models, useModel, cutoff);
+        if (topics.size() != 1) return resolution(topics);
+        return resolution(topicMembers(topics.getFirst(), member, expected, useModel, cutoff));
+    }
+
+    private List<SymbolId> members(SymbolId owner, String name, Set<SymbolKind> kinds,
+                                   SymbolId useModel, SourceRange cutoff) {
+        return index.children(owner).stream().filter(d -> d.name().equals(name) && kinds.contains(d.kind()))
+                .filter(d -> visibleAt(d, useModel, cutoff)).map(DeclInfo::id).toList();
+    }
+
+    private boolean visibleAt(DeclInfo declaration, SymbolId useModel, SourceRange cutoff) {
+        return cutoff == null || !declaration.sourceId().equals(cutoff.source())
+                || declaration.nameRange().orElseGet(() -> declaration.syntax().range()).startOffset() < cutoff.startOffset()
+                || !index.modelOfSymbol(declaration.id()).orElseThrow().equals(useModel);
+    }
+
+    /** A topic's base lookup skips inherited members, since topics cannot contain topics. */
+    private List<SymbolId> topicMembers(SymbolId topic, String name, Set<SymbolKind> kinds,
+                                       SymbolId useModel, SourceRange cutoff) {
+        Set<SymbolId> seen = new LinkedHashSet<>();
+        for (SymbolId current = topic; current != null && seen.add(current); ) {
+            var local = members(current, name, kinds, useModel, cutoff);
+            if (!local.isEmpty()) return local;
+            var declaration = (TopicSyntax) index.byId(current).orElseThrow().syntax();
+            SymbolId scope = current;
+            current = declaration.baseTopic()
+                    .flatMap(base -> resolve(scope, base, Set.of(SymbolKind.TOPIC)).target()).orElse(null);
         }
-        List<SymbolId> ordered = candidates.stream()
-                .sorted(Comparator.comparing(SymbolId::value)).toList();
-        if (ordered.size() == 1) {
-            return new Resolution(Status.BOUND, Optional.of(ordered.getFirst()), List.of());
+        return List.of();
+    }
+
+    private static Resolution resolution(java.util.Collection<SymbolId> candidates) {
+        if (candidates.size() == 1) {
+            return new Resolution(Status.BOUND, Optional.of(candidates.iterator().next()), List.of());
         }
-        if (ordered.isEmpty()) {
+        if (candidates.isEmpty()) {
             return new Resolution(Status.UNRESOLVED, Optional.empty(), List.of());
         }
-        return new Resolution(Status.AMBIGUOUS, Optional.empty(), ordered);
-    }
-
-    /** Indexed lexical declarations only; predefined values remain owned by the predefined binders. */
-    Resolution resolveLocal(SymbolId owner, NameSyntax name, Set<SymbolKind> expected) {
-        if(name.segments().size()!=1)return new Resolution(Status.UNRESOLVED,Optional.empty(),List.of());
-        String simple=name.segments().getFirst().text();
-        for(SymbolId scope:scopeChain(owner)) {
-            List<SymbolId> candidates=lexicalMembers(scope,simple,expected);
-            if(candidates.size()==1)return new Resolution(Status.BOUND,Optional.of(candidates.getFirst()),List.of());
-            if(candidates.size()>1)return new Resolution(Status.AMBIGUOUS,Optional.empty(),candidates.stream().sorted(Comparator.comparing(SymbolId::value)).toList());
-        }
-        return new Resolution(Status.UNRESOLVED,Optional.empty(),List.of());
-    }
-
-    /** Topics inherit their members, but cannot contain topics. A topic's base
-     * name must therefore resolve in its enclosing model without re-entering
-     * the inheritance lookup being established. */
-    private List<SymbolId> lexicalMembers(SymbolId scope,String name,Set<SymbolKind> kinds) {
-        if (!kinds.contains(SymbolKind.TOPIC) && index.byId(scope).filter(d->d.kind()==SymbolKind.TOPIC).isPresent())
-            return topicMembers(scope,name,kinds,new LinkedHashSet<>());
-        return index.children(scope).stream().filter(d->d.name().equals(name) && kinds.contains(d.kind())).map(DeclInfo::id).toList();
-    }
-
-    private List<SymbolId> topicMembers(SymbolId topic,String name,Set<SymbolKind> kinds,Set<SymbolId> seen) {
-        if (!seen.add(topic)) return List.of();
-        var local=index.children(topic).stream().filter(d->d.name().equals(name) && kinds.contains(d.kind())).map(DeclInfo::id).toList();
-        if (!local.isEmpty()) return local;
-        var declaration=index.byId(topic).orElseThrow();
-        var base=((guru.interlis.syntax.TopicSyntax)declaration.syntax()).baseTopic()
-                .flatMap(n->resolve(topic,n,Set.of(SymbolKind.TOPIC)).target());
-        return base.map(id->topicMembers(id,name,kinds,seen)).orElse(List.of());
-    }
-
-    Resolution resolveModel(String modelName) {
-        List<SymbolId> candidates = index.models().stream()
-                .filter(e -> e.model().name().equals(modelName))
-                .map(IndexedDeclarations.ModelEntry::id)
-                .sorted(Comparator.comparing(SymbolId::value))
-                .toList();
-        if (candidates.size() == 1) {
-            return new Resolution(Status.BOUND, Optional.of(candidates.getFirst()), List.of());
-        }
-        return candidates.isEmpty()
-                ? new Resolution(Status.UNRESOLVED, Optional.empty(), List.of())
-                : new Resolution(Status.AMBIGUOUS, Optional.empty(), candidates);
-    }
-
-    private List<SymbolId> scopeChain(SymbolId owner) {
-        List<SymbolId> result = new ArrayList<>();
-        SymbolId current = owner;
-        int guard = 0;
-        while (current != null && guard++ < 32) {
-            result.add(current);
-            Optional<DeclInfo> info = index.byId(current);
-            if (info.isEmpty() || info.get().owner().isEmpty()) {
-                break;
-            }
-            current = info.get().owner().get();
-        }
-        return result;
-    }
-
-    private String modelQualifiedName(SymbolId symbol) {
-        SymbolId current = symbol;
-        int guard = 0;
-        while (current != null && guard++ < 32) {
-            Optional<DeclInfo> info = index.byId(current);
-            if (info.isEmpty()) {
-                return "";
-            }
-            if (info.get().kind() == SymbolKind.MODEL) {
-                return info.get().qualifiedName();
-            }
-            current = info.get().owner().orElse(null);
-        }
-        return "";
-    }
-
-    private List<ImportTargets.Target> importsOf(SymbolId owner) {
-        return index.modelOfSymbol(owner).map(id -> importsByModel.getOrDefault(id, List.of()))
-                .orElse(List.of());
-    }
-
-    private boolean visibleModel(SymbolId owner, SymbolId target) {
-        var targetModel = index.modelOfSymbol(target);
-        return targetModel.isPresent() && (targetModel.equals(index.modelOfSymbol(owner))
-                || importsOf(owner).stream().anyMatch(i -> i.target().equals(targetModel.get())));
+        return new Resolution(Status.AMBIGUOUS, Optional.empty(),
+                candidates.stream().sorted(Comparator.comparing(SymbolId::value)).toList());
     }
 
     enum Status {

@@ -221,6 +221,16 @@ Für jede iterative Auflösung wird eine endliche Zustandsmenge beziehungsweise 
 
 `ReferenceBinder.bind(NameReference reference, BindingContext context)` liefert `BindingResolution`. Es nimmt den tatsächlichen Verwendungsscope, die Sprachversion und die Quellposition entgegen. Es unterscheidet lokalen Namen, geerbten Namen, qualifizierten Import, UNQUALIFIED-Import und Builtin. Der globale Index dient Kandidatensuche, nicht der Überschreibung von Sprachregeln.
 
+Benannte Attributdomänen, explizite Klassen- und Strukturbasen sowie Ziele von
+Rollen und Referenzattributen müssen im verwendenden Modell bereits am
+Verwendungsort deklariert sein. Ein späterer lokaler Kandidat verdrängt keinen
+sichtbaren geerbten oder unqualifiziert importierten Kandidaten. Zwischen
+Modellen gilt die durch den Import gebundene Anbieteridentität unabhängig
+von deren Quellreihenfolge.
+Eine Modellqualifikation sucht im angegebenen sichtbaren Modell. Ein
+gewöhnlicher Import öffnet keine Teilqualifikation über dessen Topic.
+Unqualifizierte Imports bieten Namen auf Modellebene an.
+
 Mehrdeutigkeit bleibt ein eigener Ausgang. Ein expliziter Name darf nicht nach Dateireihenfolge, Netzwerkantwortzeit oder HashMapiteration aufgelöst werden. Ein fehlendes Ziel erzeugt eine Hauptdiagnose; davon abhängige Typfehler tragen denselben Ursachenzusammenhang. Die in09 definierte Darstellung kann Folgefehler reduzieren, ohne die Ursachen aus dem Snapshot zu löschen.
 
 <a id="vererbung-und-restriktionen"></a>

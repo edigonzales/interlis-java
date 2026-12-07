@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -69,6 +70,19 @@ class SemanticDependencyDepthContractTest {
             var range = cycle.primaryRange().orElseThrow();
             assertEquals(source.revision(), range.revision());
             assertFalse(source.slice(range).isEmpty());
+            var cycleRanges = cycle.relatedLocations().stream().map(location -> location.range()).toList();
+            assertTrue(cycleRanges.stream().allMatch(location -> location.revision().equals(source.revision())));
+            var names = cycleRanges.stream().map(source::slice).toList();
+            if (source == deep) {
+                assertEquals(4_001, names.size());
+                int first = Integer.parseInt(names.getFirst().substring(1));
+                assertEquals(java.util.stream.IntStream.rangeClosed(0, 4_000)
+                        .mapToObj(i -> "D" + ((first + i) % 4_000)).toList(), names);
+            } else {
+                assertEquals(3, names.size());
+                assertEquals(Set.of("A", "B"), Set.copyOf(names));
+                assertEquals(names.getFirst(), names.getLast());
+            }
         }
         assertChain(succeeded(engine.compile(request(chain(20, true, false, false, 15, 3),
                 AnalysisBudget.defaults()), TOKEN)).schema().semanticGraph(), 20, false, 15);

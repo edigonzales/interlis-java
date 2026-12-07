@@ -106,6 +106,13 @@ final class SemanticDiagnostics {
         return emitRule(decl, rule, reason, ruleRange(decl));
     }
 
+    void nameConflict(DeclInfo declaration, DeclInfo prior, String rule, String reason) {
+        var related = prior.nameRange().stream()
+                .map(range -> new RelatedLocation(range, "diagnostic.related.conflictingDeclaration",
+                        List.of(new DiagnosticArgument.IdentifierArgument("name", prior.name())))).toList();
+        emitRule(declaration, rule, reason, related);
+    }
+
     private SourceRange ruleRange(DeclInfo decl) {
         return decl.origin() instanceof Origin.DeclaredOrigin declared
                 ? declared.range() : decl.nameRange().orElse(null);

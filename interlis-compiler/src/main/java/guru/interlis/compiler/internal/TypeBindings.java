@@ -5,6 +5,7 @@ import guru.interlis.diagnostics.DiagnosticCode;
 import guru.interlis.diagnostics.DiagnosticDraft;
 import guru.interlis.diagnostics.DiagnosticId;
 import guru.interlis.diagnostics.Phase;
+import guru.interlis.diagnostics.RelatedLocation;
 import guru.interlis.diagnostics.Severity;
 import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.ClassValueType;
@@ -93,7 +94,7 @@ final class TypeBindings {
     private final FormattedTypeBindings formats;
     private final Supplier<DeclarationBindings> declarations;
     private final Consumer<DomainSymbol> definePredefinedDomain;
-    private final Set<SymbolId> resolvingDomainTypes = new HashSet<>();
+    private final Set<SymbolId> resolvingDomainTypes = new LinkedHashSet<>();
     private final Set<SymbolId> resolvingAttributeTypes = new HashSet<>();
     private final Map<guru.interlis.model.AttributePathType.Argument, TypeId> functionArgumentTypes = new LinkedHashMap<>();
     private final Set<guru.interlis.model.AttributePathType.Argument> resolvingFunctionArguments = new HashSet<>();
@@ -169,7 +170,8 @@ final class TypeBindings {
                 if (resolvingDomainTypes.contains(current.id())) {
                     TypeId error = nextTypeId();
                     state.defineType(new ErrorType(error, current.origin(),
-                            List.of(diagnostics.emitRule(current, "cyclic domain type dependency", "DOMAIN_TYPE_CYCLE"))));
+                            List.of(diagnostics.emitRule(current, "cyclic domain type dependency", "DOMAIN_TYPE_CYCLE",
+                                    domainCycleLocations(current.id())))));
                     state.bindDeclaredType(current.id(), error);
                     break;
                 }
@@ -192,6 +194,26 @@ final class TypeBindings {
         } finally {
             while (!pending.isEmpty()) resolvingDomainTypes.remove(pending.pop().declaration().id());
         }
+    }
+
+    private List<RelatedLocation> domainCycleLocations(SymbolId start) {
+        var locations = new ArrayList<RelatedLocation>();
+        boolean inCycle = false;
+        for (SymbolId id : resolvingDomainTypes) {
+            work.checkpoint();
+            if (id.equals(start)) inCycle = true;
+            if (inCycle) locations.add(domainCycleLocation(id));
+        }
+        locations.add(domainCycleLocation(start));
+        return locations;
+    }
+
+    private RelatedLocation domainCycleLocation(SymbolId id) {
+        var declaration = index.byId(id).orElseThrow();
+        return new RelatedLocation(
+                declaration.nameRange().orElseGet(() -> declaration.syntax().range()),
+                "diagnostic.related.cycleMember",
+                List.of(new DiagnosticArgument.IdentifierArgument("name", declaration.name())));
     }
 
     private record DomainFrame(DeclInfo declaration, Optional<SymbolId> base) { }
@@ -579,7 +601,10 @@ final class TypeBindings {
             }
             case DomainReferenceSyntax reference -> {
                 var declaration=index.byId(context).orElseThrow();var errors=new ArrayList<DiagnosticId>();
-                var target=names.bindTarget(declaration,reference.name(),Set.of(SymbolKind.DOMAIN,SymbolKind.STRUCTURE),ReferenceUsage.TYPE_USE,errors);
+                var kinds = Set.of(SymbolKind.DOMAIN, SymbolKind.STRUCTURE);
+                var target = declaration.kind() == SymbolKind.ATTRIBUTE
+                        ? names.bindEarlierTarget(declaration, reference.name(), kinds, ReferenceUsage.TYPE_USE, errors)
+                        : names.bindTarget(declaration, reference.name(), kinds, ReferenceUsage.TYPE_USE, errors);
                 if(target.isEmpty())yield new ErrorType(id,new Origin.DeclaredOrigin(reference.range()),errors);
                 SymbolId selected=target.orElseThrow();
                 var sourceDeclaration=index.byId(selected);
