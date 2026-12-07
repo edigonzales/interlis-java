@@ -13,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.BiPredicate;
-import java.util.function.Predicate;
 
 /**
  * Explicit JVM discovery loop over the shared syntax service and pure resolver.
@@ -164,9 +163,10 @@ public final class RepositoryClosureService {
             var search = new RepositorySearch(verified, options.repositories(), token,
                     originalConfig.compilerOptions().budget().maxSemanticWorkUnits(),originalConfig.compilerOptions().budget().maxDiagnostics(),safeObserver);
             LockedRepositoryCatalog lockedCatalog = null;
+            var catalog = originalConfig.resolverCatalog().entries();
             var indexDigests = new LinkedHashMap<SourceId, ContentDigest>();
             options.lock().ifPresent(lock -> indexDigests.putAll(lock.indexes()));
-            if (options.lock().isEmpty()) originalConfig.resolverCatalog().entries().forEach((key, digest) -> {
+            if (options.lock().isEmpty()) catalog.forEach((key, digest) -> {
                 if (key.startsWith("index:") && digest.matches("[0-9a-f]{64}"))
                     indexDigests.put(new SourceId(key.substring(6)), new ContentDigest("sha256", digest));
             });
@@ -176,28 +176,28 @@ public final class RepositoryClosureService {
             var budget = originalConfig.compilerOptions().budget();
             var parseOptions = new ParseOptions(mode, Optional.empty(), budget);
             var batch = SyntaxServices.batch(parseOptions, token);
+            var indexedSources = new HashSet<SourceId>();
             long totalUtf16 = 0;
             for (var source : sources.values()) {
                 totalUtf16 += source.length();
                 syntax.put(source.id(), batch.prepare(source, initial.reuse().previousSyntax().get(source.id())));
+                if (!catalog.isEmpty() && source.contentFingerprint().value().equals(catalog.get("indexed-source:" + source.id().value()))) {
+                    indexedSources.add(source.id());
+                }
             }
-            var previousLock = originalConfig.resolverCatalog().entries().get("repository-lock");
+            var previousLock = catalog.get("repository-lock");
             var previous = previousLock == null ? null : new ResolutionLockCodec().decode(previousLock);
-            // Priority also applies to loose files, whose discovery does not use the index loader.
-            boolean previousIndexes = previous != null && !previous.indexes().isEmpty();
-            Predicate<SourceId> indexed = id -> ranks.containsKey(id) && (added.contains(id)
-                    ? verified.seen.containsKey(id) : previousIndexes && sources.containsKey(id));
             // Procurement proves a choice for one lookup, even if the file also
             // contains other definitions or was obtained for a different selector.
             var indexedChoices = new HashMap<ModelSelector.ByName, ModelSelector.ByName>();
             BiPredicate<ModelSelector.ByName, ModelHeader> visible = (query, header) -> {
                 var id = header.source();
-                if (!indexed.test(id)) return true;
+                if (!indexedSources.contains(id)) return true;
                 var choice = indexedChoices.get(query);
                 if (choice != null) return matches(choice, header);
                 if (added.contains(id)) return false;
                 if (syntax.get(id).root().models().size() < 2) return true;
-                return previous.models().getOrDefault(header.modelName(), List.of()).stream()
+                return previous != null && previous.models().getOrDefault(header.modelName(), List.of()).stream()
                         .anyMatch(pin -> pin.source().equals(id) && pin.modelVersion().equals(header.modelVersion()));
             };
             var resolver = new DefaultModelResolutionService();
@@ -210,7 +210,7 @@ public final class RepositoryClosureService {
                 var inventory = new SourceInventory(expected, sources, originalConfig.resolverCatalog(), syntax);
                 var policy = new ResolutionPolicy(originalConfig.resolutionPolicy().preferWorkspaceSource(), selections, ranks);
                 var request = new ResolutionRequest(initial.request().roots(), policy, budget, originalConfig.compilerOptions().overlays());
-                var outcome = ranks.isEmpty()
+                var outcome = indexedSources.isEmpty()
                         ? resolver.prepare(request, inventory, remainingCandidates, token)
                         : resolver.prepare(request, inventory, remainingCandidates, visible, token);
                 var closure = switch (outcome) {
@@ -223,7 +223,7 @@ public final class RepositoryClosureService {
                 if (closure.complete()) {
                     // The workspace will resolve the same frozen texts after assigning
                     // revisions. Reject any bundle lookup it would resolve differently.
-                    if (!ranks.isEmpty()) {
+                    if (!indexedSources.isEmpty()) {
                         var conflict = bindingConflict(inventory, closure, request, visible);
                         if (conflict.isPresent()) {
                             failureSites.clear();
@@ -234,7 +234,7 @@ public final class RepositoryClosureService {
                         }
                         for (var binding : closure.sourceSet().imports()) {
                             if (binding.resolution() instanceof ImportResolution.Resolved resolved
-                                    && indexed.test(resolved.target().source())
+                                    && indexedSources.contains(resolved.target().source())
                                     && languageOf(binding.site().nameRange().source(), syntax)
                                             != languageOf(resolved.target().source(), syntax)) {
                                 failureModel = binding.site().importedModel();
@@ -247,12 +247,13 @@ public final class RepositoryClosureService {
                     // Existing workspace metadata remains part of the frozen provenance.
                     // Complete already-loaded closures deliberately perform no IO.
                     verified.seen.forEach((id, loaded) -> {
-                        if (!ranks.containsKey(id)) indexDigests.put(id,new ContentDigest("sha256",loaded.byteSha256()));
+                        if (!indexedSources.contains(id)) indexDigests.put(id,new ContentDigest("sha256",loaded.byteSha256()));
                     });
                     if (options.lock().isPresent() && !options.lock().orElseThrow().indexes().equals(indexDigests))
                         reject(RepositoryProblem.Reason.LOCK_MISMATCH, failureModel);
                     var entries = new TreeMap<String,String>();
                     entries.put("repository-profile",ResolutionLock.ILI2C_PROFILE);
+                    indexedSources.forEach(id -> entries.put("indexed-source:" + id.value(), sources.get(id).contentFingerprint().value()));
                     indexDigests.forEach((id,digest) -> entries.put("index:"+id.value(),digest.value()));
                     var warnings = new ArrayList<>(originalConfig.resolutionDiagnostics());
                     warnings.addAll(RepositoryDiagnostics.warnings(options.lock().map(ResolutionLock::steps).orElse(search.steps())));
@@ -403,6 +404,7 @@ public final class RepositoryClosureService {
                         && !m.modelVersion().equals(metadata.version()))) reject(RepositoryProblem.Reason.VERSION_MISMATCH, metadata.name());
                 if (actual.size() != 1 || !parsed.coverage().parseComplete() || !parsed.consumedEntireInput())
                     reject(RepositoryProblem.Reason.INVALID_SOURCE, metadata.name());
+                indexedSources.add(id);
                 indexedChoices.put(query, new ModelSelector.ByName(metadata.name(),
                         Optional.of(metadata.version()), Optional.of(id)));
                 ranks.merge(id, rank, Math::min);

@@ -4,7 +4,10 @@ import guru.interlis.compiler.*;
 import guru.interlis.model.*;
 import guru.interlis.syntax.ParseMode;
 import guru.interlis.source.SourceId;
+import guru.interlis.source.SourceRevision;
 import guru.interlis.workspace.*;
+import guru.interlis.workspace.resolution.ModelHeader;
+import guru.interlis.workspace.resolution.ResolutionPolicy;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -17,6 +20,59 @@ import static org.junit.jupiter.api.Assertions.*;
 class IndexedImportSelectionTest {
     private static final String HIGH = "https://high.example/";
     private static final String LOW = "https://low.example/";
+
+    @Test void reusedFileImportsKeepTheirLooseOrIndexedLanguageRule() {
+        var base = "file:///models/";
+        var loose = id(base + "loose.ili");
+        var indexed = id(base + "indexed.ili");
+        var looseText = edition("2.3", model("Loose", "one", "DOMAIN Count=0..14;"));
+        var indexedText = model("Indexed", "one", "DOMAIN Count=0..91;");
+        var files = Map.of(loose.value(), looseText, indexed.value(), indexedText,
+                base + "ilimodels.xml", index(entry("Indexed", "one", "indexed.ili")));
+        var repositories = config(base);
+        var options = new RepositoryResolveOptions(repositories, Map.of(),
+                Map.of(loose, digest(looseText), indexed, digest(indexedText)), Optional.empty());
+        var service = new RepositoryClosureService(loader(files), new InMemoryContentStore());
+        var noIO = new RepositoryClosureService((l, p, t) -> fail("unexpected load of " + l.location()),
+                new InMemoryContentStore());
+        try (var w = workspace(model("Root", "one", "IMPORTS Loose, Indexed; "
+                + "STRUCTURE Part=a:Loose.Count; b:Indexed.Count; END Part;"))) {
+            var defaults = w.configuration();
+            w.configure(new WorkspaceConfiguration(defaults.compilerOptions(),
+                    new ResolutionPolicy(true, Map.of(), Map.of(loose, 0)), defaults.resolverCatalog(),
+                    defaults.cacheLimits()), w.currentRevision());
+            var header = new ModelHeader(loose, new SourceRevision(1), "Loose", "one", LanguageVersion.ILI23, 0, List.of());
+            var first = prepared(service.resolveCaptured(w, w.capture(request(w), TOKEN), w.configuration(),
+                    options, List.of(header), ParseMode.STRICT, ignored -> {}, TOKEN).outcome());
+            var lock = first.lock();
+            assertEquals(Map.of(id(base + "ilimodels.xml"), digest(files.get(base + "ilimodels.xml"))), lock.indexes());
+            assertEquals(Map.of("Loose", List.of(new ModelPin("Loose", "one", loose, digest(looseText))),
+                    "Indexed", List.of(new ModelPin("Indexed", "one", indexed, digest(indexedText)))), lock.models());
+            first.apply(w);
+            var installed = w.currentRevision();
+            var repeated = prepared(noIO.resolve(w, request(w), RepositoryResolveOptions.defaults(repositories), TOKEN));
+            assertEquals(lock, repeated.lock());
+            assertTrue(repeated.sources().isEmpty());
+            assertEquals(installed, repeated.apply(w).workspaceRevision());
+
+            var replay = prepared(noIO.resolve(w, request(w), new RepositoryResolveOptions(offline(repositories),
+                    Map.of(), Map.of(), Optional.of(lock)), TOKEN));
+            assertEquals(lock, replay.lock());
+            assertTrue(replay.sources().isEmpty());
+            replay.apply(w);
+            var schema = compile(w, "Root").schema();
+            assertMaximum(schema, "Root", "a", "14");
+            assertMaximum(schema, "Root", "b", "91");
+
+            w.update(add("memory:/old.ili", edition("2.3", model("Old", "one", "IMPORTS Indexed;"))));
+            var before = w.state();
+            var old = new AnalysisRequest(w.currentRevision(), List.of(new ModelSelector.BySource(id("memory:/old.ili"))));
+            var conflict = problem(noIO.resolve(w, old, options, TOKEN));
+            assertEquals(RepositoryProblem.Reason.VERSION_MISMATCH, conflict.reason());
+            assertEquals("Indexed", conflict.modelName());
+            assertEquals(before, w.state());
+        }
+    }
 
     @Test void bundledModelDoesNotBypassEarlierRepositoryAndBothPinsReplay() {
         for (String language : List.of("2.3", "2.4")) {
@@ -184,8 +240,13 @@ class IndexedImportSelectionTest {
                 .findFirst().orElseThrow().targetModel().orElseThrow());
         assertEquals(expected.source(), leaf.header().nameRange().orElseThrow().source());
         assertEquals(expected.digest(), digest(w.source(expected.source()).orElseThrow().text()));
-        var amount = schema.queries().findQualifiedName(QualifiedName.of(root, "Part", "amount")).getFirst();
-        var type = assertInstanceOf(NumericType.class, graph.type(schema.queries().effectiveType(amount).known().orElseThrow().effectiveType()).orElseThrow());
+        assertMaximum(schema, root, "amount", maximum);
+    }
+
+    private static void assertMaximum(CompiledSchema schema, String root, String attribute, String maximum) {
+        var id = schema.queries().findQualifiedName(QualifiedName.of(root, "Part", attribute)).getFirst();
+        var effective = schema.queries().effectiveType(id).known().orElseThrow().effectiveType();
+        var type = assertInstanceOf(NumericType.class, schema.semanticGraph().type(effective).orElseThrow());
         assertEquals(maximum, type.range().maximum().orElseThrow().exactValue().toString());
     }
 }

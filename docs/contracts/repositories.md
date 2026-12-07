@@ -376,8 +376,11 @@ Für indexiert beschaffte Imports gilt die Sprachfassung sämtlicher
 Importeure derselben Auswahl. Benötigen sie unterschiedliche Sprachfassungen,
 wird die Beschaffung mit `VERSION_MISMATCH` abgelehnt. Mit einschlägigem
 Modellpin oder Lock lautet der Grund `PIN_MISMATCH` bzw. `LOCK_MISMATCH`.
-Dies gilt auch für einen neuen Import aus bereits beschafftem Inhalt. Die
-Wahl zwischen 2.4 und 2.3 für eine unqualifizierte benannte Root ohne
+Dies gilt auch für einen neuen Import aus bereits beschafftem Inhalt. Der
+Workspace-Katalog hält die Indexherkunft für die jeweilige Quelle und
+ihren Text fest. Eine lose Datei behält damit auch bei Wiederverwendung
+neben einer indexiert beschafften Datei die Sprachregel der losen Suche.
+Die Wahl zwischen 2.4 und 2.3 für eine unqualifizierte benannte Root ohne
 Importkontext erfolgt weiterhin in dieser Reihenfolge innerhalb des
 jeweils besuchten Indexes.
 
