@@ -5,6 +5,7 @@ import guru.interlis.compiler.*;
 import guru.interlis.execution.*;
 import guru.interlis.model.*;
 import guru.interlis.source.*;
+import guru.interlis.syntax.ParseMode;
 import guru.interlis.workspace.*;
 import guru.interlis.workspace.resolution.*;
 import org.junit.jupiter.api.Test;
@@ -328,6 +329,41 @@ class RepositoryClosureContractTest {
             assertEquals(CancellationReason.USER_REQUESTED,assertInstanceOf(RepositoryResolutionOutcome.Cancelled.class,
                     new RepositoryClosureService(loader(contents),new InMemoryContentStore()).resolve(w,request(w),
                             RepositoryResolveOptions.defaults(config(base)),CancellationToken.requested(CancellationReason.USER_REQUESTED))).reason());
+        }
+    }
+
+    @Test void rankedLooseFileWithDiscoveryDigestCanBeLoadedAfterAnEarlierResolution() {
+        var leaf = id(directory.resolve("leaf.ili").toUri().toString());
+        var text = model("Leaf", "one", "DOMAIN Count=0..14;").replace("INTERLIS 2.4;", "INTERLIS 2.3;");
+        var digest = ContentDigest.sha256(text.getBytes(StandardCharsets.UTF_8));
+        var repositories = new RepositoryConfig(List.of(), FetchPolicy.defaults());
+        var service = new RepositoryClosureService(loader(Map.of(leaf.value(), text)), new InMemoryContentStore());
+        try (var w = workspace(model("Root", "one", ""))) {
+            var defaults = w.configuration();
+            var ranked = new WorkspaceConfiguration(defaults.compilerOptions(),
+                    new ResolutionPolicy(true, Map.of(), Map.of(leaf, 1)), defaults.resolverCatalog(), defaults.cacheLimits());
+            w.configure(ranked, w.currentRevision());
+            prepared(service.resolve(w, request(w), RepositoryResolveOptions.defaults(repositories), TOKEN)).apply(w);
+
+            var root = w.source(id("memory:/root.ili")).orElseThrow();
+            w.update(new SourceUpdate(root.id(), new SourceExpectation.At(root.revision()), new SourceChange.Replace(
+                    model("Root", "one", "IMPORTS Leaf; STRUCTURE Part=amount:Leaf.Count; END Part;"))));
+            var header = new ModelHeader(leaf, new SourceRevision(1), "Leaf", "one", LanguageVersion.ILI23, 0, List.of());
+            var options = new RepositoryResolveOptions(repositories, Map.of(), Map.of(leaf, digest), Optional.empty());
+            var before = w.state();
+            var result = service.resolveCaptured(w, w.capture(request(w), TOKEN), w.configuration(), options,
+                    List.of(header), ParseMode.STRICT, ignored -> {}, TOKEN);
+            assertEquals(before, w.state());
+            var update = prepared(result.outcome());
+            assertEquals(List.of(new ModelPin("Leaf", "one", leaf, digest)), update.lock().models().get("Leaf"));
+            update.apply(w);
+            var graph = compile(w, "Root").schema().semanticGraph();
+            assertEquals(named(graph, "Leaf").id(), ((ModelSymbol) named(graph, "Root")).imports().getFirst()
+                    .targetModel().orElseThrow());
+            assertEquals(text, w.source(leaf).orElseThrow().text());
+            var repeated = prepared(service.resolve(w, request(w), options, TOKEN));
+            assertEquals(update.lock(), repeated.lock());
+            assertTrue(repeated.sources().isEmpty());
         }
     }
 

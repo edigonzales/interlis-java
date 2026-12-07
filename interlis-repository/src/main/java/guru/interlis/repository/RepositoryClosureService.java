@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 /**
  * Explicit JVM discovery loop over the shared syntax service and pure resolver.
@@ -182,16 +183,20 @@ public final class RepositoryClosureService {
             }
             var previousLock = originalConfig.resolverCatalog().entries().get("repository-lock");
             var previous = previousLock == null ? null : new ResolutionLockCodec().decode(previousLock);
+            // Priority also applies to loose files, whose discovery does not use the index loader.
+            boolean previousIndexes = previous != null && !previous.indexes().isEmpty();
+            Predicate<SourceId> indexed = id -> ranks.containsKey(id) && (added.contains(id)
+                    ? verified.seen.containsKey(id) : previousIndexes && sources.containsKey(id));
             // Procurement proves a choice for one lookup, even if the file also
             // contains other definitions or was obtained for a different selector.
             var indexedChoices = new HashMap<ModelSelector.ByName, ModelSelector.ByName>();
             BiPredicate<ModelSelector.ByName, ModelHeader> visible = (query, header) -> {
                 var id = header.source();
-                if (!ranks.containsKey(id)) return true;
+                if (!indexed.test(id)) return true;
                 var choice = indexedChoices.get(query);
                 if (choice != null) return matches(choice, header);
                 if (added.contains(id)) return false;
-                if (previous == null || syntax.get(id).root().models().size() < 2) return true;
+                if (syntax.get(id).root().models().size() < 2) return true;
                 return previous.models().getOrDefault(header.modelName(), List.of()).stream()
                         .anyMatch(pin -> pin.source().equals(id) && pin.modelVersion().equals(header.modelVersion()));
             };
@@ -229,7 +234,7 @@ public final class RepositoryClosureService {
                         }
                         for (var binding : closure.sourceSet().imports()) {
                             if (binding.resolution() instanceof ImportResolution.Resolved resolved
-                                    && ranks.containsKey(resolved.target().source())
+                                    && indexed.test(resolved.target().source())
                                     && languageOf(binding.site().nameRange().source(), syntax)
                                             != languageOf(resolved.target().source(), syntax)) {
                                 failureModel = binding.site().importedModel();
