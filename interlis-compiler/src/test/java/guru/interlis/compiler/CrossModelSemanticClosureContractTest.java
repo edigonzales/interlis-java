@@ -134,9 +134,11 @@ class CrossModelSemanticClosureContractTest {
                     +(v.equals("2.4")?"G(GENERIC)=COORD NUMERIC,NUMERIC;CONTEXT ctx=G=P;":"");
             String base="IMPORTS Original;DOMAIN Line=POLYLINE WITH(Original.Curve) VERTEX Original.P;TOPIC Data=CLASS C=position:Original."
                     +(v.equals("2.4")?"G":"P")+";line:Line;END C;END Data;";
-            var models=List.of(model("Original",null,shared),model("Translated","Original",shared),model("Base",null,base),
+            var models=List.of(model("Original",null,shared).replace("MODEL Original", "REFSYSTEM MODEL Original"),
+                    model("Translated","Original",shared).replace("MODEL Translated", "REFSYSTEM MODEL Translated"),
+                    model("Base",null,base),
                     model("F","Base",base.replace("Original.","Translated.").replace("IMPORTS Original;","IMPORTS Translated;")),
-                    model("Noise",null,shared));
+                    model("Noise",null,shared).replace("MODEL Noise", "REFSYSTEM MODEL Noise"));
             var in=input(v,models,reverse,12);var out=ok(in);var g=out.schema().semanticGraph();
             var links=((ModelSymbol)named(g,"F")).translation().orElseThrow().correspondences();
             for(String suffix:List.of("Library.World","Curve","Segment","P","Q"))

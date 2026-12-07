@@ -24,6 +24,7 @@ import guru.interlis.model.ExpressionId;
 import guru.interlis.model.GenericType;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.MetaAttributeSet;
+import guru.interlis.model.Modifier;
 import guru.interlis.model.NumericRange;
 import guru.interlis.model.NumericType;
 import guru.interlis.model.Origin;
@@ -761,7 +762,33 @@ final class TypeBindings {
     void buildEffectiveTypes() {
         for (Map.Entry<SymbolId, TypeId> entry : state.declaredTypesInBuildOrder()) {
             work.checkpoint();
-            state.setEffectiveType(entry.getKey(), effectiveType(entry.getValue()));
+            var effective = effectiveType(entry.getValue());
+            state.setEffectiveType(entry.getKey(), effective);
+            if ((!effective.aliasPath().isEmpty() || state.type(effective.effectiveType()) instanceof CollectionType)
+                    && state.symbol(entry.getKey()) instanceof AttributeSymbol attribute
+                    && !attribute.header().has(Modifier.ABSTRACT)) {
+                index.byId(attribute.id()).ifPresent(declaration -> validateAbstractDomainUse(declaration, effective));
+            }
+        }
+    }
+
+    private void validateAbstractDomainUse(DeclInfo declaration, EffectiveType type) {
+        Set<TypeId> collections = null;
+        while (true) {
+            for (SymbolId alias : type.aliasPath()) {
+                work.checkpoint();
+                if (state.symbol(alias) instanceof DomainSymbol domain
+                        && domain.header().has(Modifier.ABSTRACT)
+                        && domain.origin() instanceof Origin.DeclaredOrigin) {
+                    diagnostics.emitRule(declaration, "an attribute using an abstract domain must be abstract",
+                            "ATTRIBUTE_ABSTRACT_DOMAIN");
+                    return;
+                }
+            }
+            if (!(state.type(type.effectiveType()) instanceof CollectionType collection)) return;
+            if (collections == null) collections = new HashSet<>();
+            if (!collections.add(collection.id())) return;
+            type = effectiveType(collection.elementType());
         }
     }
 

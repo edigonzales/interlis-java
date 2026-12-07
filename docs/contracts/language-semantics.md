@@ -985,17 +985,40 @@ von Quellenreihenfolge. Der gebundene Strukturvergleich interpretiert diese
 Optionen nicht nochmals aus Text. Der 2.4-CONTRACTED-Marker wird nicht als semantischer
 Übersetzungsunterschied gewertet.
 
-Datums- und Zeitprofile (SYN-004/013/015, SEM-005/010/014, META-003/014): DATE,
-TIMEOFDAY und DATETIME sind 2.4-Syntax; die XML-Domänen bleiben in beiden
-Versionen verfügbar. TYPE MODEL enthält die vorgesehenen Deklarationsfamilien;
-SYMBOLOGY benötigt nur in 2.3 CONTRACTED. Dokumentarische Familienempfehlungen
-für REFSYSTEM/SYMBOLOGY werden nicht als zusätzliche Quellfehler erzwungen.
-Wiederholte Properties liefern ILI-SYN-0007 am zweiten Token; Warnungsablehnung
-verwendet das gemeinsame Gate. EXTENDED und explizites EXTENDS am selben
-Klassen-/Strukturkopf sind unzulässig. Fehlende Attributtypen nach Parser-Recovery
-behalten die ursprüngliche Syntaxursache als ErrorType; sie erzeugen keine
-Implementierungssperre. SyntaxProfileSafetyTest und ModelKindContractTest
-prüfen diese Regeln.
+DATE, TIMEOFDAY und DATETIME gehören zur 2.4-Syntax. Die XML-Domänen
+bleiben in beiden Versionen verfügbar (SYN-004/013/015, SEM-005/010/014,
+META-003/014). TYPE MODEL enthält die vorgesehenen Deklarationsfamilien.
+Ein CONTEXT ist dort unzulässig. SYMBOLOGY benötigt nur in 2.3 CONTRACTED.
+Die Familienempfehlungen für sonstige Deklarationen in REFSYSTEM- und
+SYMBOLOGY-Modellen sind dokumentarisch. Die Klasse eines benannten
+Korbobjekts muss zur benötigten Klassenfamilie gehören und in einem Modell
+der passenden Art deklariert sein. Die eingebauten Zeitsystemklassen sind
+als Referenzsysteme verwendbar. Die Prüfung folgt der Deklaration der
+Klasse auch bei importierten und geerbten Themen.
+Wiederholte Properties liefern ILI-SYN-0007 am zweiten Token. Warnungsablehnung
+verwendet das gemeinsame Gate. EXTENDED und explizites EXTENDS schliessen
+sich bei Klassen, Strukturen, Assoziationen und Sichten aus. Bei fehlenden
+Attributtypen nach Parser-Recovery erhält der ErrorType die ursprüngliche
+Syntaxursache. SyntaxProfileSafetyTest und ModelKindContractTest prüfen diese
+Regeln.
+
+Die namensgleiche Klassenfortsetzung bindet an die nächste geerbte
+Deklaration. Explizite Spezialisierungen derselben Basis im wirksamen
+Topic-Pfad konkurrieren mit der Fortsetzung. Eine beziehungsbeteiligte
+Klasse kann über eine Topic-Grenze zusammen mit dem Basistopic übernommen
+werden. Konkretisierung folgt den gebundenen Basiskanten. Ein konkretes
+2.4-Topic erfordert konkrete Spezialisierungen seiner offenen abstrakten
+Definitionen, einschliesslich der geerbten. Die Klassenregel in 2.3
+prüft die Klassen im Topic-Bestand. Die Erweiterung eines leeren
+abstrakten Topics darf konkret sein.
+
+Ein Attribut mit einer ausdrücklich abstrakt deklarierten Quelldomäne
+benötigt ABSTRACT auch bei vollständig definiertem Typ. Eine konkrete
+Spezialisierung der Domäne ist als Attributtyp zulässig. Bei einem
+effektiven Slot müssen Deklaration und Override derselben Memberart
+angehören. Bei Kollisionen zwischen Rollen und Attributen bleiben die
+geerbten Mitglieder im zurückgewiesenen Analysegraphen an ihrer Position
+erhalten.
 
 <a id="compiler-einheitenrelationen-und-domäneneinschränkungen"></a>
 ## Einheitenrelationen und Domäneneinschränkungen

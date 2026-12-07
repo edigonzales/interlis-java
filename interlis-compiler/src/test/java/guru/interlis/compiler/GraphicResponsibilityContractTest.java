@@ -32,7 +32,7 @@ class GraphicResponsibilityContractTest {
             reject(v,body("S","S","A := "+value),"GRAPHIC_PARAMETER_MANDATORY");
     }
 
-    @Test void exactOriginalsRetainDeclaredSignatureAndBoundObjectAndParameters() throws Exception {
+    @Test void signatureModelsRetainDeclaredSignatureAndBoundObjectAndParameters() throws Exception {
         var pins=Map.of("2.3-S.ili","16d08a96323f91f27b7ed551f578bb3513ae4bfad27b5a4dfafc493ae6b73cbe",
                 "2.3-Derived.ili","35a82b534d04edb6f479b38252315b577f70fea583b737ca4c37a6b531312bf1",
                 "2.3-Other.ili","a961c22e4ed546b088d18417de2fb8b4c1e83b4d5501bb7e64b60fee6c5888a1",
@@ -43,6 +43,10 @@ class GraphicResponsibilityContractTest {
             var bytes=Files.readAllBytes(Path.of("../testdata/conformance/signatures",entry.getKey()));
             assertEquals(entry.getValue(),HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
             var text=new String(bytes,java.nio.charset.StandardCharsets.UTF_8);
+            var wrongModel = assertInstanceOf(CompilationOutcome.Rejected.class, compile(text));
+            assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), wrongModel.rejection().reasons());
+            assertTrue(wrongModel.analysis().diagnostics().toString().contains("METAOBJECT_CLASS_KIND"));
+            text = text.replace("CONTRACTED MODEL M", "CONTRACTED SYMBOLOGY MODEL M");
             if(entry.getKey().contains("Other")) {
                 var rejected=assertInstanceOf(CompilationOutcome.Rejected.class,compile(text));
                 assertEquals(Set.of(RejectionReason.SOURCE_ERRORS),rejected.rejection().reasons());

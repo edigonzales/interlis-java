@@ -177,7 +177,7 @@ final class GraphBuilder {
         metadata.validate();
         generics.validateGenericSystem();
         oid.bindOidRules();
-        topics.validateTopicDependencies();
+        topics.validateTopics();
         views.validateDependencies();
         graphics.validateDependencies();
         topics.validateReferenceTargets();

@@ -43,6 +43,25 @@ class ModelKindContractTest {
         return CompilerEngines.create().compile(CompilerTestSupport.request(List.of("F"),Map.of(source.id(),source),List.of(),CompilerOptions.defaults()),CancellationToken.none());
     }
 
+    @Test void coordinateContextRequiresADeclarationFamilyBeyondTypeModel() {
+        String domains = "DOMAIN General (GENERIC) = COORD 0..100,0..100; "
+                + "Local EXTENDS General = COORD 0..10,0..10; ";
+        String context = "CONTEXT Catalog = General = Local;";
+        var rejected = assertInstanceOf(CompilationOutcome.Rejected.class,
+                compileProfile("2.4", "TYPE", domains + context));
+        assertEquals(java.util.Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+        assertTrue(rejected.analysis().diagnostics().stream()
+                .anyMatch(d -> d.arguments().toString().contains("TYPE_MODEL_CONTENT")));
+        assertInstanceOf(CompilationOutcome.Succeeded.class, compileProfile("2.4", "TYPE", domains));
+        var normal = assertInstanceOf(CompilationOutcome.Succeeded.class, compileProfile("2.4", "", domains + context));
+        var graph = normal.schema().semanticGraph();
+        var mapping = graph.symbols().stream().filter(ContextSymbol.class::isInstance).map(ContextSymbol.class::cast)
+                .findFirst().orElseThrow().mappings().getFirst();
+        assertEquals("General", graph.symbol(mapping.genericDomain()).orElseThrow().name().value());
+        assertEquals(List.of("Local"), mapping.alternatives().stream()
+                .map(id -> graph.symbol(id).orElseThrow().name().value()).toList());
+    }
+
     @Test void typeModelsRejectObjectAndRuntimeDeclarationsButKeepTypeFamilies() {
         for(var version:List.of("2.3","2.4")) {
             org.junit.jupiter.api.Assertions.assertInstanceOf(CompilationOutcome.Succeeded.class,compileProfile(version,"CONTRACTED TYPE",

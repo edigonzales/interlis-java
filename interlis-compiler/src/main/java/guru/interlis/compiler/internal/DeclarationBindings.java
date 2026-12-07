@@ -188,7 +188,8 @@ final class DeclarationBindings {
         if (modelSyntax.modelKind() == guru.interlis.model.ModelKind.TYPE) {
             for (var child : index.children(decl.id())) {
                 work.checkpoint();
-                if (Set.of(SymbolKind.TOPIC, SymbolKind.PARAMETER).contains(child.kind())
+                if (child.kind() == SymbolKind.TOPIC || child.kind() == SymbolKind.PARAMETER
+                        || child.kind() == SymbolKind.CONTEXT
                         || child.kind() == SymbolKind.METADATA_BASKET
                         && (!(child.syntax() instanceof guru.interlis.syntax.MetadataBasketDeclarationSyntax basket)
                             || basket.basketKind()!=guru.interlis.model.MetadataBasketSymbol.Kind.REFSYSTEM)
@@ -354,78 +355,6 @@ final class DeclarationBindings {
         base.ifPresent(id -> inheritance.bindBase(decl.id(), id));
         if (base.filter(inheritance::isFinalDeclaration).isPresent())
             diagnostics.emitRule(decl, "cannot extend FINAL topic", "TOPIC_FINAL");
-        if (base.isPresent() && state.symbol(base.orElseThrow()) instanceof TopicSymbol baseTopic) {
-            boolean abstractBase = baseTopic.header().modifiers()
-                    .contains(guru.interlis.model.Modifier.ABSTRACT);
-            for (SymbolId member : baseTopic.members()) {
-                work.checkpoint();
-                if (state.symbol(member) instanceof ClassSymbol baseClass
-                        && baseClass.header().modifiers()
-                        .contains(guru.interlis.model.Modifier.ABSTRACT)) {
-                    abstractBase = true;
-                }
-            }
-            Set<String> baseDomains = new LinkedHashSet<>();
-            for (SymbolId member : baseTopic.members()) {
-                work.checkpoint();
-                if (state.symbol(member) instanceof DomainSymbol domain) {
-                    baseDomains.add(domain.name().value());
-                }
-            }
-            for (DeclInfo child : index.children(decl.id())) {
-                work.checkpoint();
-                if (child.kind() == SymbolKind.DOMAIN && baseDomains.contains(child.name())) {
-                    diagnostics.emitRule(child, "domain name conflicts with an inherited topic member",
-                            "INHERITED_NAME_CONFLICT");
-                }
-            }
-            boolean baseHasConcrete = base.flatMap(index::byId).map(baseDecl -> {
-                for (DeclInfo child : index.children(baseDecl.id())) {
-                    work.checkpoint();
-                    if (child.kind() == SymbolKind.STRUCTURE) {
-                        return true;
-                    }
-                    if (child.kind() == SymbolKind.CLASS
-                            && !child.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)) {
-                        return true;
-                    }
-                }
-                return false;
-            }).orElse(false);
-            boolean derivedHasContent = !index.children(decl.id()).isEmpty()
-                    || (decl.syntax() instanceof guru.interlis.syntax.TopicSyntax topicSyntax
-                    && !topicSyntax.oidRules().isEmpty())
-                    || !syntax.deferredGenerics().isEmpty();
-            if (abstractBase && !derivedHasContent && !baseHasConcrete && !syntax.modifiers()
-                    .contains(guru.interlis.model.Modifier.ABSTRACT)) {
-                diagnostics.emitRule(decl, "empty topic extending an abstract topic must be abstract",
-                        "ABSTRACT_TOPIC_EXTENSION");
-            }
-            for (DeclInfo child : index.children(decl.id())) {
-                work.checkpoint();
-                if (child.kind() != SymbolKind.CLASS
-                        || !(state.symbol(child.id()) instanceof ClassSymbol derivedClass)
-                        || derivedClass.baseType().isEmpty()) {
-                    continue;
-                }
-                for (SymbolId member : baseTopic.members()) {
-                    work.checkpoint();
-                    if (!(state.symbol(member) instanceof ClassSymbol baseClass)
-                            || !baseClass.name().equals(derivedClass.name())) {
-                        continue;
-                    }
-                    if (!child.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                        diagnostics.emitRule(child, "class in an extending topic may not extend the "
-                                + "same-named base class without EXTENDED", "TOPIC_CLASS_EXTENSION");
-                    }
-                    if (baseClass.header().modifiers()
-                            .contains(guru.interlis.model.Modifier.EXTENDED)) {
-                        diagnostics.emitRule(child, "cannot extend a class marked EXTENDED",
-                                "EXTENDED_BASE_CLASS");
-                    }
-                }
-            }
-        }
         List<SymbolId> dependencies = new ArrayList<>();
         for (guru.interlis.syntax.NameSyntax dependency : syntax.dependencies()) {
             work.checkpoint();
@@ -434,19 +363,6 @@ final class DeclarationBindings {
             if (resolved.isEmpty()) diagnostics.unresolved(dependency);
             resolved.ifPresent(dependencies::add);
             references.recordResolution(decl, dependency, resolution, ReferenceUsage.TYPE_USE);
-        }
-        if (!syntax.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)) {
-            List<DeclInfo> classes = index.children(decl.id()).stream()
-                    .filter(child -> child.kind() == SymbolKind.CLASS).toList();
-            for (DeclInfo child : classes) {
-                work.checkpoint();
-                if (child.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)
-                        && classes.stream().noneMatch(candidate ->
-                            !candidate.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)
-                            && inheritance.baseChain(candidate.id()).contains(child.id())))
-                    diagnostics.emitRule(decl, "abstract class requires an abstract topic or a concrete specialization",
-                            "ABSTRACT_TOPIC");
-            }
         }
         List<SymbolId> members = index.children(decl.id()).stream().map(DeclInfo::id).toList();
         List<SymbolId> deferred = new ArrayList<>();
@@ -506,6 +422,9 @@ final class DeclarationBindings {
                 .map(name -> resolver.resolve(decl.id(), name, Set.of(SymbolKind.ASSOCIATION)));
         Optional<SymbolId> base = explicitBase.flatMap(NameResolver.Resolution::target);
         if (explicitBase.isPresent()) {
+            if (syntax.modifiers().contains(guru.interlis.model.Modifier.EXTENDED))
+                diagnostics.emitRule(decl, "EXTENDED and EXTENDS cannot be combined in one declaration",
+                        "EXTENDED_EXPLICIT_BASE");
             var name = syntax.baseAssociation().orElseThrow();
             references.deferBaseAmbiguity(decl, name, explicitBase.orElseThrow());
             if (base.isEmpty()) diagnostics.unresolved(name);

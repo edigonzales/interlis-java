@@ -1,0 +1,255 @@
+# K2b – Deklarationsart, Topic- und Klassenvererbung
+
+Paketbasis `6ea01ecd627a16c6d27d7faa3bfebcacbc55b7ff` auf
+`codex/compiler-correction`, Produktbasis `9eca0c4218729e0ebf6970b605eaac4fddbde9f0`
+und Audit-Tip `6c979afd3f384b89a8561785b9cd58c6c06d638f`. Index und Arbeitsbaum
+waren beim Start sauber. Die Produktbasis ist Vorfahr des Paketstands.
+P2 und A1 im Korrekturplan, C9-Einzelentscheide und die Phasen C4.1 und C4.3
+wurden mit ihren Originalproben lesend verwendet. Die verwendeten
+Auditberichte und Modellarchive wurden byteweise gegen den Audit-Tip
+verglichen (`build/k2b/audit-inputs.log`). K2a liefert die Vorgängernachweise
+für C1 und C3.
+
+## Einzelentscheide und Normbelege
+
+| ID | Entscheid und Beobachtung |
+|---|---|
+| C1-06 | **BEREITS BEHOBEN** in K2a. Die kanonische Typnamensdiagnose mit verwandter erster Deklaration liegt weiterhin in der vorhandenen Namensraumprüfung. |
+| C3-01, C3-02, C3-05 | **BEREITS BEHOBEN** in K2a. Die Namensverwendung am Quellanker, explizite Modellqualifikation und der geschlossene Domänenzyklus bleiben von der Prüfung gebundener Basen getrennt. Der Compiler-Modullauf umfasst die K2a-Regressionen. |
+| C3-03 | **BEREITS BEHOBEN** in K2a für lokale Attributduplikate. Der K2b-Kontrollfall meldet `SCOPE_ATTRIBUTE_NAME_UNIQUE` für das zweite lokale Assoziationsattribut mit `EXTENDED`. Beide Attribute haben leere Override-Kanten. Echte vererbte Attribut-Overrides behalten Ziel-ID und Slot. |
+| R-C3-02 | **BEREITS BEHOBEN** in K2a für die lokale falsche Override-Kante. Die behauptete lokale Schemafreigabe bleibt **WIDERLEGT/ERLEDIGT**. K2b erfasst die korrespondierende Kollision mit einem geerbten Member unter C4.3-03. |
+| C4.1-03 | **BEHOBEN.** In 2.4 weist `TYPE_MODEL_CONTENT` den `CONTEXT Catalog` im Typenmodell zurück. Im normalen Modell bindet der Kontext `General → [Local]`. Das Typenmodell mit allein den Domänen bleibt gültig. 2.4 §§3.5.1, 3.8.8 S. 32–33, 58. Die Ausnahmen 02 und 03 führen weder GENERIC-Kontexte noch eine allgemeine Freigabe für weitere Deklarationsfamilien ein. |
+| C4.1-04 | **BEHOBEN.** `METAOBJECT_CLASS_KIND` prüft die Klassenfamilie und die Modellart am Deklarationsort der gebundenen Objektklasse. Der richtige Kopf liefert `Root.B.item → Library.T.Entry`. Normaler oder gekreuzter Bibliothekskopf sperrt beide Korbarten in beiden Editionen. Die Zusatzprobe prüft `SCALSYSTEM` und den fehlenden Vorfahren. Ein normaler Verbraucher kann einen Korb für Klassen aus einer importierten REFSYSTEM-Bibliothek deklarieren. Die eingebaute Klasse für den Zeitkorb behält ihre Identität. Die Modellinhaltsempfehlungen in §§2.5.1/3.5.1 S. 26–27/32–33 bleiben von der Ortsregel für tatsächlich verwendete Metaobjekte getrennt. 2.3 §§2.10.1, 2.16 S. 57, 71 und 2.4 §§3.10.1, 3.16 S. 73–74, 93. |
+| C4.1-05 | **BEHOBEN.** In 2.4 führt das offene lokale oder über eine Zwischenstufe geerbte `Item` zu `ABSTRACT_TOPIC`. Eine fremde Klasse ersetzt die Spezialisierung nicht. Das abstrakte Kindtopic und die echte Konkretisierung bleiben zulässig. `Complete.baseType` zeigt auf `Item`, `Complete.value.overrides` auf `Item.value`. Eine konkrete Spezialisierung im Vorfahrentopic genügt auch dem Nachfolger. 2.4 §§3.5.2–3 S. 34–37. Die schon geprüfte 2.3-Klassenregel betrachtet offene geerbte Klassen ebenso über ihre gebundenen Kanten. Dadurch wird auch `Child` mit dem fachfremden `Special` abgewiesen. Die 2.3-Kontrolle mit einer abstrakten Struktur im konkreten Topic bleibt gültig. |
+| C4.1-06 | **BEHOBEN.** Beide Editionen akzeptieren das leere konkrete Kind einer leeren abstrakten Basis, mit gebundener `baseTopic`. Eine fachfremde Domäne als Füllinhalt ist entbehrlich. 2.3 §2.5.2 S. 28–29 und 2.4 §3.5.2 S. 34–35. |
+| C4.3-01 | **BEHOBEN.** Alle sechs Zuordnungen in beiden Editionen liefern dieselben Topic-, Klassen- und Assoziationskanten. Der Vorgänger sperrt in beiden Editionen `012`, `102` und `201`. Die kanonischen Endkanten lauten `Abschluss.T2 → Zwischen.T1`, `Abschluss.T2.Ding → Zwischen.T1.Ding` und `Abschluss.T2.Paar → Zwischen.T1.Paar`. Der bereits gesetzte EXTENDED-Marker der Vorgängerklasse ist kein Verbot einer weiteren namensgleichen Fortsetzung. 2.3 §§2.4, 2.5.3 S. 26, 30 und 2.4 §§3.4, 3.5.3 S. 31–32, 37. |
+| C4.3-02 | **BEHOBEN.** `EXTENDED_CLASS_CONFLICT` wird für konkrete Konkurrenz mit derselben Basis-ID im Ursprungstopic, Zwischen- oder aktuellen Topic gemeldet. Ohne `Side` bindet die Fortsetzung über die Lücke direkt `Base.Item`. Ohne Fortsetzung bleibt die explizite Erweiterung `Side` gültig. 2.3 §2.5.3 S. 30 und 2.4 §3.5.3 S. 37. |
+| C4.3-03 | **BEHOBEN.** `ROLE_ATTRIBUTE_CONFLICT` sperrt die Kollision mit und ohne EXTENDED sowie die umgekehrte Artkollision. Im zurückgewiesenen Graphen bleibt Slot 1 die geerbte Rolle `Root.right`, das Attribut `Leaf.right` trägt keine Override-ID. In Gegenrichtung bleibt Slot 2 `Middle.value`. Die positive Assoziationskette behält die Rollenverengung und das Attribut-Override. 2.3 §§2.5.4, 2.6.1, 2.7.1 S. 30–34 und 2.4 §§3.5.4, 3.6.1, 3.7.1 S. 38–39, 42–44. |
+| C4.3-04 | **BEHOBEN.** Sicht- und Assoziationsköpfe mit EXTENDED und EXTENDS ergeben `EXTENDED_EXPLICIT_BASE`. Explizites EXTENDS allein bindet den benannten Vorgänger. EXTENDED allein bindet die gleichnamige Deklaration des Vorgängertopics. 2.3 §§2.4, 2.7.1, 2.15 S. 26, 34, 67 und 2.4 §§3.4, 3.7.1, 3.15 S. 31–32, 42–43, 88. |
+| C4.3-06 | **BEHOBEN** für die beziehungsbeteiligte Basisklasse. `Kind EXTENDS Erste.A` allein mit DEPENDS ON ergibt `CLASS_RELATION_TOPIC`. Die unbeteiligte Klasse und die Übernahme von `Erste` mit Topic-EXTENDS bleiben gültig. Die öffentliche Kontrolle zeigt die Klassenbasis-ID und das tatsächliche Rollenziel. 2.3 §2.5.3 S. 30 und 2.4 §3.5.3 S. 37. **OFFENE AUSLEGUNG** für eine Beziehung, die erst am Kind entsteht. Eine Regel an der Basisklasse lässt die erst dort definierte Beziehung zu. Eine Regel an beiden Enden der Klassenvererbung würde auch diesen Fall zurückweisen. |
+| C4.3-07, R-C4.3-03 | **BEHOBEN.** Konkrete Attribute gegen eine ausdrücklich abstrakte Quelldomäne mit `TEXT*8` oder `0.0..100.0` ergeben `ATTRIBUTE_ABSTRACT_DOMAIN`. Der Test erfasst in 2.4 auch die Verwendung als Listenelement. Die echte konkrete Spezialisierung erscheint als Referenzziel im Schema. Das markierte abstrakte Attribut bleibt gültig. Eingebaute `ANYOID`-Attributtypen und die besondere Vollständigkeitsprüfung von `LineCoord` behalten ihre bestehenden Regeln. 2.3 §2.6.1 S. 31 und 2.4 §3.6.1 S. 38. |
+
+### A1 und angrenzende Zuständigkeiten
+
+- **C0-04, R-C0-01 – OFFENE AUSLEGUNG.** Für `P.T.S EXTENDS P.S`
+  sind die Ablehnung wegen äusserer Namenskollision und die Freigabe
+  der explizit qualifizierten Spezialisierung die zwei Auslegungen.
+  K2a prüfte das Paar `S/S2`. K2b prüfte den gepinnten ARP-Bestand mit
+  getrennten Versuchscaches erneut. Vorgänger und Kandidat melden
+  dieselben sieben `SCOPE_OUTER_TYPE_NAME`-Diagnosen, ili2c meldet Erfolg.
+  Damit bleiben B4/B4v/B5 für Original-ARP fachlich unvergleichbar.
+- **C3-06, C3-07, C3-08, C3-09** führen die A1-Entscheide in
+  [K2a](K2a.md#norm-und-profil) fort. Sie betreffen Namensüberdeckung,
+  Importzyklen, Entscheidung 09 und die Priorität von Benutzerimporten.
+- **C4.1-10 – OFFENE AUSLEGUNG.** Im gedruckten 2.3-Modell
+  `Kanton.TKanton` bleibt `K` ohne konkrete Spezialisierung.
+  Das Original wird in beiden Hosts abgelehnt. Mit `TKanton (ABSTRACT)`
+  akzeptieren beide. Die Lesart des gedruckten Beispiels würde das
+  ursprüngliche Topic freigeben. 2.3 §3.3.4.2 S. 82–85 gegenüber der
+  ausdrücklichen Konkretisierungsregel in 2.4 §3.5.2 S. 34.
+- **C4.1-11 – OFFENE AUSLEGUNG.** Eine konkrete Klasse im normalen
+  Modellrumpf bleibt zulässig. Die alternative allgemeine
+  ABSTRACT-Pflicht würde sie zurückweisen. §§2.5.1/3.5.1 und 2.5.3/3.5.3
+  liefern dafür keine ausdrückliche Markierungspflicht. Anhang A
+  bezeichnet den dargestellten internen Modelltext als nicht kompilierbar.
+- **C4.3-11, R-C4.3-04 – OFFENE AUSLEGUNG.** `ABSTRACT, FINAL` ohne
+  Kind bleibt zulässig. Die alternative Lesart weist den Kopf bereits
+  zurück. Beide Editionen sperren das Kind über `OBJECT_FINAL`, ohne
+  FINAL wird die Kontrollquelle akzeptiert. 2.3 §§2.2.5, 2.5.3 S. 24,
+  30 und 2.4 §§3.2.5, 3.5.3 S. 28–29, 37.
+- **R-C4.3-05 – OFFENE AUSLEGUNG.** Die Konkurrenzregel nennt die
+  Basis-Klasse. Der Strukturzwilling ergibt weiterhin Produkt/Referenz
+  0/1, der Assoziationszwilling 0/0. Eine Übertragung der Klassenregel
+  würde die konkurrierende Struktur- und Assoziationsfortsetzung sperren.
+- C4.1-09, die übrigen SDK-Abfragebefunde aus C3/C4.1/C4.3, die
+  LIST-Kardinalität aus C4.3-05 und die eigenständigen Rollenregeln bleiben
+  den im Korrekturplan vorgesehenen Paketen zugeordnet.
+
+## Umsetzung und Verträge
+
+Die Topicprüfung verwendet die fertig gebundenen Topic- und Objektbasen.
+Der lokale Klassenaufbau enthält keine von der Quellreihenfolge
+abhängige Prüfung aufgebauter Nachbarsymbole mehr. Die Prüfung
+konkurrierender Spezialisierungen verwendet Basis-IDs und den
+Topic-Pfad. Sie ersetzt die Suche nach Namen in direkten Basistopic-Kindern
+und die ungenutzte Unterklassensammlung. Für Einzelvererbung prüft
+`TopicBindings` die gebundenen effektiven Rollen im Basistopic-Verbund.
+Die Slotbelegung prüft die Memberart am vorhandenen Slot vor dessen
+Ersatz. Der Artkonflikt nennt den Namen der geerbten Deklaration als
+verwandte Quellstelle. Die Typprüfung verwendet den vorhandenen Alias-Pfad und bei
+Collections den Elementtyp. Metadaten verwenden die deklarierte Modellart
+auch während des bedarfsweisen Aufbaus importierter Klassen. Die Binder
+verwenden die vorhandenen Laufphasen und unveränderlichen Ergebnisformen.
+
+Die Java-SDK-Version **0.17**, der Diagnosekatalog
+**interlis-diagnostics/v4** und die Wire-Vertragsversionen gelten weiter.
+Die ABI, die Datentypen und die Diagnoseargumente bleiben kompatibel.
+Die präzisierten Quellfehler fallen in die vorhandene Klasse
+`ILI-SEM-0010` und die Gate-Ablehnung `SOURCE_ERRORS`.
+Die Sprachprofile 2.3/2.4 setzen für die korrigierten Fälle die
+nachgewiesenen Regeln um. Dokumentiert sind die 2.3-Klassenprüfung im
+Topic-Bestand und die verbleibenden A1-Entscheide.
+Die Metadaten- und Projektionskontrollen verwenden passende Modellköpfe.
+Die sechs hashgeprüften Signatur-Originale bleiben erhalten und werden
+als Negativfälle für den Modellkopf geprüft. Ihre Variante mit
+SYMBOLOGY-Kopf prüft weiter die Originalassertionen zu Grafikparametern.
+
+## Ausgeführte Prüfungen
+
+Temurin 25.0.3+9 und Gradle 9.8.1. `build/k2b/gradle.sh` setzt
+`JAVA_HOME`, das vorbereitete
+`GRADLE_USER_HOME=build/compiler-correction-inputs/gradle-home` und
+`TMPDIR=build/k2b/tmp/`. Der Wrapper verwendet
+`--offline --console=plain --project-cache-dir build/k2b/project-cache`
+und `-Djava.io.tmpdir` für denselben Scratchpfad.
+
+Die Norm-PDFs ergeben SHA-256
+`8ab1c6b5815aa31f424389d7ffd7af95fe0480d95e24ed926366e8db75afbc52` (2.3)
+und `a8fa2679615ed4bd6939055f3adfd799e0e101afdf7c4cdea9ba85d177e75069` (2.4).
+Das geprüfte ili2c-5.6.8-JAR ergibt
+`db7ae9eaef3dda2d6b6a2dcbb33144d58f8cfd5989beee8fe1e55d8f1b0b9f42`.
+PDF-, Text- und JAR-Hashes stehen in `build/k2b/inputs.sha256`.
+
+```sh
+sh build/k2b/gradle.sh :interlis-compiler-cli:installDist
+sh build/k2b/gradle.sh :interlis-compiler:test --tests '*InheritanceFoundationContractTest' \
+  --tests '*ModelKindContractTest' --tests '*MetadataBindingContractTest'
+sh build/k2b/gradle.sh :interlis-compiler:test :interlis-model:test \
+  :interlis-workspace:test :interlis-repository:test :interlis-compiler-cli:test \
+  :interlis-lsp:test :interlis-projection:test :interlis-compiler-cli:installDist
+sh build/k2b/gradle.sh :interlis-compiler:test --tests '*InheritanceFoundationContractTest'
+sh build/k2b/gradle.sh :interlis-compiler:test
+sh build/k2b/gradle.sh :interlis-compiler-cli:installDist
+```
+
+- Vorgänger-Distribution **Exit 0**. Beide Distributionen sind separat
+  gesichert und unter `build/k2b/{baseline,candidate}.sha256` erfasst.
+- Solltests am Vorgänger **Exit 1**, 41 Fälle, neun fachliche Fehlschläge,
+  null Skips. Gesichert sind die JUnit-XML unter `build/k2b/tmp/` und
+  `red.log`. Die ausgelösten Fehlschläge waren die zulässige leere
+  Topic-Erweiterung und Quellenpermutation sowie die unzulässig
+  freigegebenen Negativfälle der neuen Methoden.
+- Modullauf **Exit 0** in `modules-final.log`. Der vorangegangene Lauf
+  `modules.log` endete mit **Exit 1** und zwei Fehlschlägen. Sie
+  betrafen den Modellkopf der Original-Signaturproben und eine für den
+  Dialekt unzulässige Alias-Schreibweise der neuen Probe. Der letzte
+  Modullauf hat keine fehlgeschlagene oder übersprungene Testaufgabe.
+  Erhaltene Einzelreports zählen Modell 26, Workspace 32, Repository
+  126, CLI 167, LSP 101 und Projektion 34 Fälle mit null Fehlern,
+  Fehlschlägen und Skips.
+- Die abschliessend ergänzte Editfolge lief gezielt mit **Exit 0**,
+  23 Fällen und null Skips (`edit.log` und Compiler-JUnit-XML).
+  Für alle sechs Zuordnungen je Edition vergleicht sie frische und
+  wiederverwendende Kompilationen in vier Revisionen. Sie prüft die
+  gültige Kette, die fehlende lokale Zwischenklasse, den Konflikt mit
+  `Side` und die Wiederherstellung. Der festgehaltene erste Graph
+  behält seine Herkunft und Quellrevision.
+- Nach Ergänzung der verwandten Stelle für den negativen Slotfall lief
+  der Compiler-Modultest erneut mit **Exit 0**, 960 Fällen und null
+  Fehlern, Fehlschlägen oder Skips. Der Kandidatenbuild lief mit
+  **Exit 0** (`candidate-final.log`).
+
+```sh
+python3 -B build/k2b/hosts.py build/k2b/baseline
+python3 -B build/k2b/hosts.py build/k2b/candidate
+python3 -B build/k2b/arp.py
+java -cp 'build/k2b/sdk-classes:build/k2b/candidate/lib/*' TopicContinuationProbe build/k2b
+python3 -B build/k2b/final-smoke.py
+```
+
+Die Hosttreiber endeten je mit **Exit 0**. Je Stand liegen 75
+Modellpaare mit Produkt-/Referenzexits und Originalausgaben in
+`hosts-{baseline,candidate}.tsv`. Die Eingabehashes stehen in
+`hosts.sha256`. Die SDK-Probe kompiliert
+`build/k2b/TopicContinuationProbe.java` zusammen mit dem lesend
+verwendeten C4.3-`SchemaProbe.java` mit Java 25 gegen die installierte
+Distribution. **Exit 0**, zwölf erfolgreiche Kompilationen (`sdk.log`).
+Für jede Edition stimmen die normalisierten öffentlichen Fachwerte
+über alle sechs Zuordnungen überein. Die fünf Ding-Slots sind
+`code, wert, titel, ort, aktiv`. `code` ist lokal überschrieben mit
+`MANDATORY TEXT*6` und Basis-ID `Fundus.T0.Ding.code`.
+`wert` behält den Pfad durch alle drei Klassen. `titel` bleibt
+`Zwischen.T1.Ding.titel` mit `TEXT*8` und Override-ID der Fundus-Klasse.
+Bei `Paar` liegen die Rollen an Slot 0 und 1, danach `info`.
+Die Rolle `Zwischen.T1.Paar.links` behält `2..3` und bindet auf
+`Zwischen.T1.Ding`. `Fundus.T0.Paar.rechts` behält `1..1` und
+den durchgehenden Pfad. `arp.log` belegt **Exit 0** des Guards mit
+Produkt-Exits 1/1 und Referenz-Exit 0.
+Die abschliessende CLI-Probe lief mit **Exit 0**. Die Rollen-
+und Attributkollision liefert je Edition Prozess-Exit 1 und genau
+eine Diagnose mit dem Quellanker von `rechts` in Revision 1 als
+verwandter Stelle. Die Zusatzvariante mit einer allein am Kind
+definierten Beziehung ergibt in beiden Hosts und Editionen Exit 0.
+Die Ausgaben stehen in `final-smoke.log`.
+
+## Leistungsprüfung
+
+```sh
+python3 -B build/k2b/guard.py
+sh build/k2b/timing.sh
+```
+
+Der Funktionsguard lief mit **Exit 0**. B2, B6 und der typisierte
+B6-Zwilling ergeben im öffentlichen SDK und im ili2c-Metamodell in
+beiden Editionen die Modelle `Root@1`, `Branch@1`, `Leaf@1` und
+`Base@1` mit den Kanten `Root → Branch`, `Root → Leaf`,
+`Branch → Base` und `Leaf → Base`. Das zusätzliche Modell in der
+Branch-Datei und die 110 B6-Nachbarn gehören nicht zur Closure.
+Der typisierte Zwilling bindet `Base.T.C.a → Base.D/TEXT*5`. Der
+IMD16-Export zeigt `Base.D` und `MaxLength=5`.
+
+Alle zwölf instrumentierten Prozesse endeten mit **Exit 0**.
+Je Prozess wurden vier innere Dokumentparses, ein innerer
+Repository-Closurelauf und sechs innere Resolver-Prepare-Aufrufe
+gezählt. Es gab drei lexikalische Modellscans in B2 und 113 in
+beiden B6-Varianten. Der Guard verglich den Vorgänger mit dem
+Kandidaten vor Ergänzung der verwandten Stelle im Fehlerzweig für
+Rollen-/Attributkollisionen. B2 und B6 enthalten solche Kollisionen
+nicht. Die Messreihe verwendet die danach neu gebaute und gehashte
+Distribution. Die Aufzeichnungen stehen in `build/k2b/guard.log`.
+
+Die Messreihe verwendet den vorhandenen Modellauflösungsbenchmark
+mit lokalem Darwin-`wait4` für Wallzeit, Prozess-CPU und Peak-RSS.
+Sie rotiert die drei Launcher und startet drei Vorläufe sowie zehn
+Messprozesse je Launcher, Fall und Edition. Der B6-Zwilling verwendet
+die typisierte Base-Datei aus K0. Die übrigen Modellbytes bleiben
+identisch zum gepinnten B2- bzw. B6-Input. Die Einheiten der Messwerte
+sind Sekunden für Wallzeit und CPU sowie MiB für Peak-RSS. Das
+90. Perzentil folgt Nearest Rank.
+
+Beide Messreihen und die Auswertung endeten mit **Exit 0**.
+Alle 54 Vorläufe und 180 Messprozesse lieferten gültige RSS-Werte
+und Exit 0. Der Proxy erfasste null HTTP-Anfragen. Der CPU-Leerlauf
+der vorausgehenden 60 Sekunden betrug 56,517 % für 2.3 und
+57,534 % für 2.4. Beide Reihen sind deshalb informativ. Pro Launcher
+stehen Wall-Median [Min, Max, p90], CPU-Median und maximales Peak-RSS.
+
+| Edition | Fall | Vorgänger | Kandidat | ili2c | Kandidat/Vorgänger | Kandidat/ili2c |
+|---|---|---:|---:|---:|---:|---:|
+| 2.3 | B2 | 0.322 [0.292, 0.342, 0.330] · 0.652 · 111.2 | 0.322 [0.282, 0.339, 0.330] · 0.664 · 112.6 | 0.123 [0.115, 0.132, 0.130] · 0.232 · 58.3 | 1.002 | 2.619 |
+| 2.3 | B6 | 0.434 [0.381, 0.473, 0.453] · 1.072 · 139.1 | 0.442 [0.414, 0.477, 0.461] · 1.089 · 135.0 | 1.008 [0.926, 1.038, 1.037] · 2.452 · 203.6 | 1.018 | 0.439 |
+| 2.3 | B6typed | 0.482 [0.428, 0.496, 0.491] · 1.233 · 138.1 | 0.488 [0.460, 0.532, 0.521] · 1.239 · 139.7 | 1.034 [0.981, 1.083, 1.075] · 2.528 · 211.5 | 1.013 | 0.472 |
+| 2.4 | B2 | 0.323 [0.289, 0.350, 0.345] · 0.652 · 112.5 | 0.319 [0.289, 0.348, 0.339] · 0.655 · 112.1 | 0.130 [0.125, 0.139, 0.136] · 0.244 · 57.5 | 0.990 | 2.457 |
+| 2.4 | B6 | 0.435 [0.374, 0.471, 0.449] · 1.096 · 137.6 | 0.440 [0.405, 0.506, 0.474] · 1.110 · 136.3 | 1.008 [0.948, 1.071, 1.051] · 2.441 · 206.7 | 1.011 | 0.437 |
+| 2.4 | B6typed | 0.477 [0.420, 0.501, 0.486] · 1.203 · 136.9 | 0.485 [0.422, 0.495, 0.494] · 1.221 · 138.3 | 1.034 [0.989, 1.096, 1.073] · 2.554 · 213.2 | 1.016 | 0.469 |
+
+Der beobachtete Wall-Medianfaktor zum Vorgänger liegt zwischen 0,990
+und 1,018. Die CPU-Mediane liegen zwischen 3 und 18 ms über dem
+Vorgänger. Der Peak-RSS liegt zwischen 4,1 MiB unter und 1,6 MiB
+über dem Vorgänger. Die Streuung der Wallzeiten und die gleichen
+Parse- und Resolverzähler liefern keinen belastbaren Hinweis auf
+Mehrarbeit. Die ruhige Leistungsmessung bleibt offen. B2 liegt in
+beiden Editionen über dem Gesamtziel von 1,10 gegenüber ili2c.
+Rohwerte, Hashes und Laststichproben stehen in
+`build/k2b/runs-{2.3,2.4}/runs.jsonl`, `timing-summary.log` und
+`host-{2.3,2.4}.tsv`.
+
+## Offene Nachweise
+
+Die offenen A1-Auslegungen und der Sonderfall einer erst am Kind
+definierten Beziehung sind oben einzeln begrenzt. Die vollständige
+Leistungsabnahme und zusätzliche Plattform- und Konformitätsmatrizen
+bleiben den vorgesehenen Integrationspunkten zugeordnet. Der externe
+Runner übernimmt Review, Index, Commit und Statusfortschreibung.
+
+CANDIDATE_READY

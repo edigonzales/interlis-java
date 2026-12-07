@@ -115,81 +115,44 @@ final class InheritanceBindings {
         return Optional.empty();
     }
 
-    /** Import pairs follow their bound targets, never the available language variants. */
     void validateClassExtensions() {
-        Set<SymbolId> extendedBases = new LinkedHashSet<>();
-        Map<SymbolId, List<SymbolId>> subclasses = new LinkedHashMap<>();
+        Map<SymbolId, Set<SymbolId>> explicitSpecializations = new HashMap<>();
+        List<ClassSymbol> continuations = new ArrayList<>();
         for (Symbol symbol : state.symbolsInBuildOrder()) {
             work.checkpoint();
-            if (!(symbol instanceof ClassSymbol clazz) || clazz.baseType().isEmpty()) {
-                continue;
-            }
+            if (!(symbol instanceof ClassSymbol clazz) || clazz.baseType().isEmpty()) continue;
+            SymbolId topic = clazz.owner().orElse(null);
             SymbolId base = clazz.baseType().orElseThrow();
-            subclasses.computeIfAbsent(base, ignored -> new ArrayList<>()).add(clazz.id());
-            Symbol baseSymbol = state.symbol(base);
-            if (baseSymbol != null && baseSymbol.header().modifiers()
-                    .contains(guru.interlis.model.Modifier.EXTENDED)) {
-                extendedBases.add(base);
-            }
-        }
-        Map<String, SymbolId> extendedByTopic = new LinkedHashMap<>();
-        for (Symbol symbol : state.symbolsInBuildOrder()) {
-            work.checkpoint();
-            if (symbol instanceof ClassSymbol clazz
-                    && clazz.header().modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                SymbolId topic = scopeRoot.apply(clazz.id());
-                if (topic != null) {
-                    extendedByTopic.put(topic + ":" + clazz.name().value(), clazz.id());
+            if (!(state.symbol(topic) instanceof TopicSymbol) || !(state.symbol(base) instanceof ClassSymbol parent))
+                continue;
+            if (clazz.header().has(Modifier.EXTENDED)) {
+                continuations.add(clazz);
+            } else {
+                explicitSpecializations.computeIfAbsent(base, ignored -> new HashSet<>()).add(topic);
+                SymbolId baseTopic = parent.owner().orElse(null);
+                if (state.symbol(baseTopic) instanceof TopicSymbol
+                        && !topics.isTopicSubtype(topic, baseTopic)
+                        && topics.hasAssociationToClass(baseTopic, base)) {
+                    diagnostics.emitRule(index.byId(clazz.id()).orElseThrow(),
+                            "a class with relationships can only be inherited together with its topic",
+                            "CLASS_RELATION_TOPIC");
                 }
             }
         }
-        for (Symbol symbol : state.symbolsInBuildOrder()) {
+        for (ClassSymbol continuation : continuations) {
             work.checkpoint();
-            if (!(symbol instanceof ClassSymbol clazz) || clazz.baseType().isEmpty()) {
-                continue;
-            }
-            SymbolId base = clazz.baseType().orElseThrow();
-            Symbol baseSymbol = state.symbol(base);
-            SymbolId topic = scopeRoot.apply(clazz.id());
-            if (baseSymbol != null && topic != null) {
-                SymbolId localExtended = extendedByTopic.get(topic + ":" + baseSymbol.name().value());
-                if (localExtended != null && !localExtended.equals(base) && !localExtended.equals(clazz.id())) {
-                    index.byId(clazz.id()).ifPresent(decl ->
-                            diagnostics.emitRule(decl, "subclass must extend the local EXTENDED class",
-                                    "EXTENDED_BASE_CLASS"));
-                } else if (localExtended != null
-                        && state.symbol(topic) instanceof TopicSymbol topicSymbol
-                        && topicSymbol.baseTopic().isEmpty()) {
-                    index.byId(clazz.id()).ifPresent(decl ->
-                            diagnostics.emitRule(decl, "EXTENDED class may only be extended in a derived topic",
-                                    "EXTENDED_BASE_CLASS"));
-                }
-            }
-        }
-        for (Symbol symbol : state.symbolsInBuildOrder()) {
-            work.checkpoint();
-            if (!(symbol instanceof ClassSymbol clazz)
-                    || !clazz.header().modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                continue;
-            }
-            SymbolId topic = scopeRoot.apply(clazz.id());
-            if (!(state.symbol(topic) instanceof TopicSymbol topicSymbol)
-                    || topicSymbol.baseTopic().isEmpty()) {
-                continue;
-            }
-            SymbolId baseTopic = topicSymbol.baseTopic().orElseThrow();
-            for (DeclInfo baseChild : index.children(baseTopic)) {
+            SymbolId base = continuation.baseType().orElseThrow();
+            Set<SymbolId> competingTopics = explicitSpecializations.get(base);
+            if (competingTopics == null) continue;
+            SymbolId baseTopic = state.symbol(base).owner().orElseThrow();
+            for (SymbolId topic : baseChain(continuation.owner().orElseThrow())) {
                 work.checkpoint();
-                boolean specialized = index.children(baseTopic).stream()
-                        .filter(child -> child.kind() == SymbolKind.CLASS)
-                        .anyMatch(child -> state.baseOf(child.id()) != null
-                                && state.baseOf(child.id()).equals(baseChild.id()));
-                if (baseChild.kind() == SymbolKind.CLASS
-                        && baseChild.name().equals(clazz.name().value()) && specialized) {
-                    index.byId(clazz.id()).ifPresent(decl ->
-                            diagnostics.emitRule(decl, "EXTENDED class conflicts with a specialized base class",
-                                    "EXTENDED_CLASS_CONFLICT"));
+                if (competingTopics.contains(topic)) {
+                    diagnostics.emitRule(index.byId(continuation.id()).orElseThrow(),
+                            "EXTENDED class conflicts with a specialized base class", "EXTENDED_CLASS_CONFLICT");
+                    break;
                 }
+                if (topic.equals(baseTopic)) break;
             }
         }
     }
@@ -595,6 +558,14 @@ final class InheritanceBindings {
                             if (attribute.kind() == SymbolKind.ATTRIBUTE && previous.kind() == SymbolKind.ATTRIBUTE) {
                                 diagnostics.nameConflict(attribute, previous,
                                         "attribute name must be unique in its declaring scope", "SCOPE_ATTRIBUTE_NAME_UNIQUE");
+                            }
+                            continue;
+                        }
+                        if (state.symbol(old.declaredSymbol()).kind() != attribute.kind()) {
+                            if (depth == 0) {
+                                String rule = "role and attribute share a name in the association";
+                                if (previous == null) diagnostics.emitRule(attribute, rule, "ROLE_ATTRIBUTE_CONFLICT");
+                                else diagnostics.nameConflict(attribute, previous, rule, "ROLE_ATTRIBUTE_CONFLICT");
                             }
                             continue;
                         }

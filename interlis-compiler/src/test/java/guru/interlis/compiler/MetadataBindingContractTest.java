@@ -13,7 +13,10 @@ class MetadataBindingContractTest {
     private static final CancellationToken TOKEN = CancellationToken.none();
     private static final String BASE = "TOPIC Systems = CLASS CS EXTENDS INTERLIS.COORDSYSTEM = END CS; CLASS SS EXTENDS INTERLIS.SCALSYSTEM = END SS; END Systems; ";
     private static String model(String version, String body) {
-        return "INTERLIS " + version + "; MODEL M AT \"https://example.org\" VERSION \"1\" = " + body + " END M.";
+        return model(version, "REFSYSTEM ", body);
+    }
+    private static String model(String version, String kind, String body) {
+        return "INTERLIS " + version + "; " + kind + "MODEL M AT \"https://example.org\" VERSION \"1\" = " + body + " END M.";
     }
     private static CompilationRequest request(String modelName, String text) {
         var source = CompilerTestSupport.source("memory:/metadata.ili", text);
@@ -33,6 +36,23 @@ class MetadataBindingContractTest {
         assertFalse(result.rejection().reasons().contains(RejectionReason.INCOMPLETE_SUPPORT));
     }
     private static Symbol named(SemanticGraph g, String name) { return g.symbols().stream().filter(s -> s.name().value().equals(name)).findFirst().orElseThrow(); }
+
+    @Test void basketObjectsRequireTheDeclaringModelKindAndClassFamily() {
+        for (String version : List.of("2.3", "2.4")) for (boolean referenceSystem : List.of(true, false)) {
+            String kind = referenceSystem ? "REFSYSTEM" : "SYMBOLOGY";
+            String wrongKind = referenceSystem ? "SYMBOLOGY" : "REFSYSTEM";
+            String ancestor = referenceSystem ? "SCALSYSTEM" : "SIGN";
+            String basket = referenceSystem ? "REFSYSTEM" : "SIGN";
+            String body = "TOPIC Systems = CLASS Item EXTENDS INTERLIS." + ancestor
+                    + " = END Item; END Systems; " + basket + " BASKET B ~ Systems OBJECTS OF Item: Entry;";
+            String valid = model(version, "CONTRACTED " + kind + " ", body);
+            var graph = ok(valid).schema().semanticGraph();
+            assertEquals(named(graph, "Item").id(), ((MetaObjectSymbol) named(graph, "Entry")).objectClass().orElseThrow());
+            bad(model(version, "", body), "METAOBJECT_CLASS_KIND");
+            bad(valid.replace(kind + " MODEL", wrongKind + " MODEL"), "METAOBJECT_CLASS_KIND");
+            bad(valid.replace(" EXTENDS INTERLIS." + ancestor, ""), "METAOBJECT_CLASS_KIND");
+        }
+    }
 
     @Test void basketsKeepTopicsBasesOrderedObjectsAndClassBindings() {
         for (String v : List.of("2.3", "2.4")) {
@@ -159,12 +179,16 @@ class MetadataBindingContractTest {
     @Test void importedBasketsAndAxesAreOrderIndependentAndReuseObservesChangedBindings() {
         for (String v : List.of("2.3", "2.4")) for (boolean reverse : List.of(false, true)) {
             var base = CompilerTestSupport.source("memory:/" + (reverse ? "z" : "a") + ".ili", model(v, BASE + "REFSYSTEM BASKET B ~ Systems OBJECTS OF CS: CH;").replace("MODEL M", "MODEL Base").replace("END M.", "END Base."));
-            var use = CompilerTestSupport.source("memory:/" + (reverse ? "a" : "z") + ".ili", model(v, "IMPORTS Base; DOMAIN Coord = COORD 0..100 {Base.B.CH[1]}, 0..100 {Base.B.CH[2]};"));
+            var use = CompilerTestSupport.source("memory:/" + (reverse ? "a" : "z") + ".ili", model(v, "",
+                    "IMPORTS Base; REFSYSTEM BASKET Local ~ Base.Systems OBJECTS OF CS: LocalCH; "
+                            + "DOMAIN Coord = COORD 0..100 {Base.B.CH[1]}, 0..100 {Local.LocalCH[2]};"));
             var b = CompilerTestSupport.parse(base); var u = CompilerTestSupport.parse(use);
             var request = CompilerTestSupport.request(List.of("M"), Map.of(base.id(),base,use.id(),use), List.of(CompilerTestSupport.binding(u,"Base",base,b)), CompilerOptions.defaults());
             var engine = CompilerEngines.create(); var result = assertInstanceOf(CompilationOutcome.Succeeded.class, engine.compile(request,TOKEN));
             var graph=result.schema().semanticGraph(); var coordinate=(CoordinateType)graph.type(((DomainSymbol)named(graph,"Coord")).typeId()).orElseThrow();
             assertEquals(named(graph,"CH").id(),coordinate.axes().getFirst().referenceSystem().orElseThrow().target());
+            assertEquals(named(graph,"LocalCH").id(),coordinate.axes().get(1).referenceSystem().orElseThrow().target());
+            assertEquals(named(graph,"CS").id(),((MetaObjectSymbol) named(graph,"LocalCH")).objectClass().orElseThrow());
             var edited = new SourceText(base.id(),new SourceRevision(2),base.text().replace("OBJECTS OF CS", "OBJECTS OF SS"));
             var changed = CompilerTestSupport.request(List.of("M"),Map.of(edited.id(),edited,use.id(),use),List.of(CompilerTestSupport.binding(u,"Base",edited,CompilerTestSupport.parse(edited))),CompilerOptions.defaults());
             var fresh=engine.analyze(changed,TOKEN); var reused=engine.analyze(changed,new AnalysisReuse(Optional.of(result.analysis()),result.analysis().syntaxSnapshots()),TOKEN);

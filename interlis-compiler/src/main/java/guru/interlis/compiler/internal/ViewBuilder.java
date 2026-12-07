@@ -142,6 +142,9 @@ final class ViewBuilder {
                 if (name == null) {
                     parent = inheritance.baseTopicMember(decl.id(), decl.name(), Set.of(SymbolKind.VIEW));
                 } else {
+                    if (syntax.modifiers().contains(Modifier.EXTENDED))
+                        diagnostics.emitRule(decl, "EXTENDED and EXTENDS cannot be combined in one declaration",
+                                "EXTENDED_EXPLICIT_BASE");
                     var resolution = resolver.resolve(decl.id(), name, Set.of(SymbolKind.VIEW), false);
                     parent = resolution.target();
                     if (resolution.status() == NameResolver.Status.AMBIGUOUS) {

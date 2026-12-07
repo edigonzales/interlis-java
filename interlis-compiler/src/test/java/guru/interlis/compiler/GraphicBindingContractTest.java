@@ -22,7 +22,7 @@ class GraphicBindingContractTest {
           END Map;
         END Maps;
         """;
-    static String model(String version,String body) { return "INTERLIS "+version+"; CONTRACTED MODEL M AT \"https://example.org\" VERSION \"1\" = "+body+" END M."; }
+    static String model(String version,String body) { return "INTERLIS "+version+"; CONTRACTED SYMBOLOGY MODEL M AT \"https://example.org\" VERSION \"1\" = "+body+" END M."; }
     static CompilationOutcome compile(String text) {
         var s=CompilerTestSupport.source("memory:/graphic.ili",text);
         return CompilerEngines.create().compile(CompilerTestSupport.request(List.of("M"),Map.of(s.id(),s),List.of(),CompilerOptions.defaults()),CancellationToken.none());

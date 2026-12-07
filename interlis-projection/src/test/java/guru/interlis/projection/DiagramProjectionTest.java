@@ -151,7 +151,7 @@ class DiagramProjectionTest {
             """;
 
     @Test void projectsGraphicBasisRuleSignatureAndInheritance() {
-        var schema=compile("INTERLIS 2.4; MODEL DiagramModel AT \"https://example.org\" VERSION \"1\" = TOPIC T = CLASS S EXTENDS INTERLIS.SIGN = END S; CLASS C = n: TEXT; END C; END T; SIGN BASKET B ~ T OBJECTS OF S: Dot; TOPIC Maps = DEPENDS ON T; GRAPHIC G BASED ON DiagramModel.T.C = D OF DiagramModel.T.S: (Sign := {Dot}); END G; GRAPHIC H EXTENDS G = D (EXTENDED): (Sign := {Dot}); END H; END Maps; END DiagramModel.");
+        var schema=compile("INTERLIS 2.4; SYMBOLOGY MODEL DiagramModel AT \"https://example.org\" VERSION \"1\" = TOPIC T = CLASS S EXTENDS INTERLIS.SIGN = END S; CLASS C = n: TEXT; END C; END T; SIGN BASKET B ~ T OBJECTS OF S: Dot; TOPIC Maps = DEPENDS ON T; GRAPHIC G BASED ON DiagramModel.T.C = D OF DiagramModel.T.S: (Sign := {Dot}); END G; GRAPHIC H EXTENDS G = D (EXTENDED): (Sign := {Dot}); END H; END Maps; END DiagramModel.");
         var document=assertInstanceOf(DiagramProjectionOutcome.Produced.class,DiagramProjectors.create().project(new DiagramInput.FromSchema(schema),DiagramOptions.defaults(new DiagramSelection(schema.rootModels())),CancellationToken.none())).document();
         assertTrue(new DiagramValidator().validate(document).isEmpty());
         assertEquals(2,document.nodes().stream().filter(n->n.kind()==DiagramNodeKind.GRAPHIC).count());
@@ -190,7 +190,7 @@ class DiagramProjectionTest {
 
     @Test
     void projectsMetadataObjectsWithBasketTopicAndClassBindings() {
-        var schema = compile("INTERLIS 2.4; MODEL DiagramModel AT \"https://example.org\" VERSION \"1\" = TOPIC T = CLASS CS EXTENDS INTERLIS.SCALSYSTEM = PARAMETER Unit (EXTENDED): NUMERIC [INTERLIS.LENGTH]; END CS; END T; REFSYSTEM BASKET B ~ T OBJECTS OF CS: CH; END DiagramModel.");
+        var schema = compile("INTERLIS 2.4; REFSYSTEM MODEL DiagramModel AT \"https://example.org\" VERSION \"1\" = TOPIC T = CLASS CS EXTENDS INTERLIS.SCALSYSTEM = PARAMETER Unit (EXTENDED): NUMERIC [INTERLIS.LENGTH]; END CS; END T; REFSYSTEM BASKET B ~ T OBJECTS OF CS: CH; END DiagramModel.");
         var document = assertInstanceOf(DiagramProjectionOutcome.Produced.class,
                 DiagramProjectors.create().project(new DiagramInput.FromSchema(schema),
                         DiagramOptions.defaults(new DiagramSelection(schema.rootModels())), CancellationToken.none())).document();

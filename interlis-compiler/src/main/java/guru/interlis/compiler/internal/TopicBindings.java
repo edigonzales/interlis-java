@@ -5,6 +5,7 @@ import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.ClassSymbol;
 import guru.interlis.model.CollectionType;
 import guru.interlis.model.EffectiveMember;
+import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.Modifier;
 import guru.interlis.model.Origin;
 import guru.interlis.model.ReferenceType;
@@ -15,6 +16,7 @@ import guru.interlis.model.SymbolId;
 import guru.interlis.model.TopicSymbol;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.model.TypeId;
+import guru.interlis.model.internal.TypeCompatibility;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -62,20 +64,26 @@ final class TopicBindings {
     }
 
     List<SymbolId> topicDependencies(SymbolId topic) {
+        return topicDependencies(inheritance.get().baseChain(topic));
+    }
+
+    private List<SymbolId> topicDependencies(List<SymbolId> topicChain) {
         Set<SymbolId> result = new LinkedHashSet<>();
-        for (SymbolId id : inheritance.get().baseChain(topic)) {
+        for (SymbolId id : topicChain) {
             work.checkpoint();
             if (state.symbol(id) instanceof TopicSymbol owner) result.addAll(owner.dependencies());
         }
         return List.copyOf(result);
     }
 
-    void validateTopicDependencies() {
+    void validateTopics() {
         for (Symbol symbol : state.symbolsInBuildOrder()) {
             if (!(symbol instanceof TopicSymbol topic)) continue;
             work.checkpoint();
+            List<SymbolId> chain = inheritance.get().baseChain(topic.id());
+            if (!topic.header().has(Modifier.ABSTRACT)) validateTopicAbstraction(topic, chain);
             Set<SymbolId> seen = new HashSet<>();
-            var pending = new java.util.ArrayDeque<>(topicDependencies(topic.id()));
+            var pending = new java.util.ArrayDeque<>(topicDependencies(chain));
             while (!pending.isEmpty()) {
                 work.checkpoint();
                 SymbolId next = pending.removeFirst();
@@ -86,6 +94,58 @@ final class TopicBindings {
                 if (seen.add(next)) pending.addAll(topicDependencies(next));
             }
         }
+    }
+
+    private void validateTopicAbstraction(TopicSymbol topic, List<SymbolId> chain) {
+        boolean ili24 = topic.header().languageVersion() == LanguageVersion.ILI24;
+        // In 2.3 the existing abstract-topic rule covers classes.
+        Set<SymbolId> open = new LinkedHashSet<>();
+        for (SymbolId id : chain) {
+            if (!(state.symbol(id) instanceof TopicSymbol scope)) continue;
+            for (SymbolId member : scope.members()) {
+                work.checkpoint();
+                Symbol definition = state.symbol(member);
+                if (definition != null && (ili24 || definition instanceof ClassSymbol)
+                        && definition.header().has(Modifier.ABSTRACT)) open.add(member);
+            }
+        }
+        if (open.isEmpty()) return;
+        for (SymbolId id : chain) {
+            if (!(state.symbol(id) instanceof TopicSymbol scope)) continue;
+            for (SymbolId member : scope.members()) {
+                work.checkpoint();
+                Symbol definition = state.symbol(member);
+                if (definition == null || definition.header().has(Modifier.ABSTRACT)) continue;
+                if (!ili24 && !(definition instanceof ClassSymbol)) continue;
+                if (state.baseOf(member) != null) open.removeAll(inheritance.get().baseChain(member));
+                if (open.isEmpty()) return;
+            }
+        }
+        DeclInfo declaration = index.byId(topic.id()).orElseThrow();
+        for (SymbolId member : open) {
+            work.checkpoint();
+            diagnostics.emitRule(declaration, "abstract definition requires a concrete specialization: "
+                    + index.byId(member).orElseThrow().qualifiedName(), "ABSTRACT_TOPIC");
+        }
+    }
+
+    boolean hasAssociationToClass(SymbolId topic, SymbolId clazz) {
+        for (SymbolId id : inheritance.get().baseChain(topic)) {
+            if (!(state.symbol(id) instanceof TopicSymbol scope)) continue;
+            for (SymbolId member : scope.members()) {
+                work.checkpoint();
+                if (!(state.symbol(member) instanceof AssociationSymbol)) continue;
+                for (EffectiveMember effective : state.effectiveMembers(member)) {
+                    work.checkpoint();
+                    if (state.symbol(effective.declaredSymbol()) instanceof RoleSymbol role
+                            && role.targetRoots().stream()
+                            .anyMatch(target -> TypeCompatibility.specializes(clazz, target, state::baseOf))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private void validateReferenceScope(DeclInfo site, SymbolId sourceTopic, SymbolId target,

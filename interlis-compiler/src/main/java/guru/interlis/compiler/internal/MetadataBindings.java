@@ -122,8 +122,17 @@ final class MetadataBindings {
         if (target.isEmpty()) diagnostics.emitRule(decl, "metadata object class is not declared in the basket topic", "METAOBJECT_CLASS");
         target.ifPresent(id -> {
             ensureBases(id);
-            var root = predefined(decl, basket.basketKind() == MetadataBasketSymbol.Kind.REFSYSTEM ? "INTERLIS.REFSYSTEM" : "INTERLIS.SIGN", Set.of(SymbolKind.CLASS)).orElseThrow();
-            if (!specializes(id, root)) diagnostics.emitRule(decl, "metadata object class has the wrong metadata family", "METAOBJECT_CLASS_KIND");
+            boolean referenceSystem = basket.basketKind() == MetadataBasketSymbol.Kind.REFSYSTEM;
+            var root = predefined(decl, referenceSystem ? "INTERLIS.REFSYSTEM" : "INTERLIS.SIGN",
+                    Set.of(SymbolKind.CLASS)).orElseThrow();
+            var required = referenceSystem ? ModelKind.REFSYSTEM : ModelKind.SYMBOLOGY;
+            // The built-in system classes have no source model declaration.
+            boolean correctModel = index.modelOfSymbol(id).flatMap(index::byId)
+                    .map(model -> ((ModelSyntax) model.syntax()).modelKind() == required)
+                    .orElseGet(() -> state.symbol(id) != null && state.symbol(id).origin() instanceof Origin.PredefinedOrigin);
+            if (!specializes(id, root) || !correctModel)
+                diagnostics.emitRule(decl, "metadata object class has the wrong metadata family or declaring model",
+                        "METAOBJECT_CLASS_KIND");
         });
         if (index.children(owner.id()).stream().filter(d -> d.name().equals(decl.name())).count() > 1)
             diagnostics.emitRule(decl, "duplicate metadata object name", "METAOBJECT_NAME");
