@@ -136,7 +136,7 @@ final class CompilationRun {
         AnalysisSnapshot analysis = snapshotFactory.create(snapshotId, graphResult.graph(),
                 revisions(sourceSet), syntax, diagnostics, requestDiagnostics, coverage,
                 fingerprint, request.provenance());
-        return new RunOutput(analysis, closure, roots, graphResult);
+        return new RunOutput(analysis, closure, roots);
     }
 
     private void checkAllowedLanguages(Closure closure) {

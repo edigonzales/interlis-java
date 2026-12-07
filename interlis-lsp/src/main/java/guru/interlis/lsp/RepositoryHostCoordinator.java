@@ -3,8 +3,11 @@ package guru.interlis.lsp;
 import guru.interlis.compiler.ImportResolution;
 import guru.interlis.execution.*;
 import guru.interlis.repository.*;
+import guru.interlis.repository.RepositoryClosureService.CapturedResolution;
+import guru.interlis.syntax.ParseMode;
 import guru.interlis.workspace.*;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -59,9 +62,9 @@ final class RepositoryHostCoordinator implements AutoCloseable {
         var options = settings.options();
         return !options.modelPins().isEmpty() || !options.sourcePins().isEmpty() || options.lock().isPresent();
     }
-    CompletableFuture<RepositoryResolutionOutcome> resolve(Workspace owner,WorkspaceCapture capture,
+    CompletableFuture<CapturedResolution> resolve(Workspace owner,WorkspaceCapture capture,
             WorkspaceConfiguration configuration,CancellationToken token) {
-        var result=new CompletableFuture<RepositoryResolutionOutcome>();
+        var result=new CompletableFuture<CapturedResolution>();
         pending.add(result);result.whenComplete((value,failure) -> pending.remove(result));
         var service=access.closureService(loader);var options=settings.options();
         CancellationToken bounded=new CancellationToken() {
@@ -69,7 +72,10 @@ final class RepositoryHostCoordinator implements AutoCloseable {
             public CancellationReason reason() { return closed.get()?CancellationReason.HOST_SHUTDOWN:token.reason(); }
         };
         try { io.execute(() -> {
-            try { result.complete(service.resolveCaptured(owner,capture,configuration,options,bounded)); }
+            try {
+                result.complete(service.resolveCaptured(owner, capture, configuration, options,
+                        List.of(), ParseMode.EDITOR, event -> { }, bounded));
+            }
             catch(RuntimeException failure) { result.completeExceptionally(failure); }
         }); } catch(RejectedExecutionException full) { result.completeExceptionally(LspFailures.error(
                 org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode.RequestFailed,"repository queue is full or closed")); }

@@ -828,11 +828,11 @@ final class InterlisTextDocumentService implements TextDocumentService {
     }
 
     private CompletableFuture<List<Either<org.eclipse.lsp4j.SymbolInformation, DocumentSymbol>>> documentSymbolNow(HostView view, DocumentSymbolParams params, CancellationToken token) {
-        String uri = params.getTextDocument().getUri();
         Synchronized state = requireState(view, new Position(0, 0), params.getTextDocument());
         List<Either<org.eclipse.lsp4j.SymbolInformation, DocumentSymbol>> result = new ArrayList<>();
         var byId=new LinkedHashMap<guru.interlis.model.SymbolId,DocumentSymbol>();
-        for (Symbol symbol : state.analysis().semanticGraph().declarationsInOrder()) {
+        var declarations = state.analysis().semanticGraph().declarationsInOrder();
+        for (Symbol symbol : declarations) {
             if (symbol.origin() instanceof guru.interlis.model.Origin.DeclaredOrigin declared
                     && declared.range().source().equals(state.sourceId())
                     && symbol.nameRange().isPresent()) {
@@ -844,7 +844,7 @@ final class InterlisTextDocumentService implements TextDocumentService {
                 byId.put(symbol.id(),documentSymbol);
             }
         }
-        for(Symbol symbol:state.analysis().semanticGraph().declarationsInOrder()) {
+        for (Symbol symbol : declarations) {
             var item=byId.get(symbol.id()); if(item==null) continue;
             var parent=symbol.owner().map(byId::get).orElse(null);
             if(parent==null) result.add(Either.forRight(item)); else parent.getChildren().add(item);

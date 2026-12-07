@@ -217,17 +217,15 @@ final class GraphBuilder {
                         Map.Entry::getKey, e -> e.getValue().revision())));
         // Charge the closure's per-source coverage work before ending the semantic run.
         for (var source : closure.sources()) work.checkpoint();
-        return new GraphResult(graph, rootIds, new ArrayList<>(modelIds),
+        return new GraphResult(graph,
                 diagnostics.unsupportedFeatures(), diagnostics.fragmentTypeFailures());
     }
 
-    record GraphResult(SemanticGraph graph, List<SymbolId> roots, List<SymbolId> models,
+    record GraphResult(SemanticGraph graph,
                        Map<DiagnosticId, SemanticDiagnostics.UnsupportedFeature> unsupportedFeatures,
                        Set<DiagnosticId> fragmentTypeFailures) {
         GraphResult {
             Objects.requireNonNull(graph, "graph");
-            roots = List.copyOf(Objects.requireNonNull(roots, "roots"));
-            models = List.copyOf(Objects.requireNonNull(models, "models"));
             unsupportedFeatures = unsupportedFeatures.isEmpty() ? Map.of() : Map.copyOf(unsupportedFeatures);
             fragmentTypeFailures = Set.copyOf(fragmentTypeFailures);
         }

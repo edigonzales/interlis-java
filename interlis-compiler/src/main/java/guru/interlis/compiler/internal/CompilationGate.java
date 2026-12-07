@@ -118,13 +118,13 @@ final class CompilationGate {
 
     private static CompiledSchema createSchema(RunOutput output, CompilationRequest request) {
         AnalysisSnapshot analysis = output.analysis();
-        SemanticGraph subset = analysis.semanticGraph().subsetForModels(
-                new LinkedHashSet<>(output.graphResult().models()), output.graphResult().roots());
+        SemanticGraph graph = analysis.semanticGraph();
+        SemanticGraph subset = graph.subsetForModels(new LinkedHashSet<>(graph.models()), graph.rootModels());
         SchemaFingerprint fingerprint = new SchemaFingerprint("SHA-256/schema-v2",
                 Fingerprints.sha256("schema-v2|" + analysis.fingerprint().value()));
-        List<SymbolRef> rootRefs = output.graphResult().roots().stream()
+        List<SymbolRef> rootRefs = graph.rootModels().stream()
                 .map(id -> new SymbolRef(analysis.snapshotId(), id)).toList();
-        List<SymbolRef> modelRefs = output.graphResult().models().stream()
+        List<SymbolRef> modelRefs = graph.models().stream()
                 .map(id -> new SymbolRef(analysis.snapshotId(), id)).toList();
         Map<SourceId, ContentFingerprint> sourceFingerprints = new LinkedHashMap<>();
         for (SourceId source : output.closure().sources()) {

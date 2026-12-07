@@ -56,6 +56,60 @@ class RepositoryEditorTest {
     List<? extends Location> definitions(InterlisLanguageServer s,String uri,int line,int col) throws Exception { var result=s.getTextDocumentService().definition(new DefinitionParams(new TextDocumentIdentifier(uri),new Position(line,col))).get(10,TimeUnit.SECONDS).getLeft(); assertFalse(result.isEmpty(),() -> s.workspaceForTest().analyze(new AnalysisRequest(s.workspaceForTest().currentRevision(),List.of(new ModelSelector.BySource(new SourceId(uri)))),guru.interlis.execution.CancellationToken.none()).diagnostics().toString());return result; }
     CompileReport compile(InterlisLanguageServer s,String uri,int version) throws Exception { return s.compileModel(new CompileModelParams("current",new VersionedTextDocumentIdentifier(uri,version),null,null)).get(10,TimeUnit.SECONDS); }
 
+    @Test void coldRepositoryAnalysisReusesSyntaxInInterlis23() throws Exception {
+        assertColdRepositoryAnalysis("2.3");
+    }
+
+    @Test void coldRepositoryAnalysisReusesSyntaxInInterlis24() throws Exception {
+        assertColdRepositoryAnalysis("2.4");
+    }
+
+    private void assertColdRepositoryAnalysis(String edition) throws Exception {
+        String root = ROOT.replace("2.4", edition).replace("item:Dep.Value;", "item:Dep.Value; label:TEXT*10;");
+        String dependency = "INTERLIS " + edition + ";\nMODEL Dep AT \"x\" VERSION \"1\" =\nDOMAIN Value=0..10;\nEND Dep.\n";
+        Files.writeString(directory.resolve("Dep.ili"), dependency);
+        Files.writeString(directory.resolve("ilimodels.xml"), """
+                <TRANSFER><ModelMetadata><Name>Dep</Name><SchemaLanguage>ili%s</SchemaLanguage>
+                <Version>1</Version><File>Dep.ili</File></ModelMetadata></TRANSFER>
+                """.formatted(edition.replace('.', '_')));
+        var server = server(directory.toUri().toString(), false, directory.resolve("cache"));
+        var publications = new CopyOnWriteArrayList<PublishDiagnosticsParams>();
+        var service = server.textDocumentsForTest();
+        service.sink(publications::add);
+        try {
+            open(server, URI, 1, root);
+            var document = new TextDocumentIdentifier(URI);
+            var outline = service.documentSymbol(new DocumentSymbolParams(document)).get(5, TimeUnit.SECONDS);
+            assertEquals(List.of("Root"), outline.stream().map(item -> item.getRight().getName()).toList());
+            var topic = outline.getFirst().getRight().getChildren().getFirst();
+            assertEquals("T", topic.getName());
+            var type = topic.getChildren().getFirst();
+            assertEquals("C", type.getName());
+            assertEquals(List.of("item", "label"), type.getChildren().stream().map(DocumentSymbol::getName).toList());
+            assertEquals(new Range(new Position(3, 18), new Position(3, 22)),
+                    type.getChildren().getFirst().getSelectionRange());
+
+            var target = definitions(server, URI, 3, root.split("\n")[3].indexOf("Value")).getFirst();
+            assertEquals(new Range(new Position(2, 7), new Position(2, 12)), target.getRange());
+            var revision = java.net.URI.create(target.getUri()).getQuery();
+            assertEquals("1", revision);
+            var content = server.sourceContent(new SourceContentParams(target.getUri(), revision)).get(5, TimeUnit.SECONDS);
+            assertEquals(dependency, content.text());
+            assertTrue(content.readonly());
+            var diagnostics = publications.stream().filter(p -> URI.equals(p.getUri())).reduce((a, b) -> b).orElseThrow();
+            assertEquals(1, diagnostics.getVersion());
+            assertTrue(diagnostics.getDiagnostics().isEmpty());
+
+            // The first capture parses the root. The second capture reuses both
+            // the root and the dependency already prepared by the repository.
+            var metrics = server.workspaceForTest().metrics();
+            assertEquals(1, metrics.parses());
+            assertEquals(2, metrics.syntaxReuses());
+        } finally {
+            server.shutdown().get(5, TimeUnit.SECONDS);
+        }
+    }
+
     @Test void missingImportsArePublishedOncePerSiteOnTheCurrentRevision() throws Exception {
         Files.writeString(directory.resolve("ilimodels.xml"), "<TRANSFER/>");
         var server = server(directory.toUri().toString(), false, directory.resolve("cache"));
