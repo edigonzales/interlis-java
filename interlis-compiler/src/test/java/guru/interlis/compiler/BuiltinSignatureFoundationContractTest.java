@@ -61,8 +61,10 @@ class BuiltinSignatureFoundationContractTest {
                     +" AND DEFINED(INTERLIS.myClass(THIS)) AND INTERLIS.isSubClass(>C,>C) AND INTERLIS.isOfClass(THIS,>C)"
                     +" AND INTERLIS.isEnumSubVal(e,#a) AND INTERLIS.inEnumRange(e,#a.x,#b);"
                     +"SET CONSTRAINT INTERLIS.objectCount(ALL)>=0;SET CONSTRAINT INTERLIS.areAreas(ALL,UNDEFINED,>>shape);";
-            if(v.equals("2.4"))body+="line:POLYLINE WITH(STRAIGHTS) VERTEX P;multiLine:MULTIPOLYLINE WITH(STRAIGHTS) VERTEX P;"
+            if(v.equals("2.4"))body=body.replace("MANDATORY CONSTRAINT INTERLIS.len(txt)",
+                    "line:POLYLINE WITH(STRAIGHTS) VERTEX P;multiLine:MULTIPOLYLINE WITH(STRAIGHTS) VERTEX P;"
                     +"multiShape:MULTISURFACE WITH(STRAIGHTS) VERTEX P WITHOUT OVERLAPS >0.010;"
+                    +"MANDATORY CONSTRAINT INTERLIS.len(txt)")
                     +"MANDATORY CONSTRAINT INTERLIS.length(line)>=0 AND INTERLIS.multilength(multiLine)>=0"
                     +" AND INTERLIS.surface(shape)>=0 AND INTERLIS.multisurface(multiShape)>=0;"
                     +"SET CONSTRAINT INTERLIS.areAreas2(UNDEFINED,UNDEFINED,\"shape\");"

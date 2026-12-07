@@ -114,40 +114,18 @@ public final class EditorAssistanceService {
         var source = s.source();
         var tokens = EditorSyntax.tokens(s);
         var out = new ArrayList<EditorEditPlan>();
-        for (var n : EditorSyntax.nodes(s)) {
-            token.throwIfCancellationRequested();
-            // A missing outer/inner END can make recovery assign an existing closer
-            // to the wrong declaration. Only a syntax-complete tree proves a rename.
-            if (!s.diagnostics().isEmpty()) break;
-            var b = EditorSyntax.block(n).map(v -> EditorSyntax.withActualEnd(s, v)).orElse(null);
-            if (b == null
-                    || b.endName().isEmpty()
-                    || b.name().equals(b.endName().orElseThrow())
-                    || b.name().startsWith("<")) continue;
-            var within =
-                    tokens.stream()
-                            .filter(
-                                    t ->
-                                            t.range().startOffset() >= n.range().startOffset()
-                                                    && t.range().endOffset()
-                                                            <= n.range().endOffset())
-                            .toList();
-            for (int i = within.size() - 2; i >= 0; i--)
-                if (within.get(i).text().equals("END")) {
-                    var name = within.get(i + 1);
-                    if (name.kind() == TokenKind.IDENTIFIER
-                            && name.text().equals(b.endName().orElseThrow())
-                            && near(requested, name.range()))
-                        out.add(
-                                plan(
-                                        snapshot,
-                                        source,
-                                        "end.name",
-                                        "Correct END name to " + b.name(),
-                                        name.range(),
-                                        b.name()));
-                    break;
+        // Other syntax errors may cause recovery to attach a closer to the wrong block.
+        if (s.diagnostics().stream().allMatch(d -> d.relatedLocations().stream()
+                .anyMatch(location -> location.messageKey().equals("diagnostic.related.openingName")))) {
+            for (var diagnostic : s.diagnostics()) {
+                token.throwIfCancellationRequested();
+                var closing = diagnostic.primaryRange().orElseThrow();
+                if (near(requested, closing)) {
+                    var opening = diagnostic.relatedLocations().getFirst().range();
+                    String name = source.slice(opening);
+                    out.add(plan(snapshot, source, "end.name", "Correct END name to " + name, closing, name));
                 }
+            }
         }
         // Only the parser's explicit missing-semicolon recovery is eligible. Reparse verifies the
         // repair.

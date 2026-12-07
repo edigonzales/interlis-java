@@ -603,10 +603,6 @@ final class TypeBindings {
             }
             case CollectionTypeSyntax collection -> {
                 TypeId element = buildType(collection.elementType(), context, source);
-                if (index.byId(context).orElseThrow().language() == guru.interlis.model.LanguageVersion.ILI23
-                        && !(effectiveDescriptor(element) instanceof StructureValueType)
-                        && !(effectiveDescriptor(element) instanceof ErrorType))
-                    diagnostics.emitRule(index.byId(context).orElseThrow(), "INTERLIS 2.3 collections require structure elements", "COLLECTION_ELEMENT_VERSION");
                 yield new CollectionType(id, new Origin.DeclaredOrigin(collection.range()),
                         collection.collectionKind(), collection.cardinality(), element);
             }

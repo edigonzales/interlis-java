@@ -108,7 +108,14 @@ class GraphicBindingContractTest {
             bad(model(version,BODY.replace("{Dot}","{Missing}")),"METAOBJECT_REFERENCE");
             bad(model(version,BODY.replace("DEPENDS ON Data;", "")),"GRAPHIC_TOPIC_DEPENDENCY");
             bad(model(version,BODY.replace("OF M.Signs.Mark", "OF M.Data.Point")),"GRAPHIC_SIGNATURE");
-            bad(model(version,BODY.replace("END Map;", "END Wrong;")),"GRAPHIC_END_NAME");
+            String wrongEnd = model(version, BODY.replace("END Map;", "END Wrong;"));
+            var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, compile(wrongEnd));
+            assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+            var input = rejected.analysis().syntaxSnapshots().values().iterator().next().source();
+            var mismatch = rejected.analysis().diagnostics().getFirst();
+            assertEquals("ILI-SYN-0002", mismatch.code().value());
+            assertEquals("Wrong", input.slice(mismatch.primaryRange().orElseThrow()));
+            assertEquals("Map", input.slice(mismatch.relatedLocations().getFirst().range()));
         }
     }
 

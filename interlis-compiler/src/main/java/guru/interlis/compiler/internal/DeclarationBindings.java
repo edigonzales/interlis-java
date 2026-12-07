@@ -189,10 +189,6 @@ final class DeclarationBindings {
         } catch (java.net.URISyntaxException invalid) {
             diagnostics.emitRule(decl, "model issuer must be an ASCII URI reference of at most 1023 characters", "MODEL_ISSUER");
         }
-        if (modelSyntax.endName().isPresent()
-                && !modelSyntax.endName().orElseThrow().equals(modelSyntax.name())) {
-            diagnostics.emitRule(decl, "MODEL end name does not match declaration", "MODEL_END_NAME");
-        }
         if (modelSyntax.modelKind() == guru.interlis.model.ModelKind.SYMBOLOGY
                 && modelSyntax.languageVersion() == guru.interlis.model.LanguageVersion.ILI23 && !modelSyntax.contracted())
             diagnostics.emitRule(decl, "SYMBOLOGY MODEL requires CONTRACTED in INTERLIS 2.3", "SYMBOLOGY_CONTRACTED");
@@ -374,9 +370,6 @@ final class DeclarationBindings {
             work.checkpoint();
             buildSymbol(child);
         }
-        if (syntax.endName().isPresent() && !syntax.endName().orElseThrow().equals(syntax.name())) {
-            diagnostics.emitRule(decl, "TOPIC end name does not match declaration", "TOPIC_END_NAME");
-        }
         Optional<SymbolId> base = syntax.baseTopic().flatMap(name -> {
             var resolution = resolver.resolve(decl.id(), name, Set.of(SymbolKind.TOPIC));
             references.deferBaseAmbiguity(decl, name, resolution);
@@ -501,9 +494,6 @@ final class DeclarationBindings {
 
     private ClassSymbol buildClass(DeclInfo decl) {
         ClassDeclarationSyntax syntax = (ClassDeclarationSyntax) decl.syntax();
-        if (syntax.endName().isPresent() && !syntax.endName().orElseThrow().equals(syntax.name())) {
-            diagnostics.emitRule(decl, "CLASS end name does not match declaration", "CLASS_END_NAME");
-        }
         Optional<SymbolId> base = inheritance.objectInheritanceBase(decl.id());
         for (DeclInfo child : index.children(decl.id())) {
             work.checkpoint();

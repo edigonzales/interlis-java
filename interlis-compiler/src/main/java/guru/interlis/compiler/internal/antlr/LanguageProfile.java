@@ -20,7 +20,7 @@ public final class LanguageProfile {
         ATTRIBUTE_DERIVATION_EXPRESSION("expression in an attribute derivation"),
         IMPLICATION("implication"),
         NAMED_OR_BASKET_CONSTRAINT("named or basket constraint"),
-        INLINE_ENUM_COLLECTION("inline enumeration collection"),
+        COLLECTION_ELEMENT_TYPE("non-structure collection element"),
         EMPTY_FUNCTION_PARAMETERS("empty function parameter list"),
         EMPTY_FUNCTION_ARGUMENTS("empty function argument list");
 

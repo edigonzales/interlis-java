@@ -63,7 +63,7 @@ public final class FormatStructure {
                 }
                 case RULE_unitDef -> boundary(first(node), 1, false);
                 case RULE_contextDef -> context((ContextDefContext) node);
-                case RULE_enumeration -> enumeration((EnumerationContext) node, offsets);
+                case RULE_enumTree -> enumeration((EnumTreeContext) node, offsets);
                 case RULE_decimalLiteral -> {
                     var literal = (DecimalLiteralContext) node;
                     if (literal.sign != null && literal.magnitude != null) tight.add(literal.magnitude.getTokenIndex());
@@ -77,42 +77,15 @@ public final class FormatStructure {
                         tight.add(last(node));
                     }
                 }
-                case RULE_pathEl -> {
-                    if (node.getToken(COLON, 0) != null) tight.add(last(node));
-                    tightToken(node.getToken(LSBR, 0));
-                }
-                case RULE_attributeRef, RULE_refSys -> tightToken(node.getToken(LSBR, 0));
+                case RULE_pathEl, RULE_attributeRef, RULE_refSys -> tightToken(node.getToken(LSBR, 0));
                 case RULE_objectOrAttributePath, RULE_localUniqueness,
                         RULE_rotationDef, RULE_inspection -> arrows(node);
                 case RULE_attributePathConst -> {
-                    tight.add(ordinal(node.getToken(GT, 1)));
-                    tight.add(ordinal(node.getToken(GT, 1)) + 1);
+                    tight.add(first(node) + 1);
                     arrows(node);
                 }
                 case RULE_classConst -> tight.add(first(node) + 1);
-                case RULE_relation -> {
-                    if (node.getChildCount() == 2) tight.add(last(node));
-                }
-                case RULE_term -> {
-                    if (node.getToken(GT, 0) != null) tight.add(ordinal(node.getToken(GT, 0)));
-                }
                 default -> { }
-            }
-            if (node instanceof RoleDefContext role) {
-                var signs = role.getTokens(MINUS);
-                if (!signs.isEmpty()) {
-                    for (int i = 0; i < role.getChildCount() - 1; i++) {
-                        if (role.getChild(i) == signs.getFirst()) {
-                            for (int j = i + 1; j < role.getChildCount(); j++) {
-                                if (!(role.getChild(j) instanceof TerminalNode sign)) break;
-                                int type = sign.getSymbol().getType();
-                                if (type != MINUS && type != LT && type != HASH && type != GT) break;
-                                tight.add(ordinal(sign));
-                            }
-                            break;
-                        }
-                    }
-                }
             }
             callOpening(node);
             expressionGroup(node);
@@ -170,7 +143,7 @@ public final class FormatStructure {
 
     private void expressionGroup(ParserRuleContext node) {
         if (node instanceof TermContext term) {
-            if (term.EQ() != null) addGroup(node, List.of(new Break(ordinal(term.EQ()), 0)));
+            if (term.IMPLIES() != null) addGroup(node, List.of(new Break(ordinal(term.IMPLIES()), 0)));
         } else if (node instanceof Term0Context || node instanceof Term1Context) {
             var breaks = new ArrayList<Break>();
             for (int i = 1; i < node.getChildCount(); i += 2) {
@@ -314,7 +287,7 @@ public final class FormatStructure {
         }
     }
 
-    private void enumeration(EnumerationContext node, AntlrOffsetMap offsets) {
+    private void enumeration(EnumTreeContext node, AntlrOffsetMap offsets) {
         String text = offsets.source().text();
         int start = offsets.tokenRange(node.getStart()).startOffset();
         int end = offsets.tokenRange(node.getStop()).endOffset();
@@ -327,7 +300,7 @@ public final class FormatStructure {
                 break;
             }
         }
-        boolean nested = node.enumElement().stream().anyMatch(item -> item.enumeration() != null)
+        boolean nested = node.enumElement().stream().anyMatch(item -> item.enumTree() != null)
                 || node.getParent() instanceof EnumElementContext;
         if (!multiline && !nested) return;
         int open = ordinal(node.LPAR());
@@ -350,13 +323,9 @@ public final class FormatStructure {
     }
 
     private void arrows(ParserRuleContext node) {
-        for (int i = 0; i + 1 < node.getChildCount(); i++) {
-            if (node.getChild(i) instanceof TerminalNode left && left.getSymbol().getType() == MINUS
-                    && node.getChild(i + 1) instanceof TerminalNode right && right.getSymbol().getType() == GT) {
-                tight.add(ordinal(left));
-                tight.add(ordinal(right));
-                tight.add(ordinal(right) + 1);
-            }
+        for (var arrow : node.getTokens(ARROW)) {
+            tight.add(ordinal(arrow));
+            tight.add(ordinal(arrow) + 1);
         }
     }
 

@@ -536,8 +536,13 @@ Abbruch und Arbeitsbudget bleiben aktiv. Keine neue Pass-/Plugin-Infrastruktur.
 
 SYN-004/013/015: Der Syntaxdienst prüft den vollständigen Tokenverbrauch bis EOF;
 Tokens nach dem letzten Modell erhalten ILI-SYN-0004. Kommentare und Zwischenräume bleiben zulässig.
-Die beiden Ungleichheitsformen != und <> bilden beide NEQ ab; jede Relation
-bewahrt Operator und UTF-16-Originalbereich. EnumArgumentTypeSyntax stellt
+Die beiden Ungleichheitsformen `!=` und `<>` bilden NEQ ab. Feste Operatoren
+wie `==`, `=>`, `->`, `>>`, `--`, `-<>` und `-<#>` belegen zusammenhängende
+Originalbereiche. Zwischenräume und Kommentare trennen Token. In `n--1`
+gehört der zweite Minusstrich zur numerischen Konstante `-1`.
+Bei abweichendem END-Namen ist der geschriebene Endname der Primärbereich,
+der Öffnungsname steht als verwandte Quellstelle (`diagnostic.related.openingName`).
+Beide Namen bleiben im Originaltext erhalten. EnumArgumentTypeSyntax stellt
 ENUMVAL/ENUMTREEVAL explizit dar. BuiltinFunctionExpressionSyntax erhält den
 Funktionsnamen als NameSyntax mit Segmentbereichen statt als String.
 
@@ -564,7 +569,9 @@ Namen, sofern sie dort nicht bereits reserviert sind; DATE ist bereits in 2.3
 reserviert. XML ist kontextabhängig in BLACKBOX XML, kein allgemein reservierter
 Name. Quelle, Fragment und Rename verwenden dasselbe Profil. Ungültige
 2.4-Konstrukte in 2.3 bleiben Quellfehler; ihre Kennung kann vom Kontext abhängen.
-Namen haben höchstens 255 Zeichen. REFSYS-Literale sind ein 2.4-Konstrukt.
+Namen haben höchstens 255 Zeichen. `REFSYS` bei Koordinaten verlangt in 2.4
+mindestens zwei Achsen und einen String der Form `EPSG:` gefolgt von
+Dezimalziffern.
 
 <a id="quell-metaattribute-und-dokumentation"></a>
 ### Quell-Metaattribute und Dokumentation
@@ -584,7 +591,9 @@ geschlossener String bleibt ein Quellfehler; eine folgende Deklaration wird
 nicht zur Fortsetzung. Leere Annotationen sind erlaubt; fehlerhafte Zuweisungen
 erhalten Quellfehler. Dies ist ein dokumentiertes Kommentarprofil, kein neues
 INTERLIS-Schlüsselwort. /** ... */ liefert Dokumentation; übrige Kommentare
-bleiben unverändert als Trivia erhalten. Die Zuordnung gilt zum folgenden Token; reine Gruppenintroduktoren DOMAIN, UNIT, CONTEXT,
+bleiben unverändert als Trivia erhalten. Ein Zeilenkommentar im Block läuft
+bis zum nächsten Zeilenende. Innerhalb dieser Zeile sind Blocköffner und
+Blockschliesser Kommentartext. Die Zuordnung gilt zum folgenden Token; reine Gruppenintroduktoren DOMAIN, UNIT, CONTEXT,
 ATTRIBUTE und PARAMETER werden bis zur ersten Deklaration übergangen.
 Der Binder ordnet führende Gruppen vor Deklarationsbeginn und innerhalb des
 Präfixes bis zum deklarierten Namen zu, einschliesslich Enumwerten.
@@ -596,8 +605,9 @@ letzten Parameter. Die native Explanation-Produktion wird einmal strukturiert
 `ConstraintDeclarationSyntax.plausibility()` bewahrt den exakten Dezimalwert,
 den Vergleichsoperator und den ursprünglichen Zahlenbereich der Prozentangabe.
 `where()` enthält nur die SET-Vorbedingung; der Hauptausdruck bleibt getrennt.
-`basket()` gilt für UNIQUE und SET. SET-Namen und `(BASKET)` gehören zu 2.4;
-`SET CONSTRAINT (LOCAL)` ist in keinem Profil gültig. Prozentangaben erlauben
+`basket()` gilt für UNIQUE und SET. Constraint-Namen und `(BASKET)` in diesen
+Köpfen gehören zu 2.4. Der Name steht vor `WHERE`. `SET CONSTRAINT (LOCAL)`
+ist in keinem Profil gültig. Prozentangaben erlauben
 weder PI/LNBASE noch Einheiten. Fehlende Bedingungen aus der Parser-Recovery
 sind Quellfehler und keine Implementierungslücken.
 Die bestehenden Ziffern-/Exponentenbudgets gelten vor dem Aufbau exakter

@@ -76,7 +76,6 @@ final class GraphicBuilder {
                     diagnostics.emitRule(decl,"graphic basis must specialize inherited basis","GRAPHIC_BASIS");
             }
         }
-        if(syntax.endName().filter(n->!n.equals(decl.name())).isPresent()) diagnostics.emitRule(decl,"graphic END name mismatch","GRAPHIC_END_NAME");
         basis.ifPresent(id->{ index.byId(id).ifPresent(ensureSymbol::apply); contexts.put(decl.id(),id); });
         List<ExpressionId> selections=new ArrayList<>(parent==null?List.of():parent.selections());
         for(var selection:syntax.selections()) selections.add(condition(decl,selection));

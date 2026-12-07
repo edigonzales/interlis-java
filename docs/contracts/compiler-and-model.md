@@ -280,7 +280,7 @@ Die folgenden Methoden sind zusätzlich zu den Orchestrierungsmethoden verbindli
 
 | Dienst/Methode | Erforderliche Prüfung und Ergebnisinformation |
 |---|---|
-| `ModelRules.checkEndName(model,closingName)` | Anfangs- und Endname vergleichen; Fehler nennt beide Originalbereiche. Recovery darf den falschen Endnamen nicht automatisch ersetzen. |
+| `SyntaxService.parse` (END-Namen) | Anfangs- und Endname vergleichen; Fehler nennt beide Originalbereiche. Recovery darf den falschen Endnamen nicht automatisch ersetzen. |
 | `ModelRules.checkTranslationTarget(model,target)` | Modellart, explizite Zielversion und erlaubte Translationbeziehung prüfen; Zielversion niemals nach Semver raten. |
 | `TopicRules.checkDependencyUse(use,targetTopic)` | Kontext der Verwendung gegen deklarierte/zulässig geerbte Topicabhängigkeiten prüfen; Import allein ist kein allgemeiner Zugriffsnachweis. |
 | `ModifierRules.check(kind,modifiers,profile)` | Doppelte und unzulässige Modifierkombinationen erkennen. Der Parser muss die ursprünglichen Vorkommen dafür erhalten. |

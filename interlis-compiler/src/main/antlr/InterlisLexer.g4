@@ -175,7 +175,15 @@ XMLNS : 'XMLNS';
 //  (intervient avant les Noms car des règles de Noms sont utilisées dans les Nombres) - (kommt vor den Namen, da Namensregeln in Zahlen verwendet werden)
 
 EQ : '=';
-NOT_EQ : '!='; // newly added
+EQEQ : '==';
+NOT_EQ : '!=' | '<>';
+IMPLIES : '=>';
+ARROW : '->';
+ATTRIBUTE_CONST : '>>';
+// Before a digit the second minus is the adjacent sign of a numeric literal.
+ROLE_ASSOCIATION : '--' {_input.LA(1) < '0' || _input.LA(1) > '9'}?;
+ROLE_AGGREGATION : '-<>';
+ROLE_COMPOSITION : '-<#>';
 // LPAR : '(';
 LPAR : '(';
 // RPAR : ')';
@@ -229,15 +237,17 @@ Explanation
 
 // 3.2.8.1 Commentaire rédigé sur une ligne - Zeilenkommentar
 
-SingleLineComment : '!!' ~[\r\n]* -> channel(HIDDEN); // ignore comments
+SingleLineComment : '!!' ~[\r\n]* -> channel(HIDDEN);
 
 // 3.2.8.2 Bloc de commentaire - Blockkommentar
 
 // Delimiters must belong to the recursive rule, never to the ordinary-character
 // alternative: otherwise an unfinished outer comment can end at an inner close.
 BlockComment : '/*'
-    (BlockComment | {!(_input.LA(1) == '/' && _input.LA(2) == '*')
-                    && !(_input.LA(1) == '*' && _input.LA(2) == '/')}? .)*
+    (BlockComment | '!!' ~[\r\n]* {_input.LA(1) == '\r' || _input.LA(1) == '\n'}?
+    | {!(_input.LA(1) == '/' && _input.LA(2) == '*')
+                    && !(_input.LA(1) == '*' && _input.LA(2) == '/')
+                    && !(_input.LA(1) == '!' && _input.LA(2) == '!')}? .)*
     '*/' -> channel(HIDDEN);
 
 // Ignore whitespace

@@ -307,8 +307,6 @@ final class ViewBuilder {
             }
             List<SymbolId> constraints = new ArrayList<>();
             for (var child : index.children(decl.id())) if (child.kind() == SymbolKind.CONSTRAINT) { ensureSymbol.apply(child); constraints.add(child.id()); }
-            if (syntax.endName().isPresent() && !syntax.name().equals(syntax.endName().orElseThrow()))
-                diagnostics.emitRule(decl, "view end name mismatch", "VIEW_END_NAME");
             List<EffectiveMember> effective = new ArrayList<>();
             for (var id : result) {
                 var attribute = (AttributeSymbol) state.symbol(id);

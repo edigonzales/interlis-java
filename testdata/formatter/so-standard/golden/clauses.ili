@@ -24,9 +24,9 @@ MODEL Example AT "https://example.org" VERSION "1" =
         WHERE DEFINED(FirstKey) :
         DEFINED(ReallyLongAttributeName);
 
-      SET CONSTRAINT
+      SET CONSTRAINT Second :
         WHERE DEFINED(SecondKey) :
-        Second : DEFINED(ReallyLongAttributeName);
+        DEFINED(ReallyLongAttributeName);
     END Entry;
 
   END Data;

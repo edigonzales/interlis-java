@@ -211,7 +211,7 @@ public final class AntlrSyntaxService implements SyntaxService {
 
         tokens.fill();
         LanguageVersion language = effectiveDetection.version().orElse(LanguageVersion.ILI23);
-        checkTokenProfile(tokens, language, offsets, collector);
+        checkTokenProfile(tokens, language, offsets, collector, lexerListener);
 
         InterlisParser parser = new InterlisParser(tokens);
         parser.setErrorHandler(new DefaultErrorStrategy() {
@@ -326,7 +326,7 @@ public final class AntlrSyntaxService implements SyntaxService {
 
     private static void collectVersionViolations(SyntaxTreeBuilder builder, LanguageVersion language,
                                                  DiagnosticCollector collector) {
-        builder.propertyDiagnostics().forEach(collector::emit);
+        builder.syntaxDiagnostics().forEach(collector::emit);
         for (int i = 0; i < builder.versionViolations().size(); i++) {
             LanguageProfile.Feature feature = builder.versionViolations().get(i);
             collector.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-SYN-0006"),
@@ -486,7 +486,8 @@ public final class AntlrSyntaxService implements SyntaxService {
         var charStream = CharStreams.fromString(fragmentText);
         InterlisLexer lexer = boundedLexer(charStream, work);
         lexer.removeErrorListeners();
-        lexer.addErrorListener(new CollectingLexerErrorListener(source,offsets,collector));
+        var lexerListener = new CollectingLexerErrorListener(source, offsets, collector);
+        lexer.addErrorListener(lexerListener);
         CommonTokenStream fragmentTokens=new CommonTokenStream(lexer);
         try {
             fragmentTokens.fill();
@@ -494,7 +495,7 @@ public final class AntlrSyntaxService implements SyntaxService {
             var root = failedFragment(fragment, kind, collector, limit);
             return new FragmentSnapshot(source, kind, fragment, root, false, collector.freeze(), languageVersion);
         }
-        checkTokenProfile(fragmentTokens,languageVersion,offsets,collector);
+        checkTokenProfile(fragmentTokens, languageVersion, offsets, collector, lexerListener);
         InterlisParser parser = new InterlisParser(fragmentTokens);
         parser.removeErrorListeners();
         parser.addErrorListener(new CollectingParserErrorListener(offsets, collector));
@@ -576,9 +577,17 @@ public final class AntlrSyntaxService implements SyntaxService {
                 : new guru.interlis.syntax.UnsupportedExpressionSyntax(id, fragment, "RESOURCE_LIMIT", limit.resource());
     }
 
-    private static void checkTokenProfile(CommonTokenStream tokens,LanguageVersion language,AntlrOffsetMap offsets,DiagnosticCollector collector) {
+    private static void checkTokenProfile(CommonTokenStream tokens, LanguageVersion language,
+                                          AntlrOffsetMap offsets, DiagnosticCollector collector,
+                                          CollectingLexerErrorListener lexerListener) {
         LanguageProfile.classify(tokens,language);
         for (Token token : tokens.getTokens()) {
+            switch (token.getType()) {
+                case InterlisLexer.STRING, InterlisLexer.Explanation,
+                        InterlisLexer.SingleLineComment, InterlisLexer.BlockComment ->
+                    lexerListener.checkUnicode(token);
+                default -> { }
+            }
             LanguageProfile.featureForToken(token.getType()).ifPresent(feature -> {
                 if (!LanguageProfile.supports(language, feature)) {
                     collector.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-SYN-0006"),
