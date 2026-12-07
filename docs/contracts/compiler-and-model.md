@@ -489,13 +489,14 @@ Laufzeitparameters, einer Klassen- oder Attributpfadkonstante. Die Zielart ist
 am Symbol ablesbar; fehlende Bindungen erzeugen Fehlerausdrücke statt Scheinziele.
 `ClassValueType.restrictions()` liefert geordnete `SymbolId` statt Namenstrings.
 `structureValue` unterscheidet STRUCTURE (auch Klassen) von CLASS (nur Klassen).
-`AttributePathType` bewahrt geordnete Typrestriktionen und optional einen
+`AttributePathType` bewahrt geordnete Typrestriktionen, die nullbasierten
+Positionen der obligatorischen Alternativen und optional einen
 `Owner`: `ClassAttribute(ExpressionId path)`, `Argument(SymbolId function,
 int index)` oder `Viewable(SymbolId target)` für Konstanten. Der Index ist
 nullbasiert in der unveränderlichen Funktionsparameterliste. OF-Ausdrücke
 bleiben auch im ausgewählten `CompiledSchema` erreichbar. Alle Werte sind
 nullfrei, unveränderlich und an denselben Graphsnapshot gebunden. Die Konstruktoren
-kopieren Listen; fehlerhafte Bindungen verhindern das Schema. Es werden keine
+kopieren Listen und Positionsmengen. Fehlerhafte Bindungen verhindern das Schema. Es werden keine
 Laufzeitwerte erzeugt. `ParameterClassFunctionContractTest` prüft öffentliche
 Inhalte, Namespaces, Imports, Versionen, Übersetzungen und negative Typ-/Scopefälle.
 Bei Aufrufen liefert `ATTRIBUTE OF @argument` den Bindungskontext einer

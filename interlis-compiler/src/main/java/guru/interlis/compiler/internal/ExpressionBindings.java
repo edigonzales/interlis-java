@@ -266,13 +266,18 @@ final class ExpressionBindings {
             errors.add(diagnostics.unresolved(syntax.attribute()));
             return failedValueExpression(id, syntax.range(), errors);
         }
-        TypeId attributeType = index.byId(attribute.orElseThrow()).map(typeBindings::attributeType)
-                .orElseGet(() -> ((AttributeSymbol) state.symbol(attribute.orElseThrow())).declaredType());
+        SymbolId target = attribute.orElseThrow();
+        TypeId attributeType = index.byId(target).map(typeBindings::attributeType)
+                .orElseGet(() -> ((AttributeSymbol) state.symbol(target)).declaredType());
+        boolean mandatory = state.symbol(target) instanceof AttributeSymbol bound ? bound.mandatory()
+                : ((guru.interlis.syntax.AttributeDeclarationSyntax) index.byId(target).orElseThrow().syntax()).mandatory()
+                        || typeBindings.mandatoryType(attributeType);
         TypeId type = typeBindings.nextTypeId();
         typeBindings.defineType(new guru.interlis.model.AttributePathType(type, new Origin.DeclaredOrigin(syntax.range()),
-                Optional.of(new guru.interlis.model.AttributePathType.Viewable(viewable.orElseThrow())), List.of(attributeType)));
+                Optional.of(new guru.interlis.model.AttributePathType.Viewable(viewable.orElseThrow())),
+                List.of(attributeType), mandatory ? Set.of(0) : Set.of()));
         state.defineExpression(new guru.interlis.model.SymbolValueExpression(id, type, guru.interlis.model.ExpressionTypeState.RESOLVED,
-                syntax.range(), attribute.orElseThrow()));
+                syntax.range(), target));
         return new ExpressionResult(id, type, false);
     }
 
@@ -441,6 +446,17 @@ final class ExpressionBindings {
                 || values.stream().noneMatch(value -> value.startsWith(path + ".")));
     }
 
+    static String othersLevel(String path) {
+        if (path.equals("OTHERS")) return "";
+        return path.endsWith(".OTHERS") ? path.substring(0, path.length() - ".OTHERS".length()) : null;
+    }
+
+    private boolean openEnumLevel(TypeDescriptor descriptor, String level) {
+        return descriptor instanceof EnumerationType enumeration && !enumeration.circular()
+                && !enumeration.finalSubtrees().contains(level)
+                && (level.isEmpty() || enumeration.values().stream().anyMatch(value -> value.path().startsWith(level + ".")));
+    }
+
     private List<String> enumerationPaths(TypeDescriptor descriptor) {
         if(descriptor instanceof EnumerationType enumeration)return enumeration.values().stream().map(EnumerationValue::path).toList();
         if(descriptor instanceof guru.interlis.model.BooleanType)return List.of("false","true");
@@ -533,7 +549,7 @@ final class ExpressionBindings {
                 work.checkpoint();
                 var actual = arguments.get(i);
                 TypeId expected = function.parameters().get(i).typeId();
-                actual = assignmentValue(actual, expected, owner);
+                actual = assignmentValue(actual, expected, owner, true);
                 arguments.set(i, actual);
                 if (!actual.error() && !declaredArgumentMatches(actual, expected, declaration.language())) {
                     diagnostics.emitTypeMismatch(ownerSource(owner), syntax.arguments().get(i).range(),
@@ -827,8 +843,9 @@ final class ExpressionBindings {
         return typeBindings.builtinBoolean(index.byId(owner).orElseThrow().language());
     }
 
-    ExpressionResult assignmentValue(ExpressionResult value, TypeId expected, SymbolId owner) {
+    ExpressionResult assignmentValue(ExpressionResult value, TypeId expected, SymbolId owner, boolean allowOthers) {
         value = contextualValue(value, expected, owner, false);
+        value = contextualEnumConstant(value, expected, owner, "ENUM_CONSTANT", allowOthers);
         if (!value.error() && state.expression(value.id()) instanceof guru.interlis.model.FunctionCallExpression call
                 && isUnitConversion(call) && typeBindings.effectiveDescriptor(expected) instanceof NumericType target) {
             var outcome = conversionRange(call, target);
@@ -893,7 +910,7 @@ final class ExpressionBindings {
                     call.typeState(), call.range(), call.children(), call.functionName(), call.targetFunction(), call.argumentPaths()));
             return new ExpressionResult(call.id(), type, false);
         }
-        var result=contextualEnumConstant(value,expected,owner,"ENUM_CONSTANT");
+        var result = comparison ? contextualEnumConstant(value, expected, owner, "ENUM_CONSTANT") : value;
         if (state.expression(result.id()) instanceof guru.interlis.model.LiteralExpression literal && literal.textValue().isPresent()) {
             var target = typeBindings.effectiveDescriptor(expected);
             String text = literal.textValue().orElseThrow();
@@ -1022,11 +1039,17 @@ final class ExpressionBindings {
     }
 
     private ExpressionResult contextualEnumConstant(ExpressionResult value, TypeId context, SymbolId owner, String rule) {
+        return contextualEnumConstant(value, context, owner, rule, true);
+    }
+
+    private ExpressionResult contextualEnumConstant(ExpressionResult value, TypeId context, SymbolId owner, String rule,
+                                                    boolean allowOthers) {
         TypeDescriptor expected = typeBindings.effectiveDescriptor(context);
         if (!unboundEnum(value) || !hasEnumValues(expected)) return value;
         var actual = (guru.interlis.model.ConstantExpression) state.expression(value.id());
         String path = actual.constantName().substring(1);
-        if (!enumContains(expected, path)) {
+        String level = othersLevel(path);
+        if (!(level == null ? enumContains(expected, path) : allowOthers && openEnumLevel(expected, level))) {
             var cause = rule.equals("ENUM_ARGUMENT")
                     ? diagnostics.emitRule(index.byId(owner).orElseThrow(),
                             "Value is not a member of the expected enumeration: " + actual.constantName(), rule, actual.range())
@@ -1034,7 +1057,7 @@ final class ExpressionBindings {
             return failedEnumConstant(actual, cause);
         }
         state.replaceExpression(new guru.interlis.model.ConstantExpression(actual.id(),context,actual.typeState(),actual.range(),actual.children(),actual.constantName()));
-        if(expected instanceof EnumerationType enumeration) {
+        if (level == null && expected instanceof EnumerationType enumeration) {
             var segments=new ArrayList<ReferenceSegment>();int start=actual.range().startOffset()+1;String prefix="";
             for(String part:path.split("\\.")) {
                 prefix=prefix.isEmpty()?part:prefix+"."+part;

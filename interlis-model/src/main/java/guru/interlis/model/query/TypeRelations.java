@@ -122,7 +122,8 @@ public final class TypeRelations {
             return new QueryResult.Known<>(disallowed("mandatory-value-excludes-undefined"));
         if(s instanceof guru.interlis.model.AttributePathType a && t instanceof guru.interlis.model.AttributePathType b
                 && !a.owner().equals(b.owner()) && (dependentOwner(a) || dependentOwner(b))) {
-            var valueOnly = new guru.interlis.model.AttributePathType(b.id(),b.origin(),Optional.empty(),b.restrictions());
+            var valueOnly = new guru.interlis.model.AttributePathType(b.id(), b.origin(), Optional.empty(),
+                    b.restrictions(), b.mandatoryRestrictions());
             var relation = assignment(a,valueOnly,context);
             if(relation.decision()==RelationDecision.DISALLOWED)return new QueryResult.Known<>(relation);
             return new QueryResult.NotAnalyzed<>(guru.interlis.model.NotAnalyzedReason.PENDING);

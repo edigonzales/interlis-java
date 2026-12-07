@@ -3,16 +3,25 @@ package guru.interlis.model;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /** Bound ATTRIBUTE type with an optional exact owner (subclasses are not substituted).
  * Restrictions retain source order and reference types in the same immutable graph.
+ * The immutable set of zero-based restriction indexes records which alternatives
+ * require the selected attribute to be mandatory, including through its domain.
  * Values are null-free. No path or function argument is evaluated.
  */
 public record AttributePathType(TypeId id, Origin origin, Optional<Owner> owner,
-        List<TypeId> restrictions) implements TypeDescriptor {
+        List<TypeId> restrictions, Set<Integer> mandatoryRestrictions) implements TypeDescriptor {
     public AttributePathType {
         Objects.requireNonNull(id); Objects.requireNonNull(origin); Objects.requireNonNull(owner);
         restrictions = List.copyOf(restrictions);
+        mandatoryRestrictions = Set.copyOf(mandatoryRestrictions);
+        for (int index : mandatoryRestrictions) Objects.checkIndex(index, restrictions.size());
+    }
+    /** Creates a type whose restrictions do not require mandatory attributes. */
+    public AttributePathType(TypeId id, Origin origin, Optional<Owner> owner, List<TypeId> restrictions) {
+        this(id, origin, owner, restrictions, Set.of());
     }
     /** Closed owner choices: class-valued expression, function argument or constant's class. */
     public sealed interface Owner permits ClassAttribute, Argument, Viewable { }

@@ -588,6 +588,7 @@ final class TranslationBindings {
                     && (a.valueType().isEmpty() || sameMappedType(a.valueType().orElseThrow(),b.valueType().orElseThrow(),correspondence));
         if(sourceType instanceof guru.interlis.model.MetaObjectType a && targetType instanceof guru.interlis.model.MetaObjectType b) return sameMapped(a.target(),b.target(),correspondence);
         if (sourceType instanceof guru.interlis.model.AttributePathType a && targetType instanceof guru.interlis.model.AttributePathType b) {
+            if (!a.mandatoryRestrictions().equals(b.mandatoryRestrictions())) return false;
             if (!sameAttributePathOwner(a.owner(), b.owner(), correspondence)
                     || a.restrictions().size() != b.restrictions().size()) return false;
             for (int i = 0; i < a.restrictions().size(); i++)
@@ -852,8 +853,17 @@ final class TranslationBindings {
             return map.getOrDefault(x.target(),x.target()).equals(y.target());
         if(a instanceof guru.interlis.model.ConstantExpression x && b instanceof guru.interlis.model.ConstantExpression y) {
             var at=effectiveDescriptor.apply(x.typeId());var bt=effectiveDescriptor.apply(y.typeId());
-            if(at instanceof EnumerationType e && bt instanceof EnumerationType f && x.constantName().startsWith("#") && y.constantName().startsWith("#"))
-                return sameMappedType(e.id(),f.id(),map) && enumValueIndex(e,x.constantName().substring(1))==enumValueIndex(f,y.constantName().substring(1));
+            if (at instanceof EnumerationType e && bt instanceof EnumerationType f
+                    && x.constantName().startsWith("#") && y.constantName().startsWith("#")) {
+                String sourcePath = x.constantName().substring(1);
+                String targetPath = y.constantName().substring(1);
+                String sourceLevel = ExpressionBindings.othersLevel(sourcePath);
+                String targetLevel = ExpressionBindings.othersLevel(targetPath);
+                if ((sourceLevel == null) != (targetLevel == null)) return false;
+                return sameMappedType(e.id(), f.id(), map)
+                        && enumValueIndex(e, sourceLevel == null ? sourcePath : sourceLevel)
+                        == enumValueIndex(f, targetLevel == null ? targetPath : targetLevel);
+            }
             return x.constantName().equals(y.constantName()) && sameNumericContext(x.typeId(),y.typeId(),map);
         }
         if (a instanceof guru.interlis.model.ObjectSetExpression x && b instanceof guru.interlis.model.ObjectSetExpression y)

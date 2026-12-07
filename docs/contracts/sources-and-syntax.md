@@ -391,7 +391,10 @@ sind unveränderlich und nullfrei; Bereiche beziehen sich auf die Quellrevision.
 `ParameterExpressionSyntax` den qualifizierten PARAMETER-Namen. Namen und
 Restriktionen von `ClassValueTypeSyntax` sind `NameSyntax` mit UTF-16-Quellbereichen.
 `AttributePathTypeSyntax` trennt OF-Ausdruck, optionales @Argument und geordnete
-Typrestriktionen. `AttributeConstantExpressionSyntax` trennt optionales Viewable
+Typrestriktionen. `mandatoryRestrictions()` enthält die nullbasierten Positionen
+mit geschriebenem innerem `MANDATORY`. `CollectionTypeSyntax.explicitCardinality()`
+unterscheidet ausgelassene Grenzen von einem ausdrücklichen `{*}`.
+`AttributeConstantExpressionSyntax` trennt optionales Viewable
 vom Attributnamen. Diese nullfreien, unveränderlichen Syntaxknoten gehören
 `interlis-compiler` / `guru.interlis.syntax`; Kinder enthalten die Teilknoten
 in fachlicher Reihenfolge. Der Syntaxsnapshot besitzt ihre Quellrevision.

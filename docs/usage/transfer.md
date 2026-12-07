@@ -122,7 +122,7 @@ Anzahl eindeutiger IDs. In einer direkten Reader-Writer-Pipeline existieren die
 Identitätsindizes beider Instanzen. Die Einzelgrenzen für XML liefern keine
 feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.17. Ein
+Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.18. Ein
 `TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
 `TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
 Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe

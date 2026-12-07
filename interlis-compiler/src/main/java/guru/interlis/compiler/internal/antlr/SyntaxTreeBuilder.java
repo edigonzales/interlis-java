@@ -1176,10 +1176,20 @@ final class SyntaxTreeBuilder {
         }
         if (context.attributeType() != null) {
             var attribute = context.attributeType();
-            return new guru.interlis.syntax.AttributePathTypeSyntax(nextId(), range(attribute),
-                    attribute.attributePath() == null ? Optional.empty() : Optional.of(pathExpression(attribute.attributePath().objectOrAttributePath())),
-                    attribute.Name() == null ? Optional.empty() : Optional.of(nameFromToken(attribute.Name().getSymbol())),
-                    attribute.attrTypeDef().stream().map(t -> buildAttrTypeDef(t).type()).toList());
+            var id = nextId();
+            Optional<ExpressionSyntax> owner = attribute.attributePath() == null ? Optional.empty()
+                    : Optional.of(pathExpression(attribute.attributePath().objectOrAttributePath()));
+            Optional<NameSyntax> argument = attribute.Name() == null ? Optional.empty()
+                    : Optional.of(nameFromToken(attribute.Name().getSymbol()));
+            List<TypeSyntax> restrictions = new ArrayList<>();
+            Set<Integer> mandatoryRestrictions = new LinkedHashSet<>();
+            for (var restriction : attribute.attrTypeDef()) {
+                var result = buildAttrTypeDef(restriction);
+                if (result.mandatory()) mandatoryRestrictions.add(restrictions.size());
+                restrictions.add(result.type());
+            }
+            return new guru.interlis.syntax.AttributePathTypeSyntax(id, range(attribute), owner, argument,
+                    restrictions, mandatoryRestrictions);
         }
         if (context.enumTreeValueType() != null) {
             return new EnumTreeValueSyntax(nextId(), range(context),
@@ -1405,7 +1415,7 @@ final class SyntaxTreeBuilder {
                 expressionFeature(LanguageProfile.Feature.COLLECTION_ELEMENT_TYPE, element.range());
             }
         }
-        return new CollectionTypeSyntax(nextId(), range(context), kind, bounds.orElseThrow(), element);
+        return new CollectionTypeSyntax(nextId(), range(context), kind, bounds.orElseThrow(), element, declared != null);
     }
 
     private Optional<Cardinality> cardinality(InterlisParser.CardinalityContext context) {

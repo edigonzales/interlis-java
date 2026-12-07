@@ -284,7 +284,10 @@ final class TypeBindings {
             String parent = path.contains(".") ? path.substring(0, path.lastIndexOf('.')) : "";
             if (value.qualified() && (base == null || base.values().stream().noneMatch(v -> v.path().equals(path))))
                 diagnostics.emitRule(declaration, "qualified enum name must identify an inherited element", "ENUM_PARENT");
-            if (!own.add(path)) diagnostics.emitRule(declaration, "duplicate enumeration value " + path, "ENUM_VALUE_UNIQUE");
+            if (!own.add(path)) {
+                diagnostics.emitRule(declaration, "duplicate enumeration value " + path, "ENUM_VALUE_UNIQUE", value.range());
+                continue;
+            }
             if (values.containsKey(path)) {
                 if (!value.hasChildren()) diagnostics.emitRule(declaration, "extended enumeration repeats inherited value " + path, "ENUM_VALUE_UNIQUE");
             } else {
@@ -408,23 +411,26 @@ final class TypeBindings {
                 }
             } else {
                 type = buildType(syntax.type(), decl.id(), decl.sourceId());
-                TypeDescriptor inheritedGeometry = null;
+                TypeDescriptor inherited = null;
                 if (decl.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                    var base = decl.owner().flatMap(inheritance::objectInheritanceBase).flatMap(owner -> paths.findMember(owner, decl.name()));
-                    TypeId baseType = base.flatMap(index::byId).filter(d -> d.kind() == SymbolKind.ATTRIBUTE)
-                            .map(this::attributeType).orElseGet(() -> base.map(state::symbol)
-                                    .filter(AttributeSymbol.class::isInstance).map(AttributeSymbol.class::cast)
-                                    .map(AttributeSymbol::declaredType).orElse(null));
-                    inheritTypeProperties(type, syntax.type(), effectiveDescriptor(baseType),decl);
-                    inheritedGeometry = effectiveDescriptor(baseType);
+                    inherited = inheritedAttributeType(decl);
+                    inheritTypeProperties(type, syntax.type(), inherited, decl);
                 }
-                if (syntax.type() instanceof LineTypeSyntax) lineForms.effective(type, inheritedGeometry, decl);
+                if (syntax.type() instanceof LineTypeSyntax) lineForms.effective(type, inherited, decl);
             }
             state.bindDeclaredType(decl.id(), type);
             return type;
         } finally {
             resolvingAttributeTypes.remove(decl.id());
         }
+    }
+
+    private TypeDescriptor inheritedAttributeType(DeclInfo declaration) {
+        SymbolId base = state.baseOf(declaration.id());
+        if (base == null) return null;
+        var indexed = index.byId(base).filter(d -> d.kind() == SymbolKind.ATTRIBUTE);
+        if (indexed.isPresent()) return effectiveDescriptor(attributeType(indexed.orElseThrow()));
+        return state.symbol(base) instanceof AttributeSymbol attribute ? effectiveDescriptor(attribute.declaredType()) : null;
     }
 
     /** Simple predefined domains allowed by DomainRef. No fallback for unknown names. */
@@ -534,11 +540,18 @@ final class TypeBindings {
                     owner = Optional.of(new guru.interlis.model.AttributePathType.Argument(context, position));
                 }
                 Optional<ExpressionBindings.ExpressionResult> ownerClass = path.ownerClass().map(expression -> expressions.get().buildExpression(expression, index.byId(context).orElseThrow().owner().orElse(context)));
-                List<TypeId> restrictions = path.restrictions().stream().map(t -> buildType(t, context, source)).toList();
+                List<TypeId> restrictions = new ArrayList<>();
+                Set<Integer> mandatoryRestrictions = new HashSet<>(path.mandatoryRestrictions());
+                for (var restriction : path.restrictions()) {
+                    TypeId restrictedType = buildType(restriction, context, source);
+                    if (mandatoryType(restrictedType)) mandatoryRestrictions.add(restrictions.size());
+                    restrictions.add(restrictedType);
+                }
                 if (ownerClass.isPresent() && !(effectiveDescriptor(ownerClass.orElseThrow().typeId()) instanceof ClassValueType))
                     diagnostics.emitRule(index.byId(context).orElseThrow(), "ATTRIBUTE OF requires a class-valued attribute path", "ATTRIBUTE_PATH_TYPE");
                 yield new guru.interlis.model.AttributePathType(id, new Origin.DeclaredOrigin(path.range()),
-                        ownerClass.isPresent() ? Optional.of(new guru.interlis.model.AttributePathType.ClassAttribute(ownerClass.orElseThrow().id())) : owner, restrictions);
+                        ownerClass.isPresent() ? Optional.of(new guru.interlis.model.AttributePathType.ClassAttribute(ownerClass.orElseThrow().id())) : owner,
+                        restrictions, mandatoryRestrictions);
             }
             case ClassValueTypeSyntax classValue -> {
                 List<DiagnosticId> errors = new ArrayList<>();
@@ -587,12 +600,7 @@ final class TypeBindings {
                 DeclInfo declaration = index.byId(context).orElseThrow();
                 TypeDescriptor inherited = null;
                 if (declaration.kind() == SymbolKind.ATTRIBUTE && declaration.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                    var base = Optional.ofNullable(state.baseOf(declaration.id()));
-                    TypeId baseType = base.flatMap(index::byId).filter(d -> d.kind() == SymbolKind.ATTRIBUTE)
-                            .map(this::attributeType).orElseGet(() -> base.map(state::symbol)
-                                    .filter(AttributeSymbol.class::isInstance).map(AttributeSymbol.class::cast)
-                                    .map(AttributeSymbol::declaredType).orElse(null));
-                    inherited = effectiveDescriptor(baseType);
+                    inherited = inheritedAttributeType(declaration);
                     var attribute = (AttributeDeclarationSyntax) declaration.syntax();
                     if (attribute.type() instanceof CollectionTypeSyntax collection
                             && collection.elementType() == enumeration && inherited instanceof CollectionType baseCollection) {
@@ -634,8 +642,18 @@ final class TypeBindings {
             }
             case CollectionTypeSyntax collection -> {
                 TypeId element = buildType(collection.elementType(), context, source);
+                var bounds = collection.cardinality();
+                if (!collection.explicitCardinality()) {
+                    var declaration = index.byId(context).orElseThrow();
+                    if (declaration.syntax() instanceof AttributeDeclarationSyntax attribute
+                            && attribute.type() == collection
+                            && declaration.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)
+                            && inheritedAttributeType(declaration) instanceof CollectionType base) {
+                        bounds = base.cardinality();
+                    }
+                }
                 yield new CollectionType(id, new Origin.DeclaredOrigin(collection.range()),
-                        collection.collectionKind(), collection.cardinality(), element);
+                        collection.collectionKind(), bounds, element);
             }
             case CoordinateTypeSyntax coordinate -> {
                 List<DiagnosticId> invalid = new ArrayList<>();

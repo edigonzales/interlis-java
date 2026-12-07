@@ -203,7 +203,7 @@ final class SegmentContextualizer {
                 case AttributePathType.ClassAttribute a -> new AttributePathType.ClassAttribute(expression(a.path()));
                 case AttributePathType.Viewable v -> new AttributePathType.Viewable(symbol(v.target()));
                 case AttributePathType.Argument a -> a;
-            }), t.restrictions().stream().map(this::type).toList());
+            }), t.restrictions().stream().map(this::type).toList(), t.mandatoryRestrictions());
             default -> throw new IllegalStateException("unhandled segment type: " + state.type(original).kind());
         };
         typeBindings.defineType(result); return id;

@@ -559,6 +559,22 @@ Restriktionsmenge ist weiterhin einer solchen STRUCTURE zuweisbar.
 Eine Inline-Aufzählung in einer LIST- oder BAG-Erweiterung spezialisiert den
 effektiven Elementtyp der Basis. Die Elementrelation und die geerbte
 Aufzählungsreihenfolge entsprechen denen eines skalaren Enum-Overrides.
+Eine ausgelassene LIST-/BAG-Kardinalität übernimmt beim Attributoverride
+die effektive Basisgrenze. Bei einer Erstdeklaration gilt `0..*`.
+Ein ausdrückliches `{*}` bezeichnet ebenfalls `0..*` und unterliegt der
+Verengungsprüfung.
+
+In Ausdrücken und konkret typisierten Funktionsargumenten bezeichnet `#OTHERS`
+eine offene Wurzelebene und `#ast.OTHERS` die offene Teilaufzählung von `ast`.
+Solche Konstanten werden an den erwarteten Enumtyp gebunden. Die Liste der
+deklarierten Enumwerte enthält nur echte Knoten und Blätter. Konkrete
+Attributzuweisungen und Datenwerte schliessen `OTHERS` aus. Die lokale
+Datenauswertung weist einen Ausdruck mit diesem Selektor als nicht unterstützt aus.
+
+In `ATTRIBUTE RESTRICTION` verlangt ein inneres `MANDATORY` für die
+betreffende Typalternative ein obligatorisches Zielattribut. Die Pflicht des
+äusseren Attributs oder Funktionsparameters bleibt eine eigene Eigenschaft.
+
 Textkonstanten in Zuweisungen und Funktionsargumenten erhalten NAME oder URI,
 wenn der dekodierte Text im Wertebereich liegt. Die Konstanten behalten ihre
 exakte Länge und ihren originalen Quellbereich.

@@ -3,6 +3,7 @@ package guru.interlis.model.internal;
 import guru.interlis.model.*;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.function.BiPredicate;
 
 /** Internal shared assignment rules; callers supply alias-resolved descriptors from their own state. */
 public final class TypeCompatibility {
@@ -280,6 +281,25 @@ public final class TypeCompatibility {
         return UnitDimensions.definitelyDifferent(left,right,lookup,step);
     }
 
+    /** Checks each possible source restriction against at least one target alternative. */
+    public static boolean attributeRestrictionsFit(AttributePathType source, AttributePathType target,
+                                                   BiPredicate<TypeId, TypeId> assignable) {
+        if (target.restrictions().isEmpty()) return true;
+        if (source.restrictions().isEmpty()) return false;
+        for (int i = 0; i < source.restrictions().size(); i++) {
+            boolean fits = false;
+            for (int j = 0; j < target.restrictions().size(); j++) {
+                if ((!target.mandatoryRestrictions().contains(j) || source.mandatoryRestrictions().contains(i))
+                        && assignable.test(source.restrictions().get(i), target.restrictions().get(j))) {
+                    fits = true;
+                    break;
+                }
+            }
+            if (!fits) return false;
+        }
+        return true;
+    }
+
     /** The untyped undefined constant and a zero-length TEXT literal denote
      * the same undefined value. TEXT*0 cannot be a valid declared domain. */
     public static boolean isUndefined(TypeDescriptor type) {
@@ -499,8 +519,9 @@ public final class TypeCompatibility {
         if (source instanceof AttributePathType s && target instanceof AttributePathType t) {
             if (t.owner().isPresent() && !s.owner().equals(t.owner())) return disallowed("attribute-path-owner-differs");
             if (t.restrictions().isEmpty()) return allowed("unrestricted-attribute-path");
-            boolean fits = !s.restrictions().isEmpty() && s.restrictions().stream().allMatch(a ->
-                    t.restrictions().stream().anyMatch(b -> assign(resolve.apply(a), resolve.apply(b), resolve, baseOf, domainType, units, context).decision() == RelationDecision.ALLOWED));
+            boolean fits = attributeRestrictionsFit(s, t, (a, b) ->
+                    assign(resolve.apply(a), resolve.apply(b), resolve, baseOf, domainType, units, context)
+                            .decision() == RelationDecision.ALLOWED);
             return fits ? allowed("attribute-path-type-contained") : disallowed("attribute-path-type-widens");
         }
         if (source instanceof ClassValueType s && target instanceof ClassValueType t) {

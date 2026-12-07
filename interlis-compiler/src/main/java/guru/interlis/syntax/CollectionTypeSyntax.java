@@ -13,12 +13,13 @@ import java.util.Objects;
  * @param id stable identifier
  * @param range source range
  * @param collectionKind the {@code collectionKind} component
- * @param cardinality cardinality
+ * @param cardinality written cardinality, or {@code 0..*} when omitted
  * @param elementType the {@code elementType} component
+ * @param explicitCardinality whether the source supplies bounds, including {@code {*}}
  */
 public record CollectionTypeSyntax(SyntaxNodeId id, SourceRange range,
                                    CollectionKind collectionKind, Cardinality cardinality,
-                                   TypeSyntax elementType) implements TypeSyntax {
+                                   TypeSyntax elementType, boolean explicitCardinality) implements TypeSyntax {
     /** Creates a validated instance. */
     public CollectionTypeSyntax {
         Objects.requireNonNull(id, "id");
@@ -26,6 +27,12 @@ public record CollectionTypeSyntax(SyntaxNodeId id, SourceRange range,
         Objects.requireNonNull(collectionKind, "collectionKind");
         Objects.requireNonNull(cardinality, "cardinality");
         Objects.requireNonNull(elementType, "elementType");
+    }
+
+    /** Creates a collection syntax node with explicitly supplied bounds. */
+    public CollectionTypeSyntax(SyntaxNodeId id, SourceRange range, CollectionKind collectionKind,
+                                Cardinality cardinality, TypeSyntax elementType) {
+        this(id, range, collectionKind, cardinality, elementType, true);
     }
 
     @Override

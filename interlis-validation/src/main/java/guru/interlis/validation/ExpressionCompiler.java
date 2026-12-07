@@ -228,6 +228,9 @@ final class ExpressionCompiler {
             }
             if ((family == Family.ENUM || effective(constant.typeId())
                     .filter(type -> type.kind() == TypeKind.ENUM_ARGUMENT).isPresent()) && name.startsWith("#")) {
+                // OTHERS selects extension values at a level, so literal enum
+                // comparison cannot execute an expression containing it.
+                if (name.equals("#OTHERS") || name.endsWith(".OTHERS")) return false;
                 constants.put(constant.id(), new Known(new TransferValue.Enumeration(
                         List.of(name.substring(1).split("\\.")))));
                 return true;

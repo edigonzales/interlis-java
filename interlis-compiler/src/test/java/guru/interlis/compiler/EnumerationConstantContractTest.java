@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -63,6 +64,61 @@ class EnumerationConstantContractTest {
                 assertEquals(ref.segments().getLast().text(), source.slice(ref.range()));
             }
             assertEquals(2, refs.stream().map(ref -> ref.segments().getLast().target()).distinct().count());
+        }
+    }
+
+    @Test
+    void othersBindsToAnOpenEnumLevelWithoutBecomingAnEnumMember() {
+        for (String version : List.of("2.3", "2.4")) {
+            var graph = ok(version, """
+                    DOMAIN Palette = (warm(red), cold(blue: FINAL), neutral);
+                    FUNCTION accepts(v: Palette): BOOLEAN;
+                    TOPIC T = CLASS A =
+                      shade: Palette;
+                      MANDATORY CONSTRAINT shade == #OTHERS;
+                      MANDATORY CONSTRAINT #warm.OTHERS == shade;
+                      MANDATORY CONSTRAINT accepts(#warm.OTHERS);
+                    END A; END T;
+                    """).schema().semanticGraph();
+            var values = constants(graph);
+            assertEquals(List.of("#OTHERS", "#warm.OTHERS", "#warm.OTHERS"),
+                    values.stream().map(ConstantExpression::constantName).toList());
+            for (var value : values) {
+                assertEquals(ExpressionTypeState.RESOLVED, value.typeState());
+                var type = assertInstanceOf(EnumerationType.class, effectiveType(graph, value.typeId()));
+                assertEquals(List.of("warm", "warm.red", "cold", "cold.blue", "neutral"),
+                        type.values().stream().map(EnumerationValue::path).toList());
+            }
+            for (String path : List.of("#cold.OTHERS", "#missing.OTHERS", "#neutral.OTHERS")) {
+                var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, compile(source(version,
+                        "DOMAIN Palette = (warm(red),cold(blue: FINAL),neutral); TOPIC T = CLASS A = shade: Palette; "
+                                + "MANDATORY CONSTRAINT shade == " + path + "; END A; END T;")));
+                assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+            }
+            for (String body : List.of(
+                    "DOMAIN Palette = (warm: FINAL); CLASS A = shade: Palette; MANDATORY CONSTRAINT shade == #OTHERS; END A;",
+                    "DOMAIN Palette = (warm,cold); CLASS A = shade (TRANSIENT): Palette := #OTHERS; END A;")) {
+                var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, compile(source(version, body)));
+                assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+            }
+        }
+    }
+
+    @Test
+    void enumDuplicatesDistinguishLocalOccurrencesFromInheritedLeaves() {
+        for (String version : List.of("2.3", "2.4")) {
+            ok(version, "DOMAIN Palette = (warm(common), cold(common)); Detail EXTENDS Palette = (warm(red));");
+            for (var pair : Map.of(
+                    "DOMAIN Palette = (sun, sun, moon);", "duplicate enumeration value sun",
+                    "DOMAIN Palette = (sun, moon); Detail EXTENDS Palette = (sun);",
+                    "extended enumeration repeats inherited value sun").entrySet()) {
+                var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, compile(source(version, pair.getKey())));
+                assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+                var rules = rejected.analysis().requestDiagnostics().stream().map(d -> d.arguments().toString())
+                        .filter(arguments -> arguments.contains("ENUM_VALUE_UNIQUE")).toList();
+                assertEquals(1, rules.size());
+                assertTrue(rules.getFirst().contains(pair.getValue()), rules.toString());
+            }
         }
     }
 
