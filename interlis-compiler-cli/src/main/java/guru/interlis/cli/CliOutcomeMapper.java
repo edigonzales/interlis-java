@@ -33,7 +33,8 @@ public final class CliOutcomeMapper {
                 || reasons.contains(RejectionReason.AMBIGUOUS_INPUT)) {
             return CliTermination.INPUT_UNRESOLVED;
         }
-        if (reasons.contains(RejectionReason.SOURCE_ERRORS)) {
+        if (reasons.contains(RejectionReason.SOURCE_ERRORS)
+                || reasons.contains(RejectionReason.LANGUAGE_EXCLUDED)) {
             return CliTermination.SOURCE_REJECTED;
         }
         return CliTermination.WARNINGS_REJECTED;

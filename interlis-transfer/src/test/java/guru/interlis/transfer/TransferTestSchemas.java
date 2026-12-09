@@ -59,8 +59,17 @@ final class TransferTestSchemas {
     }
 
     static CompiledSchema compileInline(String model, String text) {
-        return compile(model, new SourceText(new SourceId("memory:/" + model + ".ili"),
-                new SourceRevision(1), text));
+        var source = new SourceText(new SourceId("memory:/" + model + ".ili"), new SourceRevision(1), text);
+        var declarations = SyntaxServices.create().parse(source, ParseOptions.defaults(ParseMode.EDITOR), TOKEN)
+                .root().models();
+        var bindings = declarations.stream().flatMap(importer -> importer.imports().stream()
+                .flatMap(imported -> declarations.stream().filter(target -> target.name().equals(imported.modelName()))
+                        .map(target -> new ImportBinding(
+                                new ImportSite(imported.range(), importer.name(), target.name()),
+                                new ImportResolution.Resolved(new ModelLocation(source.id(), source.revision(),
+                                        target.name(), Optional.of(target.modelVersion()), target.range().startOffset()))))))
+                .toList();
+        return compile(model, SourceSet.of(Map.of(source.id(), source), bindings, List.of(), ResolutionFingerprint.none()));
     }
 
     static CompiledSchema compile(String model, SourceText source) {

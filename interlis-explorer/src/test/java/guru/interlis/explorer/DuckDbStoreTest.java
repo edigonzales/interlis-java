@@ -20,6 +20,7 @@ import guru.interlis.transfer.TransferGeometry.CurvePart;
 import guru.interlis.transfer.TransferGeometry.Polyline;
 import guru.interlis.transfer.TransferIdentity.BasketId;
 import guru.interlis.transfer.TransferIdentity.IdOrigin;
+import guru.interlis.transfer.TransferIdentity.ObjectOid;
 import guru.interlis.transfer.TransferIdentity.TransferId;
 import guru.interlis.transfer.TransferObject;
 import guru.interlis.transfer.TransferPlan;
@@ -62,6 +63,48 @@ class DuckDbStoreTest {
     private static final SourceId SOURCE = new SourceId("fixture:/Reference24.xtf");
 
     @TempDir Path temp;
+
+    @Test
+    void storesTheOidOfAnInheritedObjectOnlyInTheStableTopic() throws Exception {
+        var plan = compile("""
+                INTERLIS 2.4;
+                MODEL Identity AT "https://example.org" VERSION "1" =
+                  TOPIC Base = CLASS Item = END Item; END Base;
+                  TOPIC Local EXTENDS Base =
+                    BASKET OID AS INTERLIS.NOOID;
+                    OID AS INTERLIS.NOOID;
+                  END Local;
+                  TOPIC Stable EXTENDS Base = OID AS INTERLIS.UUIDOID; END Stable;
+                END Identity.
+                """, "Identity");
+        String uuid = "a9b02ef8-8761-4aa8-8843-1f2b7daaf423";
+        var wire = """
+                <i:transfer xmlns:i="http://www.interlis.ch/xtf/2.4/INTERLIS"
+                            xmlns="http://www.interlis.ch/xtf/2.4/Identity">
+                  <i:headersection><i:models><i:model>Identity</i:model></i:models></i:headersection>
+                  <i:datasection>
+                    <Local i:bid="local"><Item i:tid="one"/></Local>
+                    <Stable i:bid="stable"><Item i:tid="%s"/></Stable>
+                  </i:datasection>
+                </i:transfer>
+                """.formatted(uuid).getBytes(StandardCharsets.UTF_8);
+        try (var store = DuckDbStore.open(temp.resolve("identity.duckdb"), plan);
+             var reader = new Xtf24Reader(plan, new ByteArrayInputStream(wire), Optional.of(SOURCE))) {
+            store.importTransfer(reader, RUN);
+            var localBasket = new BasketId("local", IdOrigin.SOURCE);
+            var local = store.find(localBasket, new TransferId("one", IdOrigin.SOURCE)).orElseThrow();
+            assertTrue(local.object().identity().oid().isEmpty());
+            assertTrue(store.find(localBasket, new ObjectOid("one")).isEmpty());
+            assertTrue(store.objectContext(local.position()).orElseThrow().basket().stableOid().isEmpty());
+            var stable = store.find(new BasketId("stable", IdOrigin.SOURCE), new ObjectOid(uuid)).orElseThrow();
+            assertEquals(Optional.of(new ObjectOid(uuid)), stable.object().identity().oid());
+            assertEquals(local.object().type(), stable.object().type());
+            var exported = new ByteArrayOutputStream();
+            store.exportTransfer(exported, RUN);
+            assertEquals(read(plan, new ByteArrayInputStream(wire)),
+                    read(plan, new ByteArrayInputStream(exported.toByteArray())));
+        }
+    }
 
     @Test
     void rebindsObjectsAndNavigatesEmbeddedAssociation() throws Exception {

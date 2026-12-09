@@ -1,30 +1,40 @@
 package guru.interlis.compiler.internal;
 
+import guru.interlis.model.SymbolId;
+import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceText;
 import guru.interlis.syntax.ModelSyntax;
 
 import java.util.Objects;
 
-/** One parsed model declaration in one source revision. */
-record ModelDecl(ModelSyntax syntax, SourceText source) {
+/** One indexed model declaration with its source revision and snapshot-local identity. */
+record ModelDecl(DeclInfo declaration, SourceText source) {
     ModelDecl {
-        Objects.requireNonNull(syntax, "syntax");
+        Objects.requireNonNull(declaration, "declaration");
         Objects.requireNonNull(source, "source");
     }
 
+    SymbolId id() {
+        return declaration.id();
+    }
+
+    ModelSyntax syntax() {
+        return (ModelSyntax) declaration.syntax();
+    }
+
     String name() {
-        return syntax.name();
+        return declaration.name();
     }
 
     String version() {
-        return syntax.modelVersion();
+        return syntax().modelVersion();
     }
 
     int declarationOffset() {
-        return syntax.range().startOffset();
+        return syntax().range().startOffset();
     }
 
-    guru.interlis.source.SourceId sourceId() {
+    SourceId sourceId() {
         return source.id();
     }
 }

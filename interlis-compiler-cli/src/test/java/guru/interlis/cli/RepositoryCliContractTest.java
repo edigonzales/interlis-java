@@ -298,9 +298,9 @@ class RepositoryCliContractTest {
         writeRootImportingDep();
         Files.writeString(directory.resolve("dep.ili"), model("1").replace("DOMAIN P=TEXT;", "DOMAIN P=;"));
         var check = run("check", "root.ili", "--offline", "--no-cache", "--write-lock", "invalid.xml");
-        assertEquals(CliTermination.INCOMPLETE_ANALYSIS, check.result().termination(), check.stderr());
+        assertEquals(CliTermination.SOURCE_REJECTED, check.result().termination(), check.stderr());
         assertTrue(check.stderr().contains("dep.ili:1:"), check.stderr());
-        assertTrue(check.result().diagnostics().stream().anyMatch(d -> d.code().value().startsWith("ILI-SYN-")));
+        assertEquals(List.of("ILI-SYN-0002"), check.result().diagnostics().stream().map(d -> d.code().value()).toList());
         assertFalse(Files.exists(directory.resolve("invalid.xml")));
     }
 
@@ -323,10 +323,10 @@ class RepositoryCliContractTest {
         var implicit = run("check", "root.ili", "--offline", "--no-cache");
         var explicit = run("check", "root.ili", "dep.ili", "--offline", "--no-cache");
 
-        assertEquals(CliTermination.INCOMPLETE_ANALYSIS, implicit.result().termination(), implicit.stderr());
+        assertEquals(CliTermination.SOURCE_REJECTED, implicit.result().termination(), implicit.stderr());
         assertEquals(explicit.result().diagnostics(), implicit.result().diagnostics());
         assertTrue(implicit.stderr().contains("root.ili:1:"), implicit.stderr());
-        assertTrue(implicit.result().diagnostics().stream().anyMatch(d -> d.code().value().startsWith("ILI-SYN-")));
+        assertEquals(List.of("ILI-SYN-0002"), implicit.result().diagnostics().stream().map(d -> d.code().value()).toList());
         assertFalse(implicit.result().diagnostics().stream().anyMatch(d -> d.code().value().equals("ILI-RES-0001")));
     }
 

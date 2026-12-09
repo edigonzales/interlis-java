@@ -41,7 +41,7 @@ class NestedBlockCommentContractTest {
     @ValueSource(strings = {"2.3", "2.4"})
     void balancedCommentDelimitersPreserveTriviaAndFollowingDeclarations(String version) {
         for (String newline : List.of("\n", "\r\n")) {
-            for (String comment : List.of("/**/", "/* ä😀" + newline + "!! text */",
+            for (String comment : List.of("/**/", "/* ä😀" + newline + "!! text" + newline + " */",
                     "/* outer /* middle /* inner 😀 */ middle */ outer */",
                     "/* / // ** ***/", "/*/**/*/")) {
                 var valid = source(version, "!! prefix 😀" + newline + comment + newline

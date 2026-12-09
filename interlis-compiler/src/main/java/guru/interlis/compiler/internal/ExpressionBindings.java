@@ -45,6 +45,7 @@ import guru.interlis.model.TypeDescriptor;
 import guru.interlis.model.TypeId;
 import guru.interlis.model.TypedExpression;
 import guru.interlis.model.internal.DecimalMath;
+import guru.interlis.model.internal.TextValueRules;
 import guru.interlis.model.internal.UnitScales;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRange;
@@ -78,6 +79,7 @@ import java.util.function.Supplier;
 
 /** Binds and types source expressions in their owning scope. */
 final class ExpressionBindings {
+    private final Map<ExpressionId, List<SourceRange>> enumSegments = new java.util.HashMap<>();
     private final Set<TypeId> roundedNumericRanges = new HashSet<>();
     private final SemanticGraphRead.Expressions state;
     private final SemanticWork work;
@@ -160,6 +162,12 @@ final class ExpressionBindings {
             case GenericConstantExpressionSyntax constant -> genericConstantExpression(id, constant, owner);
             case guru.interlis.syntax.ParameterExpressionSyntax parameter -> parameterExpression(id, parameter, owner);
             case guru.interlis.syntax.AttributeConstantExpressionSyntax constant -> attributeConstantExpression(id, constant, owner);
+            case guru.interlis.syntax.ErrorSyntax error -> {
+                var type = typeBindings.buildType(error, owner, ownerSource(owner));
+                state.defineExpression(new ErrorExpression(id, type, guru.interlis.model.ExpressionTypeState.ERROR,
+                        error.range(), List.of(), List.of(error.diagnosticId())));
+                yield new ExpressionResult(id, type, true);
+            }
             case UnsupportedExpressionSyntax unsupported -> {
                 DiagnosticId diagnostic = diagnostics.emitUnsupported(ownerSource(owner), unsupported.range(),
                         unsupported.featureId(), unsupported.construct());
@@ -259,13 +267,18 @@ final class ExpressionBindings {
             errors.add(diagnostics.unresolved(syntax.attribute()));
             return failedValueExpression(id, syntax.range(), errors);
         }
-        TypeId attributeType = index.byId(attribute.orElseThrow()).map(typeBindings::attributeType)
-                .orElseGet(() -> ((AttributeSymbol) state.symbol(attribute.orElseThrow())).declaredType());
+        SymbolId target = attribute.orElseThrow();
+        TypeId attributeType = index.byId(target).map(typeBindings::attributeType)
+                .orElseGet(() -> ((AttributeSymbol) state.symbol(target)).declaredType());
+        boolean mandatory = state.symbol(target) instanceof AttributeSymbol bound ? bound.mandatory()
+                : ((guru.interlis.syntax.AttributeDeclarationSyntax) index.byId(target).orElseThrow().syntax()).mandatory()
+                        || typeBindings.mandatoryType(attributeType);
         TypeId type = typeBindings.nextTypeId();
         typeBindings.defineType(new guru.interlis.model.AttributePathType(type, new Origin.DeclaredOrigin(syntax.range()),
-                Optional.of(new guru.interlis.model.AttributePathType.Viewable(viewable.orElseThrow())), List.of(attributeType)));
+                Optional.of(new guru.interlis.model.AttributePathType.Viewable(viewable.orElseThrow())),
+                List.of(attributeType), mandatory ? Set.of(0) : Set.of()));
         state.defineExpression(new guru.interlis.model.SymbolValueExpression(id, type, guru.interlis.model.ExpressionTypeState.RESOLVED,
-                syntax.range(), attribute.orElseThrow()));
+                syntax.range(), target));
         return new ExpressionResult(id, type, false);
     }
 
@@ -303,6 +316,7 @@ final class ExpressionBindings {
     }
 
     private ExpressionResult enumerationConstantExpression(ExpressionId id, EnumerationConstantExpressionSyntax syntax) {
+        if (!syntax.segments().isEmpty()) enumSegments.put(id, syntax.segments());
         TypeId type = typeBindings.nextTypeId();
         typeBindings.defineType(new guru.interlis.model.EnumArgumentType(type,new Origin.DeclaredOrigin(syntax.range()),false));
         state.defineExpression(new guru.interlis.model.ConstantExpression(id, type,
@@ -434,11 +448,21 @@ final class ExpressionBindings {
                 || values.stream().noneMatch(value -> value.startsWith(path + ".")));
     }
 
+    static String othersLevel(String path) {
+        if (path.equals("OTHERS")) return "";
+        return path.endsWith(".OTHERS") ? path.substring(0, path.length() - ".OTHERS".length()) : null;
+    }
+
+    private boolean openEnumLevel(TypeDescriptor descriptor, String level) {
+        return descriptor instanceof EnumerationType enumeration && !enumeration.circular()
+                && !enumeration.finalSubtrees().contains(level)
+                && (level.isEmpty() || enumeration.values().stream().anyMatch(value -> value.path().startsWith(level + ".")));
+    }
+
     private List<String> enumerationPaths(TypeDescriptor descriptor) {
         if(descriptor instanceof EnumerationType enumeration)return enumeration.values().stream().map(EnumerationValue::path).toList();
-        if(descriptor instanceof guru.interlis.model.BooleanType)return List.of("false","true");
-        if(descriptor instanceof guru.interlis.model.AlignmentType alignment)return alignment.alignment()==guru.interlis.model.AlignmentKind.HORIZONTAL
-                ?List.of("Left","Center","Right"):List.of("Top","Cap","Half","Base","Bottom");
+        if (descriptor instanceof guru.interlis.model.BooleanType bool) return bool.values();
+        if (descriptor instanceof guru.interlis.model.AlignmentType alignment) return alignment.values();
         return List.of();
     }
 
@@ -526,7 +550,7 @@ final class ExpressionBindings {
                 work.checkpoint();
                 var actual = arguments.get(i);
                 TypeId expected = function.parameters().get(i).typeId();
-                actual = assignmentValue(actual, expected, owner);
+                actual = assignmentValue(actual, expected, owner, true);
                 arguments.set(i, actual);
                 if (!actual.error() && !declaredArgumentMatches(actual, expected, declaration.language())) {
                     diagnostics.emitTypeMismatch(ownerSource(owner), syntax.arguments().get(i).range(),
@@ -820,8 +844,9 @@ final class ExpressionBindings {
         return typeBindings.builtinBoolean(index.byId(owner).orElseThrow().language());
     }
 
-    ExpressionResult assignmentValue(ExpressionResult value, TypeId expected, SymbolId owner) {
+    ExpressionResult assignmentValue(ExpressionResult value, TypeId expected, SymbolId owner, boolean allowOthers) {
         value = contextualValue(value, expected, owner, false);
+        value = contextualEnumConstant(value, expected, owner, "ENUM_CONSTANT", allowOthers);
         if (!value.error() && state.expression(value.id()) instanceof guru.interlis.model.FunctionCallExpression call
                 && isUnitConversion(call) && typeBindings.effectiveDescriptor(expected) instanceof NumericType target) {
             var outcome = conversionRange(call, target);
@@ -886,14 +911,34 @@ final class ExpressionBindings {
                     call.typeState(), call.range(), call.children(), call.functionName(), call.targetFunction(), call.argumentPaths()));
             return new ExpressionResult(call.id(), type, false);
         }
-        var result=contextualEnumConstant(value,expected,owner,"ENUM_CONSTANT");
-        if(state.expression(result.id()) instanceof guru.interlis.model.LiteralExpression literal && literal.textValue().isPresent()
-                && typeBindings.effectiveDescriptor(expected) instanceof FormattedType formatted
-                && formats.formattedValues().parse(formatted,literal.textValue().orElseThrow(),true).isPresent()) {
-            state.replaceExpression(new guru.interlis.model.LiteralExpression(literal.id(),expected,literal.typeState(),literal.range(),literal.children(),literal.literalKind(),literal.lexeme(),literal.decimal(),literal.textValue()));
-            return new ExpressionResult(result.id(),expected,false);
+        var result = comparison ? contextualEnumConstant(value, expected, owner, "ENUM_CONSTANT") : value;
+        if (state.expression(result.id()) instanceof guru.interlis.model.LiteralExpression literal && literal.textValue().isPresent()) {
+            var target = typeBindings.effectiveDescriptor(expected);
+            String text = literal.textValue().orElseThrow();
+            TypeId bound;
+            if (target instanceof FormattedType formatted && formats.formattedValues().parse(formatted, text, true).isPresent()) {
+                bound = expected;
+            } else if (!comparison && target instanceof TextType specialized
+                    && matchesSpecialTextKind(specialized.textKind(), text, owner)
+                    && typeBindings.effectiveDescriptor(literal.typeId()) instanceof TextType original) {
+                bound = typeBindings.nextTypeId();
+                typeBindings.defineType(new TextType(bound, original.origin(), specialized.textKind(), original.maxLength()));
+            } else {
+                return result;
+            }
+            state.replaceExpression(new guru.interlis.model.LiteralExpression(literal.id(), bound, literal.typeState(),
+                    literal.range(), literal.children(), literal.literalKind(), literal.lexeme(), literal.decimal(), literal.textValue()));
+            return new ExpressionResult(result.id(), bound, false);
         }
         return result;
+    }
+
+    private boolean matchesSpecialTextKind(TextKind kind, String value, SymbolId owner) {
+        return switch (kind) {
+            case NAME -> TextValueRules.validName(value, index.byId(owner).orElseThrow().language());
+            case URI -> TextValueRules.validUri(value);
+            default -> false;
+        };
     }
 
     private ExpressionResult conversionError(guru.interlis.model.FunctionCallExpression call, DiagnosticId diagnostic) {
@@ -995,11 +1040,17 @@ final class ExpressionBindings {
     }
 
     private ExpressionResult contextualEnumConstant(ExpressionResult value, TypeId context, SymbolId owner, String rule) {
+        return contextualEnumConstant(value, context, owner, rule, true);
+    }
+
+    private ExpressionResult contextualEnumConstant(ExpressionResult value, TypeId context, SymbolId owner, String rule,
+                                                    boolean allowOthers) {
         TypeDescriptor expected = typeBindings.effectiveDescriptor(context);
         if (!unboundEnum(value) || !hasEnumValues(expected)) return value;
         var actual = (guru.interlis.model.ConstantExpression) state.expression(value.id());
         String path = actual.constantName().substring(1);
-        if (!enumContains(expected, path)) {
+        String level = othersLevel(path);
+        if (!(level == null ? enumContains(expected, path) : allowOthers && openEnumLevel(expected, level))) {
             var cause = rule.equals("ENUM_ARGUMENT")
                     ? diagnostics.emitRule(index.byId(owner).orElseThrow(),
                             "Value is not a member of the expected enumeration: " + actual.constantName(), rule, actual.range())
@@ -1007,22 +1058,25 @@ final class ExpressionBindings {
             return failedEnumConstant(actual, cause);
         }
         state.replaceExpression(new guru.interlis.model.ConstantExpression(actual.id(),context,actual.typeState(),actual.range(),actual.children(),actual.constantName()));
-        if(expected instanceof EnumerationType enumeration) {
-            var segments=new ArrayList<ReferenceSegment>();int start=actual.range().startOffset()+1;String prefix="";
-            for(String part:path.split("\\.")) {
-                prefix=prefix.isEmpty()?part:prefix+"."+part;
-                var target=enumMember(enumeration,prefix);
-                var range=new SourceRange(actual.range().source(),actual.range().revision(),start,start+part.length());
-                segments.add(new ReferenceSegment(part,range,Optional.ofNullable(target)));start+=part.length()+1;
+        var ranges = enumSegments.remove(actual.id());
+        if (level == null && expected instanceof EnumerationType enumeration && ranges != null) {
+            var segments = new ArrayList<ReferenceSegment>();
+            String prefix = "";
+            String[] names = path.split("\\.");
+            for (int i = 0; i < names.length; i++) {
+                String name = names[i];
+                prefix = prefix.isEmpty() ? name : prefix + "." + name;
+                segments.add(new ReferenceSegment(name, ranges.get(i), Optional.ofNullable(enumMember(enumeration, prefix))));
             }
-            SymbolId target=segments.getLast().target().orElse(null);
-            var range=new SourceRange(actual.range().source(),actual.range().revision(),actual.range().startOffset()+1,actual.range().endOffset());
-            references.recordEnumReference(owner, range, segments, target);
+            var first = ranges.getFirst();
+            var range = new SourceRange(first.source(), first.revision(), first.startOffset(), ranges.getLast().endOffset());
+            references.recordEnumReference(owner, range, segments, segments.getLast().target().orElse(null));
         }
         return new ExpressionResult(value.id(),context,value.error());
     }
 
     private ExpressionResult failedEnumConstant(guru.interlis.model.ConstantExpression constant, DiagnosticId cause) {
+        enumSegments.remove(constant.id());
         TypeId error = typeBindings.nextTypeId();
         typeBindings.defineType(new ErrorType(error, new Origin.DeclaredOrigin(constant.range()), List.of(cause)));
         state.replaceExpression(new guru.interlis.model.ConstantExpression(constant.id(), error,
@@ -1030,7 +1084,7 @@ final class ExpressionBindings {
         return new ExpressionResult(constant.id(), error, true);
     }
 
-    private SymbolId enumMember(EnumerationType type,String path) {
+    SymbolId enumMember(EnumerationType type,String path) {
         Set<TypeId> seen=new HashSet<>();
         for(var current=type;current!=null && seen.add(current.id());) {
             for(var entry:state.declaredTypesInBuildOrder()) {

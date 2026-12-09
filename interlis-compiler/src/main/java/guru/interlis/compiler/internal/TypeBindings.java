@@ -5,6 +5,7 @@ import guru.interlis.diagnostics.DiagnosticCode;
 import guru.interlis.diagnostics.DiagnosticDraft;
 import guru.interlis.diagnostics.DiagnosticId;
 import guru.interlis.diagnostics.Phase;
+import guru.interlis.diagnostics.RelatedLocation;
 import guru.interlis.diagnostics.Severity;
 import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.ClassValueType;
@@ -23,6 +24,7 @@ import guru.interlis.model.ExpressionId;
 import guru.interlis.model.GenericType;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.MetaAttributeSet;
+import guru.interlis.model.Modifier;
 import guru.interlis.model.NumericRange;
 import guru.interlis.model.NumericType;
 import guru.interlis.model.Origin;
@@ -93,7 +95,7 @@ final class TypeBindings {
     private final FormattedTypeBindings formats;
     private final Supplier<DeclarationBindings> declarations;
     private final Consumer<DomainSymbol> definePredefinedDomain;
-    private final Set<SymbolId> resolvingDomainTypes = new HashSet<>();
+    private final Set<SymbolId> resolvingDomainTypes = new LinkedHashSet<>();
     private final Set<SymbolId> resolvingAttributeTypes = new HashSet<>();
     private final Map<guru.interlis.model.AttributePathType.Argument, TypeId> functionArgumentTypes = new LinkedHashMap<>();
     private final Set<guru.interlis.model.AttributePathType.Argument> resolvingFunctionArguments = new HashSet<>();
@@ -169,7 +171,8 @@ final class TypeBindings {
                 if (resolvingDomainTypes.contains(current.id())) {
                     TypeId error = nextTypeId();
                     state.defineType(new ErrorType(error, current.origin(),
-                            List.of(diagnostics.emitRule(current, "cyclic domain type dependency", "DOMAIN_TYPE_CYCLE"))));
+                            List.of(diagnostics.emitRule(current, "cyclic domain type dependency", "DOMAIN_TYPE_CYCLE",
+                                    domainCycleLocations(current.id())))));
                     state.bindDeclaredType(current.id(), error);
                     break;
                 }
@@ -194,6 +197,26 @@ final class TypeBindings {
         }
     }
 
+    private List<RelatedLocation> domainCycleLocations(SymbolId start) {
+        var locations = new ArrayList<RelatedLocation>();
+        boolean inCycle = false;
+        for (SymbolId id : resolvingDomainTypes) {
+            work.checkpoint();
+            if (id.equals(start)) inCycle = true;
+            if (inCycle) locations.add(domainCycleLocation(id));
+        }
+        locations.add(domainCycleLocation(start));
+        return locations;
+    }
+
+    private RelatedLocation domainCycleLocation(SymbolId id) {
+        var declaration = index.byId(id).orElseThrow();
+        return new RelatedLocation(
+                declaration.nameRange().orElseGet(() -> declaration.syntax().range()),
+                "diagnostic.related.cycleMember",
+                List.of(new DiagnosticArgument.IdentifierArgument("name", declaration.name())));
+    }
+
     private record DomainFrame(DeclInfo declaration, Optional<SymbolId> base) { }
 
     private void finishDomainType(DeclInfo decl, Optional<SymbolId> base) {
@@ -201,16 +224,12 @@ final class TypeBindings {
         if (base.filter(inheritance::isFinalDeclaration).isPresent()) {
             diagnostics.emitRule(decl, "cannot extend FINAL domain", "DOMAIN_FINAL");
         }
+        TypeDescriptor inherited = base.map(state::declaredType).map(this::effectiveDescriptor).orElse(null);
         TypeId type;
         if (syntax.type() instanceof GenericTypeSyntax generic && "INHERITED".equals(generic.name()) && base.isPresent()) {
             type = nextTypeId();
             state.defineType(new DomainReferenceType(type, new Origin.DeclaredOrigin(syntax.type().range()), base.orElseThrow()));
-        } else type = buildType(syntax.type(), decl.id(), decl.sourceId());
-        TypeDescriptor inherited = base.map(state::declaredType).map(this::effectiveDescriptor).orElse(null);
-        inheritTypeProperties(type, syntax.type(), inherited,decl);
-        if (syntax.type() instanceof LineTypeSyntax) lineForms.effective(type, inherited, decl);
-        else if (inherited instanceof GeometryType && !(effectiveDescriptor(type) instanceof GeometryType))
-            diagnostics.emitRule(decl, "geometry base requires a geometric extension", "GEOMETRY_EXTENSION");
+        } else type = buildType(syntax.type(), decl.id(), decl.sourceId(), inherited);
         if (effectiveDescriptor(type) instanceof NumericType numeric && inherited instanceof NumericType parent) {
             var relation = units.numericExtension(numeric, parent, decl.language());
             if (relation.decision() == guru.interlis.model.RelationDecision.DISALLOWED)
@@ -229,19 +248,24 @@ final class TypeBindings {
         }
         TypeDescriptor own=effectiveDescriptor(type);
         if(inherited!=null && !(inherited instanceof NumericType && own instanceof NumericType)
-                && !(own instanceof GeometryType) && !(inherited instanceof guru.interlis.model.OidType)
+                && !(inherited instanceof guru.interlis.model.OidType)
                 && !(own instanceof ErrorType) && !(inherited instanceof ErrorType)) {
             var relation=extension(own,inherited,decl.language());
-            if(relation.decision()==guru.interlis.model.RelationDecision.DISALLOWED)
-                diagnostics.emitRule(decl,"domain does not specialize its base: "+relation.reason(),"TYPE_EXTENSION");
+            if(relation.decision()==guru.interlis.model.RelationDecision.DISALLOWED) {
+                String reason = own instanceof GeometryType || inherited instanceof GeometryType ? "GEOMETRY_EXTENSION" : "TYPE_EXTENSION";
+                diagnostics.emitRule(decl, "domain does not specialize its base: " + relation.reason(), reason);
+            }
         }
-        if (base.isPresent() && effectiveDescriptor(state.declaredType(base.orElseThrow())) instanceof guru.interlis.model.OidType oid
-                && (Optional.ofNullable(state.symbol(base.orElseThrow()))
-                        .filter(s -> s.name().value().equals("INTERLIS.NOOID")).isPresent()
-                || oid.oidKind() != guru.interlis.model.OidKind.ANY
-                || !(effectiveDescriptor(type) instanceof guru.interlis.model.OidType derived)
-                || derived.oidKind() == guru.interlis.model.OidKind.ANY))
-            diagnostics.emitRule(decl, "concrete OID domain cannot be extended", "OID_EXTENSION");
+        if (inherited instanceof guru.interlis.model.OidType oid && !(own instanceof ErrorType)) {
+            if (!(own instanceof guru.interlis.model.OidType derived) || oid.isNoOid()) {
+                diagnostics.emitRule(decl, "OID domain does not specialize its base", "OID_EXTENSION");
+            } else {
+                var relation = guru.interlis.model.internal.TypeCompatibility.oidExtension(derived, oid, decl.language(),
+                        this::effectiveDescriptor, units::extensionUnit);
+                if (relation.decision() == guru.interlis.model.RelationDecision.DISALLOWED)
+                    diagnostics.emitRule(decl, "OID domain does not specialize its base: " + relation.reason(), "OID_EXTENSION");
+            }
+        }
     }
 
     private EnumerationType effectiveEnumeration(TypeId id, EnumerationTypeSyntax syntax,
@@ -261,7 +285,22 @@ final class TypeBindings {
             String parent = path.contains(".") ? path.substring(0, path.lastIndexOf('.')) : "";
             if (value.qualified() && (base == null || base.values().stream().noneMatch(v -> v.path().equals(path))))
                 diagnostics.emitRule(declaration, "qualified enum name must identify an inherited element", "ENUM_PARENT");
-            if (!own.add(path)) diagnostics.emitRule(declaration, "duplicate enumeration value " + path, "ENUM_VALUE_UNIQUE");
+            if (base != null && !value.qualifiers().isEmpty()) {
+                var prefixes = new ArrayList<guru.interlis.model.ReferenceSegment>();
+                String prefix = path;
+                for (var qualifier : value.qualifiers().reversed()) {
+                    prefix = prefix.substring(0, prefix.lastIndexOf('.'));
+                    prefixes.addFirst(new guru.interlis.model.ReferenceSegment(qualifier.text(), qualifier.range(),
+                            Optional.ofNullable(expressions.get().enumMember(base, prefix))));
+                }
+                var first = prefixes.getFirst().range();
+                var range = new SourceRange(first.source(), first.revision(), first.startOffset(), prefixes.getLast().range().endOffset());
+                references.recordEnumReference(declaration.id(), range, prefixes, prefixes.getLast().target().orElse(null));
+            }
+            if (!own.add(path)) {
+                diagnostics.emitRule(declaration, "duplicate enumeration value " + path, "ENUM_VALUE_UNIQUE", value.range());
+                continue;
+            }
             if (values.containsKey(path)) {
                 if (!value.hasChildren()) diagnostics.emitRule(declaration, "extended enumeration repeats inherited value " + path, "ENUM_VALUE_UNIQUE");
             } else {
@@ -307,25 +346,6 @@ final class TypeBindings {
             type = state.declaredType(reference.targetDomain());
         }
         return false;
-    }
-
-    /** Complete only owned inline types; referenced alias descriptors are never mutated. */
-    private void inheritTypeProperties(TypeId id, TypeSyntax syntax, TypeDescriptor base,DeclInfo declaration) {
-        if (syntax instanceof NumericTypeSyntax own && state.type(id) instanceof NumericType numeric && base instanceof NumericType parent) {
-            var range=inheritRange(numeric.range(),parent.range(),own);var errors=new ArrayList<DiagnosticId>();
-            units.validateNumericUnit(range,declaration,syntax.range(),errors);
-            state.replaceType(errors.isEmpty()?new NumericType(id,numeric.origin(),range):new ErrorType(id,numeric.origin(),errors));
-        }
-        else if(syntax instanceof CoordinateTypeSyntax own && state.type(id) instanceof CoordinateType coordinate && base instanceof CoordinateType parent) {
-            List<NumericRange> axes=new ArrayList<>(coordinate.axes());
-            for(int i=0;i<Math.min(axes.size(),parent.axes().size());i++)axes.set(i,inheritRange(axes.get(i),parent.axes().get(i),own.axes().get(i)));
-            var errors=new ArrayList<DiagnosticId>();
-            for(int i=0;i<axes.size();i++)units.validateNumericUnit(axes.get(i),declaration,own.axes().get(i).range(),errors);
-            state.replaceType(errors.isEmpty()?new CoordinateType(id,coordinate.origin(),coordinate.dimensions(),axes,coordinate.multiCoordinate(),
-                    coordinate.referenceSystem().isPresent()?coordinate.referenceSystem():parent.referenceSystem(),
-                    coordinate.rotation().isPresent()?coordinate.rotation():parent.rotation()):new ErrorType(id,coordinate.origin(),errors));
-        } else if(syntax instanceof CollectionTypeSyntax own && state.type(id) instanceof CollectionType collection && base instanceof CollectionType parent)
-            inheritTypeProperties(collection.elementType(),own.elementType(),effectiveDescriptor(parent.elementType()),declaration);
     }
 
     private NumericRange inheritRange(NumericRange own, NumericRange base, NumericTypeSyntax syntax) {
@@ -384,24 +404,23 @@ final class TypeBindings {
                             "MANDATORY without a type requires an inherited attribute", "ATTRIBUTE_INHERITED_TYPE"))));
                 }
             } else {
-                type = buildType(syntax.type(), decl.id(), decl.sourceId());
-                TypeDescriptor inheritedGeometry = null;
-                if (decl.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                    var base = decl.owner().flatMap(inheritance::objectInheritanceBase).flatMap(owner -> paths.findMember(owner, decl.name()));
-                    TypeId baseType = base.flatMap(index::byId).filter(d -> d.kind() == SymbolKind.ATTRIBUTE)
-                            .map(this::attributeType).orElseGet(() -> base.map(state::symbol)
-                                    .filter(AttributeSymbol.class::isInstance).map(AttributeSymbol.class::cast)
-                                    .map(AttributeSymbol::declaredType).orElse(null));
-                    inheritTypeProperties(type, syntax.type(), effectiveDescriptor(baseType),decl);
-                    inheritedGeometry = effectiveDescriptor(baseType);
-                }
-                if (syntax.type() instanceof LineTypeSyntax) lineForms.effective(type, inheritedGeometry, decl);
+                TypeDescriptor inherited = decl.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)
+                        ? inheritedAttributeType(decl) : null;
+                type = buildType(syntax.type(), decl.id(), decl.sourceId(), inherited);
             }
             state.bindDeclaredType(decl.id(), type);
             return type;
         } finally {
             resolvingAttributeTypes.remove(decl.id());
         }
+    }
+
+    private TypeDescriptor inheritedAttributeType(DeclInfo declaration) {
+        SymbolId base = state.baseOf(declaration.id());
+        if (base == null) return null;
+        var indexed = index.byId(base).filter(d -> d.kind() == SymbolKind.ATTRIBUTE);
+        if (indexed.isPresent()) return effectiveDescriptor(attributeType(indexed.orElseThrow()));
+        return state.symbol(base) instanceof AttributeSymbol attribute ? effectiveDescriptor(attribute.declaredType()) : null;
     }
 
     /** Simple predefined domains allowed by DomainRef. No fallback for unknown names. */
@@ -430,6 +449,11 @@ final class TypeBindings {
     }
 
     TypeId buildType(TypeSyntax syntax, SymbolId context, SourceId source) {
+        return buildType(syntax, context, source, null);
+    }
+
+    /** Completes owned inline types from their corresponding bases, including collection elements. */
+    private TypeId buildType(TypeSyntax syntax, SymbolId context, SourceId source, TypeDescriptor inherited) {
         work.checkpoint();
         Objects.requireNonNull(syntax, "syntax");
         TypeId id = nextTypeId();
@@ -511,11 +535,18 @@ final class TypeBindings {
                     owner = Optional.of(new guru.interlis.model.AttributePathType.Argument(context, position));
                 }
                 Optional<ExpressionBindings.ExpressionResult> ownerClass = path.ownerClass().map(expression -> expressions.get().buildExpression(expression, index.byId(context).orElseThrow().owner().orElse(context)));
-                List<TypeId> restrictions = path.restrictions().stream().map(t -> buildType(t, context, source)).toList();
+                List<TypeId> restrictions = new ArrayList<>();
+                Set<Integer> mandatoryRestrictions = new HashSet<>(path.mandatoryRestrictions());
+                for (var restriction : path.restrictions()) {
+                    TypeId restrictedType = buildType(restriction, context, source);
+                    if (mandatoryType(restrictedType)) mandatoryRestrictions.add(restrictions.size());
+                    restrictions.add(restrictedType);
+                }
                 if (ownerClass.isPresent() && !(effectiveDescriptor(ownerClass.orElseThrow().typeId()) instanceof ClassValueType))
                     diagnostics.emitRule(index.byId(context).orElseThrow(), "ATTRIBUTE OF requires a class-valued attribute path", "ATTRIBUTE_PATH_TYPE");
                 yield new guru.interlis.model.AttributePathType(id, new Origin.DeclaredOrigin(path.range()),
-                        ownerClass.isPresent() ? Optional.of(new guru.interlis.model.AttributePathType.ClassAttribute(ownerClass.orElseThrow().id())) : owner, restrictions);
+                        ownerClass.isPresent() ? Optional.of(new guru.interlis.model.AttributePathType.ClassAttribute(ownerClass.orElseThrow().id())) : owner,
+                        restrictions, mandatoryRestrictions);
             }
             case ClassValueTypeSyntax classValue -> {
                 List<DiagnosticId> errors = new ArrayList<>();
@@ -550,27 +581,19 @@ final class TypeBindings {
                 });
                 yield new guru.interlis.model.MetaObjectType(id, new Origin.DeclaredOrigin(meta.range()), target);
             }
-            case LineTypeSyntax line -> lineForms.buildType(id, line, index.byId(context).orElseThrow());
+            case LineTypeSyntax line -> lineForms.buildType(id, line, inherited, index.byId(context).orElseThrow());
             case FormattedTypeSyntax formatted -> formats.buildFormattedType(id, formatted, context);
             case guru.interlis.syntax.NumericTypeSyntax numeric -> {
                 var invalid = new ArrayList<>(units.numericErrors(numeric, index.byId(context).orElseThrow()));
                 if (!invalid.isEmpty()) yield new ErrorType(id, new Origin.DeclaredOrigin(numeric.range()), invalid);
                 var range=metadata.numeric(numeric,index.byId(context).orElseThrow(),invalid);
+                if (inherited instanceof NumericType parent) range = inheritRange(range, parent.range(), numeric);
                 units.validateNumericUnit(range,index.byId(context).orElseThrow(),numeric.range(),invalid);
                 yield invalid.isEmpty()?new NumericType(id,new Origin.DeclaredOrigin(numeric.range()),range)
                         :new ErrorType(id,new Origin.DeclaredOrigin(numeric.range()),invalid);
             }
             case EnumerationTypeSyntax enumeration -> {
                 DeclInfo declaration = index.byId(context).orElseThrow();
-                TypeDescriptor inherited = null;
-                if (declaration.kind() == SymbolKind.ATTRIBUTE && declaration.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                    var base = Optional.ofNullable(state.baseOf(declaration.id()));
-                    TypeId baseType = base.flatMap(index::byId).filter(d -> d.kind() == SymbolKind.ATTRIBUTE)
-                            .map(this::attributeType).orElseGet(() -> base.map(state::symbol)
-                                    .filter(AttributeSymbol.class::isInstance).map(AttributeSymbol.class::cast)
-                                    .map(AttributeSymbol::declaredType).orElse(null));
-                    inherited = effectiveDescriptor(baseType);
-                }
                 // Domains are merged after their base reference has been bound.
                 yield declaration.kind() == SymbolKind.DOMAIN
                         ? new EnumerationType(id, new Origin.DeclaredOrigin(enumeration.range()), List.of(),
@@ -579,7 +602,10 @@ final class TypeBindings {
             }
             case DomainReferenceSyntax reference -> {
                 var declaration=index.byId(context).orElseThrow();var errors=new ArrayList<DiagnosticId>();
-                var target=names.bindTarget(declaration,reference.name(),Set.of(SymbolKind.DOMAIN,SymbolKind.STRUCTURE),ReferenceUsage.TYPE_USE,errors);
+                var kinds = Set.of(SymbolKind.DOMAIN, SymbolKind.STRUCTURE);
+                var target = declaration.kind() == SymbolKind.ATTRIBUTE
+                        ? names.bindEarlierTarget(declaration, reference.name(), kinds, ReferenceUsage.TYPE_USE, errors)
+                        : names.bindTarget(declaration, reference.name(), kinds, ReferenceUsage.TYPE_USE, errors);
                 if(target.isEmpty())yield new ErrorType(id,new Origin.DeclaredOrigin(reference.range()),errors);
                 SymbolId selected=target.orElseThrow();
                 var sourceDeclaration=index.byId(selected);
@@ -602,29 +628,45 @@ final class TypeBindings {
                 yield new ReferenceType(id, new Origin.DeclaredOrigin(reference.range()), target, restrictions, reference.external());
             }
             case CollectionTypeSyntax collection -> {
-                TypeId element = buildType(collection.elementType(), context, source);
-                if (index.byId(context).orElseThrow().language() == guru.interlis.model.LanguageVersion.ILI23
-                        && !(effectiveDescriptor(element) instanceof StructureValueType)
-                        && !(effectiveDescriptor(element) instanceof ErrorType))
-                    diagnostics.emitRule(index.byId(context).orElseThrow(), "INTERLIS 2.3 collections require structure elements", "COLLECTION_ELEMENT_VERSION");
+                var baseElement = inherited instanceof CollectionType parent ? effectiveDescriptor(parent.elementType()) : null;
+                TypeId element = buildType(collection.elementType(), context, source, baseElement);
+                var bounds = collection.cardinality();
+                if (!collection.explicitCardinality()) {
+                    var declaration = index.byId(context).orElseThrow();
+                    if (declaration.syntax() instanceof AttributeDeclarationSyntax attribute
+                            && attribute.type() == collection
+                            && declaration.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)
+                            && inheritedAttributeType(declaration) instanceof CollectionType base) {
+                        bounds = base.cardinality();
+                    }
+                }
                 yield new CollectionType(id, new Origin.DeclaredOrigin(collection.range()),
-                        collection.collectionKind(), collection.cardinality(), element);
+                        collection.collectionKind(), bounds, element);
             }
             case CoordinateTypeSyntax coordinate -> {
+                var declaration = index.byId(context).orElseThrow();
+                var parent = inherited instanceof CoordinateType base ? base : null;
                 List<DiagnosticId> invalid = new ArrayList<>();
-                for (var axis : coordinate.axes()) invalid.addAll(units.numericErrors(axis, index.byId(context).orElseThrow()));
+                for (var axis : coordinate.axes()) invalid.addAll(units.numericErrors(axis, declaration));
                 if (!invalid.isEmpty()) yield new ErrorType(id, new Origin.DeclaredOrigin(coordinate.range()), invalid);
-                var axes=new ArrayList<NumericRange>();
-                for(var axis:coordinate.axes()) {
-                    var range=metadata.numeric(axis,index.byId(context).orElseThrow(),invalid);
-                    units.validateNumericUnit(range,index.byId(context).orElseThrow(),axis.range(),invalid);axes.add(range);
+                var axes = new ArrayList<NumericRange>();
+                for (var axis : coordinate.axes()) {
+                    var range = metadata.numeric(axis, declaration, invalid);
+                    if (parent != null && axes.size() < parent.dimensions())
+                        range = inheritRange(range, parent.axes().get(axes.size()), axis);
+                    units.validateCoordinateUnit(range, declaration, axis.range(), invalid);
+                    axes.add(range);
                 }
-                yield invalid.isEmpty()?new guru.interlis.model.CoordinateType(id,
-                    new Origin.DeclaredOrigin(coordinate.range()),coordinate.dimensions(),axes,coordinate.multiCoordinate(),coordinate.referenceSystem(),coordinate.rotation())
-                        :new ErrorType(id,new Origin.DeclaredOrigin(coordinate.range()),invalid);
+                var origin = new Origin.DeclaredOrigin(coordinate.range());
+                yield invalid.isEmpty() ? new CoordinateType(id, origin, coordinate.dimensions(), axes, coordinate.multiCoordinate(),
+                        parent == null ? coordinate.referenceSystem() : coordinate.referenceSystem().or(parent::referenceSystem),
+                        parent == null ? coordinate.rotation() : coordinate.rotation().or(parent::rotation))
+                        : new ErrorType(id, origin, invalid);
             }
+            case guru.interlis.syntax.ErrorSyntax error -> new ErrorType(id,
+                    new Origin.DeclaredOrigin(error.range()), List.of(error.diagnosticId()));
             case guru.interlis.syntax.UnsupportedTypeSyntax unsupported -> {
-                if (unsupported.featureId().equals("MISSING_ATTRIBUTE_TYPE") || unsupported.featureId().equals("MISSING_FUNCTION_RETURN_TYPE")) {
+                if (unsupported.featureId().equals("MISSING_FUNCTION_RETURN_TYPE")) {
                     DiagnosticId cause = null;
                     int distance = Integer.MAX_VALUE;
                     for (var diagnostic : diagnostics.syntaxErrors()) {
@@ -738,7 +780,33 @@ final class TypeBindings {
     void buildEffectiveTypes() {
         for (Map.Entry<SymbolId, TypeId> entry : state.declaredTypesInBuildOrder()) {
             work.checkpoint();
-            state.setEffectiveType(entry.getKey(), effectiveType(entry.getValue()));
+            var effective = effectiveType(entry.getValue());
+            state.setEffectiveType(entry.getKey(), effective);
+            if ((!effective.aliasPath().isEmpty() || state.type(effective.effectiveType()) instanceof CollectionType)
+                    && state.symbol(entry.getKey()) instanceof AttributeSymbol attribute
+                    && !attribute.header().has(Modifier.ABSTRACT)) {
+                index.byId(attribute.id()).ifPresent(declaration -> validateAbstractDomainUse(declaration, effective));
+            }
+        }
+    }
+
+    private void validateAbstractDomainUse(DeclInfo declaration, EffectiveType type) {
+        Set<TypeId> collections = null;
+        while (true) {
+            for (SymbolId alias : type.aliasPath()) {
+                work.checkpoint();
+                if (state.symbol(alias) instanceof DomainSymbol domain
+                        && domain.header().has(Modifier.ABSTRACT)
+                        && domain.origin() instanceof Origin.DeclaredOrigin) {
+                    diagnostics.emitRule(declaration, "an attribute using an abstract domain must be abstract",
+                            "ATTRIBUTE_ABSTRACT_DOMAIN");
+                    return;
+                }
+            }
+            if (!(state.type(type.effectiveType()) instanceof CollectionType collection)) return;
+            if (collections == null) collections = new HashSet<>();
+            if (!collections.add(collection.id())) return;
+            type = effectiveType(collection.elementType());
         }
     }
 

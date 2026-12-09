@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -36,18 +37,21 @@ def model(name, body="", version="2.3"):
     return f'INTERLIS {version};\nMODEL {name} AT "https://example.org" VERSION "1" =\n{body}\nEND {name}.\n'
 
 
-def inputs(work, arp):
+def inputs(work, arp, edition="2.3", typed=False):
+    def fixture(name, body=""):
+        return model(name, body, edition)
+
     cases = {}
-    for name in ("B1", "B2", "B3", "B5", "B6", "B7"):
+    for name in ("B1", "B2", "B3", "B6", "B7"):
         (work / name).mkdir()
         cases[name] = work / name / "Root.ili"
-    cases["B1"].write_text(model("Root"))
+    cases["B1"].write_text(fixture("Root"))
     for case in ("B2", "B6"):
-        cases[case].write_text(model("Root", "IMPORTS Branch, Leaf;"))
-        cases[case].with_name("branch-models.ili").write_text(model("Branch", "IMPORTS Base;")
-            + model("Another").split("\n", 1)[1])
-        cases[case].with_name("leaf-file.ili").write_text(model("Leaf", "IMPORTS Base;"))
-        cases[case].with_name("base-file.ili").write_text(model("Base"))
+        cases[case].write_text(fixture("Root", "IMPORTS Branch, Leaf;"))
+        cases[case].with_name("branch-models.ili").write_text(fixture("Branch", "IMPORTS Base;")
+            + fixture("Another").split("\n", 1)[1])
+        cases[case].with_name("leaf-file.ili").write_text(fixture("Leaf", "IMPORTS Base;"))
+        cases[case].with_name("base-file.ili").write_text(fixture("Base"))
     for number in range(110):
         member_type = "TEXT*80" if number < 108 else "UndefinedType"
         body = "\n".join(f"CLASS C{n} =\n"
@@ -56,17 +60,26 @@ def inputs(work, arp):
         if number == 109:
             body += "\nCLASS Broken = attribute : ; END Broken;"
         (work / "B6" / f"Unrelated{number}.ili").write_text(
-            model(f"Unrelated{number}", f"TOPIC Records =\n{body}\nEND Records;"))
+            fixture(f"Unrelated{number}", f"TOPIC Records =\n{body}\nEND Records;"))
     for case in ("B3", "B7"):
-        cases[case].write_text(model("Root", "IMPORTS RemoteBranch;"))
-    shutil.copytree(arp, work / "B4")
-    cases["B4"] = work / "B4" / ARP
-    cases["B5"] = work / "B5" / ARP
-    shutil.copyfile(cases["B4"], cases["B5"])
-    cases["B4v"] = cases["B4"]
+        cases[case].write_text(fixture("Root", "IMPORTS RemoteBranch;"))
+    if typed:
+        shutil.copytree(work / "B6", work / "B6typed")
+        cases["B6typed"] = work / "B6typed" / "Root.ili"
+        cases["B6typed"].with_name("base-file.ili").write_text(fixture("Base",
+            "  DOMAIN D = TEXT*5;\n  TOPIC T =\n    CLASS C =\n      a : D;\n    END C;\n  END T;"))
+    if arp is not None:
+        (work / "B5").mkdir()
+        shutil.copytree(arp, work / "B4")
+        cases["B4"] = work / "B4" / ARP
+        cases["B5"] = work / "B5" / ARP
+        shutil.copyfile(cases["B4"], cases["B5"])
+        cases["B4v"] = cases["B4"]
+        for variant, case in DIAGNOSTIC_VARIANTS.items():
+            cases[variant] = cases[case]
     for case in ("pin", "offline", "replay"):
         cases[case] = cases["B3"]
-    for variant, case in (VERBOSE_VARIANTS | DIAGNOSTIC_VARIANTS).items():
+    for variant, case in VERBOSE_VARIANTS.items():
         cases[variant] = cases[case]
     return cases
 
@@ -105,44 +118,52 @@ def arp_caches(work, modern, reference):
     return target, legacy
 
 
-def repository():
-    branch = model("RemoteBranch", "IMPORTS RemoteBase;").encode()
-    base = model("RemoteBase").encode()
+def repository(edition="2.3"):
+    branch = model("RemoteBranch", "IMPORTS RemoteBase;", edition).encode()
+    base = model("RemoteBase", version=edition).encode()
+    if edition == "2.3":
+        index, version, uri = "IliRepository09", "2012-02-20", "mailto:ce@eisenhutinformatik.ch"
+    else:
+        index, version, uri = "IliRepository20", "2020-04-17", "http://models.interlis.ch/core"
+    language = "ili" + edition.replace(".", "_")
     xml = '<TRANSFER xmlns="http://www.interlis.ch/INTERLIS2.3">' \
           '<HEADERSECTION SENDER="benchmark" VERSION="2.3"><MODELS>' \
-          '<MODEL NAME="IliRepository09" VERSION="2012-02-20" URI="mailto:ce@eisenhutinformatik.ch"/>' \
-          '</MODELS></HEADERSECTION><DATASECTION><IliRepository09.RepositoryIndex BID="b1">'
+          f'<MODEL NAME="{index}" VERSION="{version}" URI="{uri}"/>' \
+          f'</MODELS></HEADERSECTION><DATASECTION><{index}.RepositoryIndex BID="b1">'
     for number, (name, data) in enumerate((("RemoteBranch", branch), ("RemoteBase", base)), 1):
-        dependency = ("<dependsOnModel><IliRepository09.ModelName_><value>RemoteBase</value>"
-                      "</IliRepository09.ModelName_></dependsOnModel>") if number == 1 else ""
-        xml += f'<IliRepository09.RepositoryIndex.ModelMetadata TID="{number}"><Name>{name}</Name>' \
-               f'<SchemaLanguage>ili2_3</SchemaLanguage><File>{name}.ili</File><Version>1</Version>' \
-               f'{dependency}<md5>{hashlib.md5(data).hexdigest()}</md5></IliRepository09.RepositoryIndex.ModelMetadata>'
-    xml += '</IliRepository09.RepositoryIndex></DATASECTION></TRANSFER>'
+        dependency = (f"<dependsOnModel><{index}.ModelName_><value>RemoteBase</value>"
+                      f"</{index}.ModelName_></dependsOnModel>") if number == 1 else ""
+        xml += f'<{index}.RepositoryIndex.ModelMetadata TID="{number}"><Name>{name}</Name>' \
+               f'<SchemaLanguage>{language}</SchemaLanguage><File>{name}.ili</File><Version>1</Version>' \
+               f'{dependency}<md5>{hashlib.md5(data).hexdigest()}</md5></{index}.RepositoryIndex.ModelMetadata>'
+    xml += f'</{index}.RepositoryIndex></DATASECTION></TRANSFER>'
     return {"/ilimodels.xml": xml.encode(), "/RemoteBranch.ili": branch, "/RemoteBase.ili": base}
 
 
 def run(command, env, output):
-    # Both launchers write to the same kind of file. Keep time(1) output separate.
-    if sys.platform == "darwin":
-        timer = ["/usr/bin/time", "-l", "-p"]
-        pattern = r"real\s+(\S+)\s+user\s+(\S+)\s+sys\s+(\S+)\s+(\d+)\s+maximum resident set size"
-        rss_multiplier = 1
-    else:
-        timer = ["/usr/bin/time", "-f", "%e %U %S %M"]
-        pattern = r"(\d+\.\d+) (\d+\.\d+) (\d+\.\d+) (\d+)\s*$"
-        rss_multiplier = 1024
-    start = time.perf_counter()
-    result = subprocess.run(timer + ["/bin/sh", "-c",
-                                     'log=$1; shift; exec "$@" >"$log.stdout" 2>"$log"',
-                                     "benchmark", str(output), *command], env=env,
-                            capture_output=True, text=True, timeout=120)
-    elapsed = time.perf_counter() - start
-    measured = re.search(pattern, result.stderr)
-    if not measured:
-        raise ValueError(f"time output for {command}: {result.stderr}")
-    return {"seconds": elapsed, "user": float(measured[2]), "system": float(measured[3]),
-            "peakRssBytes": int(measured[4]) * rss_multiplier, "exit": result.returncode}
+    def timeout(*_):
+        raise subprocess.TimeoutExpired(command, 120)
+
+    with output.open("wb") as stderr, Path(str(output) + ".stdout").open("wb") as stdout:
+        start = time.perf_counter()
+        with subprocess.Popen(command, env=env, stdout=stdout, stderr=stderr) as child:
+            previous = signal.signal(signal.SIGALRM, timeout)
+            signal.alarm(120)
+            try:
+                _, status, usage = os.wait4(child.pid, 0)
+                elapsed = time.perf_counter() - start
+                child.returncode = os.waitstatus_to_exitcode(status)
+            except BaseException:
+                child.kill()
+                raise
+            finally:
+                signal.alarm(0)
+                signal.signal(signal.SIGALRM, previous)
+    if usage.ru_maxrss <= 0:
+        raise ValueError(f"Missing peak RSS for {command}")
+    rss_multiplier = 1 if sys.platform == "darwin" else 1024
+    return {"seconds": elapsed, "user": usage.ru_utime, "system": usage.ru_stime,
+            "peakRssBytes": usage.ru_maxrss * rss_multiplier, "exit": child.returncode}
 
 
 def arp_messages():
@@ -177,21 +198,31 @@ def main():
     parser.add_argument("--warmups", type=int, default=3)
     parser.add_argument("--runs", type=int, default=10)
     parser.add_argument("--no-reference", action="store_true", help="Measure only the interlis-compiler launchers.")
+    parser.add_argument("--edition", choices=("2.3", "2.4"), default="2.3",
+                        help="Language of the generated local and HTTP inputs. ARP is fixed at 2.3.")
     special_cases = {"pin", "offline", "replay"}
     order = ("B1", "B2", "B3", "B4", "B4v", "B5", "B6", "B7", "pin", "offline", "replay",
              *VERBOSE_VARIANTS, *DIAGNOSTIC_VARIANTS)
-    parser.add_argument("--cases", nargs="+", choices=order)
+    parser.add_argument("--cases", nargs="+", choices=(*order, "B6typed"))
     args = parser.parse_args()
     if args.runs < 1 or args.warmups < 0:
         parser.error("require at least one measured run and a nonnegative warmup count")
     selected = set(args.cases or order)
-    if selected & (special_cases | {"B3v", "replayv"}) and args.warmups < 1:
+    arp_cases = {case for case in order if case.startswith(("B4", "B5"))}
+    if args.edition == "2.4":
+        if args.cases and selected & arp_cases:
+            parser.error("ARP inputs require --edition 2.3")
+        selected -= arp_cases
+        order = ("B1", "B6", *(case for case in order if case not in {"B1", "B6"}))
+    order = (*order, "B6typed")
+    if selected & (special_cases | {"B3", "B3v", "replayv"}) and args.warmups < 1:
         parser.error("warm HTTP, pin, offline, and replay require at least one warmup")
     work = args.out
+    if any(work.is_relative_to(source) for source in (args.arp, args.arp_modern, args.arp_reference)):
+        parser.error("output must be outside the ARP source and input caches")
     work.mkdir(parents=True)
-    cases = inputs(work, args.arp)
-    modern, legacy = arp_caches(work, args.arp_modern, args.arp_reference)
-    content = repository()
+    cases = inputs(work, args.arp if selected & arp_cases else None, args.edition, "B6typed" in selected)
+    content = repository(args.edition)
     requests = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -224,6 +255,12 @@ def main():
         for name in compilers:
             (work / name).mkdir()
 
+        if selected & arp_cases:
+            modern, legacy = arp_caches(work, args.arp_modern, args.arp_reference)
+            arp_cache = {"baseline": modern, "ili2c": legacy}
+            if args.current:
+                arp_cache["current"] = shutil.copytree(modern, work / "current" / "arp-modern")
+
         def measure(case, compiler, trial, warmup):
             scenario = (VERBOSE_VARIANTS | DIAGNOSTIC_VARIANTS).get(case, case)
             cache = work / compiler / ("cold" if scenario == "B7" else "warm")
@@ -237,7 +274,7 @@ def main():
             is_arp = case.startswith(("B4", "B5"))
             repository_case = scenario in {"B3", "B7", "pin", "offline", "replay"}
             if compiler == "ili2c":
-                env["ILI_CACHE"] = str(legacy if is_arp else cache)
+                env["ILI_CACHE"] = str(arp_cache[compiler] if is_arp else cache)
                 modeldir = "%ILI_DIR"
                 if repository_case:
                     modeldir += ";" + url
@@ -249,7 +286,7 @@ def main():
                 if case == "B4v":
                     command += ["--trace"]
             else:
-                command = [str(compilers[compiler]), "check", "--cache", str(modern if is_arp else cache)]
+                command = [str(compilers[compiler]), "check", "--cache", str(arp_cache[compiler] if is_arp else cache)]
                 if repository_case:
                     command += ["--repository", url, "--no-proxy"]
                 else:
@@ -274,7 +311,7 @@ def main():
             pos = len(requests)
             log = work / compiler / f"{case}-{'warmup' if warmup else 'run'}-{trial}.log"
             result = run(command, env, log)
-            row = dict(case=case, compiler=compiler, trial=trial, warmup=warmup,
+            row = dict(case=case, edition=args.edition, compiler=compiler, trial=trial, warmup=warmup,
                        command=command, javaHome=env["JAVA_HOME"], http=requests[pos:], **result)
             stderr = log.read_text()
             stdout = log.with_suffix(".log.stdout").read_text()
@@ -286,10 +323,10 @@ def main():
             if diagnostics:
                 row["diagnostics"] = diagnostics
             raw.write(json.dumps(row) + "\n")
-            if scenario == "B7":
+            if scenario == "B7" or (case == "B3" and warmup and trial == 1):
                 if sorted(row["http"]) != sorted(("GET", path) for path in content):
                     raise ValueError(f"Unexpected cold-cache HTTP requests: {row}")
-            elif not (case == "B3" and trial == 1) and row["http"]:
+            elif row["http"]:
                 raise ValueError(f"Warm command accessed network: {row}")
             expected = 1 if is_arp and compiler != "ili2c" else 0
             if row["exit"] != expected:
@@ -313,21 +350,20 @@ def main():
         for case in order:
             if case == "B3" and case not in selected and selected & (special_cases | {"B3v", "replayv"}):
                 for compiler in compilers:
-                    measure(case, compiler, 1, True)
+                    if compiler != "ili2c":
+                        measure(case, compiler, 1, True)
                 continue
             if case not in selected:
                 continue
             input_file = cases[case]
             names = [name for name in compilers if name != "ili2c" or case in
-                     {"B1", "B2", "B3", "B4", "B4v", "B5", "B6", "B7"}]
+                     {"B1", "B2", "B3", "B4", "B4v", "B5", "B6", "B6typed", "B7"}]
             print(f"{case} {input_file}", flush=True)
             rows = {name: [] for name in names}
             for index in range(args.warmups + args.runs):
                 warmup = index < args.warmups
-                pair = [name for name in names if name != "ili2c"]
-                if index % 2:
-                    pair.reverse()
-                sequence = pair + (["ili2c"] if "ili2c" in names else [])
+                offset = index % len(names)
+                sequence = names[offset:] + names[:offset]
                 for compiler in sequence:
                     row = measure(case, compiler, index + 1, warmup)
                     if case.startswith(("B4", "B5")) and row["exit"] == 1:

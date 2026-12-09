@@ -14,7 +14,9 @@ import java.util.Optional;
  * @param header header whose name is the short name used in references
  * @param designation documentary full name
  * @param abstractUnit whether the unit is abstract
- * @param base explicitly declared abstract base, or an implicit builtin base
+ * @param base explicitly declared abstract base, the conversion target's
+ *        abstract base, or the implicit ANYUNIT root; empty for ANYUNIT itself
+ *        or when no base could be bound
  * @param derivedFrom conversion target of a derived unit, separate from EXTENDS;
  *        empty for an unresolved target in a partial analysis with diagnostics
  * @param components composed factors in source order; empty for base/derived units

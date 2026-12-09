@@ -3,7 +3,11 @@ package guru.interlis.lsp;
 import guru.interlis.compiler.*;
 import guru.interlis.execution.*;
 import guru.interlis.repository.PreparedRepositoryUpdate;
+import guru.interlis.repository.RepositoryClosureService.CapturedResolution;
 import guru.interlis.repository.RepositoryResolutionOutcome;
+import guru.interlis.source.SourceId;
+import guru.interlis.syntax.ParseMode;
+import guru.interlis.syntax.SyntaxSnapshot;
 import guru.interlis.workspace.*;
 import org.eclipse.lsp4j.jsonrpc.ResponseErrorException;
 import org.eclipse.lsp4j.jsonrpc.messages.ResponseError;
@@ -22,7 +26,7 @@ import java.util.function.*;
 final class AnalysisScheduler implements AutoCloseable {
     private final Workspace workspace;
     private final RepositoryHostCoordinator repositories;
-    private Consumer<PreparedRepositoryUpdate> applyRepositoryUpdate;
+    private BiConsumer<PreparedRepositoryUpdate, CancellationToken> applyRepositoryUpdate;
     private Predicate<guru.interlis.source.SourceId> localSource=ignored -> true;
     private final CompilerEngine engine;
     private final CompilerServices services;
@@ -54,7 +58,10 @@ final class AnalysisScheduler implements AutoCloseable {
                       BiConsumer<AnalysisSnapshot, Optional<RepositoryResolutionOutcome.Rejected>> accepted,
                       Consumer<String> operations) {
         this.workspace = Objects.requireNonNull(workspace);
-        this.applyRepositoryUpdate = update -> update.apply(workspace);
+        this.applyRepositoryUpdate = (update, token) -> {
+            token.throwIfCancellationRequested();
+            update.apply(workspace);
+        };
         this.engine = Objects.requireNonNull(engine);
         this.services = Objects.requireNonNull(services);
         this.accepted = Objects.requireNonNull(accepted);
@@ -63,7 +70,7 @@ final class AnalysisScheduler implements AutoCloseable {
     }
 
     void repositorySettings(RepositorySettings settings) { requireOwner(); repositories.reconfigure(settings); }
-    void repositorySources(Consumer<PreparedRepositoryUpdate> apply,
+    void repositorySources(BiConsumer<PreparedRepositoryUpdate, CancellationToken> apply,
                            Predicate<guru.interlis.source.SourceId> local) {
         applyRepositoryUpdate = apply;
         localSource = local;
@@ -230,7 +237,7 @@ final class AnalysisScheduler implements AutoCloseable {
                         result.completeExceptionally(LspFailures.response(failure, operations));
                         return;
                     }
-                    if (initial.resolution().complete() && !verifiesLoadedSources) {
+                    if (!RepositoryHostCoordinator.needsResolution(initial, configuration, verifiesLoadedSources)) {
                         compileCaptured(result, initialGeneration, initial, initial.workspaceRevision(), token);
                         return;
                     }
@@ -251,14 +258,14 @@ final class AnalysisScheduler implements AutoCloseable {
 
     private void completeCompilePreparation(CompletableFuture<CompilationOutcome> result, long initialGeneration,
             WorkspaceCapture initial, List<ModelSelector> roots, CancellationToken token,
-            RepositoryResolutionOutcome prepared, Throwable failure) {
+            CapturedResolution prepared, Throwable failure) {
         if (result.isDone()) return;
         if (failure != null) {
             result.completeExceptionally(LspFailures.response(failure, operations));
             return;
         }
         requireCurrent(initialGeneration, initial.workspaceRevision());
-        switch (prepared) {
+        switch (prepared.outcome()) {
             case RepositoryResolutionOutcome.Cancelled cancelled -> {
                 result.complete(new CompilationOutcome.Cancelled(Optional.empty(), cancelled.reason()));
                 return;
@@ -274,24 +281,30 @@ final class AnalysisScheduler implements AutoCloseable {
                             + rejected.problems().stream().map(problem -> problem.loadReason().map(Enum::name)
                                     .orElse(problem.reason().name())).distinct().toList());
                 }
-                runCompile(result, initialGeneration, initial, null, token);
+                runCompile(result, initialGeneration, initial, null, Map.of(), token);
             }
             case RepositoryResolutionOutcome.Prepared success -> {
-                applyRepositoryUpdate.accept(success.update());
-                var request = new AnalysisRequest(workspace.currentRevision(), roots);
-                runCompile(result, initialGeneration, initial, request, token);
+                if (token.isCancellationRequested()) {
+                    result.complete(new CompilationOutcome.Cancelled(Optional.empty(), token.reason()));
+                    return;
+                }
+                applyRepositoryUpdate.accept(success.update(), token);
+                var revision = workspace.currentRevision();
+                var request = revision.equals(initial.workspaceRevision()) ? null : new AnalysisRequest(revision, roots);
+                runCompile(result, initialGeneration, initial, request, prepared.syntax(), token);
             }
         }
     }
 
     private void runCompile(CompletableFuture<CompilationOutcome> result, long initialGeneration,
-            WorkspaceCapture initial, AnalysisRequest updatedRequest, CancellationToken token) {
+            WorkspaceCapture initial, AnalysisRequest updatedRequest,
+            Map<SourceId, SyntaxSnapshot> syntaxHints, CancellationToken token) {
         try {
             compiler.execute(() -> {
                 if (result.isDone()) return;
                 final WorkspaceCapture prepared;
                 try {
-                    prepared = updatedRequest == null ? initial : capture(updatedRequest, token);
+                    prepared = updatedRequest == null ? initial : recapture(updatedRequest, syntaxHints, token);
                 } catch (RuntimeException failure) {
                     result.completeExceptionally(LspFailures.response(failure, operations));
                     return;
@@ -345,6 +358,12 @@ final class AnalysisScheduler implements AutoCloseable {
         return workspace.capture(request, token);
     }
 
+    private WorkspaceCapture recapture(AnalysisRequest request, Map<SourceId, SyntaxSnapshot> syntaxHints,
+                                       CancellationToken token) {
+        token.throwIfCancellationRequested();
+        return workspace.capture(request, ParseMode.EDITOR, syntaxHints, token);
+    }
+
     private void launch(Job job) {
         running.add(job);
         CompletableFuture.supplyAsync(() -> capture(job.request, job.token), workers)
@@ -355,8 +374,8 @@ final class AnalysisScheduler implements AutoCloseable {
                     }
                     try {
                         requireCurrent(job.generation, capture.workspaceRevision());
-                        if (!repositories.needsResolution(capture)) {
-                            analyze(job, capture, null);
+                        if (!RepositoryHostCoordinator.needsResolution(capture, job.configuration, repositories.verifiesLoadedSources())) {
+                            analyze(job, capture, null, Map.of());
                             return;
                         }
                         repositories.resolve(workspace, capture, job.configuration, job.token)
@@ -369,23 +388,25 @@ final class AnalysisScheduler implements AutoCloseable {
     }
 
     private void completeAnalysisPreparation(Job job, WorkspaceCapture capture,
-            RepositoryResolutionOutcome outcome, Throwable failure) {
+            CapturedResolution resolution, Throwable failure) {
         if (failure != null) {
             finish(job, null, null, failure);
             return;
         }
         try {
             requireCurrent(job.generation, capture.workspaceRevision());
-            switch (outcome) {
+            switch (resolution.outcome()) {
                 case RepositoryResolutionOutcome.Cancelled cancelled -> throw new OperationCancelledException(cancelled.reason());
                 case RepositoryResolutionOutcome.Stale stale -> throw changed();
                 case RepositoryResolutionOutcome.Rejected rejected -> {
                     job.repositoryFailure = Optional.of(rejected);
-                    analyze(job, capture, null);
+                    analyze(job, capture, null, Map.of());
                 }
                 case RepositoryResolutionOutcome.Prepared prepared -> {
-                    applyRepositoryUpdate.accept(prepared.update());
-                    analyze(job, capture, new AnalysisRequest(workspace.currentRevision(), job.request.roots()));
+                    applyRepositoryUpdate.accept(prepared.update(), job.token);
+                    var revision = workspace.currentRevision();
+                    var request = revision.equals(capture.workspaceRevision()) ? null : new AnalysisRequest(revision, job.request.roots());
+                    analyze(job, capture, request, resolution.syntax());
                 }
             }
         } catch (RuntimeException problem) {
@@ -393,12 +414,13 @@ final class AnalysisScheduler implements AutoCloseable {
         }
     }
 
-    private void analyze(Job job, WorkspaceCapture initial, AnalysisRequest updatedRequest) {
+    private void analyze(Job job, WorkspaceCapture initial, AnalysisRequest updatedRequest,
+                         Map<SourceId, SyntaxSnapshot> syntaxHints) {
         workers.execute(() -> {
             WorkspaceCapture prepared;
             AnalysisSnapshot analysis;
             try {
-                prepared = updatedRequest == null ? initial : capture(updatedRequest, job.token);
+                prepared = updatedRequest == null ? initial : recapture(updatedRequest, syntaxHints, job.token);
                 analysis = engine.analyze(prepared.request(), prepared.reuse(),
                         services.runContexts().createRoot(), job.token);
             } catch (RuntimeException failure) {

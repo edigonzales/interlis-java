@@ -82,8 +82,7 @@ final class ImportBinder {
                         if (sourceSet.sources().containsKey(resolved.target().source()))
                             sources.add(resolved.target().source());
                         var location = resolved.target();
-                        Optional<ModelDecl> target = index.atLocation(
-                                location.source(), location.revision().value(), location.declarationOffset());
+                        Optional<ModelDecl> target = index.atLocation(location);
                         if (target.isEmpty() || !target.get().name().equals(site.modelName())
                                 || !target.get().name().equals(location.modelName())
                                 || location.modelVersion().filter(version -> !version.equals(target.get().version())).isPresent()) {

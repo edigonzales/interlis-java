@@ -129,6 +129,7 @@ public final class CompileService {
                     RepositoryResolveOptions.defaults(repositories), token);
             switch (resolved) {
                 case RepositoryResolutionOutcome.Prepared(var update) -> {
+                    token.throwIfCancellationRequested();
                     state.lock = Optional.of(update.lock());
                     state.steps = update.lock().steps();
                     try {
@@ -185,7 +186,14 @@ public final class CompileService {
     }
 
     private static void add(Workspace workspace, LoadedSource loaded) {
-        workspace.update(new SourceUpdate(loaded.sourceId(), new SourceExpectation.Absent(), new SourceChange.Replace(loaded.text())));
+        try {
+            workspace.update(new SourceUpdate(loaded.sourceId(), new SourceExpectation.Absent(), new SourceChange.Replace(loaded.text())));
+        } catch (UpdateRejectedException rejected) {
+            if (rejected.code() != UpdateRejectionCode.SOURCE_LIMIT_EXCEEDED) throw rejected;
+            int limit = workspace.configuration().compilerOptions().budget().maxSourceUtf16Length();
+            throw new SourceLoadException(SourceLoadException.Reason.TOO_LARGE,
+                    "Source exceeds the limit of " + limit + " UTF-16 code units", rejected);
+        }
     }
 
     private static final class RunState {

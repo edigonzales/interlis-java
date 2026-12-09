@@ -211,7 +211,7 @@ public final class AntlrSyntaxService implements SyntaxService {
 
         tokens.fill();
         LanguageVersion language = effectiveDetection.version().orElse(LanguageVersion.ILI23);
-        checkTokenProfile(tokens, language, offsets, collector);
+        checkTokenProfile(tokens, language, offsets, collector, lexerListener);
 
         InterlisParser parser = new InterlisParser(tokens);
         parser.setErrorHandler(new DefaultErrorStrategy() {
@@ -221,6 +221,11 @@ public final class AntlrSyntaxService implements SyntaxService {
                 // start with a token that also introduces a domain type.
                 if (recognizer.getContext() instanceof InterlisParser.DomainDefContext
                         && recognizer.getCurrentToken().getType() == InterlisParser.SEMI) {
+                    return null;
+                }
+                // A class or structure ending here must keep its closing name.
+                if (recognizer.getContext() instanceof InterlisParser.AttributeDefContext
+                        && recognizer.getCurrentToken().getType() == InterlisParser.END) {
                     return null;
                 }
                 return super.singleTokenDeletion(recognizer);
@@ -255,7 +260,7 @@ public final class AntlrSyntaxService implements SyntaxService {
             }
         }
         long nodesBefore = work.nodes();
-        SyntaxTreeBuilder builder = new SyntaxTreeBuilder(source, offsets, tokens, language, budget, work);
+        SyntaxTreeBuilder builder = new SyntaxTreeBuilder(source, offsets, tokens, language, budget, work, collector);
         DocumentSyntax document;
         if(parseLimit!=null) {
             document=new DocumentSyntax(new SyntaxNodeId("syntax-0"),source.range(source.length(),source.length()),List.of());
@@ -282,8 +287,9 @@ public final class AntlrSyntaxService implements SyntaxService {
                 && diagnostics.stream().noneMatch(diagnostic -> diagnostic.severity() == Severity.ERROR)) {
             structure.index(tree, offsets, cancellation);
         }
+        var publishedTokens = buildTokens(offsets, tokens);
         return snapshotFactory.create(source, options, effectiveDetection, document,
-                buildTokens(source, offsets, tokens), buildTrivia(source, offsets, tokens),
+                publishedTokens, buildTrivia(source, publishedTokens),
                 diagnostics, coverage, fingerprint(source, options, effectiveDetection), metadata,
                 Optional.of(new SyntaxSnapshot.Usage(work.nodes() - nodesBefore, work.recoveries() - recoveriesBefore)));
     }
@@ -326,7 +332,6 @@ public final class AntlrSyntaxService implements SyntaxService {
 
     private static void collectVersionViolations(SyntaxTreeBuilder builder, LanguageVersion language,
                                                  DiagnosticCollector collector) {
-        builder.propertyDiagnostics().forEach(collector::emit);
         for (int i = 0; i < builder.versionViolations().size(); i++) {
             LanguageProfile.Feature feature = builder.versionViolations().get(i);
             collector.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-SYN-0006"),
@@ -363,26 +368,27 @@ public final class AntlrSyntaxService implements SyntaxService {
                 java.util.Optional.empty(), java.util.Optional.empty(), List.of());
         SyntaxCoverage coverage = new SyntaxCoverage(false, false, false,
                 builder.recoveredRanges(), builder.unsupportedFeatures(), true, false);
+        var publishedTokens = buildTokens(offsets, tokens);
         return new SyntaxSnapshot(source, options, detection, document,
-                buildTokens(source, offsets, tokens), buildTrivia(source, offsets, tokens),
+                publishedTokens, buildTrivia(source, publishedTokens),
                 List.of(diagnostic), coverage, fingerprint(source, options, detection),java.util.Map.of());
     }
 
-    private static List<SyntaxToken> buildTokens(SourceText source, AntlrOffsetMap offsets,
-                                                 CommonTokenStream tokens) {
-        List<SyntaxToken> result = new ArrayList<>();
+    private static List<SyntaxToken> buildTokens(AntlrOffsetMap offsets, CommonTokenStream tokens) {
+        List<SyntaxToken> result = new ArrayList<>(tokens.size());
         long counter = 0;
         for (Token token : tokens.getTokens()) {
             SourceRange range = offsets.tokenRange(token);
             int channel = token.getChannel();
-            TokenKind kind = tokenKind(token);
+            String text = Objects.requireNonNullElse(token.getText(), "");
+            TokenKind kind = tokenKind(token, text);
             result.add(new SyntaxToken(new SyntaxNodeId("token-" + (++counter)), kind, range,
-                    channel, TokenOrigin.SOURCE, token.getText() == null ? "" : token.getText()));
+                    channel, TokenOrigin.SOURCE, text));
         }
         return result;
     }
 
-    private static TokenKind tokenKind(Token token) {
+    private static TokenKind tokenKind(Token token, String text) {
         if (token.getType() == Token.EOF) {
             return TokenKind.EOF;
         }
@@ -395,8 +401,7 @@ public final class AntlrSyntaxService implements SyntaxService {
         if (token.getType() == InterlisLexer.PosNumber || token.getType() == InterlisLexer.DecimalNumber) {
             return TokenKind.NUMBER;
         }
-        String text = token.getText();
-        if (text != null && !text.isEmpty()) {
+        if (!text.isEmpty()) {
             // The same ASCII categories as before, with constant stack usage.
             // Hidden-channel separator comments can contain thousands of glyphs.
             boolean keyword = text.charAt(0) >= 'A' && text.charAt(0) <= 'Z';
@@ -414,19 +419,18 @@ public final class AntlrSyntaxService implements SyntaxService {
         return TokenKind.OTHER;
     }
 
-    private static List<TriviaSpan> buildTrivia(SourceText source, AntlrOffsetMap offsets,
-                                                CommonTokenStream tokens) {
+    private static List<TriviaSpan> buildTrivia(SourceText source, List<SyntaxToken> tokens) {
         List<TriviaSpan> result = new ArrayList<>();
         int cursor = 0;
-        for (Token token : tokens.getTokens()) {
-            SourceRange range = offsets.tokenRange(token);
+        for (SyntaxToken token : tokens) {
+            SourceRange range = token.range();
             if (range.startOffset() > cursor) {
                 result.add(new TriviaSpan(TriviaKind.WHITESPACE_GAP,
                         source.range(cursor, range.startOffset()),
                         source.text().substring(cursor, range.startOffset())));
             }
-            String text = token.getText();
-            if (text != null && token.getChannel() != Token.DEFAULT_CHANNEL
+            String text = token.text();
+            if (token.channel() != Token.DEFAULT_CHANNEL
                     && (text.startsWith("!!") || text.startsWith("/*"))) {
                 TriviaKind kind = text.startsWith("!!") ? TriviaKind.DOCUMENTATION_COMMENT
                         : TriviaKind.COMMENT;
@@ -486,7 +490,8 @@ public final class AntlrSyntaxService implements SyntaxService {
         var charStream = CharStreams.fromString(fragmentText);
         InterlisLexer lexer = boundedLexer(charStream, work);
         lexer.removeErrorListeners();
-        lexer.addErrorListener(new CollectingLexerErrorListener(source,offsets,collector));
+        var lexerListener = new CollectingLexerErrorListener(source, offsets, collector);
+        lexer.addErrorListener(lexerListener);
         CommonTokenStream fragmentTokens=new CommonTokenStream(lexer);
         try {
             fragmentTokens.fill();
@@ -494,7 +499,7 @@ public final class AntlrSyntaxService implements SyntaxService {
             var root = failedFragment(fragment, kind, collector, limit);
             return new FragmentSnapshot(source, kind, fragment, root, false, collector.freeze(), languageVersion);
         }
-        checkTokenProfile(fragmentTokens,languageVersion,offsets,collector);
+        checkTokenProfile(fragmentTokens, languageVersion, offsets, collector, lexerListener);
         InterlisParser parser = new InterlisParser(fragmentTokens);
         parser.removeErrorListeners();
         parser.addErrorListener(new CollectingParserErrorListener(offsets, collector));
@@ -524,7 +529,7 @@ public final class AntlrSyntaxService implements SyntaxService {
             }
         }
         SyntaxTreeBuilder builder = new SyntaxTreeBuilder(source, offsets, fragmentTokens,
-                languageVersion, limits, work);
+                languageVersion, limits, work, collector);
         guru.interlis.syntax.SyntaxNode root;
         if (fragmentLimit != null) {
             root = failedFragment(fragment, kind, collector, fragmentLimit);
@@ -576,9 +581,17 @@ public final class AntlrSyntaxService implements SyntaxService {
                 : new guru.interlis.syntax.UnsupportedExpressionSyntax(id, fragment, "RESOURCE_LIMIT", limit.resource());
     }
 
-    private static void checkTokenProfile(CommonTokenStream tokens,LanguageVersion language,AntlrOffsetMap offsets,DiagnosticCollector collector) {
+    private static void checkTokenProfile(CommonTokenStream tokens, LanguageVersion language,
+                                          AntlrOffsetMap offsets, DiagnosticCollector collector,
+                                          CollectingLexerErrorListener lexerListener) {
         LanguageProfile.classify(tokens,language);
         for (Token token : tokens.getTokens()) {
+            switch (token.getType()) {
+                case InterlisLexer.STRING, InterlisLexer.Explanation,
+                        InterlisLexer.SingleLineComment, InterlisLexer.BlockComment ->
+                    lexerListener.checkUnicode(token);
+                default -> { }
+            }
             LanguageProfile.featureForToken(token.getType()).ifPresent(feature -> {
                 if (!LanguageProfile.supports(language, feature)) {
                     collector.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-SYN-0006"),

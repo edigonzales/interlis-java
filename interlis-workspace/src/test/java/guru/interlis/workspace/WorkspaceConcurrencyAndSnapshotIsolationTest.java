@@ -35,6 +35,32 @@ class WorkspaceConcurrencyAndSnapshotIsolationTest {
             assertEquals("10",maximum(first));assertEquals("99",maximum(current));
         }
     }
+    @Test void invalidDetachedResultsAreRejectedEvenAfterAnEdit() {
+        var token = CancellationToken.none();
+        try (var workspace = WorkspaceTestSupport.workspace()) {
+            var source = new SourceId("memory:/detached.ili");
+            WorkspaceTestSupport.add(workspace, source.value(), text(14));
+            var request = new AnalysisRequest(workspace.currentRevision(), ROOTS);
+            var accepted = workspace.analyze(request, token);
+            var capture = workspace.capture(request);
+            for (var status : List.of(CoverageStatus.CANCELLED, CoverageStatus.BUDGET_EXCEEDED)) {
+                var partial = new AnalysisSnapshot(accepted.snapshotId(), accepted.semanticGraph(),
+                        accepted.sourceRevisions(), accepted.syntaxSnapshots(), accepted.diagnostics(),
+                        accepted.requestDiagnostics(), new AnalysisCoverage(List.of(new AnalysisCoverage.CoverageEntry(
+                                guru.interlis.diagnostics.Phase.SOURCE_RESOLUTION, Optional.of(source), status,
+                                Optional.empty(), Optional.empty()))), accepted.fingerprint(), accepted.provenance());
+                assertThrows(IllegalArgumentException.class, () -> workspace.acceptAnalysis(capture, partial));
+                assertSame(accepted, workspace.capture(request).reuse().previousAnalysis().orElseThrow());
+            }
+            WorkspaceTestSupport.replace(workspace, source, text(91));
+            var newer = workspace.analyze(new AnalysisRequest(workspace.currentRevision(), ROOTS), token);
+            assertThrows(IllegalArgumentException.class, () -> workspace.acceptAnalysis(capture, newer));
+            assertEquals(AnalysisAcceptance.STALE_NO_COMMIT, workspace.acceptAnalysis(capture, accepted));
+            assertEquals("91", maximum(newer));
+            assertEquals("14", maximum(accepted));
+        }
+    }
+
     @Test void parallelConsumersWithDifferentOverlaysCannotMutateACommonInputOrPublishedGraph() throws Exception {
         var source=new SourceText(new SourceId("memory:/shared.ili"),new SourceRevision(1),text(10));var sources=SourceSet.of(Map.of(source.id(),source));
         var baseline=assertInstanceOf(CompilationOutcome.Succeeded.class,CompilerEngines.create().compile(new CompilationRequest(ROOTS,sources,CompilerOptions.defaults()),CancellationToken.none()));

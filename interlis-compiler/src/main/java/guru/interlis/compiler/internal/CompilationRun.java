@@ -5,13 +5,18 @@ import guru.interlis.compiler.CompilationFingerprint;
 import guru.interlis.compiler.CompilationRequest;
 import guru.interlis.compiler.SourceSet;
 import guru.interlis.diagnostics.Diagnostic;
+import guru.interlis.diagnostics.DiagnosticArgument;
+import guru.interlis.diagnostics.DiagnosticCode;
+import guru.interlis.diagnostics.DiagnosticDraft;
 import guru.interlis.diagnostics.DiagnosticId;
 import guru.interlis.diagnostics.Phase;
+import guru.interlis.diagnostics.Severity;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.execution.OperationCancelledException;
 import guru.interlis.execution.PhaseStatus;
 import guru.interlis.execution.RunLifecycle;
 import guru.interlis.model.SnapshotId;
+import guru.interlis.model.LanguageVersion;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceText;
 import guru.interlis.syntax.ParseMode;
@@ -30,6 +35,8 @@ import java.util.Set;
 
 /** One run-local compiler execution; mutable state is never published. */
 final class CompilationRun {
+    private static final int SUPPORTED_LANGUAGE_COUNT = LanguageVersion.values().length;
+
     private final CompilationRequest request;
     private final Map<SourceId, SyntaxSnapshot> previousSyntax;
     private final Optional<AnalysisSnapshot> previousAnalysis;
@@ -56,11 +63,11 @@ final class CompilationRun {
         token.throwIfCancellationRequested();
         IndexedDeclarations declarations = new DeclarationIndexer().index(List.copyOf(syntax.values()), previousAnalysis, token);
         var overlays = new OverlayBindings(declarations,request.options().overlays(),sourceSet.translations(),collector,token,request.options().budget());
-        ModelIndex modelIndex = new ModelIndex(syntax.values().stream().toList());
+        ModelIndex modelIndex = new ModelIndex(declarations, syntax);
         RootSelection roots;
         Closure closure;
         var indexPhase = lifecycle.beginPhase(Phase.DECLARATION_INDEXING,
-                new guru.interlis.execution.RunEvent.PhaseMetadata(modelIndex.all().size()));
+                new guru.interlis.execution.RunEvent.PhaseMetadata(declarations.models().size()));
         PhaseStatus indexStatus = PhaseStatus.FAILED;
         try {
             token.throwIfCancellationRequested();
@@ -72,6 +79,7 @@ final class CompilationRun {
                 closure = new Closure(List.of(), List.of(), java.util.Set.of(), List.of(),
                         closure.diagnostics(), new java.util.LinkedHashSet<>(closure.reasons()));
             }
+            checkAllowedLanguages(closure);
             indexStatus = PhaseStatus.SUCCEEDED;
         } catch (OperationCancelledException | AnalysisBudgetExceededException cancelled) {
             indexStatus = PhaseStatus.CANCELLED;
@@ -86,8 +94,12 @@ final class CompilationRun {
         token.throwIfCancellationRequested();
 
         Map<SourceId, java.util.Set<String>> syntaxUnsupported = new LinkedHashMap<>();
-        syntax.forEach((id, snapshot) -> {
-            var unmatched = new java.util.LinkedHashSet<>(snapshot.coverage().unsupportedFeatures());
+        for (var entry : syntax.entrySet()) {
+            token.throwIfCancellationRequested();
+            var snapshot = entry.getValue();
+            var unsupportedFeatures = snapshot.coverage().unsupportedFeatures();
+            if (unsupportedFeatures.isEmpty()) continue;
+            var unmatched = new java.util.LinkedHashSet<>(unsupportedFeatures);
             var nodes = new java.util.ArrayDeque<guru.interlis.syntax.SyntaxNode>();
             nodes.add(snapshot.root());
             while (!nodes.isEmpty()) {
@@ -101,8 +113,8 @@ final class CompilationRun {
                 }
                 nodes.addAll(node.children());
             }
-            syntaxUnsupported.put(id, unmatched);
-        });
+            if (!unmatched.isEmpty()) syntaxUnsupported.put(entry.getKey(), unmatched);
+        }
         GraphBuilder builder = new GraphBuilder(declarations, sourceSet, closure, collector,
                 snapshotId, syntaxUnsupported, token, request.options().budget(),overlays);
         var bindingPhase = lifecycle.beginPhase(Phase.BINDING,
@@ -128,7 +140,24 @@ final class CompilationRun {
         AnalysisSnapshot analysis = snapshotFactory.create(snapshotId, graphResult.graph(),
                 revisions(sourceSet), syntax, diagnostics, requestDiagnostics, coverage,
                 fingerprint, request.provenance());
-        return new RunOutput(analysis, closure, roots, graphResult);
+        return new RunOutput(analysis, closure, roots);
+    }
+
+    private void checkAllowedLanguages(Closure closure) {
+        var allowed = request.options().allowedLanguages();
+        if (allowed.size() == SUPPORTED_LANGUAGE_COUNT) return;
+        var versions = allowed.stream().map(LanguageVersion::literal).sorted().toList();
+        for (var source : closure.sources()) {
+            token.throwIfCancellationRequested();
+            var header = syntax.get(source).language();
+            if (header.version().isPresent() && !allowed.contains(header.version().orElseThrow())) {
+                collector.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-RES-0016"),
+                                Severity.ERROR, Phase.SOURCE_RESOLUTION, "diagnostic.resolution.languageExcluded")
+                        .at(header.headerRange().orElseThrow())
+                        .argument(new DiagnosticArgument.TextArgument("actual", header.version().orElseThrow().literal()))
+                        .argument(new DiagnosticArgument.IdentifierListArgument("allowed", versions)));
+            }
+        }
     }
 
     private Set<DiagnosticId> verifySourceSet(SourceSet sourceSet, RunLifecycle lifecycle) {

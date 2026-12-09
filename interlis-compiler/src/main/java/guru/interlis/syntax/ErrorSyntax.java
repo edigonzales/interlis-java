@@ -7,15 +7,15 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Explicit missing or erroneous syntax node.
+ * Missing or invalid type or expression syntax, linked to a diagnostic from the same revision.
  *
  * @param id stable identifier
- * @param range source range
+ * @param range original source range, zero-width for missing syntax
  * @param expected the {@code expected} component
  * @param diagnosticId the {@code diagnosticId} component
  */
 public record ErrorSyntax(SyntaxNodeId id, SourceRange range, String expected,
-                          DiagnosticId diagnosticId) implements SyntaxNode {
+                          DiagnosticId diagnosticId) implements TypeSyntax, ExpressionSyntax {
     /** Creates a validated instance. */
     public ErrorSyntax {
         Objects.requireNonNull(id, "id");

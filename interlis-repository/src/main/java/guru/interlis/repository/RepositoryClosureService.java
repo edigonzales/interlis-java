@@ -12,6 +12,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.BiPredicate;
 
 /**
  * Explicit JVM discovery loop over the shared syntax service and pure resolver.
@@ -46,8 +47,10 @@ public final class RepositoryClosureService {
     /**
      * Prepares one requested closure. Does not mutate workspace sources,
      * configuration or accepted analysis. Loaded bytes, identities, actual parsed
-     * headers and published MD5 (when supplied) must agree. Unqualified remote
-     * versions follow the ili2c predecessor chain; exact identities override it. Online cache reuse follows explicit age and index-MD5 rules;
+     * headers and published MD5 (when supplied) must agree. Each named remote
+     * dependency is selected through the index and must satisfy all of its
+     * importers. Unqualified versions follow the ili2c predecessor chain; exact
+     * identities override it. Online cache reuse follows explicit age and index-MD5 rules;
      * no remote completion reread is performed. Later workspace edits reject
      * application of the entire batch. Cancellation never returns a partial batch.
      */
@@ -160,9 +163,10 @@ public final class RepositoryClosureService {
             var search = new RepositorySearch(verified, options.repositories(), token,
                     originalConfig.compilerOptions().budget().maxSemanticWorkUnits(),originalConfig.compilerOptions().budget().maxDiagnostics(),safeObserver);
             LockedRepositoryCatalog lockedCatalog = null;
+            var catalog = originalConfig.resolverCatalog().entries();
             var indexDigests = new LinkedHashMap<SourceId, ContentDigest>();
             options.lock().ifPresent(lock -> indexDigests.putAll(lock.indexes()));
-            if (options.lock().isEmpty()) originalConfig.resolverCatalog().entries().forEach((key, digest) -> {
+            if (options.lock().isEmpty()) catalog.forEach((key, digest) -> {
                 if (key.startsWith("index:") && digest.matches("[0-9a-f]{64}"))
                     indexDigests.put(new SourceId(key.substring(6)), new ContentDigest("sha256", digest));
             });
@@ -172,11 +176,30 @@ public final class RepositoryClosureService {
             var budget = originalConfig.compilerOptions().budget();
             var parseOptions = new ParseOptions(mode, Optional.empty(), budget);
             var batch = SyntaxServices.batch(parseOptions, token);
+            var indexedSources = new HashSet<SourceId>();
             long totalUtf16 = 0;
             for (var source : sources.values()) {
                 totalUtf16 += source.length();
                 syntax.put(source.id(), batch.prepare(source, initial.reuse().previousSyntax().get(source.id())));
+                if (!catalog.isEmpty() && source.contentFingerprint().value().equals(catalog.get("indexed-source:" + source.id().value()))) {
+                    indexedSources.add(source.id());
+                }
             }
+            var previousLock = catalog.get("repository-lock");
+            var previous = previousLock == null ? null : new ResolutionLockCodec().decode(previousLock);
+            // Procurement proves a choice for one lookup, even if the file also
+            // contains other definitions or was obtained for a different selector.
+            var indexedChoices = new HashMap<ModelSelector.ByName, ModelSelector.ByName>();
+            BiPredicate<ModelSelector.ByName, ModelHeader> visible = (query, header) -> {
+                var id = header.source();
+                if (!indexedSources.contains(id)) return true;
+                var choice = indexedChoices.get(query);
+                if (choice != null) return matches(choice, header);
+                if (added.contains(id)) return false;
+                if (syntax.get(id).root().models().size() < 2) return true;
+                return previous != null && previous.models().getOrDefault(header.modelName(), List.of()).stream()
+                        .anyMatch(pin -> pin.source().equals(id) && pin.modelVersion().equals(header.modelVersion()));
+            };
             var resolver = new DefaultModelResolutionService();
             failureSteps = options.lock().map(ResolutionLock::steps).orElse(List.of());
             long steps = 0;
@@ -187,7 +210,10 @@ public final class RepositoryClosureService {
                 var inventory = new SourceInventory(expected, sources, originalConfig.resolverCatalog(), syntax);
                 var policy = new ResolutionPolicy(originalConfig.resolutionPolicy().preferWorkspaceSource(), selections, ranks);
                 var request = new ResolutionRequest(initial.request().roots(), policy, budget, originalConfig.compilerOptions().overlays());
-                var closure = switch (resolver.prepare(request, inventory, remainingCandidates, token)) {
+                var outcome = indexedSources.isEmpty()
+                        ? resolver.prepare(request, inventory, remainingCandidates, token)
+                        : resolver.prepare(request, inventory, remainingCandidates, visible, token);
+                var closure = switch (outcome) {
                     case ResolutionOutcome.Prepared prepared -> prepared.closure();
                     case ResolutionOutcome.ResolutionCancelled cancelled ->
                             throw new OperationCancelledException(cancelled.reason());
@@ -195,23 +221,45 @@ public final class RepositoryClosureService {
                             throw new IllegalStateException("model resolution failed: " + failed.failureId());
                 };
                 if (closure.complete()) {
+                    // The workspace will resolve the same frozen texts after assigning
+                    // revisions. Reject any bundle lookup it would resolve differently.
+                    if (!indexedSources.isEmpty()) {
+                        var conflict = bindingConflict(inventory, closure, request, visible);
+                        if (conflict.isPresent()) {
+                            failureSites.clear();
+                            failureSource = null;
+                            failureDiagnostics.clear();
+                            collectImportSites(closure, conflict.orElseThrow().modelName(), failureSites);
+                            throw new Rejection(conflict.orElseThrow());
+                        }
+                        for (var binding : closure.sourceSet().imports()) {
+                            if (binding.resolution() instanceof ImportResolution.Resolved resolved
+                                    && indexedSources.contains(resolved.target().source())
+                                    && languageOf(binding.site().nameRange().source(), syntax)
+                                            != languageOf(resolved.target().source(), syntax)) {
+                                failureModel = binding.site().importedModel();
+                                failureSites.clear();
+                                collectImportSites(closure, failureModel, failureSites);
+                                reject(languageConflict(options, failureModel), failureModel);
+                            }
+                        }
+                    }
                     // Existing workspace metadata remains part of the frozen provenance.
                     // Complete already-loaded closures deliberately perform no IO.
                     verified.seen.forEach((id, loaded) -> {
-                        if (!added.contains(id)) indexDigests.put(id,new ContentDigest("sha256",loaded.byteSha256()));
+                        if (!indexedSources.contains(id)) indexDigests.put(id,new ContentDigest("sha256",loaded.byteSha256()));
                     });
                     if (options.lock().isPresent() && !options.lock().orElseThrow().indexes().equals(indexDigests))
                         reject(RepositoryProblem.Reason.LOCK_MISMATCH, failureModel);
                     var entries = new TreeMap<String,String>();
                     entries.put("repository-profile",ResolutionLock.ILI2C_PROFILE);
+                    indexedSources.forEach(id -> entries.put("indexed-source:" + id.value(), sources.get(id).contentFingerprint().value()));
                     indexDigests.forEach((id,digest) -> entries.put("index:"+id.value(),digest.value()));
                     var warnings = new ArrayList<>(originalConfig.resolutionDiagnostics());
                     warnings.addAll(RepositoryDiagnostics.warnings(options.lock().map(ResolutionLock::steps).orElse(search.steps())));
                     recordSelected(closure, ranks.keySet(), pins, options.sourcePins(), options.lock(),
                             verified.seen, selectedPins);
                     trace.addAll(closure.trace().decisions());
-                    var previousLock = originalConfig.resolverCatalog().entries().get("repository-lock");
-                    var previous = previousLock == null ? null : new ResolutionLockCodec().decode(previousLock);
                     var combinedSteps = new ArrayList<RepositorySearchStep>();
                     var combinedUnavailable = new LinkedHashMap<SourceId,SourceLoadException.Reason>();
                     if(previous != null) {combinedSteps.addAll(previous.steps());combinedUnavailable.putAll(previous.unavailable());}
@@ -226,39 +274,36 @@ public final class RepositoryClosureService {
                     if (options.lock().isPresent() && !lock.equals(options.lock().orElseThrow()))
                         reject(RepositoryProblem.Reason.LOCK_MISMATCH, failureModel);
                     var updates = added.stream().map(id -> update(id, sources.get(id).text())).toList();
+                    token.throwIfCancellationRequested();
                     return new RepositoryResolutionOutcome.Prepared(new PreparedRepositoryUpdate(workspace, expected,
                             updates, configuration, originalConfig.fullFingerprint(), lock, trace));
                 }
-                if (closure.pendingFetches().isEmpty()) reject(RepositoryProblem.Reason.INVALID_SOURCE, "");
-                var local = closure.negativeDependencies().stream()
-                        .filter(d -> d.candidates().stream().anyMatch(candidate -> !sources.containsKey(candidate.source())))
-                        .findFirst();
-                var pending = local.map(d -> closure.pendingFetches().stream()
-                        .filter(p -> p.modelName().equals(d.candidates().getFirst().modelName())
-                                && p.modelVersion().equals(((ModelSelector.ByName) d.selector()).modelVersion()))
-                        .findFirst().orElseThrow()).orElseGet(() -> closure.pendingFetches().getFirst());
-                token.throwIfCancellationRequested();
                 failureSites.clear();
-                closure.pendingFetches().stream().filter(p -> p.modelName().equals(pending.modelName())
-                        && p.modelVersion().equals(pending.modelVersion()) && p.possibleLocators().equals(pending.possibleLocators()))
-                        .flatMap(p -> p.importSites().stream()).distinct().forEach(failureSites::add);
                 failureDiagnostics.clear();
-                failureModel = pending.modelName();
+                failureModel = "";
                 failureSource = null;
-                if (pending.modelName().isEmpty()) reject(RepositoryProblem.Reason.NOT_FOUND, "");
-                var query = local.map(d -> (ModelSelector.ByName) d.selector()).orElseGet(() -> closure.negativeDependencies().stream()
-                        .map(ResolutionDependency::selector).filter(q -> q instanceof ModelSelector.ByName)
-                        .map(q -> (ModelSelector.ByName) q).filter(q -> q.modelName().equals(pending.modelName())
-                                && q.modelVersion().equals(pending.modelVersion())).findFirst()
-                        .orElse(new ModelSelector.ByName(pending.modelName(), pending.modelVersion(), Optional.empty())));
+                if (closure.pendingFetches().stream().anyMatch(pending -> pending.modelName().isEmpty()))
+                    reject(RepositoryProblem.Reason.NOT_FOUND, "");
+                if (closure.negativeDependencies().isEmpty()) reject(RepositoryProblem.Reason.INVALID_SOURCE, "");
+                var dependency = closure.negativeDependencies().stream()
+                        .filter(d -> d.candidates().stream().anyMatch(candidate -> !sources.containsKey(candidate.source())))
+                        .findFirst().orElseGet(() -> closure.negativeDependencies().getFirst());
+                var query = (ModelSelector.ByName) dependency.selector();
+                failureModel = query.modelName();
+                var importQuery = policy.qualify(new ModelSelector.ByName(query.modelName(), Optional.empty(), Optional.empty()));
+                if (query.equals(importQuery)) collectImportSites(closure, failureModel, failureSites);
+                if (dependency.kind() == ResolutionDependency.Kind.AMBIGUOUS) {
+                    var candidates = dependency.candidates().stream().map(ModelLocation::source).distinct().toList();
+                    throw new Rejection(new RepositoryProblem(RepositoryProblem.Reason.AMBIGUOUS,
+                            query.modelName(), candidates, Optional.empty()));
+                }
                 var pin = pins.get(query.modelName());
                 if (pin != null && !compatible(query, pin.selector())) reject(options.modelPins().containsKey(query.modelName()) ? RepositoryProblem.Reason.PIN_MISMATCH : RepositoryProblem.Reason.LOCK_MISMATCH, query.modelName());
                 var frozen = options.lock().orElse(null);
                 if (frozen != null && !frozen.models().containsKey(query.modelName()))
                     reject(RepositoryProblem.Reason.LOCK_MISMATCH, query.modelName());
-                if (local.isPresent()) {
-                    var candidate = local.orElseThrow().candidates().stream()
-                            .filter(model -> !sources.containsKey(model.source())).findFirst().orElseThrow();
+                if (!dependency.candidates().isEmpty()) {
+                    var candidate = dependency.candidates().getFirst();
                     var id = candidate.source();
                     failureSource = id;
                     var parsed = syntax.get(id);
@@ -286,19 +331,12 @@ public final class RepositoryClosureService {
                     added.add(id);
                     continue;
                 }
-                var ambiguity = closure.negativeDependencies().stream().filter(d ->
-                        d.selector().equals(query) && d.kind() == ResolutionDependency.Kind.AMBIGUOUS).findFirst();
-                if (ambiguity.isPresent()) {
-                    var candidates = ambiguity.orElseThrow().candidates().stream().map(ModelLocation::source).distinct().toList();
-                    throw new Rejection(new RepositoryProblem(RepositoryProblem.Reason.AMBIGUOUS,
-                            query.modelName(), candidates, Optional.empty()));
-                }
                 List<ModelCandidate> matching;
-                Optional<guru.interlis.model.LanguageVersion> language = pending.importSites().stream().findFirst().flatMap(site -> {
-                    var snapshot = syntax.get(site.nameRange().source());
-                    return snapshot == null ? Optional.empty() : snapshot.root().models().stream()
-                            .filter(m -> m.name().equals(site.importingModel())).map(m -> m.languageVersion()).findFirst();
-                });
+                if (indexedChoices.containsKey(query)) reject(RepositoryProblem.Reason.INVALID_SOURCE, failureModel);
+                var importLanguages = failureSites.stream()
+                        .map(site -> languageOf(site.nameRange().source(), syntax)).distinct().toList();
+                if (importLanguages.size() > 1) reject(languageConflict(options, failureModel), failureModel);
+                Optional<LanguageVersion> language = importLanguages.stream().findFirst();
                 if (language.isEmpty()) {
                     var languages = syntax.values().stream().flatMap(snapshot -> snapshot.root().models().stream())
                             .filter(m -> m.translationSource().filter(n -> n.text().equals(query.modelName())).isPresent())
@@ -332,18 +370,33 @@ public final class RepositoryClosureService {
                         query.modelName(), winners.stream().map(m -> new SourceId(m.location().toString())).distinct().toList(), Optional.empty(),Optional.empty(),winners));
                 var metadata = winners.getFirst();
                 var id = new SourceId(metadata.location().toString());
-                if (sources.containsKey(id)) {
-                    // A saved download must never overwrite an open text at the same identity.
+                failureSource = id;
+                var source = sources.get(id);
+                var parsed = syntax.get(id);
+                if (source != null && !ranks.containsKey(id)) {
+                    // A repository lookup must never replace an open source.
                     reject(RepositoryProblem.Reason.INVALID_SOURCE, query.modelName());
                 }
-                failureSource = id;
-                var loaded = verified.load(new SourceLocator(id.value()), options.repositories().fetchPolicy(), RepositoryCacheRequest.model(metadata.md5()), token);
-                var source = new SourceText(id, new SourceRevision(1), loaded.text());
-                totalUtf16 += source.length();
-                if (totalUtf16 > budget.maxTotalSourceUtf16Length())
-                    throw new OperationCancelledException(CancellationReason.RESOURCE_LIMIT);
-                var parsed = batch.prepare(source, null);
-                sources.put(id, source);
+                var cacheRequest = RepositoryCacheRequest.model(metadata.md5());
+                var loaded = verified.seen.get(id);
+                if (loaded == null) {
+                    loaded = verified.load(new SourceLocator(id.value()), options.repositories().fetchPolicy(), cacheRequest, token);
+                } else if (metadata.md5().isPresent()
+                        && !cacheRequest.matchesExpectedMd5(loaded.text().getBytes(StandardCharsets.UTF_8))) {
+                    reject(RepositoryProblem.Reason.PIN_MISMATCH, metadata.name());
+                }
+                if (source == null) {
+                    source = new SourceText(id, new SourceRevision(1), loaded.text());
+                    totalUtf16 += source.length();
+                    if (totalUtf16 > budget.maxTotalSourceUtf16Length())
+                        throw new OperationCancelledException(CancellationReason.RESOURCE_LIMIT);
+                    parsed = batch.prepare(source, null);
+                    sources.put(id, source);
+                    syntax.put(id, parsed);
+                    added.add(id);
+                } else if (!source.text().equals(loaded.text())) {
+                    reject(RepositoryProblem.Reason.CHANGED_SOURCE, metadata.name());
+                }
                 failureDiagnostics.addAll(parsed.diagnostics());
                 var actual = parsed.root().models().stream().filter(m -> m.name().equals(metadata.name())
                         && m.modelVersion().equals(metadata.version()) && schemaLanguage(m.languageVersion()).equals(metadata.schemaLanguage())).toList();
@@ -351,10 +404,10 @@ public final class RepositoryClosureService {
                         && !m.modelVersion().equals(metadata.version()))) reject(RepositoryProblem.Reason.VERSION_MISMATCH, metadata.name());
                 if (actual.size() != 1 || !parsed.coverage().parseComplete() || !parsed.consumedEntireInput())
                     reject(RepositoryProblem.Reason.INVALID_SOURCE, metadata.name());
-                sources.put(id, source);
-                syntax.put(id, parsed);
-                added.add(id);
-                ranks.put(id, rank);
+                indexedSources.add(id);
+                indexedChoices.put(query, new ModelSelector.ByName(metadata.name(),
+                        Optional.of(metadata.version()), Optional.of(id)));
+                ranks.merge(id, rank, Math::min);
                 trace.add("selected " + metadata.name() + " version " + metadata.version() + " priority " + rank);
             }
         } catch (OperationCancelledException cancelled) {
@@ -390,6 +443,57 @@ public final class RepositoryClosureService {
         diagnostics.addAll(sourceDiagnostics);
         if (diagnostics.size() > maxDiagnostics) return new RepositoryResolutionOutcome.Cancelled(CancellationReason.RESOURCE_LIMIT);
         return new RepositoryResolutionOutcome.Rejected(List.of(problem),diagnostics,sources,steps);
+    }
+
+    private static void collectImportSites(PreparedClosure closure, String model, List<ImportSite> sites) {
+        closure.sourceSet().imports().stream().map(ImportBinding::site)
+                .filter(site -> site.importedModel().equals(model)).distinct().forEach(sites::add);
+    }
+
+    private static LanguageVersion languageOf(SourceId source, Map<SourceId, SyntaxSnapshot> syntax) {
+        // The header applies to every model in the description unit.
+        return syntax.get(source).root().models().getFirst().languageVersion();
+    }
+
+    private static RepositoryProblem.Reason languageConflict(RepositoryResolveOptions options, String model) {
+        if (options.modelPins().containsKey(model)) return RepositoryProblem.Reason.PIN_MISMATCH;
+        if (options.lock().isPresent()) return RepositoryProblem.Reason.LOCK_MISMATCH;
+        return RepositoryProblem.Reason.VERSION_MISMATCH;
+    }
+
+    private static boolean matches(ModelSelector.ByName choice, ModelHeader header) {
+        return choice.sourceHint().orElseThrow().equals(header.source())
+                && choice.modelVersion().orElseThrow().equals(header.modelVersion());
+    }
+
+    private static Optional<RepositoryProblem> bindingConflict(SourceInventory inventory, PreparedClosure closure,
+            ResolutionRequest request, BiPredicate<ModelSelector.ByName, ModelHeader> visible) {
+        var queries = new LinkedHashSet<ModelSelector.ByName>();
+        for (var root : request.roots()) {
+            if (root instanceof ModelSelector.ByName name) queries.add(request.policy().qualify(name));
+        }
+        for (var dependency : closure.dependencies()) {
+            if (dependency.selector() instanceof ModelSelector.ByName name) {
+                queries.add(dependency.importSites().isEmpty() ? name : request.policy().qualify(
+                        new ModelSelector.ByName(name.modelName(), Optional.empty(), Optional.empty())));
+            }
+        }
+        var byName = new HashMap<String, List<ModelHeader>>();
+        for (var header : inventory.headers()) {
+            byName.computeIfAbsent(header.modelName(), ignored -> new ArrayList<>()).add(header);
+        }
+        for (var query : queries) {
+            var candidates = byName.getOrDefault(query.modelName(), List.of());
+            var installed = request.policy().select(query, candidates);
+            if (installed.stream().allMatch(header -> visible.test(query, header))) continue;
+            var selected = request.policy().select(query, candidates.stream()
+                    .filter(header -> visible.test(query, header)).toList());
+            var sources = java.util.stream.Stream.concat(selected.stream(), installed.stream())
+                    .map(ModelHeader::source).distinct().sorted(Comparator.comparing(SourceId::value)).toList();
+            return Optional.of(new RepositoryProblem(RepositoryProblem.Reason.AMBIGUOUS,
+                    query.modelName(), sources, Optional.empty()));
+        }
+        return Optional.empty();
     }
 
     private static boolean compatible(ModelSelector.ByName a, ModelSelector.ByName b) {

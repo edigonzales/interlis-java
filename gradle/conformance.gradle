@@ -88,6 +88,14 @@ tasks.register('codebergConformance') {
                                                  'ili23.MainRule23Test.mainRules_SyntaxIli23']) {
                         reason = 'MISSING_INPUT'
                         expectedDiagnostics = errors*.code == ['ILI-RES-0001']
+                    } else if (result.testId in ['ili23.CoordType23Test.coordTypeComplete',
+                                                 'ili23.MetaDataBasket23Test.metaDataBasketComplete',
+                                                 'ili23.NumericType23Test.numericTypeComplete']) {
+                        expectedDiagnostics = !errors.empty && errors.every { diagnostic ->
+                            diagnostic.code == 'ILI-SEM-0010' && diagnostic.arguments.any {
+                                it.name == 'rule' && it.value.endsWith('/METAOBJECT_CLASS_KIND')
+                            }
+                        }
                     } else if (result.classification == 'XFAIL') {
                         expectedDiagnostics = errors.any { it.code.startsWith('ILI-SEM-') }
                     } else {

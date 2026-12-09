@@ -11,6 +11,7 @@ import guru.interlis.source.SourceText;
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
+import org.antlr.v4.runtime.Token;
 
 import java.util.Objects;
 
@@ -44,14 +45,29 @@ public final class CollectingLexerErrorListener extends BaseErrorListener {
             int start=offsets.offsetAtLineColumn(line,charPositionInLine);
             range=source.range(start,Math.min(source.length(),start+1));
         }
+        String tokenText = offendingSymbol instanceof Token token ? token.getText() : "<lexer>";
+        lexicalError(range, tokenText == null ? "<eof>" : tokenText);
+    }
+
+    /** ANTLR's permissive text tokens also accept unpaired UTF-16 surrogates. */
+    void checkUnicode(Token token) {
+        String text = token.getText();
+        int codePoint = token.getStartIndex();
+        for (int index = 0; index < text.length(); codePoint++) {
+            int value = text.codePointAt(index);
+            if (value >= Character.MIN_SURROGATE && value <= Character.MAX_SURROGATE) {
+                lexicalError(offsets.range(codePoint, codePoint), "unpaired UTF-16 surrogate");
+            }
+            index += Character.charCount(value);
+        }
+    }
+
+    private void lexicalError(SourceRange range, String tokenText) {
         firstErrorOffset = Math.min(firstErrorOffset, range.startOffset());
-        String tokenText = offendingSymbol instanceof org.antlr.v4.runtime.Token token
-                ? token.getText() : "<lexer>";
         collector.emit(DiagnosticDraft.of(
                         new DiagnosticCode("ILI-SYN-0001"), Severity.ERROR, Phase.LEXING,
                         "diagnostic.syntax.lexical")
                 .at(range)
-                .argument(new DiagnosticArgument.TokenArgument("token",
-                        tokenText == null ? "<eof>" : tokenText)));
+                .argument(new DiagnosticArgument.TokenArgument("token", tokenText)));
     }
 }

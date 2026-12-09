@@ -50,6 +50,11 @@ Fatale lokale Ladefehler nennen die Quellen-URI und den konkreten Ladegrund,
 etwa ungültiges UTF-8. Das JSON-Ergebnis führt dafür den Code `ILI-RES-0003`
 und die Diagnoseargumente `source` und `reason`. Der Exitcode ist 1.
 
+Ein Abbruch ergibt Exitcode 4 und `cancellation.reason` im JSON-Ergebnis.
+Überschreitet eine Quelle bei der Workspace-Aufnahme die UTF-16-Grenze,
+steht zusätzlich `cancellation.updateCode` auf `SOURCE_LIMIT_EXCEEDED`.
+Interne Fehler ergeben Exitcode 3 und `failureId`.
+
 Bei einer Ablehnung durch das Compiler-Gate enthält das JSON-Ergebnis von
 `check` und `compile` zusätzlich das Objekt `rejection`. `reasons`
 enthält die stabilen Namen der Ablehnungsgründe, zum Beispiel `SOURCE_ERRORS`

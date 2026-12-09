@@ -7,6 +7,8 @@ import guru.interlis.source.*;
 import guru.interlis.syntax.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.*;
 import static guru.interlis.compiler.CompilerTestSupport.*;
 
@@ -84,6 +86,90 @@ class TextLiteralContractTest {
         assertInstanceOf(CompilationOutcome.Rejected.class,CompilerEngines.create().compile(input("2.4","ab",1,1),CancellationToken.none()));
         assertInstanceOf(CompilationOutcome.Rejected.class,CompilerEngines.create().compile(input("2.4","각",2,1),CancellationToken.none()));
         assertInstanceOf(CompilationOutcome.Succeeded.class,CompilerEngines.create().compile(input("2.4","각",3,1),CancellationToken.none()));
+    }
+    @ParameterizedTest
+    @CsvSource({
+            "2.3, NAME, Alexis, '2 Alex'", "2.4, NAME, Alexis, CLASS",
+            "2.3, URI, 'mailto:editor@example.org', 'https://a/%zz'",
+            "2.4, URI, 'https://example.org/a', 'relative/path'",
+            "2.3, TEXT*6, Alexis, TooLong", "2.4, TEXT*6, Alexis, TooLong"
+    })
+    void constantsMustBelongToTheDeclaredTarget(String version, String target, String valid, String invalid) {
+        String model = """
+                TOPIC T =
+                  CLASS Base = field : %1$s; END Base;
+                  CLASS Child EXTENDS Base = field (EXTENDED) : %1$s := "%2$s"; END Child;
+                END T;
+                """;
+        var input = specializedTextRequest(version, 1, model.formatted(target, valid));
+        var result = CompilerEngines.create().compile(input, CancellationToken.none());
+        var graph = assertInstanceOf(CompilationOutcome.Succeeded.class, result,
+                () -> result instanceof CompilationOutcome.Rejected rejected
+                        ? rejected.analysis().requestDiagnostics().toString() : result.toString()).schema().semanticGraph();
+        var literal = graph.expressions().stream().filter(LiteralExpression.class::isInstance)
+                .map(LiteralExpression.class::cast).findFirst().orElseThrow();
+        assertEquals(Optional.of(valid), literal.textValue());
+        var source = input.sources().sources().values().iterator().next();
+        assertEquals("\"" + valid + "\"", source.slice(literal.range()));
+        var field = graph.symbols().stream().filter(AttributeSymbol.class::isInstance).map(AttributeSymbol.class::cast)
+                .filter(attribute -> !attribute.derivations().isEmpty()).findFirst().orElseThrow();
+        var relations = new TypeRelations(graph);
+        assertEquals(RelationDecision.ALLOWED, relations.canAssign(new TypeRef(graph.snapshotId(), literal.typeId()),
+                new TypeRef(graph.snapshotId(), field.declaredType()), AssignmentContext.NORMAL).known().orElseThrow().decision());
+        var literalType = assertInstanceOf(TextType.class, graph.type(literal.typeId()).orElseThrow());
+        assertEquals(TextKind.valueOf(target.split("\\*")[0]), literalType.textKind());
+        assertEquals(valid.length(), literalType.maxLength().orElseThrow());
+        rejectTargetValue(version, model.formatted(target, invalid));
+
+        String call = """
+                FUNCTION accepts(value : %1$s): BOOLEAN;
+                TOPIC T =
+                  CLASS Holder =
+                    plain : TEXT*6;
+                    MANDATORY CONSTRAINT accepts(%2$s);
+                  END Holder;
+                END T;
+                """;
+        var validCall = specializedTextRequest(version, 1, call.formatted(target, "\"" + valid + "\""));
+        assertInstanceOf(CompilationOutcome.Succeeded.class, CompilerEngines.create().compile(validCall, CancellationToken.none()));
+        rejectTargetValue(version, call.formatted(target, "\"" + invalid + "\""));
+        if (!target.startsWith("TEXT")) rejectTargetValue(version, call.formatted(target, "plain"));
+    }
+
+    @Test void nameConstantEditsAgreeWithFreshAnalysis() {
+        var engine = CompilerEngines.create();
+        AnalysisSnapshot previous = null;
+        long revision = 0;
+        for (String value : List.of("Alexis", "2 Alex", "Helene")) {
+            var request = specializedTextRequest("2.4", ++revision,
+                    "TOPIC T = CLASS C = a : NAME := \"" + value + "\"; END C; END T;");
+            var fresh = engine.analyze(request, CancellationToken.none());
+            var reused = previous == null ? fresh : engine.analyze(request,
+                    new AnalysisReuse(Optional.of(previous), previous.syntaxSnapshots()), CancellationToken.none());
+            assertEquals(fresh.diagnostics(), reused.diagnostics());
+            assertEquals(value.equals("2 Alex"), !reused.requestDiagnostics().isEmpty());
+            var literal = reused.semanticGraph().expressions().stream().filter(LiteralExpression.class::isInstance)
+                    .map(LiteralExpression.class::cast).findFirst().orElseThrow();
+            assertEquals(new SourceRevision(revision), literal.range().revision());
+            assertEquals(value.equals("2 Alex") ? TextKind.TEXT : TextKind.NAME,
+                    assertInstanceOf(TextType.class, reused.semanticGraph().type(literal.typeId()).orElseThrow()).textKind());
+            assertEquals(OriginalViewReuseTest.semantic(fresh.semanticGraph().expressions(), fresh.semanticGraph()),
+                    OriginalViewReuseTest.semantic(reused.semanticGraph().expressions(), reused.semanticGraph()));
+            previous = reused;
+        }
+    }
+
+    private static CompilationRequest specializedTextRequest(String version, long revision, String body) {
+        var source = new SourceText(new SourceId("memory:/specialized-text.ili"), new SourceRevision(revision),
+                "INTERLIS " + version + "; CONTRACTED MODEL F AT \"https://example.org\" VERSION \"1\" = " + body + " END F.");
+        return request(List.of("F"), Map.of(source.id(), source), List.of(), CompilerOptions.defaults());
+    }
+
+    private static void rejectTargetValue(String version, String body) {
+        var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, CompilerEngines.create().compile(
+                specializedTextRequest(version, 1, body), CancellationToken.none()));
+        assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+        assertTrue(rejected.analysis().requestDiagnostics().toString().contains("ILI-SEM-0005"));
     }
     @Test void zeroDeclarationWidthsAndTextControlCharactersAreSourceErrors() {
         for(var version:List.of("2.3","2.4"))for(var value:List.of("x","")) {

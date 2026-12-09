@@ -5,5 +5,5 @@ public sealed interface TypeSyntax extends SyntaxNode permits EnumArgumentTypeSy
         NumericTypeSyntax, BooleanTypeSyntax, EnumerationTypeSyntax,
         DomainReferenceSyntax, ReferenceTypeSyntax, StructureValueTypeSyntax, CollectionTypeSyntax,
         CoordinateTypeSyntax, TemporalTypeSyntax, OidTypeSyntax, BlackboxTypeSyntax,
-        AlignmentTypeSyntax, FormattedTypeSyntax, GenericTypeSyntax, EnumTreeValueSyntax, LineTypeSyntax, ClassValueTypeSyntax, AttributePathTypeSyntax, ObjectArgumentTypeSyntax, UnsupportedTypeSyntax {
+        AlignmentTypeSyntax, FormattedTypeSyntax, GenericTypeSyntax, EnumTreeValueSyntax, LineTypeSyntax, ClassValueTypeSyntax, AttributePathTypeSyntax, ObjectArgumentTypeSyntax, UnsupportedTypeSyntax, ErrorSyntax {
 }

@@ -71,6 +71,29 @@ class ConstraintRuleTest {
     }
 
     @Test
+    void checksConcreteEnumAndAttributePathValuesWithoutEvaluatingOthersAsALiteral() {
+        var f = new Fixture(HEADER + """
+                TOPIC T = CLASS Item =
+                  shade: (red, blue);
+                  requiredLabel: MANDATORY TEXT*7;
+                  optionalLabel: TEXT*7;
+                  selected: ATTRIBUTE RESTRICTION (MANDATORY TEXT*7);
+                  MANDATORY CONSTRAINT FutureShade: shade == #OTHERS;
+                END Item; END T;
+                END Checks.
+                """);
+        assertEquals(List.of(new UncheckedRuleInfo(f.constraint("FutureShade"), f.item, Optional.empty(), 0,
+                        UncheckedRuleInfo.Reason.UNSUPPORTED_EXPRESSION)), f.plan.uncheckedRules());
+        var valid = f.validate(Map.of("shade", enumeration("red"), "requiredLabel", new TransferValue.Text("ok"),
+                "selected", new TransferValue.AttributePath(QualifiedName.of("Checks", "T", "Item", "requiredLabel"))));
+        assertEquals(List.of(), codes(valid));
+
+        var invalid = f.validate(Map.of("shade", enumeration("OTHERS"), "requiredLabel", new TransferValue.Text("ok"),
+                "selected", new TransferValue.AttributePath(QualifiedName.of("Checks", "T", "Item", "optionalLabel"))));
+        assertEquals(List.of(ENUM_VALUE_NOT_ALLOWED, MODEL_VALUE_NOT_ALLOWED), codes(invalid));
+    }
+
+    @Test
     void definedTreatsTextWithCanonicalLengthZeroAsUndefined() {
         var f = new Fixture(HEADER + """
                 TOPIC T =

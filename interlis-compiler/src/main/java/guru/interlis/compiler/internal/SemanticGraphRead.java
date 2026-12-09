@@ -58,5 +58,7 @@ interface SemanticGraphRead {
     interface Inheritance extends SemanticGraphRead {
         void bindBase(SymbolId symbol, SymbolId base);
         void setEffectiveMembers(SymbolId owner, List<EffectiveMember> members);
+        boolean hasIncompleteMembers(SymbolId owner);
+        void markIncompleteMembers(SymbolId owner);
     }
 }

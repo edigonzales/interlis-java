@@ -37,7 +37,7 @@ public final class BridgeDispatcher {
      */
     public String handle(String requestJson) {
         BridgeRequest request;
-        MessageHeader header;
+        MessageHeader header = null;
         try {
             header=MessageHeader.read(requestJson);
             if(header.sessionId().isPresent()) {
@@ -49,6 +49,10 @@ public final class BridgeDispatcher {
         } catch (BridgeException failure) {
             return errorEnvelope("unknown", "unknown", failure.code(),
                     failure.getMessage(), failure.details());
+        } catch (RuntimeException failure) {
+            return errorEnvelope(header == null ? "unknown" : header.requestId(),
+                    header == null ? "unknown" : header.sessionId().orElse("unknown"),
+                    "INTERNAL_FAILURE", "bridge.internalFailure", failureDetails(failure));
         }
         Optional<String> sessionId = request.sessionId();
         try {
@@ -106,16 +110,16 @@ public final class BridgeDispatcher {
                     JsonValues.object("updateCode", JsonValues.string(failure.code().name())));
         } catch (OperationCancelledException cancelled) {
             return codec.cancelled(request, sessionId, cancelled.reason());
-        } catch (IllegalArgumentException failure) {
-            return codec.error(request, sessionId, "INVALID_REQUEST",
-                    failure.getMessage() == null ? "invalid request" : failure.getMessage(),
-                    new JsonValue.JsonObject(java.util.Map.of()));
         } catch (RuntimeException failure) {
             return codec.error(request, sessionId, "INTERNAL_FAILURE",
-                    "bridge.internalFailure",
-                    JsonValues.object("failureId", JsonValues.string(failure instanceof guru.interlis.compiler.CompilerInternalException internal
-                            ? internal.failureId().value() : "bridge-failure-" + (++failureSequence))));
+                    "bridge.internalFailure", failureDetails(failure));
         }
+    }
+
+    private JsonValue.JsonObject failureDetails(RuntimeException failure) {
+        String id = failure instanceof guru.interlis.compiler.CompilerInternalException internal
+                ? internal.failureId().value() : "bridge-failure-" + (++failureSequence);
+        return JsonValues.object("failureId", JsonValues.string(id));
     }
 
     private static String errorEnvelope(String requestId, String sessionId, String code,

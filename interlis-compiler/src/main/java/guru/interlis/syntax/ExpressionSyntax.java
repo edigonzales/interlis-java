@@ -6,5 +6,5 @@ public sealed interface ExpressionSyntax extends SyntaxNode permits LiteralExpre
         DefinedExpressionSyntax, ConstantExpressionSyntax, UndefinedExpressionSyntax,
         ParenthesizedExpressionSyntax, FunctionCallExpressionSyntax, BuiltinFunctionExpressionSyntax,
         EnumerationConstantExpressionSyntax, ClassConstantExpressionSyntax, GenericConstantExpressionSyntax,
-        ObjectSetExpressionSyntax, InspectionExpressionSyntax, UnsupportedExpressionSyntax {
+        ObjectSetExpressionSyntax, InspectionExpressionSyntax, UnsupportedExpressionSyntax, ErrorSyntax {
 }

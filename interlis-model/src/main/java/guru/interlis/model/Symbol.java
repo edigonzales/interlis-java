@@ -44,6 +44,18 @@ public sealed interface Symbol permits GraphicSymbol, DrawingRuleSymbol, ModelSy
         return header().name();
     }
 
+    /** Returns the unqualified spelling of a named declaration.
+     * Predefined declarations may carry a qualified display name and have no
+     * source name range. Anonymous and generated placeholders have no spelling. */
+    default Optional<String> bindingName() {
+        if (!name().synthetic()) return Optional.of(name().value());
+        if (owner().isPresent() && origin() instanceof Origin.PredefinedOrigin predefined
+                && predefined.key().equals(name().value()) && predefined.key().startsWith("INTERLIS.")) {
+            return Optional.of(predefined.key().substring(predefined.key().lastIndexOf('.') + 1));
+        }
+        return Optional.empty();
+    }
+
     /**
      * Returns the {@code owner} value.
      *

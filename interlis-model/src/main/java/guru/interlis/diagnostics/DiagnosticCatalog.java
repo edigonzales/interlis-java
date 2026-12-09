@@ -152,6 +152,10 @@ public final class DiagnosticCatalog {
                 Set.of(Phase.SOURCE_RESOLUTION), "diagnostic.resolution.source",
                 DiagnosticDefinition.PositionRule.OPTIONAL,
                 arg("source", ArgumentKind.TEXT), arg("reason", ArgumentKind.TEXT), arg("detail", ArgumentKind.TEXT)));
+        list.add(def("ILI-RES-0016", "language excluded by the compilation options", Severity.ERROR,
+                Set.of(Phase.SOURCE_RESOLUTION), "diagnostic.resolution.languageExcluded",
+                DiagnosticDefinition.PositionRule.REQUIRED,
+                arg("actual", ArgumentKind.TEXT), arg("allowed", ArgumentKind.IDENTIFIER_LIST)));
         list.add(def("ILI-RES-0010", "operational cache access information", Severity.INFO,
                 Set.of(Phase.SOURCE_RESOLUTION), "diagnostic.resolution.cache",
                 DiagnosticDefinition.PositionRule.FORBIDDEN,

@@ -7,7 +7,7 @@ const hash=value=>createHash('sha256').update(value).digest('hex');
  const compiler=path.join(web,'interlis-compiler.wasm'),runtime=path.join(web,'interlis-compiler.wasm-runtime.js');
  const artifacts=Object.fromEntries([compiler,runtime].map(file=>[path.relative(root,file).split(path.sep).join('/'),hash(fs.readFileSync(file))]));
  require(runtime);const api=(await TeaVM.wasmGC.load(compiler)).exports;
- const protocol = 'interlis.compiler', protocolVersion = '3.0';
+ const protocol = 'interlis.compiler', protocolVersion = '3.1';
  const request = (operation, sessionId) => JSON.parse(api.handle(JSON.stringify({
    protocol, protocolVersion, requestId: operation, operation, sessionId, params: {}
  })));

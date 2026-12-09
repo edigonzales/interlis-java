@@ -6,7 +6,7 @@ const {before, test} = require('node:test');
 function protocol(api) {
   assert.equal(typeof api.handle, 'function');
   const protocol = 'interlis.compiler';
-  const protocolVersion = '3.0';
+  const protocolVersion = '3.1';
   let sequence = 0;
   return (operation, params = {}, sessionId) => {
     const requestId = 'smoke-' + ++sequence;
@@ -41,6 +41,32 @@ function compile(request, revision, modelName) {
     expectedWorkspaceRevision: revision,
     roots: [{kind: 'byName', modelName}]
   }));
+}
+
+function checkCompileClassification(call) {
+  const sourceId = 'memory:/bounds.ili';
+  for (const edition of ['2.3', '2.4']) {
+    const valid = `INTERLIS ${edition}; MODEL Bounds AT "x" VERSION "1" = DOMAIN Label = TEXT*2147483647; END Bounds.`;
+    const tooLong = valid.replace('2147483647', '2147483648');
+    withSession(call, [{sourceId, text: tooLong}], (request, revision) => {
+      const invalid = request('compile', {expectedWorkspaceRevision: revision, roots: [{kind: 'bySource'}]});
+      assert.equal(invalid.status, 'error');
+      assert.equal(invalid.error.code, 'INVALID_REQUEST');
+      assert.equal(invalid.error.details.failureId, undefined);
+      const rejected = compile(request, revision, 'Bounds');
+      assert.equal(rejected.outcome, 'rejected');
+      assert.deepEqual(rejected.rejection.reasons, ['SOURCE_ERRORS']);
+      assert.equal(rejected.schemaId, undefined);
+      assert.ok(rejected.diagnostics.some(d => d.severity === 'ERROR' &&
+        tooLong.slice(d.range?.startOffset, d.range?.endOffset) === '2147483648'));
+      const repaired = ok(request('updateSource', {
+        sourceId, expectation: {kind: 'at', revision: '1'}, change: {kind: 'replace', text: valid}
+      }));
+      const compiled = compile(request, repaired.workspaceRevision, 'Bounds');
+      assert.equal(compiled.outcome, 'succeeded');
+      assert.deepEqual(compiled.diagnostics, []);
+    });
+  }
 }
 
 function registerCompilerTests(load) {
@@ -223,9 +249,13 @@ function registerCompilerTests(load) {
     });
   });
 
+  test('distinguishes a malformed request from source rejection and accepts a repair', () => {
+    checkCompileClassification(call);
+  });
+
   test('keeps long trivia offsets and contextual reference checks portable', async () => {
     await require('../token-classification-contract.cjs')(api);
   });
 }
 
-module.exports = {registerCompilerTests, protocol, withSession, compile};
+module.exports = {registerCompilerTests, protocol, withSession, compile, checkCompileClassification};

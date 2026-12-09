@@ -33,6 +33,16 @@ weitere Pfadschritte verfügbar. Rollenmerkmale werden nicht zu Attributmerkmale
 zur Liste der transferierten View-Mitglieder. `PathStep.ViewBaseStep` erhält
 lokale Basisidentität und fachliches Ziel.
 
+`ALL OF` übernimmt die Pflichtigkeit eines Attributs nur bei stets vorhandener
+Basiszeile. Ein Leerpartner eines Outer Joins oder ein fehlender Untertyp bei
+`BASE EXTENDED BY` kann den Wert undefiniert lassen. Die Prüfung obligatorischer
+Ableitungen verfolgt diese Abhängigkeit auch über lokale Sichtattribute. In
+der Folge der Ableitungsalternativen sichert ein stets definierter Wert die
+Pflichtigkeit auch bei fehlender Basis. Zeichenketten der Länge null gelten
+als undefiniert. In konkreten Sichten müssen die in Aggregationsschlüsseln,
+Selektionen, Constraints und Ableitungen gebundenen Grundlagenattribute konkret
+sein. Geerbte Selektionen und Constraints behalten ihre gebundenen Ziele.
+
 Listen sind unveränderlich und nullfrei. IDs beziehen sich auf denselben
 Snapshot. Quellbereiche bleiben revisionsgebundene UTF-16-Halbintervalle.
 Ungültige und noch unvollständig gebundene Views bleiben in der Analyse
@@ -47,11 +57,16 @@ explizit fest. Fehlende Geometrieinhalte werden durch `INCOMPLETE_SUPPORT`
 ausgewiesen; navigierbare Teilstrukturen sind keine Schemafreigabe.
 
 `AssociationSymbol.derivedFrom` ist optional und verweist auf eine lokale
-`ViewSymbol.Base`-Identität. `RoleSymbol.derivation` verweist optional auf den
-gebundenen Ausdruck, der den Teilnehmer bestimmt. Beide sind nullfrei,
-snapshotlokal und unveränderlich. Eine inkompatible Rollenzuweisung erzeugt
-eine Typdiagnose. Diagrammprojektionen verwenden für Formationsbasen und
-abgeleitete Assoziationen `VIEW_DERIVATION`, für View-Vererbung `INHERITANCE`.
+`ViewSymbol.Base`-Identität, deren Ziel ein `ViewSymbol` ist. Eine abgeleitete
+Assoziation ist konkret. Eine Erweiterung verwendet dieselbe Sicht oder
+eine Untersicht. Ohne eigene Klausel gilt die Sichtbasis der nächsten
+Basisassoziation mit einer `DERIVED FROM`-Klausel. Alle effektiven Rollen und
+Attribute einer abgeleiteten Assoziation brauchen einen Pfad aus der Sichtbasis,
+die für ihre deklarierende Assoziation gilt. `RoleSymbol.derivation` hält den
+Teilnehmerpfad. Seine Zielklasse oder Zielassoziation muss zum Rollenende
+passen. Die Bindungen sind nullfrei, snapshotlokal und unveränderlich.
+Diagrammprojektionen verwenden für Formationsbasen und abgeleitete
+Assoziationen `VIEW_DERIVATION` und für View-Vererbung `INHERITANCE`.
 
 <a id="gebundene-inspektionsfaktoren"></a>
 ## Gebundene Inspektionsfaktoren
@@ -163,14 +178,24 @@ Deklarationsreihenfolge; geerbte Objekte behalten ihre ursprüngliche Identität
 `topic` und `objectClass` sind nur bei fehlgeschlagener Bindung leer; solche
 Analysen erzeugen kein gültiges Schema. `baseBasket` ist optional. Basketbasen
 müssen hinsichtlich Art, FINAL und Topic-Vererbung verträglich sein. Objektklassen
-binden im referenzierten Topic einschliesslich dessen Vererbung. Ein Korb kann
+binden im referenzierten Topic einschliesslich dessen Vererbung. Eine benutzerdefinierte Klasse für
+Referenzsystemobjekte muss in einem REFSYSTEM MODEL deklariert sein (2.3 §2.10.1 S. 57, 2.4 §3.10.1 S. 73–74). Der Korb darf im
+verbrauchenden Modell stehen. Ein Korb kann
 das vordefinierte Topic `INTERLIS.TIMESYSTEMS` und dessen Klassen referenzieren.
-Unauflösbare oder mehrdeutige Objektbezüge sind Sprachfehler. Übersetzungen vergleichen
-gebundene Ziele und die unveränderten externen Metaobjektnamen.
+`INTERLIS.BaseTimeSystems` ist ein vordefinierter Referenzsystemkorb.
+Qualifizierte Bezüge auf seine Objekte und Erweiterungen dieses Korbs
+verwenden dieselben Bindungsregeln wie Bezüge auf deklarierte Körbe.
+Unauflösbare oder mehrdeutige Objektbezüge sind Sprachfehler. Eine gebundene
+Metaobjektreferenz bewahrt die Deklarationsidentität und den explizit angegebenen
+oder aus dem Kontext bestimmten Suchstart `startBasket`. Der Startkorb kann die
+Deklaration von einem Basiskorb erben. Die Suche nach konkreten Metaobjektdaten
+beginnt beim Startkorb und folgt bei Bedarf der Korbvererbung. Übersetzungen
+vergleichen beide gebundenen Ziele und die unveränderten externen Metaobjektnamen.
 
 `NumericRange.referenceSystem()` liefert `Optional<NumericRange.ReferenceSystem>`
-statt Text. Der Record enthält `SymbolId target`, `boolean domain` und
-`OptionalInt axis`; Indizes sind einsbasiert. Ein Domainziel muss numerisch sein
+statt Text. Der Record enthält `SymbolId target`, `boolean domain`,
+`OptionalInt axis` und `Optional<SymbolId> startBasket`. Achsennummern sind
+einsbasiert. Bei Domainzielen bleibt `startBasket` leer. Ein Domainziel muss numerisch sein
 oder eine vorhandene Koordinatenachse auswählen. Ein Bezug ohne Achse auf
 eine Koordinatendomain mit ROTATION bezeichnet eine Richtung (Nullrichtung
 und Drehsinn); eine explizite Einheit muss dann eine Winkeleinheit sein. Metaobjektziele müssen zur
@@ -342,23 +367,40 @@ Werte, Fehlerbereiche, importierte Bindungen, Vererbung, Typqueries,
 ## Effektive Geometrie und versionsgerechte Toleranz
 
 Vor Ausdrucksbindung erhalten Domain- und Attributerweiterungen ihre effektiven
-Linienformen, Vertexdomäne und etablierte Toleranz. Eine explizite neue
-POLYLINE-Deklaration bleibt ohne DIRECTED ungerichtet; MANDATORY allein übernimmt
-den Basistyp. Gemeinsame Erweiterungsregeln prüfen Familie, Formenreduktion,
+Linienformen, Vertexdomäne und etablierte Toleranz, auch im Elementtyp einer
+LIST oder BAG. Eine explizite neue POLYLINE-Deklaration bleibt ohne DIRECTED
+ungerichtet. MANDATORY allein übernimmt den Basistyp. Gemeinsame
+Erweiterungsregeln prüfen Familie, Formenreduktion,
 Vertexrestriktion, Richtung, unveränderliche Toleranz und in 2.3 die
 Linienattributstruktur. SURFACE kann zu AREA präzisiert werden. Öffentliche
 `TypeRelations.canExtend` verwendet dieselbe Regel; Wertzuweisung bleibt davon
 getrennt. Zuweisungsvergleiche mit Spurbreitentoleranzen verwenden exakte
 quadrierte Grössen ohne Quadratwurzelapproximation.
 
-Eine konkrete Geometrie benötigt Formen und konkrete Stützpunkte. In 2.3
-benötigen SURFACE/AREA eine explizite oder geerbte positive Toleranz. In 2.4 ist
-die Spurbreite zulässig; GENERIC kann eine legale aufgeschobene Konkretisierung
-tragen. Die explizite 2.4-Toleranz und alle Stützpunktachsen haben dieselbe
-Stellenzahl. Eine feste Untergrenze 0.001 ist keine Sprachregel.
-Grundlage: 2.3 §2.8.12.2–3 und §2.8.13.4; 2.4 §3.8.12.2–3 und §3.8.13.4.
-Die zusätzliche 2.3-Referenzerwartung zur Toleranzpräzision bleibt eine offene
-Normprüfung; daraus folgt keine automatische Ausnahme im Konformitätslauf.
+Eine Vertexrestriktion behält die Dimensionenzahl und verwendet dieselbe
+Koordinatenerweiterung wie eine Koordinatendomäne. In 2.3 werden die
+Achsenbereiche nach Rundung auf die Basisgenauigkeit verglichen. In 2.4
+gelten Bereichseinschluss und die numerische Präzisionsregel der Basis.
+Konkrete Linien benötigen Formen und einen konkreten oder im Topic
+konkretisierbaren Vertex. Ein Attribut mit abstrakter Geometrie muss selbst
+ABSTRACT sein. AREA ist als Strukturattribut unzulässig, auch über einen
+benannten Wertebereich. Offene Funktionsformale wie POLYLINE und SURFACE aus
+Anhang A bleiben zulässig. Explizite Toleranzen und Koordinatenangaben in
+Funktionsargumenten, Resultaten und Laufzeitparametern werden geprüft.
+
+In 2.4 unterliegen alle wirksamen Vertexalternativen denselben
+kartesischen Einheiten- und Präzisionsregeln wie ein direkter Vertex.
+Bei impliziter Toleranz enthält der globale Typ auch für feste und deferred
+Kontexte `TrackWidth` mit seiner deklarierten Domäne. Der Validator bestimmt
+die Rasterweite anhand der Auswahl im Korb. Der Katalog zeigt die
+deklarierte Domäne. Geerbte Toleranzen behalten ihre bestimmende Domäne.
+
+SURFACE und AREA benötigen in 2.3 eine explizite oder geerbte positive
+Toleranz. Eine explizite 2.4-Toleranz hat dieselbe Stellenzahl wie alle
+Stützpunktachsen. [Entscheid 14](norm-decisions.md#decision-14) hält die
+editionsbezogene Regel auch für Werte unter 0.001 fest.
+Massgeblich sind 2.3 §§2.8.12.2–3 und 2.8.13.3–4 sowie 2.4 §§3.8.12.2–3 und
+3.8.13.3–4.
 `GeometryRulesContractTest` und `GeometryInspectionContractTest` prüfen die
 öffentlichen Inhalte und positiven/negativen Fälle.
 
@@ -370,7 +412,8 @@ Die verantwortliche Klasse wird je gebundener Sign-Alternative intern geprüft;
 ein einzelnes zusätzliches Klassenfeld an der gesamten Regel wäre bei mehreren
 Alternativen irreführend. Die bestehenden öffentlichen Werte enthalten alle
 Metaobjekt-, Klassen-, Parameter- und Override-Identitäten sowie die geordneten
-Bedingungen und ACCORDING-Fälle. Es gibt keine neue öffentliche Fassade.
+Bedingungen und ACCORDING-Fälle. `DrawingRuleSymbol.MetaObjectValue` bewahrt
+`object` und `startBasket`, auch innerhalb von ACCORDING-Fällen.
 
 Ausgangspunkt ist die Klasse des ausgewählten Sign-Metaobjekts. Sie muss mit
 der deklarierten Signaturklasse durch Vererbung vereinbar sein. Verwendete
@@ -382,6 +425,8 @@ Metaobjektklasse kann ihrerseits zusätzliche Pflichtparameter verlangen.
 Explizite METAOBJECT-OF-Beschränkungen bleiben unabhängig davon verbindlich,
 auch bei geerbten Werten und einer erst in der deklarierten Unterklasse
 eingeführten engeren Zielbeschränkung.
+Ein wirksamer Sign-Wert einer konkreten Regel muss in jeder zugewiesenen
+Alternative eine Metaobjektreferenz sein.
 Grundlage: 2.3 §2.16, S. 71; 2.4 §3.16, S. 92–93.
 
 Geerbte Klauseln werden vor lokalen Klauseln betrachtet. Für die statische
@@ -456,6 +501,9 @@ MANDATORY wird im Domain-Syntaxmodifier und im effektiven DomainSymbol erhalten;
 `DomainSymbol.mandatory()` liest den effektiven Flag. MANDATORY allein übernimmt
 bei einer Erweiterung den gebundenen Basistyp; ohne Basis ist es ein Quellfehler.
 Attribute und Parameter übernehmen den Pflichtflag verwendeter Domänen.
+Eine optionale FINAL-Domäne darf in Parameter- und Funktionssignaturen
+keine zusätzliche Pflicht erhalten. Klassen- und Strukturattribute dürfen
+sie obligatorisch verwenden (2.3 §2.8 S. 37, 2.4 §3.8 S. 47).
 Aliastypen werden nicht mutiert. CLASS-Domänen behalten ihre gebundenen
 Restriktionen und ihre typisierten CONSTRAINTS. resolveAliases/canAssign/
 canExtend/areComparable bewahren Invalid und Pending-Ursachen; Aliaszyklen
@@ -479,6 +527,12 @@ Länge noch die Anzahl Unicode-Codepoints im ursprünglichen Text. Es wird nur
 die Länge bestimmt; LiteralExpression.textValue(), Lexem und SourceRange bleiben
 unverändert. Deklarierte maximale Länge muss positiv sein; Länge null eines
 Literals bleibt möglich. CR/LF/TAB erfordern MTEXT, auch bei Unicode-Escapes.
+
+Der Compiler unterstützt deklarierte TEXT- und MTEXT-Maxima bis 2’147’483’647.
+Diese Produktgrenze folgt aus dem `OptionalInt`-Wert in `TextTypeSyntax` und
+`TextType`. Das Referenzhandbuch gibt für positive Maxima keine solche Grenze
+vor. Ein grösseres Maximum unterhalb des Ziffernbudgets ergibt einen Quellfehler
+am Längenliteral. Das Ziffernbudget begrenzt die Arbeit vor der Konvertierung.
 
 Der portable Compiler verwendet gepinnte Unicode-17.0.0-Gewichtungsintervalle
 und Hanguls kanonische Zerlegung, ohne Laufzeit-Normalizer und ohne neue
@@ -542,6 +596,36 @@ Präzision; eine blosse Wertzuweisung reicht dafür nicht. Textlängen dürfen
 nicht wachsen; TEXT/MTEXT dürfen bei Erweiterung nicht gewechselt werden. NAME/URI dürfen bei einer
 Attributüberschreibung unverändert wiederholt werden; ihre spezielle Bedeutung
 wird nicht durch beliebige Texttypen ersetzt.
+
+Gleichartige HALIGNMENT-/VALIGNMENT-Typen und gleichartige BLACKBOX-Varianten
+sind unabhängig von ihrer Deklarationsidentität erweiterungs- und
+zuweisungskompatibel. Ein Variantenwechsel ist unzulässig. CLASS kann ein
+unbeschränktes STRUCTURE präzisieren. Bei einer bereits eingeschränkten
+STRUCTURE-Basis bleibt die Typart erhalten. Ein Klassenwert aus der zulässigen
+Restriktionsmenge ist weiterhin einer solchen STRUCTURE zuweisbar.
+
+Eine Inline-Aufzählung in einer LIST- oder BAG-Erweiterung spezialisiert den
+effektiven Elementtyp der Basis. Die Elementrelation und die geerbte
+Aufzählungsreihenfolge entsprechen denen eines skalaren Enum-Overrides.
+Eine ausgelassene LIST-/BAG-Kardinalität übernimmt beim Attributoverride
+die effektive Basisgrenze. Bei einer Erstdeklaration gilt `0..*`.
+Ein ausdrückliches `{*}` bezeichnet ebenfalls `0..*` und unterliegt der
+Verengungsprüfung.
+
+In Ausdrücken und konkret typisierten Funktionsargumenten bezeichnet `#OTHERS`
+eine offene Wurzelebene und `#ast.OTHERS` die offene Teilaufzählung von `ast`.
+Solche Konstanten werden an den erwarteten Enumtyp gebunden. Die Liste der
+deklarierten Enumwerte enthält nur echte Knoten und Blätter. Konkrete
+Attributzuweisungen und Datenwerte schliessen `OTHERS` aus. Die lokale
+Datenauswertung weist einen Ausdruck mit diesem Selektor als nicht unterstützt aus.
+
+In `ATTRIBUTE RESTRICTION` verlangt ein inneres `MANDATORY` für die
+betreffende Typalternative ein obligatorisches Zielattribut. Die Pflicht des
+äusseren Attributs oder Funktionsparameters bleibt eine eigene Eigenschaft.
+
+Textkonstanten in Zuweisungen und Funktionsargumenten erhalten NAME oder URI,
+wenn der dekodierte Text im Wertebereich liegt. Die Konstanten behalten ihre
+exakte Länge und ihren originalen Quellbereich.
 
 Koordinaten dürfen Dimensionen ergänzen, keine entfernen. Die etablierten
 Achsen verwenden die numerische Erweiterungsregel. Einheiten, Referenz- und
@@ -675,9 +759,11 @@ META-003/006/014 und SEM-005/010/014: NUMERIC ohne beide Grenzen ist in einer
 Domänen- oder Attributdeklaration abstrakt. Ein Attribut muss dafür selbst als
 ABSTRACT deklariert sein; ein abstrakter Eigentümer allein konkretisiert den Typ
 nicht. Koordinaten mit unvollständigen Achsen erfordern ABSTRACT oder in 2.4 eine
-zulässige GENERIC-Deklaration samt den gesonderten Kontextregeln. Abstrakte
-Einheiten sind bei konkreten numerischen Grenzen unzulässig. Die Prüfung nutzt
-die effektiven geerbten Typen und verändert keine gemeinsam benutzten Aliasse.
+zulässige GENERIC-Deklaration samt den gesonderten Kontextregeln. GENERIC
+benötigt mindestens eine ausdrücklich angegebene Achse. Abstrakte Einheiten
+sind bei konkreten skalaren Grenzen und an Koordinatenachsen unzulässig.
+Die Prüfung verwendet die effektiven geerbten Typen. Gemeinsam benutzte
+Aliasse bleiben unverändert.
 Unbeschränktes NUMERIC in Funktionssignaturen bleibt ein zulässiger formaler Typ.
 Fehlende Einheiten-/Referenzziele ergeben ErrorType mit tatsächlichen Diagnosen.
 
@@ -716,7 +802,9 @@ veröffentlichten Werte. Vererbte/projizierte Werte bewahren auch die vollständ
 Vorkommensliste und ihre ursprüngliche Herkunft. Andere Schlüssel und
 `fn.param` ausserhalb von Funktionen behalten die bisherigen Konfliktregeln.
 
-`PlausibilityConstraint` bewahrt tatsächlichen Prozentsatz und Operator;
+`PlausibilityConstraint` bewahrt tatsächlichen Prozentsatz und Operator.
+Für beide Operatoren verlangt ein gültiges Schema einen exakten Prozentsatz
+im geschlossenen Intervall 0 bis 100 (2.3 §2.12, 2.4 §3.12).
 `SetConstraint.where()` ist der gebundene individuelle Filter und `condition()`
 die anschliessende Mengenbedingung. `SetConstraintScope.GLOBAL` bezeichnet den
 konzeptionell globalen Geltungsbereich, auch über einen Transfer hinaus. BASKET
@@ -979,17 +1067,41 @@ von Quellenreihenfolge. Der gebundene Strukturvergleich interpretiert diese
 Optionen nicht nochmals aus Text. Der 2.4-CONTRACTED-Marker wird nicht als semantischer
 Übersetzungsunterschied gewertet.
 
-Datums- und Zeitprofile (SYN-004/013/015, SEM-005/010/014, META-003/014): DATE,
-TIMEOFDAY und DATETIME sind 2.4-Syntax; die XML-Domänen bleiben in beiden
-Versionen verfügbar. TYPE MODEL enthält die vorgesehenen Deklarationsfamilien;
-SYMBOLOGY benötigt nur in 2.3 CONTRACTED. Dokumentarische Familienempfehlungen
-für REFSYSTEM/SYMBOLOGY werden nicht als zusätzliche Quellfehler erzwungen.
-Wiederholte Properties liefern ILI-SYN-0007 am zweiten Token; Warnungsablehnung
-verwendet das gemeinsame Gate. EXTENDED und explizites EXTENDS am selben
-Klassen-/Strukturkopf sind unzulässig. Fehlende Attributtypen nach Parser-Recovery
-behalten die ursprüngliche Syntaxursache als ErrorType; sie erzeugen keine
-Implementierungssperre. SyntaxProfileSafetyTest und ModelKindContractTest
-prüfen diese Regeln.
+DATE, TIMEOFDAY und DATETIME gehören zur 2.4-Syntax. Die XML-Domänen
+bleiben in beiden Versionen verfügbar (SYN-004/013/015, SEM-005/010/014,
+META-003/014). TYPE MODEL enthält die vorgesehenen Deklarationsfamilien.
+Ein CONTEXT ist dort unzulässig. SYMBOLOGY benötigt nur in 2.3 CONTRACTED.
+Die Familienempfehlungen für sonstige Deklarationen in REFSYSTEM- und
+SYMBOLOGY-Modellen sind dokumentarisch. Die Klasse eines benannten
+Korbobjekts muss zur benötigten Klassenfamilie gehören und in einem Modell
+der passenden Art deklariert sein. Die eingebauten Zeitsystemklassen sind
+als Referenzsysteme verwendbar. Die Prüfung folgt der Deklaration der
+Klasse auch bei importierten und geerbten Themen.
+Wiederholte Properties liefern ILI-SYN-0007 am zweiten Token. Warnungsablehnung
+verwendet das gemeinsame Gate. EXTENDED und explizites EXTENDS schliessen
+sich bei Klassen, Strukturen, Assoziationen und Sichten aus. Bei fehlenden
+Attributtypen nach Parser-Recovery erhält der ErrorType die ursprüngliche
+Syntaxursache. SyntaxProfileSafetyTest und ModelKindContractTest prüfen diese
+Regeln.
+
+Die namensgleiche Klassenfortsetzung bindet an die nächste geerbte
+Deklaration. Explizite Spezialisierungen derselben Basis im wirksamen
+Topic-Pfad konkurrieren mit der Fortsetzung. Eine beziehungsbeteiligte
+Klasse kann über eine Topic-Grenze zusammen mit dem Basistopic übernommen
+werden. Konkretisierung folgt den gebundenen Basiskanten. Ein konkretes
+2.4-Topic erfordert konkrete Spezialisierungen seiner offenen abstrakten
+Definitionen, einschliesslich der geerbten. Eine konkrete Masseinheit
+kann ihre abstrakte Basis auch über den Umrechnungsbezug konkretisieren.
+Die Klassenregel in 2.3 prüft die Klassen im Topic-Bestand. Die Erweiterung eines leeren
+abstrakten Topics darf konkret sein.
+
+Ein Attribut mit einer ausdrücklich abstrakt deklarierten Quelldomäne
+benötigt ABSTRACT auch bei vollständig definiertem Typ. Eine konkrete
+Spezialisierung der Domäne ist als Attributtyp zulässig. Bei einem
+effektiven Slot müssen Deklaration und Override derselben Memberart
+angehören. Bei Kollisionen zwischen Rollen und Attributen bleiben die
+geerbten Mitglieder im zurückgewiesenen Analysegraphen an ihrer Position
+erhalten.
 
 <a id="compiler-einheitenrelationen-und-domäneneinschränkungen"></a>
 ## Einheitenrelationen und Domäneneinschränkungen
@@ -1307,9 +1419,11 @@ Nutzerentscheidung vom 29.10.2026: `TYPE MODEL` darf in INTERLIS 2.3 und 2.4
 neben Units, Domains, Funktionen und Linienformen auch Strukturen und abstrakte
 Klassen deklarieren. Dies entspricht dem frisch geprüften ili2c-5.6.9-Verhalten
 und ist das ausdrücklich gewählte Kompatibilitätsprofil zur engeren Aufzählung
-in 2.3 §2.5.1 bzw. 2.4 §3.5.1. TOPIC, konkrete Klassen, Laufzeitparameter und
-Metadatenbehälter bleiben dort unzulässig. Andere Modell- und Vererbungsregeln
-werden nicht aufgehoben. Originalquellen und Suitepins bleiben unverändert.
+in 2.3 §2.5.1 bzw. 2.4 §3.5.1. In beiden Ausgaben ist auch
+`REFSYSTEM BASKET` zulässig. Andere Korbarten, Topics, konkrete Klassen und
+Laufzeitparameter bleiben dort unzulässig. Die übrigen Modell- und
+Vererbungsregeln gelten weiterhin. Originalquellen und Suitepins bleiben
+unverändert. [Entscheid 03](norm-decisions.md#decision-03)
 
 <a id="freigegebene-numerische-kompatibilitätsprofile"></a>
 ## freigegebene numerische Kompatibilitätsprofile

@@ -32,7 +32,7 @@ final class LockedRepositoryCatalog {
         var pins=lock.models().getOrDefault(query.modelName(),List.of());
         return candidates.stream().filter(c -> pins.stream().anyMatch(p -> p.source().value().equals(c.metadata().location().toString())
                         && p.modelVersion().equals(c.metadata().version())))
-                .filter(c -> c.metadata().name().equals(query.modelName()))
+                .filter(c -> c.metadata().name().equals(query.modelName()) && !c.metadata().browseOnly())
                 .filter(c -> query.modelVersion().filter(v -> !v.equals(c.metadata().version())).isEmpty())
                 .filter(c -> query.sourceHint().filter(id -> !id.value().equals(c.metadata().location().toString())).isEmpty())
                 .filter(c -> language.map(l -> c.metadata().schemaLanguage().equals(l==LanguageVersion.ILI23?"ili2_3":"ili2_4"))

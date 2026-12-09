@@ -153,7 +153,19 @@ Lauf berücksichtigt den gemessenen Aufwand des Snapshots im gemeinsamen Budget.
 
 Die geschlossene Syntaxhierarchie verwendet `sealed interface SyntaxNode`. Jeder Knoten besitzt `SyntaxNodeId id()`, `SyntaxKind kind()`, `SourceRange range()` und eine unveränderliche geordnete Kindliste. Ein fehlender Knoten besitzt einen Nullbreitenbereich, eine erwartete Syntaxkategorie und die Diagnose-ID. Übersprungener Quelltext wird über `SkippedSyntax` mit originalem Bereich und Ursache repräsentiert. `RecoveredSyntax` enthält sowohl bekannte Teilknoten als auch den Recoverygrund.
 
-Die Wurzel ist `DocumentSyntax`; darunter mindestens `HeaderSyntax`, `ModelSyntax`, `TopicSyntax`, `DeclarationSyntax`, `TypeSyntax`, `ExpressionSyntax`, `NameSyntax` und die expliziten Fehlerkategorien. `DeclarationSyntax`, `TypeSyntax` und `ExpressionSyntax` sind jeweils geschlossene Unterhierarchien. Ihre vollständige Variante folgt dem Fachkatalog aus [Modellvertrag](compiler-and-model.md); eine generische Liste beliebiger Properties ersetzt diese Varianten nicht.
+Die Wurzel `DocumentSyntax` führt die Modellknoten in Quellreihenfolge.
+`SyntaxSnapshot.language()` liefert den Erkennungszustand, die Version und
+den optionalen Quellbereich des Sprachheaders. Ein Dokument mit gültigem
+Header und ohne Modell hat eine leere Kindliste. Unter den Modellknoten
+liegen `TopicSyntax`, `DeclarationSyntax`, `TypeSyntax`,
+`ExpressionSyntax`, `NameSyntax` und die expliziten Fehlerkategorien. `DeclarationSyntax`, `TypeSyntax` und `ExpressionSyntax` sind jeweils geschlossene Unterhierarchien. Ihre vollständige Variante folgt dem Fachkatalog aus [Modellvertrag](compiler-and-model.md); eine generische Liste beliebiger Properties ersetzt diese Varianten nicht.
+
+`ErrorSyntax` kann an einer Typ- oder Ausdrucksstelle vorkommen. Seine
+`diagnosticId()` verweist auf die Ursache im Snapshot derselben Quellrevision.
+Bei fehlender Syntax hat der Knoten Nullbreite. Die Diagnose kann das
+ursprüngliche Begrenzungstoken wie `;` oder `END` umfassen. Ein unvollständiger
+Inspektionskopf in einer Sicht erhält die vorhandene Basis, soweit sie geschrieben
+ist. Ohne vollständigen Pfad bleibt die Pfadliste leer.
 
 `ObjectArgumentTypeSyntax(id, range, base, restrictions, objects)` bewahrt
 `OBJECT OF` (`objects=false`) und `OBJECTS OF` (`objects=true`) aus einer
@@ -228,10 +240,15 @@ sind Syntaxkinder vor den Mitgliedern und behalten ihre eigenen UTF-16-Bereiche
 für Bindung und Rename. Alle Werte sind nullfrei und immutable.
 
 `AssociationDeclarationSyntax.cardinality()` erhält eine explizite
-Assoziationskardinalität als `Optional<Cardinality>`; leer bedeutet bei einer
-Wurzel genau eine Beziehungsinstanz je Teilnehmerkombination, bei einer
-Erweiterung die geerbte Grenze. Die Rollenmultiplizität bleibt davon
-getrennt. Mehrere solche Beziehungsinstanzen verlangen eine OID-Deklaration.
+Assoziationskardinalität als `Optional<Cardinality>`. Bei leerer Angabe gilt
+an der Wurzel `0..1` je Teilnehmerkombination und in einer Erweiterung die
+geerbte Grenze. Ein explizites `{1}` verlangt genau eine Beziehungsinstanz.
+Die Rollenmultiplizität bleibt davon getrennt. Mehrere Beziehungsinstanzen
+für dasselbe Tupel verlangen eine eigene OID der Assoziation.
+
+Bei einer Assoziation ohne geschriebenen Namen bildet `name()` den
+fachlichen Namen aus den Rollennamen in Deklarationsreihenfolge.
+`nameRange()` bleibt leer.
 
 `RoleDeclarationSyntax.targets()` enthält eine nichtleere, unveränderliche Liste
 von `RoleDeclarationSyntax.Target(base, restrictions)` in Quellreihenfolge.
@@ -384,7 +401,10 @@ sind unveränderlich und nullfrei; Bereiche beziehen sich auf die Quellrevision.
 `ParameterExpressionSyntax` den qualifizierten PARAMETER-Namen. Namen und
 Restriktionen von `ClassValueTypeSyntax` sind `NameSyntax` mit UTF-16-Quellbereichen.
 `AttributePathTypeSyntax` trennt OF-Ausdruck, optionales @Argument und geordnete
-Typrestriktionen. `AttributeConstantExpressionSyntax` trennt optionales Viewable
+Typrestriktionen. `mandatoryRestrictions()` enthält die nullbasierten Positionen
+mit geschriebenem innerem `MANDATORY`. `CollectionTypeSyntax.explicitCardinality()`
+unterscheidet ausgelassene Grenzen von einem ausdrücklichen `{*}`.
+`AttributeConstantExpressionSyntax` trennt optionales Viewable
 vom Attributnamen. Diese nullfreien, unveränderlichen Syntaxknoten gehören
 `interlis-compiler` / `guru.interlis.syntax`; Kinder enthalten die Teilknoten
 in fachlicher Reihenfolge. Der Syntaxsnapshot besitzt ihre Quellrevision.
@@ -536,8 +556,13 @@ Abbruch und Arbeitsbudget bleiben aktiv. Keine neue Pass-/Plugin-Infrastruktur.
 
 SYN-004/013/015: Der Syntaxdienst prüft den vollständigen Tokenverbrauch bis EOF;
 Tokens nach dem letzten Modell erhalten ILI-SYN-0004. Kommentare und Zwischenräume bleiben zulässig.
-Die beiden Ungleichheitsformen != und <> bilden beide NEQ ab; jede Relation
-bewahrt Operator und UTF-16-Originalbereich. EnumArgumentTypeSyntax stellt
+Die beiden Ungleichheitsformen `!=` und `<>` bilden NEQ ab. Feste Operatoren
+wie `==`, `=>`, `->`, `>>`, `--`, `-<>` und `-<#>` belegen zusammenhängende
+Originalbereiche. Zwischenräume und Kommentare trennen Token. In `n--1`
+gehört der zweite Minusstrich zur numerischen Konstante `-1`.
+Bei abweichendem END-Namen ist der geschriebene Endname der Primärbereich,
+der Öffnungsname steht als verwandte Quellstelle (`diagnostic.related.openingName`).
+Beide Namen bleiben im Originaltext erhalten. EnumArgumentTypeSyntax stellt
 ENUMVAL/ENUMTREEVAL explizit dar. BuiltinFunctionExpressionSyntax erhält den
 Funktionsnamen als NameSyntax mit Segmentbereichen statt als String.
 
@@ -564,7 +589,9 @@ Namen, sofern sie dort nicht bereits reserviert sind; DATE ist bereits in 2.3
 reserviert. XML ist kontextabhängig in BLACKBOX XML, kein allgemein reservierter
 Name. Quelle, Fragment und Rename verwenden dasselbe Profil. Ungültige
 2.4-Konstrukte in 2.3 bleiben Quellfehler; ihre Kennung kann vom Kontext abhängen.
-Namen haben höchstens 255 Zeichen. REFSYS-Literale sind ein 2.4-Konstrukt.
+Namen haben höchstens 255 Zeichen. `REFSYS` bei Koordinaten verlangt in 2.4
+mindestens zwei Achsen und einen String der Form `EPSG:` gefolgt von
+Dezimalziffern.
 
 <a id="quell-metaattribute-und-dokumentation"></a>
 ### Quell-Metaattribute und Dokumentation
@@ -584,7 +611,9 @@ geschlossener String bleibt ein Quellfehler; eine folgende Deklaration wird
 nicht zur Fortsetzung. Leere Annotationen sind erlaubt; fehlerhafte Zuweisungen
 erhalten Quellfehler. Dies ist ein dokumentiertes Kommentarprofil, kein neues
 INTERLIS-Schlüsselwort. /** ... */ liefert Dokumentation; übrige Kommentare
-bleiben unverändert als Trivia erhalten. Die Zuordnung gilt zum folgenden Token; reine Gruppenintroduktoren DOMAIN, UNIT, CONTEXT,
+bleiben unverändert als Trivia erhalten. Ein Zeilenkommentar im Block läuft
+bis zum nächsten Zeilenende. Innerhalb dieser Zeile sind Blocköffner und
+Blockschliesser Kommentartext. Die Zuordnung gilt zum folgenden Token; reine Gruppenintroduktoren DOMAIN, UNIT, CONTEXT,
 ATTRIBUTE und PARAMETER werden bis zur ersten Deklaration übergangen.
 Der Binder ordnet führende Gruppen vor Deklarationsbeginn und innerhalb des
 Präfixes bis zum deklarierten Namen zu, einschliesslich Enumwerten.
@@ -596,8 +625,9 @@ letzten Parameter. Die native Explanation-Produktion wird einmal strukturiert
 `ConstraintDeclarationSyntax.plausibility()` bewahrt den exakten Dezimalwert,
 den Vergleichsoperator und den ursprünglichen Zahlenbereich der Prozentangabe.
 `where()` enthält nur die SET-Vorbedingung; der Hauptausdruck bleibt getrennt.
-`basket()` gilt für UNIQUE und SET. SET-Namen und `(BASKET)` gehören zu 2.4;
-`SET CONSTRAINT (LOCAL)` ist in keinem Profil gültig. Prozentangaben erlauben
+`basket()` gilt für UNIQUE und SET. Constraint-Namen und `(BASKET)` in diesen
+Köpfen gehören zu 2.4. Der Name steht vor `WHERE`. `SET CONSTRAINT (LOCAL)`
+ist in keinem Profil gültig. Prozentangaben erlauben
 weder PI/LNBASE noch Einheiten. Fehlende Bedingungen aus der Parser-Recovery
 sind Quellfehler und keine Implementierungslücken.
 Die bestehenden Ziffern-/Exponentenbudgets gelten vor dem Aufbau exakter

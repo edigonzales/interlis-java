@@ -67,7 +67,7 @@ class DeclarationIndexerTest {
         var fresh = new DeclarationIndexer().index(syntax, Optional.empty(), TOKEN);
         var reused = new DeclarationIndexer().index(syntax, Optional.of(previous), TOKEN);
 
-        assertEquals(List.of("A", "B"), fresh.models().stream().map(entry -> entry.model().name()).toList());
+        assertEquals(List.of("A", "B"), fresh.models().stream().map(ModelDecl::name).toList());
         assertEquals(List.of("A", "A.Row", "A.Row.name", "A.Row.flag", "B", "B.Label"),
                 ordered(fresh).stream().map(DeclInfo::qualifiedName).toList());
         assertEquals(ordered(fresh), ordered(reused));
@@ -108,8 +108,8 @@ class DeclarationIndexerTest {
     private static void assertConsistent(IndexedDeclarations index) {
         for (var entry : index.models()) {
             assertSame(entry.declaration(), index.byId(entry.id()).orElseThrow());
-            assertEquals(Optional.of(entry.id()), index.findModelId(entry.model().name(),
-                    entry.model().declarationOffset(), entry.model().sourceId()));
+            assertEquals(entry.sourceId(), entry.syntax().range().source());
+            assertEquals(entry.source().revision(), entry.syntax().range().revision());
         }
         for (var declaration : index.all()) {
             assertSame(declaration, index.byId(declaration.id()).orElseThrow());

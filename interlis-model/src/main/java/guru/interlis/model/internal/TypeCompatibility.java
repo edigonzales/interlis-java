@@ -3,6 +3,7 @@ package guru.interlis.model.internal;
 import guru.interlis.model.*;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.function.BiPredicate;
 
 /** Internal shared assignment rules; callers supply alias-resolved descriptors from their own state. */
 public final class TypeCompatibility {
@@ -21,6 +22,8 @@ public final class TypeCompatibility {
                 || derived instanceof PendingType || base instanceof PendingType) return disallowed("unresolved-type");
         if (isUndefined(derived) || isUndefined(base)) return disallowed("undefined-is-a-value-not-a-type-extension");
         if (derived.id().equals(base.id())) return allowed("same-type");
+        if (derived instanceof OidType a && base instanceof OidType b)
+            return oidExtension(a, b, language, resolve, units);
         if(derived instanceof EnumerationType a && base instanceof EnumerationType b && a.treeValues()!=b.treeValues())
             return disallowed("enumeration-value-kind-changed");
         if (derived instanceof NumericType a && base instanceof NumericType b) return numericExtension(a,b,language,units);
@@ -28,29 +31,27 @@ public final class TypeCompatibility {
             var layout=formattedPrefix(a,b,baseOf,domainType);
             return layout && formattedContained(a,b,domainType) ? allowed("formatted-extension") : disallowed("formatted-layout-or-range-widens");
         }
-        if (derived instanceof GeometryType a && base instanceof GeometryType b) return geometryExtension(a,b,baseOf,domainType);
-        if (derived instanceof CoordinateType a && base instanceof CoordinateType b) {
-            if (a.dimensions()<b.dimensions() || a.multiCoordinate()!=b.multiCoordinate()) return disallowed("coordinate-dimensions");
-            if (b.rotation().isPresent() && !a.rotation().equals(b.rotation())
-                    || b.referenceSystem().isPresent() && !a.referenceSystem().equals(b.referenceSystem()))
-                return disallowed("coordinate-reference-changed");
-            for(int i=0;i<b.dimensions();i++) {
-                var relation=numericExtension(new NumericType(a.id(),a.origin(),a.axes().get(i)),
-                        new NumericType(b.id(),b.origin(),b.axes().get(i)),language,units);
-                if(relation.decision()!=RelationDecision.ALLOWED)return disallowed("coordinate-axis-"+relation.reason());
-            }
-            return allowed("coordinate-extension");
-        }
+        if (derived instanceof GeometryType a && base instanceof GeometryType b)
+            return geometryExtension(a, b, language, baseOf, domainType, units);
+        if (derived instanceof CoordinateType a && base instanceof CoordinateType b)
+            return coordinateExtension(a, b, language, units);
         if(derived instanceof CollectionType a && base instanceof CollectionType b) {
             if(a.collectionKind()!=b.collectionKind() && b.collectionKind()!=CollectionKind.BAG)
                 return disallowed("collection-kind-differs");
             if(a.cardinality().lower().compareTo(b.cardinality().lower())<0 || upperCompare(a,b)>0)
                 return disallowed("collection-cardinality-widens");
-            var element=extend(resolve.apply(a.elementType()),resolve.apply(b.elementType()),language,resolve,baseOf,domainType,units);
-            return element.decision()==RelationDecision.ALLOWED?allowed("collection-extension"):disallowed("collection-element-"+element.reason());
+            var ae = resolve.apply(a.elementType());
+            var be = resolve.apply(b.elementType());
+            var element = extend(ae, be, language, resolve, baseOf, domainType, units);
+            return element.decision() == RelationDecision.ALLOWED ? allowed("collection-extension")
+                    : collectionElementFailure(element, ae, be);
         }
         if(derived instanceof ReferenceType a && base instanceof ReferenceType b && a.external() && !b.external())
             return disallowed("reference-external-added");
+        if (derived instanceof ClassValueType a && base instanceof ClassValueType b
+                && !a.structureValue() && b.structureValue() && !b.restrictions().isEmpty()) {
+            return disallowed("restricted-structure-cannot-extend-to-class");
+        }
         if(derived instanceof TextType a && base instanceof TextType b && a.textKind()!=b.textKind())
             return disallowed("text-extension-kind-changed");
         if(derived instanceof TextType a && base instanceof TextType b && (b.textKind()==TextKind.NAME || b.textKind()==TextKind.URI))
@@ -59,12 +60,45 @@ public final class TypeCompatibility {
         return assign(derived,base,resolve,baseOf,domainType,units,AssignmentContext.NORMAL);
     }
 
-    /** Geometry extension over effective, alias-resolved definitions. Unlike value
-     * assignment, an established tolerance is immutable and SURFACE may become AREA.
-     * The base lookup includes domain and structure inheritance in the same graph. */
-    public static TypeRelation geometryExtension(GeometryType derived, GeometryType base,
+    /** Restriction of an OID definition. Named attribute overrides also require domain inheritance. */
+    public static TypeRelation oidExtension(OidType derived, OidType base, LanguageVersion language,
+            java.util.function.Function<TypeId, TypeDescriptor> resolve,
+            java.util.function.Function<SymbolId, UnitSymbol> units) {
+        if (base.isNoOid()) {
+            return language == LanguageVersion.ILI24 && derived.origin() instanceof Origin.PredefinedOrigin predefined
+                    && predefined.key().equals("INTERLIS.ANYOID")
+                    ? allowed("oid-open-definition") : disallowed("oid-nooid-base");
+        }
+        if (base.oidKind() == OidKind.ANY && derived.oidKind() != OidKind.ANY)
+            return allowed("oid-concretization");
+        if (language == LanguageVersion.ILI23 && derived.oidKind() == base.oidKind()) {
+            var narrow = derived.valueType().map(resolve).orElse(null);
+            var broad = base.valueType().map(resolve).orElse(null);
+            if (narrow instanceof NumericType a && broad instanceof NumericType b)
+                return numericExtension(a, b, language, units);
+        }
+        return disallowed("oid-definition-cannot-be-extended");
+    }
+
+    private static TypeRelation coordinateExtension(CoordinateType derived, CoordinateType base, LanguageVersion language,
+            java.util.function.Function<SymbolId, UnitSymbol> units) {
+        if (derived.dimensions() < base.dimensions() || derived.multiCoordinate() != base.multiCoordinate())
+            return disallowed("coordinate-dimensions");
+        if (base.rotation().isPresent() && !derived.rotation().equals(base.rotation())
+                || base.referenceSystem().isPresent() && !derived.referenceSystem().equals(base.referenceSystem()))
+            return disallowed("coordinate-reference-changed");
+        for (int i = 0; i < base.dimensions(); i++) {
+            var relation = numericExtension(new NumericType(derived.id(), derived.origin(), derived.axes().get(i)),
+                    new NumericType(base.id(), base.origin(), base.axes().get(i)), language, units);
+            if (relation.decision() != RelationDecision.ALLOWED) return disallowed("coordinate-axis-" + relation.reason());
+        }
+        return allowed("coordinate-extension");
+    }
+
+    private static TypeRelation geometryExtension(GeometryType derived, GeometryType base, LanguageVersion language,
             java.util.function.Function<SymbolId, SymbolId> baseOf,
-            java.util.function.Function<SymbolId, TypeDescriptor> domainType) {
+            java.util.function.Function<SymbolId, TypeDescriptor> domainType,
+            java.util.function.Function<SymbolId, UnitSymbol> units) {
         boolean family = derived.geometryKind() == base.geometryKind()
                 || base.geometryKind() == GeometryKind.SURFACE && derived.geometryKind() == GeometryKind.AREA
                 || base.geometryKind() == GeometryKind.MULTISURFACE && derived.geometryKind() == GeometryKind.MULTIAREA;
@@ -72,11 +106,13 @@ public final class TypeCompatibility {
         if (base.directed() && !derived.directed()) return disallowed("geometry-direction-removed");
         if (!base.lineForms().isEmpty() && (derived.lineForms().isEmpty() || !base.lineForms().containsAll(derived.lineForms())))
             return disallowed("geometry-line-forms-widen");
-        if (base.vertexDomain().isPresent()) {
+        if (base.vertexDomain().isPresent() && !derived.vertexDomain().equals(base.vertexDomain())) {
             if (derived.vertexDomain().isEmpty()) return disallowed("geometry-vertex-missing");
             var a = domainType.apply(derived.vertexDomain().orElseThrow());
             var b = domainType.apply(base.vertexDomain().orElseThrow());
-            if (!(a instanceof CoordinateType ac && b instanceof CoordinateType bc) || !coordinateRefines(ac, bc))
+            if (!(a instanceof CoordinateType ac && b instanceof CoordinateType bc)
+                    || ac.dimensions() != bc.dimensions()
+                    || !ac.id().equals(bc.id()) && coordinateExtension(ac, bc, language, units).decision() != RelationDecision.ALLOWED)
                 return disallowed("geometry-vertex-widens");
         }
         if (base.overlap().isPresent() && !sameTolerance(derived.overlap(), base.overlap()))
@@ -274,6 +310,25 @@ public final class TypeCompatibility {
         java.util.Objects.requireNonNull(left,"left");java.util.Objects.requireNonNull(right,"right");
         java.util.Objects.requireNonNull(lookup,"lookup");java.util.Objects.requireNonNull(step,"step");
         return UnitDimensions.definitelyDifferent(left,right,lookup,step);
+    }
+
+    /** Checks each possible source restriction against at least one target alternative. */
+    public static boolean attributeRestrictionsFit(AttributePathType source, AttributePathType target,
+                                                   BiPredicate<TypeId, TypeId> assignable) {
+        if (target.restrictions().isEmpty()) return true;
+        if (source.restrictions().isEmpty()) return false;
+        for (int i = 0; i < source.restrictions().size(); i++) {
+            boolean fits = false;
+            for (int j = 0; j < target.restrictions().size(); j++) {
+                if ((!target.mandatoryRestrictions().contains(j) || source.mandatoryRestrictions().contains(i))
+                        && assignable.test(source.restrictions().get(i), target.restrictions().get(j))) {
+                    fits = true;
+                    break;
+                }
+            }
+            if (!fits) return false;
+        }
+        return true;
     }
 
     /** The untyped undefined constant and a zero-length TEXT literal denote
@@ -486,11 +541,18 @@ public final class TypeCompatibility {
         if (source instanceof BooleanType && target instanceof BooleanType) {
             return allowed("boolean-compatible");
         }
+        if (source instanceof AlignmentType s && target instanceof AlignmentType t) {
+            return s.alignment() == t.alignment() ? allowed("alignment-compatible") : disallowed("alignment-kind-differs");
+        }
+        if (source instanceof BlackboxType s && target instanceof BlackboxType t) {
+            return s.blackboxKind() == t.blackboxKind() ? allowed("blackbox-compatible") : disallowed("blackbox-kind-differs");
+        }
         if (source instanceof AttributePathType s && target instanceof AttributePathType t) {
             if (t.owner().isPresent() && !s.owner().equals(t.owner())) return disallowed("attribute-path-owner-differs");
             if (t.restrictions().isEmpty()) return allowed("unrestricted-attribute-path");
-            boolean fits = !s.restrictions().isEmpty() && s.restrictions().stream().allMatch(a ->
-                    t.restrictions().stream().anyMatch(b -> assign(resolve.apply(a), resolve.apply(b), resolve, baseOf, domainType, units, context).decision() == RelationDecision.ALLOWED));
+            boolean fits = attributeRestrictionsFit(s, t, (a, b) ->
+                    assign(resolve.apply(a), resolve.apply(b), resolve, baseOf, domainType, units, context)
+                            .decision() == RelationDecision.ALLOWED);
             return fits ? allowed("attribute-path-type-contained") : disallowed("attribute-path-type-widens");
         }
         if (source instanceof ClassValueType s && target instanceof ClassValueType t) {
@@ -545,7 +607,7 @@ public final class TypeCompatibility {
             TypeDescriptor te = resolve.apply(t.elementType());
             TypeRelation element = assign(se, te, resolve, baseOf, domainType, units, context);
             if (element.decision() != RelationDecision.ALLOWED) {
-                return disallowed("collection-element-" + element.reason());
+                return collectionElementFailure(element, se, te);
             }
             if (s.cardinality().lower().compareTo(t.cardinality().lower()) < 0
                     || upperCompare(s, t) > 0) {
@@ -613,6 +675,14 @@ public final class TypeCompatibility {
         BigDecimal v = value.get().exactValue();
         BigDecimal b = bound.get().exactValue();
         return minimum ? v.compareTo(b) >= 0 : v.compareTo(b) <= 0;
+    }
+
+    private static TypeRelation collectionElementFailure(TypeRelation relation, TypeDescriptor source, TypeDescriptor target) {
+        var related = relation.related();
+        if (related.isEmpty() && source != null && target != null) {
+            related = List.of(source.id(), target.id());
+        }
+        return new TypeRelation(RelationDecision.DISALLOWED, "collection-element-" + relation.reason(), related);
     }
 
     private static TypeRelation allowed(String reason) {

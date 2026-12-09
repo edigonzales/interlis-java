@@ -18,7 +18,11 @@ final class SourceAnnotations {
         var all=tokens.getTokens();
         for(int index=0;index<all.size();index++) {
             var token=all.get(index);
-            cancellation.throwIfCancellationRequested();String text=token.getText();
+            cancellation.throwIfCancellationRequested();
+            String text = switch (token.getType()) {
+                case InterlisLexer.SingleLineComment, InterlisLexer.BlockComment -> token.getText();
+                default -> "";
+            };
             if(token.getType()==InterlisLexer.SingleLineComment && text.startsWith("!!@")) {
                 var annotation=new Annotation(cancellation);var range=offsets.tokenRange(token);
                 annotation.append(text,range.startOffset());int end=range.endOffset();

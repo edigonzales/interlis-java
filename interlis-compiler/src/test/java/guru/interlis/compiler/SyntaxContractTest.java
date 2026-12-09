@@ -65,6 +65,11 @@ class SyntaxContractTest {
                 assertEquals(Optional.of(input.range(prefix.length(), prefix.length() + header.length())),
                         snapshot.language().headerRange());
                 assertEquals(language, snapshot.root().models().getFirst().languageVersion());
+                assertEquals(snapshot.root().models(), snapshot.root().children());
+                var headerOnly = parse(prefix + header, mode);
+                assertEquals(snapshot.language(), headerOnly.language());
+                assertTrue(headerOnly.root().children().isEmpty());
+                assertTrue(headerOnly.diagnostics().isEmpty());
                 assertEquals(input.text(), snapshot.reconstruct());
                 assertTrue(snapshot.diagnostics().isEmpty(), () -> snapshot.diagnostics().toString());
             }

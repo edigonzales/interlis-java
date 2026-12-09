@@ -37,6 +37,7 @@ import guru.interlis.syntax.ExternalConstraintSyntax;
 import guru.interlis.syntax.PathExpressionSyntax;
 import guru.interlis.syntax.TopicSyntax;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -46,11 +47,36 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Binds typed constraint definitions in their actual object context. */
 final class ConstraintBindings {
+    static void forEachExpression(ConstraintDefinition definition, Consumer<ExpressionId> visit) {
+        switch (definition) {
+            case MandatoryConstraint c -> visit.accept(c.condition());
+            case DomainConstraint c -> visit.accept(c.condition());
+            case PlausibilityConstraint c -> visit.accept(c.condition());
+            case guru.interlis.model.SetConstraint c -> {
+                c.where().ifPresent(visit);
+                visit.accept(c.condition());
+            }
+            case UniquenessConstraint c -> {
+                c.where().ifPresent(visit);
+                c.keys().forEach(visit);
+                for (var local : c.localKeys()) {
+                    visit.accept(local.prefix());
+                    local.fields().forEach(visit);
+                }
+            }
+            case guru.interlis.model.ExistenceConstraint c -> {
+                visit.accept(c.source());
+                c.targets().forEach(target -> visit.accept(target.path()));
+            }
+        }
+    }
+
     private final SemanticGraphRead state;
     private final SemanticWork work;
     private final IndexedDeclarations index;
@@ -260,9 +286,15 @@ final class ConstraintBindings {
         }
         ConstraintDefinition definition = switch (syntax.constraintKind()) {
             case MANDATORY -> new MandatoryConstraint(syntax.name(), expression.id());
-            case PLAUSIBILITY -> new PlausibilityConstraint(syntax.name(),
-                    syntax.plausibility().orElseThrow().percentage().exactValue(), syntax.plausibility().orElseThrow().comparison(),
-                    expression.id());
+            case PLAUSIBILITY -> {
+                var plausibility = syntax.plausibility().orElseThrow();
+                BigDecimal percentage = plausibility.percentage().exactValue();
+                if (percentage.signum() < 0 || percentage.compareTo(BigDecimal.valueOf(100)) > 0) {
+                    diagnostics.emitRule(decl, "plausibility percentage must be between 0 and 100",
+                            "PLAUSIBILITY_PERCENTAGE", plausibility.range());
+                }
+                yield new PlausibilityConstraint(syntax.name(), percentage, plausibility.comparison(), expression.id());
+            }
             case DOMAIN -> new DomainConstraint(expression.id());
             case SET -> new guru.interlis.model.SetConstraint(syntax.name(),
                     syntax.basket()?guru.interlis.model.SetConstraint.SetConstraintScope.BASKET: guru.interlis.model.SetConstraint.SetConstraintScope.GLOBAL, setWhere,
@@ -340,10 +372,6 @@ final class ConstraintBindings {
                 if (!numericValueCompatible(a.axes().get(i), b.axes().get(i))) return false;
             return true;
         }
-        if (actual instanceof guru.interlis.model.AlignmentType a && expected instanceof guru.interlis.model.AlignmentType b)
-            return a.alignment() == b.alignment();
-        if (actual instanceof guru.interlis.model.BlackboxType a && expected instanceof guru.interlis.model.BlackboxType b)
-            return a.blackboxKind() == b.blackboxKind();
         if (actual instanceof FormattedType a && expected instanceof FormattedType b) {
             if (a.predefined().isPresent() || b.predefined().isPresent()) return a.predefined().equals(b.predefined());
             return a.structure().equals(b.structure()) && a.parts().stream().map(p -> List.of(p.attribute(), p.width(), p.format(), p.literal())).toList()

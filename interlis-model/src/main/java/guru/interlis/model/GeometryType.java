@@ -38,8 +38,9 @@ public record GeometryType(TypeId id, Origin origin, GeometryKind geometryKind,
     /** Established overlap tolerance. Empty overlap means none has been established,
      * not zero. Explicit values retain exact decimal precision, including erroneous
      * values in a diagnosed partial analysis. Track width is q*sqrt(2)/2 and is never
-     * approximated by a decimal; its bound domain determines q, possibly at deferred
-     * generic binding time. Inheritance keeps that original domain identity.
+     * approximated by a decimal. Its domain determines q directly or via the
+     * fixed or deferred generic binding of the geometry's basket. Inheritance
+     * keeps that original domain identity.
      * All values are immutable, null-free and belong to this geometry's graph. */
     public sealed interface Tolerance permits Explicit, TrackWidth { }
     public record Explicit(DecimalLiteral value) implements Tolerance {

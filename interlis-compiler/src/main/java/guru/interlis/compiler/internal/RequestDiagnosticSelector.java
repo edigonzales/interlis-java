@@ -18,7 +18,7 @@ import java.util.Set;
 /** One canonical request selection, shared by the published snapshot and gate. */
 final class RequestDiagnosticSelector {
     private static final Set<String> CONFIGURATION_CODES = Set.of(
-            "ILI-SEM-0011", "ILI-RES-0005", "ILI-RES-0006", "ILI-RES-0007");
+            "ILI-SEM-0011", "ILI-RES-0005", "ILI-RES-0006", "ILI-RES-0007", "ILI-RES-0016");
 
     private RequestDiagnosticSelector() { }
 

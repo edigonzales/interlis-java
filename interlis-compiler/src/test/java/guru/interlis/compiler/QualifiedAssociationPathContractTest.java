@@ -32,7 +32,7 @@ class QualifiedAssociationPathContractTest {
     private static String model(boolean nary, String cardinality, String expression) {
         return """
                 TOPIC T = OID AS INTERLIS.UUIDOID;
-                  CLASS A = flag: BOOLEAN; END A; CLASS B = END B;
+                  CLASS B = END B; CLASS A = flag: BOOLEAN; END A;
                   CLASS Other = END Other; CLASS Owner = END Owner;
                   FUNCTION one(v: OBJECT OF A): BOOLEAN;
                   FUNCTION many(v: OBJECTS OF A): BOOLEAN;

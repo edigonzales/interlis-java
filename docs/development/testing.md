@@ -22,7 +22,10 @@ prüfen tatsächliche Schreibverbote des Betriebssystems.
   `-PcodebergFilter='^ili23\.Class23Test\.classComplete$'` wählt einen Fall.
   Die [Baseline](../../testdata/conformance/baseline.json) enthält die fachlichen
   Abweichungen. Der Runner speichert die Antwort jedes Originalfalls im nativen
-  Report. Die [direkten JVM-Tests](../../interlis-compiler-cli/src/test/java/guru/interlis/cli/LanguageDecisionTest.java)
+  Report. Der gepinnte Runner fragt die Version mit `-version` ab. Für die
+  Identifikation eines Laufs verwende den Launcher aus `run-config.json`,
+  seine Ausgabe von `version --json`, das verwendete JDK sowie die SHA-256
+  des Launchers und seiner JARs. Die [direkten JVM-Tests](../../interlis-compiler-cli/src/test/java/guru/interlis/cli/LanguageDecisionTest.java)
   prüfen die konkreten Diagnosen und Kontrollen. Die Berichte liegen unter
   `build/conformance/codeberg/`.
 - `./gradlew swisstopoConformance -PswisstopoSuiteDir=../suite-interlis` prüft

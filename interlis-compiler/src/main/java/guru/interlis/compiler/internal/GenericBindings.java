@@ -41,6 +41,7 @@ final class GenericBindings {
     private final NameBindings names;
     private final InheritanceBindings inheritance;
     private final Supplier<MetadataBindings> metadata;
+    private final Supplier<LineForms> lines;
     private final Consumer<TopicSymbol> replaceContextTopic;
     private final Function<DeclInfo, SymbolHeader> symbolHeader;
     private final Function<TypeId, TypeDescriptor> effectiveDescriptor;
@@ -53,6 +54,7 @@ final class GenericBindings {
                     NameBindings names,
                     InheritanceBindings inheritance,
                     Supplier<MetadataBindings> metadata,
+                    Supplier<LineForms> lines,
                     Consumer<TopicSymbol> replaceContextTopic,
                     Function<DeclInfo, SymbolHeader> symbolHeader,
                     Function<TypeId, TypeDescriptor> effectiveDescriptor,
@@ -64,6 +66,7 @@ final class GenericBindings {
         this.names = names;
         this.inheritance = inheritance;
         this.metadata = metadata;
+        this.lines = lines;
         this.replaceContextTopic = replaceContextTopic;
         this.symbolHeader = symbolHeader;
         this.effectiveDescriptor = effectiveDescriptor;
@@ -147,7 +150,8 @@ final class GenericBindings {
             viewables.removeAll(overridden);
             Set<TypeId> seen = new HashSet<>();
             Map<SymbolId,Set<guru.interlis.model.NumericRange>> referenceUses=new LinkedHashMap<>();
-            for (SymbolId id : viewables) collectViewableGenerics(id, visible, topic.id(), used, referenceUses, seen);
+            Map<SymbolId, Set<GeometryType>> vertexUses = new LinkedHashMap<>();
+            for (SymbolId id : viewables) collectViewableGenerics(id, visible, topic.id(), used, referenceUses, vertexUses, seen);
             var available = contexts.getOrDefault(model, Map.of());
             Set<SymbolId> declaredDeferred = new LinkedHashSet<>();
             for (SymbolId id : inheritance.baseChain(topic.id())) if (state.symbol(id) instanceof TopicSymbol t) declaredDeferred.addAll(t.deferredGenerics());
@@ -166,6 +170,14 @@ final class GenericBindings {
                             Optional.of(new guru.interlis.model.NumericRange.ReferenceSystem(alternative,true,reference.axis())));
                     // Validate known alternatives without rewriting the published generic identity.
                     metadata.get().validateRange(decl,concrete);
+                }
+                if (binding != null) {
+                    for (var geometry : vertexUses.getOrDefault(generic, Set.of())) {
+                        for (var alternative : binding.alternatives()) {
+                            work.checkpoint();
+                            lines.get().validateVertex(decl, geometry, alternative);
+                        }
+                    }
                 }
                 if (binding == null) {
                     if (topic.header().modifiers().contains(guru.interlis.model.Modifier.ABSTRACT))
@@ -233,46 +245,62 @@ final class GenericBindings {
     }
 
     private void collectViewableGenerics(SymbolId viewable, Set<SymbolId> visible, SymbolId topic,
-            Set<SymbolId> used, Map<SymbolId,Set<guru.interlis.model.NumericRange>> referenceUses, Set<TypeId> seen) {
+            Set<SymbolId> used, Map<SymbolId,Set<guru.interlis.model.NumericRange>> referenceUses,
+            Map<SymbolId, Set<GeometryType>> vertexUses, Set<TypeId> seen) {
         for (var member : state.effectiveMembers(viewable)) {
             work.checkpoint();
-            if (state.symbol(member.declaredSymbol()) instanceof AttributeSymbol attr) collectGenericUses(attr.declaredType(), visible, topic, used, referenceUses, seen);
+            if (state.symbol(member.declaredSymbol()) instanceof AttributeSymbol attr)
+                collectGenericUses(attr.declaredType(), visible, topic, used, referenceUses, vertexUses, seen);
         }
     }
 
     private void collectGenericUses(TypeId type, Set<SymbolId> visible, SymbolId topic, Set<SymbolId> used,
-            Map<SymbolId,Set<guru.interlis.model.NumericRange>> referenceUses, Set<TypeId> seen) {
+            Map<SymbolId,Set<guru.interlis.model.NumericRange>> referenceUses,
+            Map<SymbolId, Set<GeometryType>> vertexUses, Set<TypeId> seen) {
         if (type == null || !seen.add(type)) return;
         work.checkpoint(); TypeDescriptor descriptor = state.type(type);
         if (descriptor instanceof DomainReferenceType ref && state.symbol(ref.targetDomain()) instanceof DomainSymbol domain) {
             if (domain.generic()) used.add(domain.id());
-            collectGenericUses(domain.typeId(), visible, topic, used, referenceUses, seen);
+            collectGenericUses(domain.typeId(), visible, topic, used, referenceUses, vertexUses, seen);
         } else if (descriptor instanceof GeometryType geometry) {
-            geometry.vertexDomain().map(state::symbol).filter(DomainSymbol.class::isInstance).map(DomainSymbol.class::cast).ifPresent(domain -> {
-                if (domain.generic()) used.add(domain.id()); collectGenericUses(domain.typeId(), visible, topic, used, referenceUses, seen);
-            });
+            geometry.vertexDomain().ifPresent(vertex -> collectVertex(vertex, geometry, visible, topic, used, referenceUses, vertexUses, seen));
+            if (geometry.overlap().orElse(null) instanceof GeometryType.TrackWidth width
+                    && !width.coordinateDomain().equals(geometry.vertexDomain().orElse(null)))
+                collectVertex(width.coordinateDomain(), geometry, visible, topic, used, referenceUses, vertexUses, seen);
         } else if (descriptor instanceof NumericType numeric) {
-            collectRangeGenerics(numeric.range(),visible,topic,used,referenceUses,seen);
+            collectRangeGenerics(numeric.range(),visible,topic,used,referenceUses,vertexUses,seen);
         } else if (descriptor instanceof CoordinateType coordinate) {
-            for(var range:coordinate.axes())collectRangeGenerics(range,visible,topic,used,referenceUses,seen);
+            for(var range:coordinate.axes())collectRangeGenerics(range,visible,topic,used,referenceUses,vertexUses,seen);
         } else if (descriptor instanceof CollectionType collection) {
-            collectGenericUses(collection.elementType(), visible, topic, used, referenceUses, seen);
+            collectGenericUses(collection.elementType(), visible, topic, used, referenceUses, vertexUses, seen);
         } else if (descriptor instanceof StructureValueType structure) {
             for (Symbol symbol : state.symbolsInBuildOrder()) if (symbol instanceof StructureSymbol candidate
                     && visible.contains(index.modelOfSymbol(candidate.id()).orElse(null))
                     && (structure.targetRoots().isEmpty() || structure.targetRoots().stream().anyMatch(root -> inheritance.baseChain(candidate.id()).contains(root)))
                     && (!(state.symbol(scopeRoot.apply(candidate.id())) instanceof TopicSymbol) || inheritance.baseChain(topic).contains(scopeRoot.apply(candidate.id()))))
-                collectViewableGenerics(candidate.id(), visible, topic, used, referenceUses, seen);
+                collectViewableGenerics(candidate.id(), visible, topic, used, referenceUses, vertexUses, seen);
         }
     }
 
+    private void collectVertex(SymbolId vertex, GeometryType geometry, Set<SymbolId> visible, SymbolId topic,
+            Set<SymbolId> used, Map<SymbolId, Set<guru.interlis.model.NumericRange>> referenceUses,
+            Map<SymbolId, Set<GeometryType>> vertexUses, Set<TypeId> seen) {
+        lines.get().genericVertex(vertex).ifPresent(generic -> {
+            used.add(generic);
+            vertexUses.computeIfAbsent(generic, ignored -> new LinkedHashSet<>()).add(geometry);
+        });
+        if (state.symbol(vertex) instanceof DomainSymbol domain)
+            collectGenericUses(domain.typeId(), visible, topic, used, referenceUses, vertexUses, seen);
+    }
+
     private void collectRangeGenerics(guru.interlis.model.NumericRange range,Set<SymbolId> visible,SymbolId topic,
-            Set<SymbolId> used,Map<SymbolId,Set<guru.interlis.model.NumericRange>> referenceUses,Set<TypeId> seen) {
+            Set<SymbolId> used,Map<SymbolId,Set<guru.interlis.model.NumericRange>> referenceUses,
+            Map<SymbolId, Set<GeometryType>> vertexUses, Set<TypeId> seen) {
         work.checkpoint();var reference=range.referenceSystem().orElse(null);
         if(reference==null||!reference.domain())return;
         if(state.symbol(reference.target()) instanceof DomainSymbol domain&&domain.generic()) {
             used.add(domain.id());referenceUses.computeIfAbsent(domain.id(),ignored->new LinkedHashSet<>()).add(range);
-            collectGenericUses(domain.typeId(),visible,topic,used,referenceUses,seen);
+            collectGenericUses(domain.typeId(),visible,topic,used,referenceUses,vertexUses,seen);
         }
     }
 

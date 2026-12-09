@@ -26,7 +26,6 @@ import guru.interlis.model.SymbolRef;
 import guru.interlis.model.TopicSymbol;
 import guru.interlis.model.TypeDescriptor;
 import guru.interlis.model.TypeId;
-import guru.interlis.model.query.QueryResult;
 import guru.interlis.model.query.SemanticQueries;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRange;
@@ -440,12 +439,7 @@ final class DefaultDiagramProjector implements DiagramProjector {
 
         private void addEffectiveMembers(SymbolId viewable, List<DiagramMember> attributes,
                                          List<DiagramMember> roles, MemberBudget budget) {
-            QueryResult<List<EffectiveMember>> result = context.queries()
-                    .effectiveMembers(new SymbolRef(context.snapshotId(), viewable));
-            if (!(result instanceof QueryResult.Known<List<EffectiveMember>> known)) {
-                return;
-            }
-            for (EffectiveMember member : known.value()) {
+            for (EffectiveMember member : context.graph().effectiveMembers(viewable)) {
                 Symbol declared = context.graph().symbol(member.declaredSymbol()).orElse(null);
                 if (declared == null) {
                     continue;
@@ -649,6 +643,7 @@ final class DefaultDiagramProjector implements DiagramProjector {
         }
 
         private DiagramNodeStatus nodeStatus(Symbol symbol) {
+            if (context.graph().hasIncompleteMembers(symbol.id())) return DiagramNodeStatus.PARTIAL;
             var type=context.graph().declaredType(symbol.id()).flatMap(context.graph()::type).orElse(null);
             if(type instanceof guru.interlis.model.ErrorType || type instanceof guru.interlis.model.PendingType)
                 return DiagramNodeStatus.PARTIAL;

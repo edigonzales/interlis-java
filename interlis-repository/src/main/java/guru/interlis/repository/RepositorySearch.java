@@ -35,6 +35,10 @@ final class RepositorySearch {
                      java.util.function.Consumer<RepositorySearchStep> observer) {
         this.loader=loader;this.config=config;this.token=token;this.limit=limit;this.maxDiagnostics=maxDiagnostics;
         this.observer=Objects.requireNonNull(observer,"observer");
+        for (var source : config.sources()) {
+            var locator = SourceUris.canonicalFile(source.indexLocator().location());
+            ranks.computeIfAbsent(URI.create(locator), ignored -> ranks.size());
+        }
     }
     List<RepositorySearchStep> steps() { return List.copyOf(steps); }
     Map<SourceId,SourceLoadException.Reason> unavailable() { return Collections.unmodifiableMap(new LinkedHashMap<>(unavailable)); }
@@ -115,7 +119,7 @@ final class RepositorySearch {
             } else chosen=latest(query.modelName(),uri,matching);
             if(chosen==null)continue;
             note(query.modelName(),uri,SELECTED,chosen.version()+" "+RepositorySearchStep.safeUri(chosen.location().toString()));
-            int rank=ranks.computeIfAbsent(URI.create(locator.location()),k->ranks.size());
+            int rank=ranks.getOrDefault(URI.create(locator.location()), ranks.size());
             return Optional.of(new ModelCandidate(chosen,new RepositoryBase(uri),URI.create(locator.location()),rank));
         }
         return Optional.empty();

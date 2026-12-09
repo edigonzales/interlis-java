@@ -10,7 +10,9 @@ Terminal.
 1. Öffne **Check** und wähle **Add files…** oder ziehe `.ili`-Dateien
    ins Fenster. Die Modellliste zeigt die erkannten Modelle. Mit
    **Use selected roots** wählst du einzelne Modelle aus, auch wenn
-   mehrere in derselben Datei stehen.
+   mehrere in derselben Datei stehen. Überschreitet eine Datei die
+   Quellgrenze, zeigt die Dateiliste den Grössenfehler an und verarbeitet
+   die weiteren ausgewählten Dateien.
 2. Wähle **Compile**. **Cancel** bricht den laufenden Auftrag ab. Der
    Status zeigt das Ergebnis des letzten Laufs. Nach einer Änderung
    an Eingaben oder Optionen ist ein erneuter Lauf nötig.
@@ -38,9 +40,11 @@ unaufgelösten Importen kann der Baum unvollständig sein.
    **Check**. Eine lokale Datei ist für diesen Lauf nicht nötig.
    Einträge mit `browseOnly` sind von der Rootübernahme ausgeschlossen.
 
-Aktiviere **Offline**, um Netzwerkzugriffe zu unterbinden. Lokale
-Repositorys und zuvor im Cache gespeicherte HTTP(S)-Inhalte bleiben
-verfügbar. **Settings…** enthält Cache, Proxy, Timeouts, Theme und
+Aktiviere **Offline**, um Netzwerkzugriffe zu unterbinden. Explizit
+hinzugefügte Modelldateien und verifizierte HTTP(S)-Inhalte aus dem Cache
+bleiben verfügbar. **Reload** und **Preview source** für lokale
+Dateirepositorys setzen den Onlinebetrieb voraus. **Settings…** enthält
+Cache, Proxy, Timeouts, Theme und
 Diagnosesprache. Einstellungen werden unter
 `~/.interlis/gui/settings.properties` gespeichert.
 

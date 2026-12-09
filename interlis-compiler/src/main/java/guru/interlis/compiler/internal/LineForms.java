@@ -2,6 +2,7 @@ package guru.interlis.compiler.internal;
 
 import guru.interlis.diagnostics.DiagnosticId;
 import guru.interlis.model.*;
+import guru.interlis.source.SourceRange;
 import guru.interlis.syntax.LineFormDeclarationSyntax;
 import guru.interlis.syntax.LineTypeSyntax;
 
@@ -63,7 +64,7 @@ final class LineForms {
                 diagnostics.emitRule(decl, "line form structure must extend INTERLIS.LineSegment", "LINE_FORM_STRUCTURE");
         });
         var model = index.models().stream().filter(e -> index.modelOfSymbol(decl.id()).filter(e.id()::equals).isPresent())
-                .findFirst().orElseThrow().model().syntax();
+                .findFirst().orElseThrow().syntax();
         if (decl.language() == LanguageVersion.ILI23 && !model.contracted())
             diagnostics.emitRule(decl, "custom line forms require CONTRACTED in INTERLIS 2.3", "LINE_FORM_CONTRACTED");
         if (index.children(decl.owner().orElseThrow()).stream().anyMatch(other -> !other.id().equals(decl.id())
@@ -72,8 +73,10 @@ final class LineForms {
         return new LineFormSymbol(symbolHeader.apply(decl), target);
     }
 
-    GeometryType buildType(TypeId id, LineTypeSyntax syntax, DeclInfo decl) {
+    GeometryType buildType(TypeId id, LineTypeSyntax syntax, TypeDescriptor inherited, DeclInfo decl) {
         List<DiagnosticId> errors = new ArrayList<>();
+        boolean valueDeclaration = decl.kind() == SymbolKind.DOMAIN || decl.kind() == SymbolKind.ATTRIBUTE;
+        SourceRange range = valueDeclaration ? decl.syntax().range() : syntax.range();
         List<SymbolId> forms = new ArrayList<>();
         for (var name : syntax.lineForms()) {
             work.checkpoint();
@@ -82,120 +85,120 @@ final class LineForms {
             else target = names.bindTarget(decl, name, Set.of(SymbolKind.LINE_FORM), ReferenceUsage.TYPE_USE, errors);
             target.ifPresent(forms::add);
         }
-        var vertex = syntax.vertexDomain().flatMap(name -> names.bindTarget(decl, name, Set.of(SymbolKind.DOMAIN), ReferenceUsage.TYPE_USE, errors));
-        vertex.ifPresent(target -> {
-            index.byId(target).ifPresent(ensureSymbol::apply);
-            var domain = (DomainSymbol)state.symbol(target);
-            if (!(typeBindings.get().effectiveDescriptor(domain.typeId()) instanceof CoordinateType coordinate) || coordinate.multiCoordinate())
-                diagnostics.emitRule(decl, "VERTEX must reference a coordinate domain", "LINE_VERTEX_COORDINATE");
-        });
+        var declaredVertex = syntax.vertexDomain().flatMap(name ->
+                names.bindTarget(decl, name, Set.of(SymbolKind.DOMAIN), ReferenceUsage.TYPE_USE, errors));
+        declaredVertex.flatMap(index::byId).ifPresent(ensureSymbol::apply);
         if (decl.language() == LanguageVersion.ILI24 && syntax.lineAttributes().isPresent())
             diagnostics.emitRule(decl, "LINE ATTRIBUTES are not supported by INTERLIS 2.4", "LINE_ATTRIBUTES_VERSION");
         var attributes = syntax.lineAttributes().flatMap(name -> names.bindTarget(decl, name, Set.of(SymbolKind.STRUCTURE), ReferenceUsage.TYPE_USE, errors));
-        Optional<GeometryType.Tolerance> overlap = syntax.overlap().map(DecimalLiteral::parse).map(GeometryType.Explicit::new);
-        return new GeometryType(id, new Origin.DeclaredOrigin(syntax.range()), syntax.geometryKind(), forms,
-                vertex, attributes, syntax.directed(), syntax.withoutOverlaps(), overlap);
-    }
-
-    /** Complete this declaration's owned descriptor before any expression sees it.
-     * Aliases are read, never mutated; direction and LINE ATTRIBUTES in an explicit
-     * line declaration retain their language meaning rather than being invented. */
-    void effective(TypeId id, TypeDescriptor inherited, DeclInfo declaration) {
-        if (!(state.type(id) instanceof GeometryType own)) return;
-        GeometryType parent = inherited instanceof GeometryType p ? p : null;
-        if (inherited != null && parent == null) diagnostics.emitRule(declaration, "geometry needs a geometric base", "GEOMETRY_EXTENSION");
-        var forms = own.lineForms().isEmpty() && parent != null ? parent.lineForms() : own.lineForms();
-        var vertex = own.vertexDomain().isEmpty() && parent != null ? parent.vertexDomain() : own.vertexDomain();
-        var tolerance = own.overlap().isEmpty() && parent != null ? parent.overlap() : own.overlap();
-        boolean surface = switch (own.geometryKind()) { case SURFACE, AREA, MULTISURFACE, MULTIAREA -> true; default -> false; };
-        boolean without = own.withoutOverlaps() || parent != null && parent.withoutOverlaps() || surface;
-        if (tolerance.isEmpty() && without && declaration.language() == LanguageVersion.ILI24 && vertex.isPresent()
-                && typeBindings.get().effectiveDescriptor(state.declaredType(vertex.orElseThrow())) instanceof CoordinateType c
-                && c.axes().stream().allMatch(a -> a.minimum().isPresent() && a.maximum().isPresent()))
-            tolerance = Optional.of(new GeometryType.TrackWidth(vertex.orElseThrow()));
-        var result = new GeometryType(id, own.origin(), own.geometryKind(), forms, vertex, own.lineAttributes(), own.directed(), without, tolerance);
-        typeBindings.get().replaceType(result);
+        Optional<GeometryType.Explicit> explicit = syntax.overlap().map(DecimalLiteral::parse).map(GeometryType.Explicit::new);
+        Optional<GeometryType.Tolerance> tolerance = explicit.map(GeometryType.Tolerance.class::cast);
+        GeometryType parent = inherited instanceof GeometryType geometry ? geometry : null;
+        var vertex = declaredVertex;
         if (parent != null) {
-            var relation = extension(result, parent);
-            if (relation.decision() == RelationDecision.DISALLOWED)
-                diagnostics.emitRule(declaration, "geometry extension: " + relation.reason(), "GEOMETRY_EXTENSION");
+            if (forms.isEmpty()) forms.addAll(parent.lineForms());
+            vertex = vertex.or(parent::vertexDomain);
+            tolerance = tolerance.or(parent::overlap);
         }
+        boolean surface = switch (syntax.geometryKind()) { case SURFACE, AREA, MULTISURFACE, MULTIAREA -> true; default -> false; };
+        boolean without = syntax.withoutOverlaps() || parent != null && parent.withoutOverlaps() || surface;
+        var coordinate = vertex.map(this::coordinate).orElse(null);
+        if (declaredVertex.isPresent() && (coordinate == null || coordinate.multiCoordinate()))
+            diagnostics.emitRule(decl, "VERTEX must reference a coordinate domain", "LINE_VERTEX_COORDINATE", range);
+        boolean generic = decl.language() == LanguageVersion.ILI24 && vertex.flatMap(this::genericVertex).isPresent();
+        if (tolerance.isEmpty() && without && decl.language() == LanguageVersion.ILI24
+                && vertex.isPresent() && (generic || bounded(coordinate)))
+            tolerance = Optional.of(new GeometryType.TrackWidth(vertex.orElseThrow()));
+        var result = new GeometryType(id, new Origin.DeclaredOrigin(syntax.range()), syntax.geometryKind(), forms, vertex,
+                attributes, syntax.directed(), without, tolerance);
         if (!result.lineAttributes().isEmpty() && !surface)
-            diagnostics.emitRule(declaration, "LINE ATTRIBUTES require SURFACE or AREA", "LINE_ATTRIBUTES_FAMILY");
-        boolean generic = declaration.language() == LanguageVersion.ILI24 && vertex.filter(this::genericVertex).isPresent();
-        CoordinateType coordinate = vertex.map(state::declaredType).map(typeBindings.get()::effectiveDescriptor)
-                .filter(CoordinateType.class::isInstance).map(CoordinateType.class::cast).orElse(null);
-        if (coordinate != null && declaration.language() == LanguageVersion.ILI24) {
-            var length = units.builtinUnit(declaration.id(), "INTERLIS.LENGTH").orElseThrow();
-            for (var axis : coordinate.axes()) if (axis.unit().isPresent() && !units.unitExtends(axis.unit().orElseThrow(), length))
-                diagnostics.emitRule(declaration, "line vertices require Cartesian coordinates with length units", "LINE_VERTEX_CARTESIAN");
-            Integer scale = null;
-            for (var axis : coordinate.axes()) {
-                work.checkpoint();
-                if (axis.minimum().isEmpty() || axis.maximum().isEmpty()) continue;
-                int value = scale(axis.minimum().orElseThrow());
-                if (value != scale(axis.maximum().orElseThrow()) || scale != null && scale != value)
-                    diagnostics.emitRule(declaration, "line vertex axes must have the same numerical precision", "LINE_VERTEX_PRECISION");
-                scale = value;
-            }
-        }
-        if (declaration.language() == LanguageVersion.ILI23 && own.withoutOverlaps() && own.overlap().isEmpty())
-            diagnostics.emitRule(declaration, "INTERLIS 2.3 WITHOUT OVERLAPS requires an explicit value", "OVERLAP_VERSION");
-        if (own.overlap().orElse(null) instanceof GeometryType.Explicit explicit) {
-            if (explicit.value().exactValue().signum() <= 0)
-                diagnostics.emitRule(declaration, "overlap tolerance must be greater than zero", "OVERLAP_POSITIVE");
-            if (declaration.language() == LanguageVersion.ILI24 && coordinate != null && coordinate.axes().getFirst().minimum().isPresent()
-                    && scale(explicit.value()) != scale(coordinate.axes().getFirst().minimum().orElseThrow()))
-                diagnostics.emitRule(declaration, "overlap tolerance must have the vertex precision", "OVERLAP_PRECISION");
-        }
-        if (incomplete(result) && !generic && !abstractContext(declaration))
-            diagnostics.emitRule(declaration, "concrete geometry requires line forms, concrete vertices and the versioned tolerance", "GEOMETRY_INCOMPLETE");
+            diagnostics.emitRule(decl, "LINE ATTRIBUTES require SURFACE or AREA", "LINE_ATTRIBUTES_FAMILY", range);
+        if (decl.language() == LanguageVersion.ILI23 && syntax.withoutOverlaps() && explicit.isEmpty())
+            diagnostics.emitRule(decl, "INTERLIS 2.3 WITHOUT OVERLAPS requires an explicit value", "OVERLAP_VERSION", range);
+        if (explicit.isPresent() && explicit.orElseThrow().value().exactValue().signum() <= 0)
+            diagnostics.emitRule(decl, "overlap tolerance must be greater than zero", "OVERLAP_POSITIVE", range);
+        if (coordinate != null && decl.language() == LanguageVersion.ILI24)
+            validateVertex(decl, result, coordinate, range);
+        if (valueDeclaration && !decl.modifiers().contains(Modifier.ABSTRACT) && incomplete(result, coordinate, generic))
+            diagnostics.emitRule(decl, "concrete geometry requires line forms, concrete vertices and the versioned tolerance", "GEOMETRY_INCOMPLETE", range);
+        return result;
     }
 
-    TypeRelation extension(GeometryType derived, GeometryType base) {
-        return guru.interlis.model.internal.TypeCompatibility.geometryExtension(derived, base, state::baseOf,
-                id -> typeBindings.get().effectiveDescriptor(state.declaredType(id)));
+    void validateVertex(DeclInfo declaration, GeometryType geometry, SymbolId vertex) {
+        var coordinate = coordinate(vertex);
+        if (coordinate != null)
+            validateVertex(declaration, geometry, coordinate, declaration.nameRange().orElseGet(() -> declaration.syntax().range()));
+    }
+
+    private void validateVertex(DeclInfo declaration, GeometryType geometry, CoordinateType coordinate, SourceRange range) {
+        var length = units.builtinUnit(declaration.id(), "INTERLIS.LENGTH").orElseThrow();
+        Integer precision = null;
+        for (var axis : coordinate.axes()) {
+            work.checkpoint();
+            if (axis.unit().isPresent() && !units.unitExtends(axis.unit().orElseThrow(), length))
+                diagnostics.emitRule(declaration, "line vertices require Cartesian coordinates with length units", "LINE_VERTEX_CARTESIAN", range);
+            if (axis.minimum().isEmpty() || axis.maximum().isEmpty()) continue;
+            int value = scale(axis.minimum().orElseThrow());
+            if (value != scale(axis.maximum().orElseThrow()) || precision != null && precision != value)
+                diagnostics.emitRule(declaration, "line vertex axes must have the same numerical precision", "LINE_VERTEX_PRECISION", range);
+            precision = value;
+        }
+        if (precision != null && geometry.overlap().orElse(null) instanceof GeometryType.Explicit explicit
+                && scale(explicit.value()) != precision)
+            diagnostics.emitRule(declaration, "overlap tolerance must have the vertex precision", "OVERLAP_PRECISION", range);
+    }
+
+    private CoordinateType coordinate(SymbolId vertex) {
+        return typeBindings.get().effectiveDescriptor(state.declaredType(vertex)) instanceof CoordinateType coordinate ? coordinate : null;
     }
 
     private static int scale(DecimalLiteral value) {
         return value.precision().fractionalDigits() - value.precision().exponent();
     }
 
-    private boolean genericVertex(SymbolId domain) {
-        var seen = new HashSet<SymbolId>(); var pending = new ArrayDeque<SymbolId>(); pending.add(domain);
-        while (!pending.isEmpty()) {
-            work.checkpoint(); var id = pending.removeFirst(); if (!seen.add(id)) continue;
-            if (state.symbol(id) instanceof DomainSymbol d && d.generic()) return true;
-            if (state.type(state.declaredType(id)) instanceof DomainReferenceType alias) pending.add(alias.targetDomain());
-            if (state.baseOf(id) != null) pending.add(state.baseOf(id));
+    Optional<SymbolId> genericVertex(SymbolId vertex) {
+        if (state.symbol(vertex) instanceof DomainSymbol d && d.generic()) return Optional.of(vertex);
+        if (state.type(state.declaredType(vertex)) instanceof DomainReferenceType) {
+            var seen = new HashSet<SymbolId>();
+            while (seen.add(vertex) && state.type(state.declaredType(vertex)) instanceof DomainReferenceType alias) {
+                work.checkpoint();
+                vertex = alias.targetDomain();
+                if (state.symbol(vertex) instanceof DomainSymbol d && d.generic()) return Optional.of(vertex);
+            }
         }
-        return false;
+        return Optional.empty();
     }
 
-    private boolean abstractContext(DeclInfo declaration) {
-        if (declaration.modifiers().contains(Modifier.ABSTRACT)) return true;
-        return declaration.kind() == SymbolKind.ATTRIBUTE && declaration.owner().flatMap(index::byId)
-                .filter(d -> d.modifiers().contains(Modifier.ABSTRACT)).isPresent();
+    private boolean incomplete(GeometryType geometry, CoordinateType coordinate, boolean generic) {
+        return geometry.lineForms().isEmpty() || geometry.vertexDomain().isEmpty()
+                || !generic && (!bounded(coordinate) || state.symbol(geometry.vertexDomain().orElseThrow()).header().has(Modifier.ABSTRACT))
+                || geometry.withoutOverlaps() && geometry.overlap().isEmpty();
     }
 
-    private boolean incomplete(GeometryType geometry) {
-        if (geometry.lineForms().isEmpty() || geometry.vertexDomain().isEmpty()) return true;
-        var descriptor = typeBindings.get().effectiveDescriptor(state.declaredType(geometry.vertexDomain().orElseThrow()));
-        if (state.symbol(geometry.vertexDomain().orElseThrow()).header().has(Modifier.ABSTRACT)) return true;
-        if (!(descriptor instanceof CoordinateType c) || c.axes().stream().anyMatch(a -> a.minimum().isEmpty() || a.maximum().isEmpty())) return true;
-        return geometry.withoutOverlaps() && geometry.overlap().isEmpty();
+    private static boolean bounded(CoordinateType coordinate) {
+        return coordinate != null && coordinate.axes().stream().allMatch(a -> a.minimum().isPresent() && a.maximum().isPresent());
     }
 
     void validateConcreteMembers() {
         for (var entry : state.effectiveMembersInBuildOrder()) {
             work.checkpoint(); var owner = index.byId(entry.getKey()).orElse(null);
-            if (owner == null || owner.modifiers().contains(Modifier.ABSTRACT)) continue;
+            if (owner == null) continue;
+            boolean abstractOwner = owner.modifiers().contains(Modifier.ABSTRACT);
             for (var member : entry.getValue()) {
                 var symbol = state.symbol(member.declaredSymbol());
                 if (!(symbol instanceof AttributeSymbol attribute)) continue;
                 var type = typeBindings.get().effectiveDescriptor(state.declaredType(attribute.id()));
-                if (type instanceof GeometryType geometry && (attribute.header().has(Modifier.ABSTRACT)
-                        || incomplete(geometry) && !(owner.language() == LanguageVersion.ILI24 && geometry.vertexDomain().filter(this::genericVertex).isPresent())))
+                while (type instanceof CollectionType collection)
+                    type = typeBindings.get().effectiveDescriptor(collection.elementType());
+                if (!(type instanceof GeometryType geometry)) continue;
+                if (owner.kind() == SymbolKind.STRUCTURE && geometry.geometryKind() == GeometryKind.AREA
+                        && attribute.owner().filter(owner.id()::equals).isPresent()) {
+                    diagnostics.emitRule(index.byId(attribute.id()).orElse(owner),
+                            "AREA cannot occur in a structure", "GEOMETRY_AREA_STRUCTURE");
+                }
+                if (!abstractOwner && (attribute.header().has(Modifier.ABSTRACT)
+                        || incomplete(geometry, geometry.vertexDomain().map(this::coordinate).orElse(null),
+                                owner.language() == LanguageVersion.ILI24 && geometry.vertexDomain().flatMap(this::genericVertex).isPresent())))
                     diagnostics.emitRule(owner, "concrete owner retains an abstract geometry member", "GEOMETRY_ABSTRACT_MEMBER");
             }
         }
@@ -239,8 +242,12 @@ final class LineForms {
         }
         state.defineSymbol(new StructureSymbol(header, base, members, List.of()));
         List<EffectiveMember> effective = new ArrayList<>();
-        base.ifPresent(parent -> state.effectiveMembers(parent).forEach(member -> effective.add(
-                new EffectiveMember(member.declaredSymbol(), id, List.of(parent, id), effective.size(), EffectiveMemberOrigin.INHERITED, false))));
+        base.ifPresent(parent -> state.effectiveMembers(parent).forEach(member -> {
+            var path = new ArrayList<>(member.inheritancePath());
+            path.add(id);
+            effective.add(new EffectiveMember(member.declaredSymbol(), id, path, effective.size(),
+                    EffectiveMemberOrigin.INHERITED, member.overridden()));
+        }));
         for (SymbolId member : members) effective.add(new EffectiveMember(member, id, List.of(id), effective.size(), EffectiveMemberOrigin.LOCAL, false));
         inheritance.setEffectiveMembers(id, List.copyOf(effective));
         return Optional.of(id);
@@ -287,8 +294,16 @@ final class LineForms {
         SymbolId attribute = structure.members().getFirst();
         TypeId element = typeBindings.get().nextTypeId(); typeBindings.get().defineType(new StructureValueType(element, structure.origin(), Optional.of(segment), List.of()));
         ExpressionId path = new ExpressionId(line.value() + ":first");
+        var input = typeBindings.get().nextTypeId();
+        typeBindings.get().defineType(new StructureValueType(input, structure.origin(), Optional.of(line), List.of()));
+        var collectionType = state.declaredType(attribute);
+        var collection = (CollectionType) typeBindings.get().effectiveDescriptor(collectionType);
         expressions.get().defineExpression(new PathExpression(path, element, ExpressionTypeState.RESOLVED, range, List.of(), new ObjectPath(List.of(
-                new PathStep.AttributeStep("Segments", attribute, range), new PathStep.IndexStep(new PathIndex(PathIndex.Kind.FIRST, Optional.empty()), element, range)))));
+                new PathStep.AttributeStep("Segments", attribute, range),
+                new PathStep.IndexStep(new PathIndex(PathIndex.Kind.FIRST, Optional.empty()), element, range)),
+                List.of(new ObjectPath.StepValue(input, collectionType, collection.cardinality()),
+                        new ObjectPath.StepValue(collectionType, element,
+                                Cardinality.of(collection.cardinality().lower().signum() == 0 ? 0 : 1, 1))))));
         TypeId classType = typeBindings.get().nextTypeId(); typeBindings.get().defineType(new ClassValueType(classType, structure.origin(), true, List.of(start)));
         ExpressionId value = new ExpressionId(line.value() + ":start");
         expressions.get().defineExpression(new SymbolValueExpression(value, classType, ExpressionTypeState.RESOLVED, range, start));

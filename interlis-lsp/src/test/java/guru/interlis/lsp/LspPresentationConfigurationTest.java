@@ -104,6 +104,40 @@ class LspPresentationConfigurationTest {
         } finally { server.shutdown().get(5,TimeUnit.SECONDS); }
     }
 
+    @Test void excludedLanguageIsReportedOnTheHeaderAndClearedWhenAllowed() throws Exception {
+        var server = server();
+        var publications = new CopyOnWriteArrayList<PublishDiagnosticsParams>();
+        var documents = server.textDocumentsForTest();
+        documents.sink(publications::add);
+        try {
+            server.getWorkspaceService().didChangeConfiguration(new DidChangeConfigurationParams(
+                    Map.of("allowedLanguages", List.of("2.3"))));
+            open(server, TEXT);
+            var outline = new DocumentSymbolParams(new TextDocumentIdentifier(URI));
+            assertFalse(documents.documentSymbol(outline).get(5, TimeUnit.SECONDS).isEmpty());
+            var request = new CompileModelParams("current", new VersionedTextDocumentIdentifier(URI, 1), null, null);
+            var rejected = server.compileModel(request).get(5, TimeUnit.SECONDS);
+            assertEquals("rejected", rejected.outcome());
+            assertEquals(List.of("LANGUAGE_EXCLUDED"), rejected.summary().reasons());
+            assertEquals("ILI-RES-0016", rejected.summary().diagnostics().getFirst().code());
+            var publication = publications.stream().filter(p -> URI.equals(p.getUri())).reduce((a, b) -> b).orElseThrow();
+            assertEquals(1, publication.getVersion());
+            assertEquals(1, publication.getDiagnostics().size());
+            assertEquals(new Range(new Position(0, 0), new Position(0, 13)),
+                    publication.getDiagnostics().getFirst().getRange());
+
+            server.getWorkspaceService().didChangeConfiguration(new DidChangeConfigurationParams(
+                    Map.of("allowedLanguages", List.of("2.4"))));
+            documents.documentSymbol(outline).get(5, TimeUnit.SECONDS);
+            assertEquals("succeeded", server.compileModel(request).get(5, TimeUnit.SECONDS).outcome());
+            var cleared = publications.stream().filter(p -> URI.equals(p.getUri())).reduce((a, b) -> b).orElseThrow();
+            assertEquals(1, cleared.getVersion());
+            assertTrue(cleared.getDiagnostics().isEmpty());
+        } finally {
+            server.shutdown().get(5, TimeUnit.SECONDS);
+        }
+    }
+
     private static InterlisLanguageServer server() { var server=new InterlisLanguageServer(Workspaces.create(CompilerEngines.create(),WorkspaceConfiguration.defaults())); server.initialize(new InitializeParams()).join(); return server; }
     private static void open(InterlisLanguageServer server,String text) {
         server.getTextDocumentService().didOpen(new DidOpenTextDocumentParams(new TextDocumentItem(URI,"interlis",1,text)));

@@ -96,6 +96,21 @@
       "testId": "ili23.Constraint23Test.uniqueCstrtLocal",
       "reason": "Beide Übersetzungen wenden UNIQUE (LOCAL) auf einen einzelnen Strukturwert an. Der Präfix muss zu einer Sammlung von Strukturelementen führen (INTERLIS 2.3 §2.12, S. 60).",
       "actualOutcome": "rejected"
+    },
+    {
+      "testId": "ili23.CoordType23Test.coordTypeComplete",
+      "reason": "CHLV03 ist ein Objekt der Klasse RefSys0 aus dem normalen Model0. INTERLIS 2.3 §2.10.1 S.57 verlangt für den Aufbau von Referenzsystemobjekten ein REFSYSTEM MODEL (C4.1-04).",
+      "actualOutcome": "rejected"
+    },
+    {
+      "testId": "ili23.MetaDataBasket23Test.metaDataBasketComplete",
+      "reason": "Die Objektklassen ClassA und ClassB beider übersetzter Körbe stehen in normalen Modellen. INTERLIS 2.3 §2.10.1 S.57 verlangt für den Aufbau von Referenzsystemobjekten ein REFSYSTEM MODEL (C4.1-04).",
+      "actualOutcome": "rejected"
+    },
+    {
+      "testId": "ili23.NumericType23Test.numericTypeComplete",
+      "reason": "Beide Übersetzungen verwenden MetaObject0 der Skalensystemklasse ScalSys0 aus dem normalen Model0. INTERLIS 2.3 §2.10.1 S.57 verlangt für den Aufbau von Referenzsystemobjekten ein REFSYSTEM MODEL (C4.1-04).",
+      "actualOutcome": "rejected"
     }
   ]
 }

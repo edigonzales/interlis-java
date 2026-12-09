@@ -16,7 +16,7 @@ interlis2def
 
 modeldef
   : CONTRACTED? (TYPE | REFSYSTEM | SYMBOLOGY)?
-    MODEL Name (LPAR Name RPAR)?
+    MODEL openName=Name (LPAR Name RPAR)?
     NOINCREMENTALTRANSFER?
     AT STRING VERSION STRING Explanation?
     (TRANSLATION OF Name LSBR STRING RSBR)?
@@ -34,12 +34,12 @@ modeldef
     | classDef
     | structureDef
     | topicDef)*
-    END Name DOT;
+    END closeName=Name DOT;
 
 // 3.5.2 Thèmes - Themen
 
 topicDef
-  : VIEW? TOPIC Name
+  : VIEW? TOPIC openName=Name
     (LPAR (ABSTRACT | FINAL) (COMMA (ABSTRACT | FINAL))* RPAR)?
     (EXTENDS topicRef)? EQ
     basketOidRule?
@@ -47,7 +47,7 @@ topicDef
     (DEPENDS ON topicRef (COMMA topicRef)* SEMI)*
     (DEFERRED GENERICS genericRef (COMMA genericRef)* SEMI)?
     definitions*
-    END Name SEMI
+    END closeName=Name SEMI
   ;
 
 definitions : metaDataBasketDef
@@ -71,18 +71,18 @@ oidDomainRef : ((INTERLIS | Name) DOT)* (Name | UUIDOID | ANYOID);
 
 // 3.5.3 Classes et structures - Klassen und Strukturen
 
-classDef : CLASS Name
+classDef : CLASS openName=Name
              (LPAR (ABSTRACT | EXTENDED | FINAL) (COMMA (ABSTRACT | EXTENDED | FINAL))* RPAR)?
              (EXTENDS classOrStructureRef)? EQ
              objectOidRule?
-             classOrStructureDef?
-           END Name SEMI;
+             classOrStructureDef
+           END closeName=Name SEMI;
 
-structureDef : STRUCTURE Name
+structureDef : STRUCTURE openName=Name
                  (LPAR (ABSTRACT | EXTENDED | FINAL) (COMMA (ABSTRACT | EXTENDED | FINAL))* RPAR)?
                  (EXTENDS structureRef)? EQ
-                 classOrStructureDef?
-               END Name SEMI;
+                 classOrStructureDef
+               END closeName=Name SEMI;
 
 classRef
           : INTERLIS DOT REFSYSTEM
@@ -90,7 +90,7 @@ classRef
           | (Name | SIGN | METAOBJECT) (DOT (Name | SIGN | METAOBJECT))*
           ;
 
-classOrStructureDef : (ATTRIBUTE? attributeDef+ | ATTRIBUTE | constraintDef+ | PARAMETER parameterDef*)+;
+classOrStructureDef : ATTRIBUTE? attributeDef* constraintDef* (PARAMETER parameterDef*)?;
 
 structureRef : (INTERLIS DOT (Name | BOOLEAN | UUIDOID | ANYOID | URI) (DOT Name)*)
              | Name (DOT Name)*;
@@ -104,14 +104,13 @@ attributeDef : CONTINUOUS? SUBDIVISION?
                COLON (attrTypeDef | lineType)
                (ASSIGN expression (COMMA expression)*)? SEMI;
 
-attrTypeDef : MANDATORY? (enumeration 
-            | attrType 
-            | (numeric (CIRCULAR)? (LSBR unitRef RSBR)?)
-            | (NUMERIC (LSBR unitRef RSBR)))
-            | (BAG | LIST) cardinality? OF restrictedStructureRef
-            | MANDATORY;
+attrTypeDef : MANDATORY attrType?
+            | attrType
+            | (BAG | LIST) cardinality? OF attrType;
 
 attrType : type
+         | numeric
+         | enumeration
          | domainRef
          | referenceAttr
          | restrictedStructureRef;
@@ -123,17 +122,13 @@ restrictedClassOrAssRef : (classOrAssociationRef | ANYCLASS)
 
 classOrAssociationRef : classRef | associationRef;
 
-restrictedStructureRef : (structureRef | type | numeric | referenceAttr | enumeration | ANYSTRUCTURE)
-                       (RESTRICTION LPAR structureRef ((COMMA | SEMI) structureRef)* RPAR)?;
-
-restrictedClassOrStructureRef
-    : (classOrStructureRef | ANYSTRUCTURE)
-      (RESTRICTION LPAR classOrStructureRef ((COMMA | SEMI) classOrStructureRef)* RPAR)?;
+restrictedStructureRef : (structureRef | ANYSTRUCTURE)
+                       (RESTRICTION LPAR structureRef (SEMI structureRef)* RPAR)?;
 
 // 3.7 Relations vraies - Eigentliche Beziehungen
 //3.7.1 Description des relations - Beschreibung von Beziehungen
 
-associationDef : ASSOCIATION Name?
+associationDef : ASSOCIATION openName=Name?
                      ( LPAR (ABSTRACT | EXTENDED | FINAL | OID) (COMMA (ABSTRACT | EXTENDED | FINAL | OID))* RPAR)?
                      (EXTENDS associationRef)?
                      (DERIVED FROM renamedViewableRef)? EQ
@@ -142,15 +137,14 @@ associationDef : ASSOCIATION Name?
                      ATTRIBUTE? attributeDef*
                      (CARDINALITY EQ cardinality SEMI)?
                      constraintDef*
-                 END Name? SEMI;
+                 END closeName=Name? SEMI;
 
 associationRef : (Name DOT (Name DOT)?)? Name;
 
 roleDef : Name 
-          (LPAR ( (ABSTRACT | EXTENDED | FINAL | HIDING | ORDERED | EXTERNAL) 
-                 (COMMA (ABSTRACT | EXTENDED | FINAL | HIDING | ORDERED | EXTERNAL))*
-               )? RPAR)?
-          (MINUS MINUS | MINUS LT GT | MINUS LT HASH GT) cardinality?
+          (LPAR (ABSTRACT | EXTENDED | FINAL | HIDING | ORDERED | EXTERNAL)
+                (COMMA (ABSTRACT | EXTENDED | FINAL | HIDING | ORDERED | EXTERNAL))* RPAR)?
+          (ROLE_ASSOCIATION | ROLE_AGGREGATION | ROLE_COMPOSITION) cardinality?
           restrictedClassOrAssRef (OR restrictedClassOrAssRef)*
           (ASSIGN factor)? SEMI
         | Name COLON MANDATORY? (attrTypeDef | enumeration | numeric | constraintDef) SEMI;
@@ -213,11 +207,12 @@ textConst : STRING;
 
 enumTreeValueType : ALL OF domainRef;
 
-enumeration : LPAR (enumElement (COMMA enumElement)* (COLON FINAL)? | FINAL) RPAR (ORDERED | CIRCULAR)?;
+enumeration : enumTree (ORDERED | CIRCULAR)?;
 
-enumElement
-    : (Name | LOCAL | BASKET | INTERLIS1 | UUIDOID) (DOT Name)* (enumeration)?
-    ;
+enumTree : LPAR (enumElement (COMMA enumElement)* (COLON FINAL)? | FINAL) RPAR;
+
+// Keep a malformed subtree attached to its enum for a diagnostic at the reserved name.
+enumElement : (Name | LOCAL | BASKET) (DOT Name)* enumTree?;
 
 enumerationConst : HASH (Name (DOT Name)* (DOT OTHERS)? | OTHERS);
 
@@ -239,12 +234,7 @@ numeric
     (CLOCKWISE | COUNTERCLOCKWISE | refSys)?
   ;
 
-numericType : NUMERIC CIRCULAR? (LSBR unitRef RSBR)? (CLOCKWISE | COUNTERCLOCKWISE | refSys)?
-            | NUMERIC
-            | NUMERIC numeric CIRCULAR?
-            | NUMERIC (LSBR unitRef RSBR)
-            | NUMERIC numeric CIRCULAR? (LSBR unitRef RSBR)?
-            | NUMERIC numeric (CLOCKWISE | COUNTERCLOCKWISE | refSys)?;
+numericType : NUMERIC CIRCULAR? (LSBR unitRef RSBR)? (CLOCKWISE | COUNTERCLOCKWISE | refSys)?;
 
 refSys : LCBR metaObjectRef (LSBR PosNumber RSBR)? RCBR
      | LT domainRef (LSBR PosNumber RSBR)? GT;
@@ -273,17 +263,12 @@ dateTimeType : ( DATE | TIMEOFDAY | DATETIME );
 
 // 3.8.8 Coordonnées - Koordinaten
 
-coordinateType : (COORD | MULTICOORD)
-               | (COORD | MULTICOORD) (numeric | numericType)
+coordinateType : (COORD | MULTICOORD) ((numeric | numericType)
                  (COMMA (numeric | numericType)
                  (COMMA (numeric | numericType))?
-                 (COMMA rotationDef)? (REFSYS STRING)?)?
-               | (COORD | MULTICOORD) numeric
-                 (COMMA numeric (COMMA numeric)?
-                 (COMMA rotationDef)?)?
-                 (REFSYS STRING)?;
+                 (COMMA rotationDef)? (REFSYS STRING)?)?)?;
 
-rotationDef : ROTATION PosNumber MINUS GT PosNumber;
+rotationDef : ROTATION PosNumber ARROW PosNumber;
 
 contextSection : CONTEXT contextDef*;
 contextDef : Name EQ contextMapping*;
@@ -303,17 +288,17 @@ blackboxType : BLACKBOX ( XML | BINARY );
 // 3.8.11 Domaines de valeurs de classes et chemins d’attributs - Wertebereiche von Klassen und Attributpfaden
 
 classType : CLASS
-        (RESTRICTION LPAR viewableRef ((SEMI | COMMA) viewableRef)* RPAR)?
+        (RESTRICTION LPAR viewableRef (SEMI viewableRef)* RPAR)?
       | STRUCTURE
-        (RESTRICTION LPAR classOrStructureRef ((SEMI | COMMA) classOrStructureRef)* RPAR)?;
+        (RESTRICTION LPAR classOrStructureRef (SEMI classOrStructureRef)* RPAR)?;
 
 attributeType : ATTRIBUTE
           (OF (attributePath | AT_SYMBOL Name))?
-          (RESTRICTION LPAR attrTypeDef ((SEMI | COMMA) attrTypeDef)* RPAR)?;
+          (RESTRICTION LPAR attrTypeDef (SEMI attrTypeDef)* RPAR)?;
 
 classConst : GT viewableRef;
 
-attributePathConst : GT GT (viewableRef MINUS GT)? Name;
+attributePathConst : ATTRIBUTE_CONST (viewableRef ARROW)? Name;
 
 // 3.8.12 Polylignes - Linienzüge
 // 3.8.12.2 Polyligne comportant des segments de droite et des arcs de cercle en tant qu’éléments de portion de courbe prédéfinis
@@ -332,7 +317,7 @@ intersectionDef : WITHOUT OVERLAPS (GT decimalLiteral)?;
 
 // 3.8.12.3 Formes de portions de courbes supplémentaires - Weitere Kurvenstück-Formen
 
-lineFormTypeDef : Name COLON Name SEMI;
+lineFormTypeDef : name=Name COLON structure=Name SEMI;
 
 // 3.9 Unités - Einheiten
 
@@ -371,7 +356,7 @@ metaDataBasketTopicRef : topicRef | INTERLIS DOT Name;
 
 metaObjectGroup : OBJECTS OF Name COLON Name (COMMA Name)* SEMI?;
 
-metaDataBasketRef : (Name DOT (Name DOT)?)? Name;
+metaDataBasketRef : ((Name | INTERLIS) DOT (Name DOT)?)? Name;
 
 metaObjectRef : (metaDataBasketRef DOT)? Name;
 
@@ -416,7 +401,7 @@ existenceConstraint
 
 uniquenessConstraint
     : UNIQUE (LPAR BASKET RPAR)?
-      (Name COLON)?
+      (constraintName=Name nameSeparator=COLON)?
       (WHERE expression COLON)?
       (globalUniqueness | localUniqueness)
       SEMI
@@ -428,15 +413,16 @@ uniqueEl : objectOrAttributePath;
 
 localUniqueness
     : LPAR LOCAL RPAR
-      prefix+=Name (MINUS GT prefix+=Name)*
+      prefix+=Name (ARROW prefix+=Name)*
       COLON fields+=Name (COMMA fields+=Name)*
     ;
 
 setConstraint
   : SET CONSTRAINT
       (LPAR BASKET RPAR)?
-      (Name COLON WHERE expression COLON expression
-        | (WHERE expression COLON)? (Name COLON | INTERLIS COLON)? expression)
+      (constraintName=Name nameSeparator=COLON)?
+      (WHERE expression COLON)?
+      expression
       SEMI
   ;
 
@@ -448,7 +434,7 @@ constraintsDef : CONSTRAINTS OF classOrAssociationRef EQ
 
 expression : term;
 
-term : term0 ( EQ GT term0 )?;
+term : term0 (IMPLIES term0)?;
 term0 : term1 ( ( OR | PLUS | MINUS ) term1 )*;
 term1 : term2 ( ( AND | MUL | DIV) term2 )*;
 term2 : predicate ( relation predicate )?;
@@ -456,10 +442,11 @@ term2 : predicate ( relation predicate )?;
 predicate : ( factor
       | ( NOT )? LPAR expression RPAR
       | DEFINED LPAR factor RPAR
+      // Recovery keeps the condition and pinpoints this misplaced marker.
       | LPAR BASKET RPAR factor
       );
 
-relation : ( EQ EQ | NOT_EQ | LT GT | LTEQ | GTEQ | LT | GT );
+relation : EQEQ | NOT_EQ | LTEQ | GTEQ | LT | GT;
       
 factor
   : objectOrAttributePath
@@ -467,11 +454,12 @@ factor
   | functionCall
   | INTERLIS DOT (Name | URI | UUIDOID) (LPAR (argument (COMMA argument)*)? RPAR)?
   | PARAMETER (Name DOT)? Name
+  // The syntax adapter diagnoses a bare ALL outside Argument.
   | ALL (OF objectOrAttributePath)?
   | constant
   ;
 
-objectOrAttributePath : pathEl (MINUS GT pathEl)*;
+objectOrAttributePath : pathEl (ARROW pathEl)*;
 
 attributePath : objectOrAttributePath;
 
@@ -480,10 +468,9 @@ pathEl : THIS
         | THATAREA
         | PARENT
         | Name (LSBR Name RSBR)?
-        | Name COLON
         | associationPath
         | attributeRef
-        | Name EQ EQ STRING;
+;
 
 associationPath : BACKSLASH? Name;
 
@@ -493,8 +480,8 @@ attributeRef : Name (LSBR (FIRST | LAST | PosNumber) RSBR)?
 functionCall : (Name DOT)? (Name DOT)? Name
               LPAR (argument (COMMA argument)*)? RPAR;
 
-argument : expression
-          | ALL (LPAR (restrictedClassOrAssRef | viewableRef) RPAR)?;
+argument : ALL (LPAR (restrictedClassOrAssRef | viewableRef) RPAR)?
+         | expression;
 
 // 3.14 Fonctions
 
@@ -516,7 +503,7 @@ argumentType : attrTypeDef
 
 // 3.15 Vues
 
-viewDef : VIEW Name
+viewDef : VIEW openName=Name
         (LPAR (ABSTRACT | EXTENDED | FINAL | TRANSIENT) (COMMA (ABSTRACT | EXTENDED | FINAL | TRANSIENT))* RPAR)?
         ( formationDef | EXTENDS viewRef )?
         baseExtensionDef*
@@ -524,7 +511,7 @@ viewDef : VIEW Name
         EQ
         viewAttributes?
         constraintDef*
-        END Name SEMI;
+        END closeName=Name SEMI;
 
 viewRef : (Name DOT (Name DOT)?)? Name;
 
@@ -537,17 +524,17 @@ formationDef : (projection
 projection : PROJECTION OF renamedViewableRef;
 
 join : JOIN OF renamedViewableRef
-     (COMMA renamedViewableRef (LPAR OR NULL RPAR)?)*;
+     (COMMA renamedViewableRef (LPAR OR NULL RPAR)?)+;
 
 union : UNION OF renamedViewableRef
-    (COMMA renamedViewableRef)*;
+    (COMMA renamedViewableRef)+;
 
 aggregation : AGGREGATION OF renamedViewableRef
         (ALL | EQUAL LPAR uniqueEl (COMMA uniqueEl)* RPAR);
 
 inspection : AREA? INSPECTION OF renamedViewableRef
-        MINUS GT Name
-        (MINUS GT Name)*;
+        ARROW path+=Name
+        (ARROW path+=Name)*;
 
 renamedViewableRef : (Name TILDE)? viewableRef;
 
@@ -566,12 +553,12 @@ viewAttribute : ALL OF Name SEMI
 
 // 3.16 Représentations graphiques
 
-graphicDef : GRAPHIC Name (LPAR (ABSTRACT | FINAL) (COMMA (ABSTRACT | FINAL))* RPAR)?
+graphicDef : GRAPHIC openName=Name (LPAR (ABSTRACT | FINAL) (COMMA (ABSTRACT | FINAL))* RPAR)?
      (EXTENDS graphicRef)?
      (BASED ON viewableRef)? EQ
      (selection)*
      (drawingRule)*
-     END Name SEMI;
+     END closeName=Name SEMI;
 
 graphicRef : (Name DOT (Name DOT)?)? Name;
 

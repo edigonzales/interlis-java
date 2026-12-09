@@ -11,6 +11,7 @@ import guru.interlis.model.StructureValueType;
 import guru.interlis.model.CollectionType;
 import guru.interlis.model.DeclaredName;
 import guru.interlis.model.Documentation;
+import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.EnumElementSymbol;
 import guru.interlis.model.EnumerationType;
@@ -23,6 +24,7 @@ import guru.interlis.model.ModelSymbol;
 import guru.interlis.model.Origin;
 import guru.interlis.model.ReferenceType;
 import guru.interlis.model.ReferenceUsage;
+import guru.interlis.model.RoleAggregation;
 import guru.interlis.model.RoleSymbol;
 import guru.interlis.model.StructureSymbol;
 import guru.interlis.model.Symbol;
@@ -35,6 +37,8 @@ import guru.interlis.model.TypeId;
 import guru.interlis.model.FunctionSymbol;
 import guru.interlis.model.FunctionParameter;
 import guru.interlis.model.UnsupportedSymbol;
+import guru.interlis.model.ViewSymbol;
+import guru.interlis.source.SourceRange;
 import guru.interlis.syntax.AssociationDeclarationSyntax;
 import guru.interlis.syntax.AttributeDeclarationSyntax;
 import guru.interlis.syntax.ClassDeclarationSyntax;
@@ -78,6 +82,10 @@ final class DeclarationBindings {
     private final Map<SymbolId, Optional<Symbol>> provisionalSymbols = new HashMap<>();
     private final Set<SymbolId> buildingAssociations = new HashSet<>();
     private final Map<String, DeclInfo> modelNames = new LinkedHashMap<>();
+
+    boolean buildingAssociation(SymbolId association) {
+        return buildingAssociations.contains(association);
+    }
 
     DeclarationBindings(SemanticGraphRead.Symbols state,
                         SemanticWork work,
@@ -125,17 +133,17 @@ final class DeclarationBindings {
         var declarations = index.all().stream().sorted(Comparator.comparingInt(DeclInfo::order)).toList();
         for (var declaration : declarations) {
             work.checkpoint();
-            if (declaration.owner().isPresent() && declaration.nameRange().isPresent()
+            if (declaration.owner().isPresent() && hasTypeName(declaration)
                     && typeKinds.contains(declaration.kind())) {
                 var scope = names.computeIfAbsent(declaration.owner().orElseThrow(), ignored -> new LinkedHashMap<>());
                 var prior = scope.putIfAbsent(declaration.name(), declaration);
-                if (prior != null) emitNamespaceRule(declaration, prior,
+                if (prior != null) diagnostics.nameConflict(declaration, prior,
                         "type names must be unique in their declaring scope", "SCOPE_TYPE_NAME_UNIQUE");
             }
         }
         for (var declaration : declarations) {
             work.checkpoint();
-            if (declaration.owner().isEmpty() || declaration.nameRange().isEmpty()
+            if (declaration.owner().isEmpty() || !hasTypeName(declaration)
                     || !typeKinds.contains(declaration.kind())) continue;
             var owner = declaration.owner().orElseThrow();
             var outer = index.byId(owner).flatMap(DeclInfo::owner);
@@ -143,7 +151,7 @@ final class DeclarationBindings {
                 work.checkpoint();
                 var prior = names.getOrDefault(outer.orElseThrow(), Map.of()).get(declaration.name());
                 if (prior != null && !allowsOuterTypeName(declaration, prior, owner)) {
-                    emitNamespaceRule(declaration, prior,
+                    diagnostics.nameConflict(declaration, prior,
                             "local type names must not shadow an enclosing type name", "SCOPE_OUTER_TYPE_NAME");
                     break;
                 }
@@ -155,12 +163,17 @@ final class DeclarationBindings {
                 work.checkpoint();
                 var prior = names.getOrDefault(inherited, Map.of()).get(declaration.name());
                 if (prior != null) {
-                    emitNamespaceRule(declaration, prior,
+                    diagnostics.nameConflict(declaration, prior,
                             "inherited type names require an explicit EXTENDED declaration", "SCOPE_INHERITED_TYPE_NAME");
                     break;
                 }
             }
         }
+    }
+
+    private static boolean hasTypeName(DeclInfo declaration) {
+        return declaration.nameRange().isPresent()
+                || declaration.kind() == SymbolKind.ASSOCIATION && !isSyntheticName(declaration.name());
     }
 
     private static boolean allowsOuterTypeName(DeclInfo declaration, DeclInfo prior, SymbolId owner) {
@@ -171,16 +184,9 @@ final class DeclarationBindings {
                 && declaration.kind() == SymbolKind.ASSOCIATION && prior.kind() == SymbolKind.DOMAIN;
     }
 
-    private void emitNamespaceRule(DeclInfo declaration, DeclInfo prior, String rule, String reason) {
-        var related = new guru.interlis.diagnostics.RelatedLocation(prior.nameRange().orElseThrow(),
-                "diagnostic.related.conflictingDeclaration",
-                List.of(new DiagnosticArgument.IdentifierArgument("name", prior.name())));
-        diagnostics.emitRule(declaration, rule, reason, List.of(related));
-    }
-
-    void buildModel(IndexedDeclarations.ModelEntry entry) {
-        DeclInfo decl = entry.declaration();
-        guru.interlis.syntax.ModelSyntax modelSyntax = entry.model().syntax();
+    void buildModel(ModelDecl model) {
+        DeclInfo decl = model.declaration();
+        guru.interlis.syntax.ModelSyntax modelSyntax = model.syntax();
         try {
             String issuer = modelSyntax.issuer();
             if (issuer.length() > 1023 || issuer.chars().anyMatch(c -> c > 127))
@@ -189,17 +195,14 @@ final class DeclarationBindings {
         } catch (java.net.URISyntaxException invalid) {
             diagnostics.emitRule(decl, "model issuer must be an ASCII URI reference of at most 1023 characters", "MODEL_ISSUER");
         }
-        if (modelSyntax.endName().isPresent()
-                && !modelSyntax.endName().orElseThrow().equals(modelSyntax.name())) {
-            diagnostics.emitRule(decl, "MODEL end name does not match declaration", "MODEL_END_NAME");
-        }
         if (modelSyntax.modelKind() == guru.interlis.model.ModelKind.SYMBOLOGY
                 && modelSyntax.languageVersion() == guru.interlis.model.LanguageVersion.ILI23 && !modelSyntax.contracted())
             diagnostics.emitRule(decl, "SYMBOLOGY MODEL requires CONTRACTED in INTERLIS 2.3", "SYMBOLOGY_CONTRACTED");
         if (modelSyntax.modelKind() == guru.interlis.model.ModelKind.TYPE) {
             for (var child : index.children(decl.id())) {
                 work.checkpoint();
-                if (Set.of(SymbolKind.TOPIC, SymbolKind.PARAMETER).contains(child.kind())
+                if (child.kind() == SymbolKind.TOPIC || child.kind() == SymbolKind.PARAMETER
+                        || child.kind() == SymbolKind.CONTEXT
                         || child.kind() == SymbolKind.METADATA_BASKET
                         && (!(child.syntax() instanceof guru.interlis.syntax.MetadataBasketDeclarationSyntax basket)
                             || basket.basketKind()!=guru.interlis.model.MetadataBasketSymbol.Kind.REFSYSTEM)
@@ -209,7 +212,7 @@ final class DeclarationBindings {
         }
         // The inventory may retain several versions. Uniqueness belongs to the
         // selected closure, not to every available source in the workspace.
-        if (closure.models().contains(entry.model())) {
+        if (closure.models().contains(model)) {
             DeclInfo previousModel = modelNames.putIfAbsent(modelSyntax.name(), decl);
             if (previousModel != null && !previousModel.id().equals(decl.id())) {
                 diagnostics.emitRule(decl, "model name must be unique in the selected closure", "MODEL_NAME_UNIQUE");
@@ -220,47 +223,24 @@ final class DeclarationBindings {
             if (child.kind() == SymbolKind.PARAMETER && !parameterNames.add(child.name()))
                 diagnostics.emitRule(child, "runtime parameter name must be unique in its model", "PARAMETER_NAME_UNIQUE");
         }
-        Set<String> modelLevelNames = new LinkedHashSet<>();
-        for (DeclInfo child : index.children(decl.id())) {
-            work.checkpoint();
-            if (child.kind() == SymbolKind.DOMAIN || child.kind() == SymbolKind.TOPIC) {
-                if (!modelLevelNames.add(child.name())) {
-                    diagnostics.emitRule(child, "topic/domain name must be unique in a model",
-                            "MODEL_MEMBER_NAME_UNIQUE");
-                }
-            }
-            if (child.kind() == SymbolKind.TOPIC) {
-                Set<String> classNames = new LinkedHashSet<>();
-                for (DeclInfo topicChild : index.children(child.id())) {
-                    work.checkpoint();
-                    if (topicChild.kind() == SymbolKind.CLASS
-                            && !classNames.add(topicChild.name())) {
-                        diagnostics.emitRule(topicChild, "class name must be unique in a topic",
-                                "TOPIC_CLASS_NAME_UNIQUE");
-                    }
-                }
-            }
-        }
         List<SymbolId> members = index.children(decl.id()).stream().map(DeclInfo::id).toList();
         List<ModelImport> imports = new ArrayList<>();
-        for (guru.interlis.syntax.ImportSyntax site : entry.model().syntax().imports()) {
+        for (guru.interlis.syntax.ImportSyntax site : modelSyntax.imports()) {
             work.checkpoint();
             SymbolId target = null;
             for (Closure.ImportEdge edge : closure.importEdges()) {
                 work.checkpoint();
-                if (edge.importer().sourceId().equals(entry.model().sourceId())
-                        && edge.importer().declarationOffset() == entry.model().declarationOffset()
+                if (edge.importer().id().equals(model.id())
                         && edge.site().range().equals(site.range())) {
-                    target = index.findModelId(edge.target().name(), edge.target().declarationOffset(),
-                            edge.target().sourceId()).orElse(null);
+                    target = edge.target().id();
                     break;
                 }
             }
-            if (site.modelName().equals("INTERLIS")) target = PredefinedModels.ensure(state, entry.declaration().language());
+            if (site.modelName().equals("INTERLIS")) target = PredefinedModels.ensure(state, decl.language());
             imports.add(new ModelImport(site.modelName(), site.unqualified(), site.range(),
                     Optional.ofNullable(target)));
         }
-        var modelOptions = entry.model().syntax().options();
+        var modelOptions = modelSyntax.options();
         modelOptions.characterSet().ifPresent(option -> {
             if (CharacterSets.canonical(option.value()).isEmpty()) diagnostics.emitRule(decl, "CHARSET name is not registered by IANA", "MODEL_CHARSET", ((Origin.DeclaredOrigin)option.origin()).range());
         });
@@ -274,14 +254,13 @@ final class DeclarationBindings {
                 diagnostics.emitRule(decl, "XMLNS must be a nonempty, unreserved namespace URI reference", "MODEL_XMLNS", ((Origin.DeclaredOrigin)option.origin()).range());
             }
         });
-        guru.interlis.syntax.ModelSyntax syntax = entry.model().syntax();
-        Optional<guru.interlis.model.ModelTranslation> translation = syntax.translationSource()
+        Optional<guru.interlis.model.ModelTranslation> translation = modelSyntax.translationSource()
                 .map(source -> new guru.interlis.model.ModelTranslation(source.text(),
-                        syntax.translationVersion(), syntax.language(), Optional.empty(), List.of()));
+                        modelSyntax.translationVersion(), modelSyntax.language(), Optional.empty(), List.of()));
         translation=overlays.translation(decl.id(),translation);
-        state.defineSymbol(new ModelSymbol(header(decl), syntax.modelKind(),
-                syntax.contracted(), entry.model().version(), syntax.issuer(), imports, members,
-                translation, syntax.options(), modelNamespace(syntax)));
+        state.defineSymbol(new ModelSymbol(header(decl), modelSyntax.modelKind(),
+                modelSyntax.contracted(), model.version(), modelSyntax.issuer(), imports, members,
+                translation, modelOptions, modelNamespace(modelSyntax)));
     }
 
     private String modelNamespace(guru.interlis.syntax.ModelSyntax syntax) {
@@ -374,9 +353,6 @@ final class DeclarationBindings {
             work.checkpoint();
             buildSymbol(child);
         }
-        if (syntax.endName().isPresent() && !syntax.endName().orElseThrow().equals(syntax.name())) {
-            diagnostics.emitRule(decl, "TOPIC end name does not match declaration", "TOPIC_END_NAME");
-        }
         Optional<SymbolId> base = syntax.baseTopic().flatMap(name -> {
             var resolution = resolver.resolve(decl.id(), name, Set.of(SymbolKind.TOPIC));
             references.deferBaseAmbiguity(decl, name, resolution);
@@ -387,80 +363,9 @@ final class DeclarationBindings {
             return resolution.target();
         });
         base.ifPresent(id -> inheritance.bindBase(decl.id(), id));
+        if (base.isEmpty() && syntax.baseTopic().isPresent()) inheritance.markIncompleteMembers(decl.id());
         if (base.filter(inheritance::isFinalDeclaration).isPresent())
             diagnostics.emitRule(decl, "cannot extend FINAL topic", "TOPIC_FINAL");
-        if (base.isPresent() && state.symbol(base.orElseThrow()) instanceof TopicSymbol baseTopic) {
-            boolean abstractBase = baseTopic.header().modifiers()
-                    .contains(guru.interlis.model.Modifier.ABSTRACT);
-            for (SymbolId member : baseTopic.members()) {
-                work.checkpoint();
-                if (state.symbol(member) instanceof ClassSymbol baseClass
-                        && baseClass.header().modifiers()
-                        .contains(guru.interlis.model.Modifier.ABSTRACT)) {
-                    abstractBase = true;
-                }
-            }
-            Set<String> baseDomains = new LinkedHashSet<>();
-            for (SymbolId member : baseTopic.members()) {
-                work.checkpoint();
-                if (state.symbol(member) instanceof DomainSymbol domain) {
-                    baseDomains.add(domain.name().value());
-                }
-            }
-            for (DeclInfo child : index.children(decl.id())) {
-                work.checkpoint();
-                if (child.kind() == SymbolKind.DOMAIN && baseDomains.contains(child.name())) {
-                    diagnostics.emitRule(child, "domain name conflicts with an inherited topic member",
-                            "INHERITED_NAME_CONFLICT");
-                }
-            }
-            boolean baseHasConcrete = base.flatMap(index::byId).map(baseDecl -> {
-                for (DeclInfo child : index.children(baseDecl.id())) {
-                    work.checkpoint();
-                    if (child.kind() == SymbolKind.STRUCTURE) {
-                        return true;
-                    }
-                    if (child.kind() == SymbolKind.CLASS
-                            && !child.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)) {
-                        return true;
-                    }
-                }
-                return false;
-            }).orElse(false);
-            boolean derivedHasContent = !index.children(decl.id()).isEmpty()
-                    || (decl.syntax() instanceof guru.interlis.syntax.TopicSyntax topicSyntax
-                    && !topicSyntax.oidRules().isEmpty())
-                    || !syntax.deferredGenerics().isEmpty();
-            if (abstractBase && !derivedHasContent && !baseHasConcrete && !syntax.modifiers()
-                    .contains(guru.interlis.model.Modifier.ABSTRACT)) {
-                diagnostics.emitRule(decl, "empty topic extending an abstract topic must be abstract",
-                        "ABSTRACT_TOPIC_EXTENSION");
-            }
-            for (DeclInfo child : index.children(decl.id())) {
-                work.checkpoint();
-                if (child.kind() != SymbolKind.CLASS
-                        || !(state.symbol(child.id()) instanceof ClassSymbol derivedClass)
-                        || derivedClass.baseType().isEmpty()) {
-                    continue;
-                }
-                for (SymbolId member : baseTopic.members()) {
-                    work.checkpoint();
-                    if (!(state.symbol(member) instanceof ClassSymbol baseClass)
-                            || !baseClass.name().equals(derivedClass.name())) {
-                        continue;
-                    }
-                    if (!child.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                        diagnostics.emitRule(child, "class in an extending topic may not extend the "
-                                + "same-named base class without EXTENDED", "TOPIC_CLASS_EXTENSION");
-                    }
-                    if (baseClass.header().modifiers()
-                            .contains(guru.interlis.model.Modifier.EXTENDED)) {
-                        diagnostics.emitRule(child, "cannot extend a class marked EXTENDED",
-                                "EXTENDED_BASE_CLASS");
-                    }
-                }
-            }
-        }
         List<SymbolId> dependencies = new ArrayList<>();
         for (guru.interlis.syntax.NameSyntax dependency : syntax.dependencies()) {
             work.checkpoint();
@@ -469,28 +374,6 @@ final class DeclarationBindings {
             if (resolved.isEmpty()) diagnostics.unresolved(dependency);
             resolved.ifPresent(dependencies::add);
             references.recordResolution(decl, dependency, resolution, ReferenceUsage.TYPE_USE);
-        }
-        Set<String> memberNames = new LinkedHashSet<>();
-        for (DeclInfo child : index.children(decl.id())) {
-            work.checkpoint();
-            if (child.kind() == SymbolKind.CLASS || child.kind() == SymbolKind.DOMAIN) {
-                if (!memberNames.add(child.name())) {
-                    diagnostics.emitRule(child, "name conflict in topic", "TOPIC_MEMBER_NAME");
-                }
-            }
-        }
-        if (!syntax.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)) {
-            List<DeclInfo> classes = index.children(decl.id()).stream()
-                    .filter(child -> child.kind() == SymbolKind.CLASS).toList();
-            for (DeclInfo child : classes) {
-                work.checkpoint();
-                if (child.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)
-                        && classes.stream().noneMatch(candidate ->
-                            !candidate.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)
-                            && inheritance.baseChain(candidate.id()).contains(child.id())))
-                    diagnostics.emitRule(decl, "abstract class requires an abstract topic or a concrete specialization",
-                            "ABSTRACT_TOPIC");
-            }
         }
         List<SymbolId> members = index.children(decl.id()).stream().map(DeclInfo::id).toList();
         List<SymbolId> deferred = new ArrayList<>();
@@ -501,9 +384,6 @@ final class DeclarationBindings {
 
     private ClassSymbol buildClass(DeclInfo decl) {
         ClassDeclarationSyntax syntax = (ClassDeclarationSyntax) decl.syntax();
-        if (syntax.endName().isPresent() && !syntax.endName().orElseThrow().equals(syntax.name())) {
-            diagnostics.emitRule(decl, "CLASS end name does not match declaration", "CLASS_END_NAME");
-        }
         Optional<SymbolId> base = inheritance.objectInheritanceBase(decl.id());
         for (DeclInfo child : index.children(decl.id())) {
             work.checkpoint();
@@ -553,6 +433,9 @@ final class DeclarationBindings {
                 .map(name -> resolver.resolve(decl.id(), name, Set.of(SymbolKind.ASSOCIATION)));
         Optional<SymbolId> base = explicitBase.flatMap(NameResolver.Resolution::target);
         if (explicitBase.isPresent()) {
+            if (syntax.modifiers().contains(guru.interlis.model.Modifier.EXTENDED))
+                diagnostics.emitRule(decl, "EXTENDED and EXTENDS cannot be combined in one declaration",
+                        "EXTENDED_EXPLICIT_BASE");
             var name = syntax.baseAssociation().orElseThrow();
             references.deferBaseAmbiguity(decl, name, explicitBase.orElseThrow());
             if (base.isEmpty()) diagnostics.unresolved(name);
@@ -590,6 +473,9 @@ final class DeclarationBindings {
                 diagnostics.emitRule(child, "duplicate role name", "DUPLICATE_ROLE");
             }
         }
+        if (base.isEmpty() && (explicitBase.isPresent() || syntax.modifiers().contains(guru.interlis.model.Modifier.EXTENDED))) {
+            inheritance.markIncompleteMembers(decl.id());
+        }
         List<SymbolId> roles = index.children(decl.id()).stream()
                 .filter(child -> child.kind() == SymbolKind.ROLE)
                 .map(DeclInfo::id).toList();
@@ -610,7 +496,8 @@ final class DeclarationBindings {
             diagnostics.emitRule(decl, "association extension widens link cardinality", "ASSOCIATION_CARDINALITY_EXTENSION");
         }
         return new AssociationSymbol(header(decl), base, effectiveCardinality, roles, attributes, constraints,
-                index.children(decl.id()).stream().filter(d -> d.kind() == SymbolKind.VIEW_BASE).map(DeclInfo::id).findFirst());
+                index.children(decl.id()).stream().filter(d -> state.symbol(d.id()) instanceof ViewSymbol.Base)
+                        .map(DeclInfo::id).findFirst());
     }
 
     private guru.interlis.model.ParameterSymbol buildParameter(DeclInfo decl) {
@@ -624,7 +511,9 @@ final class DeclarationBindings {
         if (index.byId(decl.owner().orElseThrow()).orElseThrow().kind() == SymbolKind.MODEL && containsArea(type, new HashSet<>()))
             diagnostics.emitRule(decl, "runtime parameters cannot contain AREA values", "PARAMETER_AREA");
         typeBindings.bindDeclaredType(decl.id(), type);
-        return new guru.interlis.model.ParameterSymbol(header(decl), type, syntax.mandatory() || typeBindings.mandatoryType(type), Optional.empty());
+        buildEnumChildren(decl);
+        return new guru.interlis.model.ParameterSymbol(header(decl), type,
+                signatureMandatory(decl, type, syntax.mandatory(), syntax.type().range()), Optional.empty());
     }
 
     private boolean containsArea(TypeId type, Set<TypeId> seen) {
@@ -659,16 +548,31 @@ final class DeclarationBindings {
             diagnostics.emitRule(decl, "functions require CONTRACTED in INTERLIS 2.3", "FUNCTION_CONTRACTED");
         }
         Set<String> names = new LinkedHashSet<>();
-        for (var parameter : syntax.parameters()) {
+        List<FunctionParameter> parameters = new ArrayList<>();
+        for (int i = 0; i < syntax.parameters().size(); i++) {
             work.checkpoint();
+            var parameter = syntax.parameters().get(i);
             if (!names.add(parameter.name())) {
                 diagnostics.emitRule(decl, "duplicate function parameter", "FUNCTION_PARAMETER_DUPLICATE");
             }
+            TypeId type = typeBindings.functionArgumentType(decl, i);
+            parameters.add(new FunctionParameter(parameter.name(), type,
+                    signatureMandatory(decl, type, parameter.mandatory(), parameter.type().range())));
         }
-        List<FunctionParameter> parameters = java.util.stream.IntStream.range(0, syntax.parameters().size())
-                .mapToObj(i -> new FunctionParameter(syntax.parameters().get(i).name(), typeBindings.functionArgumentType(decl, i), syntax.parameters().get(i).mandatory() || typeBindings.mandatoryType(typeBindings.functionArgumentType(decl,i)))).toList();
-        TypeId result=typeBindings.buildType(syntax.returnType(), decl.id(), decl.sourceId());
-        return new FunctionSymbol(header(decl), parameters,result,syntax.returnMandatory() || typeBindings.mandatoryType(result),syntax.explanation().map(e->new Documentation(e.text(),List.of(e.range()))).orElseGet(Documentation::empty));
+        TypeId result = typeBindings.buildType(syntax.returnType(), decl.id(), decl.sourceId());
+        buildEnumChildren(decl);
+        return new FunctionSymbol(header(decl), parameters, result,
+                signatureMandatory(decl, result, syntax.returnMandatory(), syntax.returnType().range()),
+                syntax.explanation().map(e -> new Documentation(e.text(), List.of(e.range()))).orElseGet(Documentation::empty));
+    }
+
+    private boolean signatureMandatory(DeclInfo decl, TypeId type, boolean explicit, SourceRange range) {
+        if (!explicit) return typeBindings.mandatoryType(type);
+        if (state.type(type) instanceof DomainReferenceType reference
+                && inheritance.isFinalDeclaration(reference.targetDomain()) && !typeBindings.mandatoryType(type)) {
+            diagnostics.emitRule(decl, "a signature cannot add MANDATORY to a FINAL domain", "MANDATORY_FINAL_DOMAIN", range);
+        }
+        return true;
     }
 
     private DomainSymbol buildDomain(DeclInfo decl) {
@@ -688,7 +592,7 @@ final class DeclarationBindings {
     private AttributeSymbol buildAttribute(DeclInfo decl) {
         AttributeDeclarationSyntax syntax = (AttributeDeclarationSyntax) decl.syntax();
         TypeId type = typeBindings.attributeType(decl);
-        for(var child:index.children(decl.id()))if(child.kind()==SymbolKind.ENUM_ELEMENT)buildSymbol(child);
+        buildEnumChildren(decl);
         if (syntax.transientAttribute() && !syntax.assigned()
                 && !syntax.modifiers().contains(guru.interlis.model.Modifier.ABSTRACT)) {
             diagnostics.emitRule(decl, "transient attribute requires an assignment", "TRANSIENT_ASSIGNMENT");
@@ -703,7 +607,8 @@ final class DeclarationBindings {
         if (inferred != null) return inferred;
         List<ExpressionId> result = new ArrayList<>();
         for (var expression : syntax.derivations()) {
-            var bound = expressions.assignmentValue(expressions.buildExpression(expression, decl.owner().orElseThrow()),type,decl.id());
+            var bound = expressions.assignmentValue(expressions.buildExpression(expression, decl.owner().orElseThrow()),
+                    type, decl.id(), false);
             result.add(bound.id());
             if(!bound.error() && (syntax.mandatory() || typeBindings.mandatoryType(type))
                     && guru.interlis.model.internal.TypeCompatibility.isUndefined(typeBindings.effectiveDescriptor(bound.typeId())))
@@ -752,7 +657,14 @@ final class DeclarationBindings {
             if (inherited.header().modifiers().contains(guru.interlis.model.Modifier.FINAL)) {
                 diagnostics.emitRule(decl, "cannot override FINAL role", "ROLE_FINAL");
             }
-            if (!syntax.explicitCardinality()) cardinality = inherited.cardinality();
+            if (!syntax.explicitCardinality()) {
+                cardinality = inherited.cardinality();
+                if (syntax.aggregation() == RoleAggregation.COMPOSITION
+                        && cardinality.lower().compareTo(java.math.BigInteger.ONE) <= 0
+                        && widerUpper(cardinality.upper(), syntax.cardinality().upper())) {
+                    cardinality = new Cardinality(cardinality.lower(), syntax.cardinality().upper());
+                }
+            }
             if (cardinality.lower().compareTo(inherited.cardinality().lower()) < 0
                     || widerUpper(cardinality.upper(), inherited.cardinality().upper())
                     || syntax.aggregation().ordinal() < inherited.aggregation().ordinal()) {
@@ -767,6 +679,11 @@ final class DeclarationBindings {
             if (targets.stream().flatMap(t -> t.allowedRoots().stream()).anyMatch(t -> !inheritance.roleAccepts(inherited, t))) {
                 diagnostics.emitRule(decl, "extended role widens its target set", "ROLE_TARGET_EXTENSION");
             }
+        }
+        if (syntax.aggregation() == RoleAggregation.COMPOSITION
+                && !(cardinality.upper() instanceof guru.interlis.model.CardinalityUpper.Finite upper
+                        && upper.value().equals(java.math.BigInteger.ONE))) {
+            diagnostics.emitRule(decl, "composition role cardinality must be 0..1 or 1", "COMPOSITION_CARDINALITY");
         }
         return new RoleSymbol(header(decl), targets, cardinality, syntax.aggregation(),
                 decl.modifiers().contains(guru.interlis.model.Modifier.ORDERED),
@@ -795,17 +712,8 @@ final class DeclarationBindings {
             return target;
         }
         var kinds = Set.of(SymbolKind.CLASS, SymbolKind.ASSOCIATION);
-        var resolution = resolver.resolve(decl.id(), name, kinds);
-        if (resolution.status() == NameResolver.Status.UNRESOLVED && name.segments().size() == 1) {
-            var inherited = inheritance.baseTopicMember(decl.id(), name.text(), kinds);
-            if (inherited.isPresent()) {
-                references.recordReference(decl, name, inherited.orElseThrow(), usage);
-                return inherited.orElseThrow();
-            }
-        }
-        if (resolution.target().isEmpty()) diagnostics.unresolved(name);
-        references.recordResolution(decl, name, resolution, usage);
-        return resolution.target().orElseGet(() -> syntheticClass(decl, name));
+        return names.bindEarlierTarget(decl, name, kinds, usage, new ArrayList<>())
+                .orElseGet(() -> syntheticClass(decl, name));
     }
 
     private SymbolId bindRoleTarget(DeclInfo decl, guru.interlis.syntax.NameSyntax name) {
@@ -857,16 +765,25 @@ final class DeclarationBindings {
         return false;
     }
 
+    private void buildEnumChildren(DeclInfo decl) {
+        for (var child : index.children(decl.id())) {
+            if (child.kind() == SymbolKind.ENUM_ELEMENT) buildSymbol(child);
+        }
+    }
+
     private EnumElementSymbol buildEnumElement(DeclInfo decl) {
-        String path = decl.name();
+        var owner = index.byId(decl.owner().orElseThrow()).orElseThrow();
+        String path = owner.kind() == SymbolKind.FUNCTION
+                ? decl.name().substring(decl.name().indexOf('.') + 1) : decl.name();
         List<String> segments = List.of(path.split("\\."));
         TypeDescriptor type = decl.owner().map(state::declaredType).map(typeBindings::effectiveDescriptor).orElse(null);
+        while (type instanceof CollectionType collection) type = typeBindings.effectiveDescriptor(collection.elementType());
         int ordinal = type instanceof EnumerationType enumeration ? enumeration.values().stream()
                 .filter(value -> value.path().equals(path)).mapToInt(EnumerationValue::order).findFirst().orElse(-1) : -1;
         if (ordinal < 0) {
-            // Erroneous partial types still retain local declaration order, never
-            // the unrelated global declaration counter.
-            ordinal = index.children(decl.owner().orElseThrow()).stream().filter(d -> d.kind() == SymbolKind.ENUM_ELEMENT)
+            // Each written function type has its own tree. A partial type also
+            // retains the position in its written tree.
+            ordinal = index.children(decl.owner().orElseThrow()).stream().filter(d -> d.syntax() == decl.syntax())
                     .map(DeclInfo::id).toList().indexOf(decl.id());
         }
         return new EnumElementSymbol(header(decl), segments, ordinal);
@@ -896,7 +813,7 @@ final class DeclarationBindings {
         }
         var documentation=new Documentation(decl.metadata().documentation().stream().map(guru.interlis.syntax.SourceMetadata.Text::text).collect(java.util.stream.Collectors.joining("\n\n")),
                 decl.metadata().documentation().stream().map(guru.interlis.syntax.SourceMetadata.Text::range).toList());
-        DeclaredName declaredName = isSyntheticName(decl.name())
+        DeclaredName declaredName = decl.kind() != SymbolKind.ENUM_ELEMENT && isSyntheticName(decl.name())
                 ? DeclaredName.synthetic(decl.name()) : DeclaredName.declared(decl.name());
         Set<guru.interlis.model.Modifier> modifiers = new LinkedHashSet<>(decl.modifiers());
         if (decl.syntax() instanceof AttributeDeclarationSyntax attribute

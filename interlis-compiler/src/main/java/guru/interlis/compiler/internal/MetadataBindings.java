@@ -69,7 +69,7 @@ final class MetadataBindings {
         active.add(decl.id());
         base.ifPresent(id -> {
             if (active.contains(id)) { diagnostics.emitRule(decl, "cyclic metadata basket inheritance", "METADATA_BASKET_CYCLE"); return; }
-            var parent = (MetadataBasketSymbol)ensureSymbol.apply(index.byId(id).orElseThrow());
+            var parent = boundBasket(id);
             if (parent.header().has(Modifier.FINAL)) diagnostics.emitRule(decl, "cannot extend FINAL metadata basket", "METADATA_BASKET_FINAL");
             if (parent.basketKind() != syntax.basketKind()) diagnostics.emitRule(decl, "metadata basket kind differs from base", "METADATA_BASKET_KIND");
             if (topic.isPresent() && parent.topic().isPresent() && !topicSpecializes(topic.get(), parent.topic().get()))
@@ -78,6 +78,11 @@ final class MetadataBindings {
         for (var child : index.children(decl.id())) { work.checkpoint(); ensureSymbol.apply(child); }
         active.remove(decl.id());
         return result;
+    }
+
+    private MetadataBasketSymbol boundBasket(SymbolId id) {
+        var symbol = state.symbol(id);
+        return (MetadataBasketSymbol) (symbol != null ? symbol : ensureSymbol.apply(index.byId(id).orElseThrow()));
     }
 
     private boolean topicSpecializes(SymbolId actual, SymbolId expected) {
@@ -122,8 +127,17 @@ final class MetadataBindings {
         if (target.isEmpty()) diagnostics.emitRule(decl, "metadata object class is not declared in the basket topic", "METAOBJECT_CLASS");
         target.ifPresent(id -> {
             ensureBases(id);
-            var root = predefined(decl, basket.basketKind() == MetadataBasketSymbol.Kind.REFSYSTEM ? "INTERLIS.REFSYSTEM" : "INTERLIS.SIGN", Set.of(SymbolKind.CLASS)).orElseThrow();
-            if (!specializes(id, root)) diagnostics.emitRule(decl, "metadata object class has the wrong metadata family", "METAOBJECT_CLASS_KIND");
+            boolean referenceSystem = basket.basketKind() == MetadataBasketSymbol.Kind.REFSYSTEM;
+            var root = predefined(decl, referenceSystem ? "INTERLIS.REFSYSTEM" : "INTERLIS.SIGN",
+                    Set.of(SymbolKind.CLASS)).orElseThrow();
+            var required = referenceSystem ? ModelKind.REFSYSTEM : ModelKind.SYMBOLOGY;
+            // The built-in system classes have no source model declaration.
+            boolean correctModel = index.modelOfSymbol(id).flatMap(index::byId)
+                    .map(model -> ((ModelSyntax) model.syntax()).modelKind() == required)
+                    .orElseGet(() -> state.symbol(id) != null && state.symbol(id).origin() instanceof Origin.PredefinedOrigin);
+            if (!specializes(id, root) || !correctModel)
+                diagnostics.emitRule(decl, "metadata object class has the wrong metadata family or declaring model",
+                        "METAOBJECT_CLASS_KIND");
         });
         if (index.children(owner.id()).stream().filter(d -> d.name().equals(decl.name())).count() > 1)
             diagnostics.emitRule(decl, "duplicate metadata object name", "METAOBJECT_NAME");
@@ -144,51 +158,72 @@ final class MetadataBindings {
             if (r.axis().isPresent() && r.axis().getAsInt() < 1) {
                 errors.add(diagnostics.emitRule(context, "reference-system axis numbers start at one", "REFSYSTEM_AXIS")); return Optional.empty();
             }
-            Optional<SymbolId> target = r.domain() ? names.bindTarget(context, r.target(), Set.of(SymbolKind.DOMAIN), ReferenceUsage.TYPE_USE, errors)
-                    : objectReference(context, r.target(),errors);
-            return target.map(id -> new NumericRange.ReferenceSystem(id, r.domain(), r.axis()));
+            if (r.domain())
+                return names.bindTarget(context, r.target(), Set.of(SymbolKind.DOMAIN), ReferenceUsage.TYPE_USE, errors)
+                        .map(id -> new NumericRange.ReferenceSystem(id, true, r.axis()));
+            return objectReference(context, r.target(), errors)
+                    .map(bound -> new NumericRange.ReferenceSystem(bound.object(), false, r.axis(), Optional.of(bound.startBasket())));
         });
         return new NumericRange(syntax.minimum(), syntax.maximum(), syntax.circular(), syntax.direction(), unit, ref);
     }
 
-    Optional<SymbolId> objectReference(DeclInfo context, NameSyntax name) {
-        return objectReference(context,name,new ArrayList<>());
+    record ObjectReference(SymbolId object, SymbolId startBasket) {}
+
+    Optional<ObjectReference> objectReference(DeclInfo context, NameSyntax name) {
+        return objectReference(context, name, new ArrayList<>());
     }
 
-    private Optional<SymbolId> objectReference(DeclInfo context, NameSyntax name,List<DiagnosticId> errors) {
-        var resolution = resolver.resolve(context.id(), name, Set.of(SymbolKind.METAOBJECT));
-        var target = resolution.target();
-        if (resolution.status() == NameResolver.Status.UNRESOLVED) {
-            List<SymbolId> baskets = new ArrayList<>();
-            if (name.segments().size() > 1) {
-                var prefix = new NameSyntax(name.id(), name.range(), name.segments().subList(0, name.segments().size() - 1));
-                resolver.resolve(context.id(), prefix, Set.of(SymbolKind.METADATA_BASKET)).target().ifPresent(baskets::add);
-            } else {
-                // A bare object name is legal only with one visible applicable basket.
-                SymbolId scope = context.id();
-                while (scope != null && baskets.isEmpty()) {
-                    for (var child : index.children(scope)) if (child.kind() == SymbolKind.METADATA_BASKET) baskets.add(child.id());
-                    scope = index.byId(scope).flatMap(DeclInfo::owner).orElse(null);
-                }
-            }
-            if (baskets.size() == 1) target = inheritedObject(baskets.getFirst(), name.segments().getLast().text(), new HashSet<>());
-        }
-        if (target.isPresent()) {
-            references.recordReference(context, name, target.orElseThrow(), ReferenceUsage.TYPE_USE);
-        } else {
+    private Optional<ObjectReference> objectReference(DeclInfo context, NameSyntax name, List<DiagnosticId> errors) {
+        boolean qualified = name.segments().size() > 1;
+        var basket = qualified
+                ? names.resolveName(context,
+                        new NameSyntax(name.id(), name.range(), name.segments().subList(0, name.segments().size() - 1)),
+                        Set.of(SymbolKind.METADATA_BASKET), true)
+                : implicitBasket(context);
+        var resolution = basket.target().map(id -> inheritedObject(id, name.segments().getLast().text())).orElse(basket);
+        if (resolution.target().isEmpty()) {
             references.recordResolution(context, name, resolution, ReferenceUsage.TYPE_USE);
             errors.add(diagnostics.emitRule(context, "metadata object reference is missing or ambiguous: " + name.text(), "METAOBJECT_REFERENCE"));
+            return Optional.empty();
         }
-        target.ifPresent(id -> ensureSymbol.apply(index.byId(id).orElseThrow()));
-        return target;
+        var objectId = resolution.target().orElseThrow();
+        var basketId = basket.target().orElseThrow();
+        if (qualified)
+            references.recordQualifiedReference(context, name, basketId, objectId, ReferenceUsage.TYPE_USE);
+        else
+            references.recordReference(context, name, objectId, ReferenceUsage.TYPE_USE);
+        index.byId(objectId).ifPresent(ensureSymbol::apply);
+        return Optional.of(new ObjectReference(objectId, basketId));
     }
 
-    private Optional<SymbolId> inheritedObject(SymbolId basketId, String name, Set<SymbolId> seen) {
-        if (!seen.add(basketId)) return Optional.empty();
-        var basket = (MetadataBasketSymbol)ensureSymbol.apply(index.byId(basketId).orElseThrow());
-        var local = index.children(basketId).stream().filter(d -> d.name().equals(name)).map(DeclInfo::id).toList();
-        if (!local.isEmpty()) return local.size() == 1 ? Optional.of(local.getFirst()) : Optional.empty();
-        return basket.baseBasket().flatMap(id -> inheritedObject(id, name, seen));
+    private NameResolver.Resolution implicitBasket(DeclInfo context) {
+        // A bare name uses the sole basket in the nearest enclosing scope with baskets.
+        for (var scope = context; scope != null; scope = scope.owner().flatMap(index::byId).orElse(null)) {
+            work.checkpoint();
+            var baskets = index.children(scope.id()).stream().filter(d -> d.kind() == SymbolKind.METADATA_BASKET)
+                    .map(DeclInfo::id).toList();
+            if (!baskets.isEmpty()) return NameResolver.resolution(baskets);
+        }
+        return NameResolver.resolution(List.of());
+    }
+
+    private NameResolver.Resolution inheritedObject(SymbolId basketId, String name) {
+        Set<SymbolId> seen = new HashSet<>();
+        for (var current = basketId; current != null && seen.add(current); ) {
+            work.checkpoint();
+            var basket = boundBasket(current);
+            var local = basket.objects().stream().filter(id -> objectName(id).equals(name)).toList();
+            if (!local.isEmpty()) return NameResolver.resolution(local);
+            current = basket.baseBasket().orElse(null);
+        }
+        return NameResolver.resolution(List.of());
+    }
+
+    private String objectName(SymbolId id) {
+        var declaration = index.byId(id);
+        if (declaration.isPresent()) return declaration.orElseThrow().name();
+        String qualified = state.symbol(id).name().value();
+        return qualified.substring(qualified.lastIndexOf('.') + 1);
     }
 
     void validate() {
@@ -197,16 +232,34 @@ final class MetadataBindings {
             if (decl == null) continue;
             if (symbol instanceof ParameterSymbol parameter && index.byId(decl.owner().orElseThrow()).orElseThrow().kind() != SymbolKind.MODEL)
                 validateParameter(decl, parameter);
+            if (symbol instanceof FunctionSymbol function) {
+                for (var parameter : function.parameters()) validateType(decl, parameter.typeId());
+                validateType(decl, function.returnType());
+            }
         }
         for (var entry : List.copyOf(state.declaredTypesInBuildOrder())) {
-            var decl = index.byId(entry.getKey()).orElse(null); if (decl == null) continue;
-            var type = typeBindings.get().effectiveDescriptor(entry.getValue());
-            if (type instanceof NumericType n) validateRange(decl, n.range());
-            if (type instanceof CoordinateType c) {
-                c.axes().forEach(axis -> validateRange(decl, axis));
-                c.rotation().ifPresent(r -> { if (r.zeroAxis() < 1 || r.quarterTurnAxis() < 1 || r.zeroAxis() > c.dimensions()
-                        || r.quarterTurnAxis() > c.dimensions() || r.zeroAxis() == r.quarterTurnAxis())
-                    diagnostics.emitRule(decl, "coordinate rotation needs two distinct existing axes", "COORDINATE_ROTATION"); });
+            var decl = index.byId(entry.getKey()).orElse(null);
+            if (decl != null) validateType(decl, entry.getValue());
+        }
+    }
+
+    private void validateType(DeclInfo declaration, TypeId id) {
+        var type = typeBindings.get().effectiveDescriptor(id);
+        while (type instanceof CollectionType collection) {
+            work.checkpoint();
+            type = typeBindings.get().effectiveDescriptor(collection.elementType());
+        }
+        if (type instanceof NumericType numeric) validateRange(declaration, numeric.range());
+        if (type instanceof CoordinateType coordinate) {
+            coordinate.axes().forEach(axis -> validateRange(declaration, axis));
+            var rotation = coordinate.rotation().orElse(null);
+            if (rotation != null && (rotation.zeroAxis() < 1 || rotation.quarterTurnAxis() < 1
+                    || rotation.zeroAxis() > coordinate.dimensions() || rotation.quarterTurnAxis() > coordinate.dimensions()
+                    || rotation.zeroAxis() == rotation.quarterTurnAxis())) {
+                if (declaration.kind() == SymbolKind.FUNCTION && coordinate.origin() instanceof Origin.DeclaredOrigin origin)
+                    diagnostics.emitRule(declaration, "coordinate rotation needs two distinct existing axes", "COORDINATE_ROTATION", origin.range());
+                else
+                    diagnostics.emitRule(declaration, "coordinate rotation needs two distinct existing axes", "COORDINATE_ROTATION");
             }
         }
     }
@@ -322,13 +375,15 @@ final class MetadataBindings {
             }
             var range = new guru.interlis.source.SourceRange(new guru.interlis.source.SourceId("predefined:/INTERLIS-" + context.language()),
                     guru.interlis.source.SourceRevision.initial(), 0, 0);
+            var objectType = paths.objectPathType(h.id(), range);
             for (int i = 0; i < names.size(); i++) {
                 work.checkpoint();
                 var ch = header(context.language(), name.substring(9) + "." + names.get(i) + "Unique",
                         SymbolKind.CONSTRAINT, Optional.of(h.id()), names.size() + i, Set.of());
                 var expression = new ExpressionId(ch.id().value() + ":path");
                 expressions.get().defineExpression(new PathExpression(expression, t, ExpressionTypeState.RESOLVED, range, List.of(),
-                        new ObjectPath(List.of(new PathStep.AttributeStep(names.get(i), members.get(i), range)))));
+                        new ObjectPath(List.of(new PathStep.AttributeStep(names.get(i), members.get(i), range)),
+                                List.of(new ObjectPath.StepValue(objectType, t, Cardinality.exactly(1))))));
                 state.defineSymbol(new ConstraintSymbol(ch, new UniquenessConstraint(Optional.empty(), false, Optional.empty(), List.of(expression), List.of()), Optional.empty()));
                 constraints.add(ch.id());
             }
@@ -350,7 +405,12 @@ final class MetadataBindings {
         }
         state.defineSymbol(kind == SymbolKind.CLASS ? new ClassSymbol(h, base, members, constraints) : new StructureSymbol(h, base, members, constraints));
         List<EffectiveMember> effective = new ArrayList<>();
-        base.ifPresent(id -> state.effectiveMembers(id).forEach(m -> effective.add(new EffectiveMember(m.declaredSymbol(), h.id(), List.of(id, h.id()), effective.size(), EffectiveMemberOrigin.INHERITED, false))));
+        base.ifPresent(id -> state.effectiveMembers(id).forEach(member -> {
+            var path = new ArrayList<>(member.inheritancePath());
+            path.add(h.id());
+            effective.add(new EffectiveMember(member.declaredSymbol(), h.id(), path, effective.size(),
+                    EffectiveMemberOrigin.INHERITED, member.overridden()));
+        }));
         for (var id : members) if (state.symbol(id).kind() == SymbolKind.ATTRIBUTE)
             effective.add(new EffectiveMember(id, h.id(), List.of(h.id()), effective.size(), EffectiveMemberOrigin.LOCAL, false));
         inheritance.setEffectiveMembers(h.id(), List.copyOf(effective));

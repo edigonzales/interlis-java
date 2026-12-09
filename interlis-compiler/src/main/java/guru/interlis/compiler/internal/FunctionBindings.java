@@ -109,7 +109,8 @@ final class FunctionBindings {
             owner=new AttributePathType.Viewable(roots.getFirst());
         }
         var id=typeBindings.nextTypeId();
-        typeBindings.defineType(new AttributePathType(id,new Origin.DeclaredOrigin(range),Optional.of(owner),attribute.restrictions()));
+        typeBindings.defineType(new AttributePathType(id, new Origin.DeclaredOrigin(range), Optional.of(owner),
+                attribute.restrictions(), attribute.mandatoryRestrictions()));
         return id;
     }
 
@@ -217,8 +218,7 @@ final class FunctionBindings {
                 &&sameBoundExpression.test(path.path(),arguments.get(argument.index()).id());
         if(!sameDependentValue&&!owners.isEmpty() && (!(attribute.owner().orElse(null) instanceof AttributePathType.Viewable value)
                 || owners.stream().anyMatch(owner->!owner.equals(value.target()))))return false;
-        return formal.restrictions().isEmpty() || !attribute.restrictions().isEmpty() && attribute.restrictions().stream()
-                .allMatch(source->formal.restrictions().stream().anyMatch(target->assign(source,target)));
+        return guru.interlis.model.internal.TypeCompatibility.attributeRestrictionsFit(attribute, formal, this::assign);
     }
 
     private boolean assign(TypeId source,TypeId target) {

@@ -11,6 +11,7 @@ import guru.interlis.model.NumericType;
 import guru.interlis.model.TextKind;
 import guru.interlis.model.TextLengths;
 import guru.interlis.model.TextType;
+import guru.interlis.model.internal.TextValueRules;
 import guru.interlis.transfer.TransferValue;
 
 import java.math.BigDecimal;
@@ -92,10 +93,10 @@ final class ScalarRules {
     private static Coverage text(TextType type, String value, int length, LanguageVersion language,
                                  Optional<String> charset, BiConsumer<ValidationCode, List<String>> report) {
         var kind = type.textKind();
-        if (kind == TextKind.NAME && !TextRules.validName(value, language)) {
+        if (kind == TextKind.NAME && !TextValueRules.validName(value, language)) {
             report.accept(INVALID_NAME, List.of());
         }
-        if (kind == TextKind.URI && !TextRules.validUri(value)) {
+        if (kind == TextKind.URI && !TextValueRules.validUri(value)) {
             report.accept(INVALID_URI, List.of());
         }
         if (type.maxLength().isPresent() && length > type.maxLength().getAsInt()) {

@@ -11,8 +11,12 @@ import guru.interlis.model.ClassSymbol;
 import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.EffectiveMember;
 import guru.interlis.model.EffectiveMemberOrigin;
+import guru.interlis.model.ExpressionId;
+import guru.interlis.model.ExpressionTypeState;
 import guru.interlis.model.Modifier;
 import guru.interlis.model.Origin;
+import guru.interlis.model.PathExpression;
+import guru.interlis.model.PathStep;
 import guru.interlis.model.ReferenceUsage;
 import guru.interlis.model.RoleAggregation;
 import guru.interlis.model.RoleSymbol;
@@ -23,6 +27,7 @@ import guru.interlis.model.SymbolId;
 import guru.interlis.model.SymbolKind;
 import guru.interlis.model.TopicSymbol;
 import guru.interlis.model.TypeDescriptor;
+import guru.interlis.model.ViewSymbol;
 import guru.interlis.syntax.AttributeConstantExpressionSyntax;
 import guru.interlis.syntax.AttributeDeclarationSyntax;
 import guru.interlis.syntax.ClassConstantExpressionSyntax;
@@ -115,81 +120,44 @@ final class InheritanceBindings {
         return Optional.empty();
     }
 
-    /** Import pairs follow their bound targets, never the available language variants. */
     void validateClassExtensions() {
-        Set<SymbolId> extendedBases = new LinkedHashSet<>();
-        Map<SymbolId, List<SymbolId>> subclasses = new LinkedHashMap<>();
+        Map<SymbolId, Set<SymbolId>> explicitSpecializations = new HashMap<>();
+        List<ClassSymbol> continuations = new ArrayList<>();
         for (Symbol symbol : state.symbolsInBuildOrder()) {
             work.checkpoint();
-            if (!(symbol instanceof ClassSymbol clazz) || clazz.baseType().isEmpty()) {
-                continue;
-            }
+            if (!(symbol instanceof ClassSymbol clazz) || clazz.baseType().isEmpty()) continue;
+            SymbolId topic = clazz.owner().orElse(null);
             SymbolId base = clazz.baseType().orElseThrow();
-            subclasses.computeIfAbsent(base, ignored -> new ArrayList<>()).add(clazz.id());
-            Symbol baseSymbol = state.symbol(base);
-            if (baseSymbol != null && baseSymbol.header().modifiers()
-                    .contains(guru.interlis.model.Modifier.EXTENDED)) {
-                extendedBases.add(base);
-            }
-        }
-        Map<String, SymbolId> extendedByTopic = new LinkedHashMap<>();
-        for (Symbol symbol : state.symbolsInBuildOrder()) {
-            work.checkpoint();
-            if (symbol instanceof ClassSymbol clazz
-                    && clazz.header().modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                SymbolId topic = scopeRoot.apply(clazz.id());
-                if (topic != null) {
-                    extendedByTopic.put(topic + ":" + clazz.name().value(), clazz.id());
+            if (!(state.symbol(topic) instanceof TopicSymbol) || !(state.symbol(base) instanceof ClassSymbol parent))
+                continue;
+            if (clazz.header().has(Modifier.EXTENDED)) {
+                continuations.add(clazz);
+            } else {
+                explicitSpecializations.computeIfAbsent(base, ignored -> new HashSet<>()).add(topic);
+                SymbolId baseTopic = parent.owner().orElse(null);
+                if (state.symbol(baseTopic) instanceof TopicSymbol
+                        && !topics.isTopicSubtype(topic, baseTopic)
+                        && topics.hasAssociationToClass(baseTopic, base)) {
+                    diagnostics.emitRule(index.byId(clazz.id()).orElseThrow(),
+                            "a class with relationships can only be inherited together with its topic",
+                            "CLASS_RELATION_TOPIC");
                 }
             }
         }
-        for (Symbol symbol : state.symbolsInBuildOrder()) {
+        for (ClassSymbol continuation : continuations) {
             work.checkpoint();
-            if (!(symbol instanceof ClassSymbol clazz) || clazz.baseType().isEmpty()) {
-                continue;
-            }
-            SymbolId base = clazz.baseType().orElseThrow();
-            Symbol baseSymbol = state.symbol(base);
-            SymbolId topic = scopeRoot.apply(clazz.id());
-            if (baseSymbol != null && topic != null) {
-                SymbolId localExtended = extendedByTopic.get(topic + ":" + baseSymbol.name().value());
-                if (localExtended != null && !localExtended.equals(base) && !localExtended.equals(clazz.id())) {
-                    index.byId(clazz.id()).ifPresent(decl ->
-                            diagnostics.emitRule(decl, "subclass must extend the local EXTENDED class",
-                                    "EXTENDED_BASE_CLASS"));
-                } else if (localExtended != null
-                        && state.symbol(topic) instanceof TopicSymbol topicSymbol
-                        && topicSymbol.baseTopic().isEmpty()) {
-                    index.byId(clazz.id()).ifPresent(decl ->
-                            diagnostics.emitRule(decl, "EXTENDED class may only be extended in a derived topic",
-                                    "EXTENDED_BASE_CLASS"));
-                }
-            }
-        }
-        for (Symbol symbol : state.symbolsInBuildOrder()) {
-            work.checkpoint();
-            if (!(symbol instanceof ClassSymbol clazz)
-                    || !clazz.header().modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
-                continue;
-            }
-            SymbolId topic = scopeRoot.apply(clazz.id());
-            if (!(state.symbol(topic) instanceof TopicSymbol topicSymbol)
-                    || topicSymbol.baseTopic().isEmpty()) {
-                continue;
-            }
-            SymbolId baseTopic = topicSymbol.baseTopic().orElseThrow();
-            for (DeclInfo baseChild : index.children(baseTopic)) {
+            SymbolId base = continuation.baseType().orElseThrow();
+            Set<SymbolId> competingTopics = explicitSpecializations.get(base);
+            if (competingTopics == null) continue;
+            SymbolId baseTopic = state.symbol(base).owner().orElseThrow();
+            for (SymbolId topic : baseChain(continuation.owner().orElseThrow())) {
                 work.checkpoint();
-                boolean specialized = index.children(baseTopic).stream()
-                        .filter(child -> child.kind() == SymbolKind.CLASS)
-                        .anyMatch(child -> state.baseOf(child.id()) != null
-                                && state.baseOf(child.id()).equals(baseChild.id()));
-                if (baseChild.kind() == SymbolKind.CLASS
-                        && baseChild.name().equals(clazz.name().value()) && specialized) {
-                    index.byId(clazz.id()).ifPresent(decl ->
-                            diagnostics.emitRule(decl, "EXTENDED class conflicts with a specialized base class",
-                                    "EXTENDED_CLASS_CONFLICT"));
+                if (competingTopics.contains(topic)) {
+                    diagnostics.emitRule(index.byId(continuation.id()).orElseThrow(),
+                            "EXTENDED class conflicts with a specialized base class", "EXTENDED_CLASS_CONFLICT");
+                    break;
                 }
+                if (topic.equals(baseTopic)) break;
             }
         }
     }
@@ -319,7 +287,7 @@ final class InheritanceBindings {
                 }
             }
         }
-        Map<SymbolId, Map<String, DeclInfo>> roleNamesByTarget = new LinkedHashMap<>();
+        Map<SymbolId, Map<String, List<DeclInfo>>> roleNamesByTarget = new LinkedHashMap<>();
         for (AssociationSymbol association : state.symbolsInBuildOrder().stream()
                 .filter(AssociationSymbol.class::isInstance)
                 .map(AssociationSymbol.class::cast).toList()) {
@@ -331,6 +299,8 @@ final class InheritanceBindings {
             guru.interlis.syntax.AssociationDeclarationSyntax syntax =
                     (guru.interlis.syntax.AssociationDeclarationSyntax) decl.syntax();
             List<RoleSymbol> effectiveRoles = associationRoles(association.id());
+            if (syntax.derivedFrom().isEmpty() || association.derivedFrom().isPresent())
+                validateDerivedAssociation(decl, association);
             if (effectiveRoles.size() < 2) diagnostics.emitRule(decl, "association requires at least two effective roles", "ASSOCIATION_ROLES");
             for (RoleSymbol role : effectiveRoles) {
                 if (role.targetRoots().stream().anyMatch(t -> targetSpecializes(association.id(), t)
@@ -376,32 +346,10 @@ final class InheritanceBindings {
                     diagnostics.emitRule(roleDecl, "abstract role requires an abstract association",
                             "ABSTRACT_ROLE");
                 }
-                if (roleSyntax.aggregation() != RoleAggregation.COMPOSITION
-                        || !roleSyntax.explicitCardinality()) {
-                    continue;
-                }
-                boolean atMostOne = roleSyntax.cardinality().upper()
-                        instanceof guru.interlis.model.CardinalityUpper.Finite finite
-                        && finite.value().equals(java.math.BigInteger.ONE);
-                if (!atMostOne) {
-                    DeclInfo roleDecl = index.children(decl.id()).stream()
-                            .filter(child -> child.kind() == SymbolKind.ROLE
-                                    && child.name().equals(roleSyntax.name()))
-                            .findFirst().orElse(decl);
-                    diagnostics.emitRule(roleDecl, "composition role cardinality must be 0..1 or 1", "COMPOSITION_CARDINALITY");
-                }
             }
-            List<RoleSymbol> roles = association.roles().stream()
-                    .map(state::symbol).filter(RoleSymbol.class::isInstance)
-                    .map(RoleSymbol.class::cast).toList();
-            if (roles.size() == 2) {
-                // §2.7.5: an EXTERNAL end does not give its class an association access.
-                if (!roles.get(0).external()) {
-                    roles.get(0).targetRoots().forEach(t -> addRoleNamespace(roleNamesByTarget, t, roles.get(1)));
-                }
-                if (!roles.get(1).external()) {
-                    roles.get(1).targetRoots().forEach(t -> addRoleNamespace(roleNamesByTarget, t, roles.get(0)));
-                }
+            if (effectiveRoles.size() == 2 && !association.roles().isEmpty()) {
+                addRoleNamespace(roleNamesByTarget, decl, effectiveRoles.get(0), effectiveRoles.get(1));
+                addRoleNamespace(roleNamesByTarget, decl, effectiveRoles.get(1), effectiveRoles.get(0));
             }
         }
         for (ClassSymbol classSymbol : state.symbolsInBuildOrder().stream()
@@ -418,26 +366,34 @@ final class InheritanceBindings {
                 work.checkpoint();
                 if (member.kind() == SymbolKind.ATTRIBUTE) attributes.putIfAbsent(member.name(), member);
             }
+            var localNames = roleNamesByTarget.get(classSymbol.id());
             for (SymbolId classId : chain) {
                 work.checkpoint();
-                Map<String, DeclInfo> names = roleNamesByTarget.get(classId);
+                Map<String, List<DeclInfo>> names = roleNamesByTarget.get(classId);
                 if (names == null) {
                     continue;
                 }
+                if (!classId.equals(classSymbol.id()) && localNames != null) {
+                    var owner = index.byId(classSymbol.id()).orElseThrow();
+                    for (var entry : localNames.entrySet()) {
+                        work.checkpoint();
+                        var inheritedNames = names.getOrDefault(entry.getKey(), List.of());
+                        for (var association : entry.getValue())
+                            checkRoleNamespace(owner, entry.getKey(), association, inheritedNames);
+                    }
+                }
                 for (DeclInfo memberDecl : attributes.values()) {
                     work.checkpoint();
-                    DeclInfo role = names.get(memberDecl.name());
-                    if (role == null) continue;
-                    DeclInfo association = role.owner().flatMap(index::byId).orElse(null);
+                    var associations = names.get(memberDecl.name());
+                    if (associations == null) continue;
                     DeclInfo attributeOwner = memberDecl.owner().flatMap(index::byId).orElse(null);
                     // A later association cannot retroactively add an inherited name to
                     // an already declared subclass. The direct target still owns its
                     // own namespace and is checked regardless of declaration order.
-                    if (!memberDecl.owner().filter(classId::equals).isPresent()
-                            && association != null && attributeOwner != null
-                            && association.sourceId().equals(attributeOwner.sourceId())
-                            && association.syntax().range().startOffset() > attributeOwner.syntax().range().startOffset()) continue;
-                    {
+                    if (associations.stream().anyMatch(association ->
+                            memberDecl.owner().filter(classId::equals).isPresent()
+                            || attributeOwner == null || !association.sourceId().equals(attributeOwner.sourceId())
+                            || association.syntax().range().startOffset() <= attributeOwner.syntax().range().startOffset())) {
                         diagnostics.emitRule(memberDecl, "attribute name conflicts with role name",
                                 "ATTRIBUTE_ROLE_CONFLICT");
                     }
@@ -446,36 +402,99 @@ final class InheritanceBindings {
         }
     }
 
-    private void addRoleNamespace(Map<SymbolId, Map<String, DeclInfo>> namesByTarget,
-                                  SymbolId target, RoleSymbol role) {
-        DeclInfo roleDecl = index.byId(role.id()).orElse(null);
-        if (roleDecl == null) {
-            return;
+    private void addRoleNamespace(Map<SymbolId, Map<String, List<DeclInfo>>> namesByTarget,
+                                  DeclInfo association, RoleSymbol source, RoleSymbol opposite) {
+        // An EXTERNAL end does not give its class an association access.
+        if (source.external()) return;
+        for (SymbolId target : source.targetRoots()) {
+            var owner = index.byId(target).orElse(null);
+            if (owner == null) continue;
+            String name = opposite.name().value();
+            var names = namesByTarget.computeIfAbsent(target, ignored -> new LinkedHashMap<>())
+                    .computeIfAbsent(name, ignored -> new ArrayList<>());
+            checkRoleNamespace(owner, name, association, names);
+            names.add(association);
         }
-        Map<String, DeclInfo> names = namesByTarget.computeIfAbsent(target,
-                ignored -> new LinkedHashMap<>());
-        DeclInfo previous = names.putIfAbsent(roleDecl.name(), roleDecl);
-        if (previous != null && !previous.id().equals(roleDecl.id())) {
-            SymbolId firstTopic = scopeRoot.apply(role.id());
-            SymbolId secondTopic = scopeRoot.apply(previous.id());
+    }
+
+    private void checkRoleNamespace(DeclInfo owner, String name, DeclInfo association, List<DeclInfo> others) {
+        if (others.isEmpty()) return;
+        SymbolId firstTopic = scopeRoot.apply(association.id());
+        var family = baseChain(association.id());
+        for (DeclInfo other : others) {
+            work.checkpoint();
+            SymbolId secondTopic = scopeRoot.apply(other.id());
             boolean sharedBase = firstTopic != null && secondTopic != null
                     && !firstTopic.equals(secondTopic)
                     && topics.shareBaseTopic(firstTopic, secondTopic);
-            SymbolId currentOwner = role.header().owner().orElseThrow();
-            SymbolId previousOwner = previous.owner().orElseThrow();
-            boolean sameFamily = baseChain(currentOwner).stream().anyMatch(baseChain(previousOwner)::contains);
-            if (!sharedBase && !sameFamily) {
-                diagnostics.emitRule(roleDecl, "role name conflicts with another role in the same namespace",
-                        "ROLE_NAMESPACE_CONFLICT");
+            if (!sharedBase && family.stream().noneMatch(baseChain(other.id())::contains)) {
+                diagnostics.emitRule(owner, "role " + name + " conflicts with another role in the same namespace",
+                        "ROLE_NAMESPACE_CONFLICT", owner.nameRange().orElseGet(() -> owner.syntax().range()));
+                return;
             }
         }
+    }
+
+    private void validateDerivedAssociation(DeclInfo decl, AssociationSymbol association) {
+        if (association.derivedFrom().isEmpty() && association.baseAssociation().isEmpty()) return;
+        var local = association.derivedFrom();
+        var inherited = inheritedAssociationViewBase(association);
+        var effective = local.or(() -> inherited);
+        if (effective.isEmpty()) return;
+        if (association.header().has(Modifier.ABSTRACT))
+            diagnostics.emitRule(decl, "a derived association cannot be abstract", "ASSOCIATION_DERIVED_ABSTRACT");
+        if (local.isPresent() && inherited.isPresent()
+                && !targetSpecializes(((ViewSymbol.Base) state.symbol(local.orElseThrow())).target(),
+                        ((ViewSymbol.Base) state.symbol(inherited.orElseThrow())).target())) {
+            diagnostics.emitRule(decl, "a derived association must use the same view or a specialization",
+                    "ASSOCIATION_VIEW_EXTENSION");
+        } else if (local.isPresent() && inherited.isEmpty() && association.baseAssociation()
+                .map(state::symbol).filter(base -> !base.header().has(Modifier.ABSTRACT)).isPresent()) {
+            diagnostics.emitRule(decl, "a derived association can only extend an abstract or derived association",
+                    "ASSOCIATION_VIEW_EXTENSION");
+        }
+        for (var member : state.effectiveMembers(association.id())) {
+            work.checkpoint();
+            var symbol = state.symbol(member.declaredSymbol());
+            var expressions = switch (symbol) {
+                case RoleSymbol role -> role.derivation().stream().toList();
+                case AttributeSymbol attribute -> attribute.derivations();
+                default -> List.<ExpressionId>of();
+            };
+            var owner = (AssociationSymbol) state.symbol(symbol.owner().orElseThrow());
+            var ownerView = owner.id().equals(association.id()) ? effective
+                    : owner.derivedFrom().or(() -> inheritedAssociationViewBase(owner));
+            if (expressions.isEmpty() || expressions.stream()
+                    .map(state::expression).anyMatch(expression -> expression.typeState() != ExpressionTypeState.ERROR
+                            && (!(expression instanceof PathExpression path) || path.path().steps().isEmpty()
+                                || !(path.path().steps().getFirst() instanceof PathStep.ViewBaseStep step)
+                                || ownerView.filter(step.base()::equals).isEmpty()))) {
+                var site = owner.id().equals(decl.id()) ? index.byId(symbol.id()).orElseThrow() : decl;
+                diagnostics.emitRule(site,
+                        "derived association member " + symbol.name().value() + " requires a path from its view",
+                        "ASSOCIATION_DERIVED_PATH");
+            }
+        }
+    }
+
+    private Optional<SymbolId> inheritedAssociationViewBase(AssociationSymbol association) {
+        return association.baseAssociation().stream().flatMap(base -> baseChain(base).stream())
+                .map(state::symbol).filter(AssociationSymbol.class::isInstance).map(AssociationSymbol.class::cast)
+                .flatMap(base -> base.derivedFrom().stream()).findFirst();
     }
 
     void validateTopicInheritanceCycles() {
         for (Symbol symbol : state.symbolsInBuildOrder()) {
             work.checkpoint();
-            if (symbol instanceof TopicSymbol && hasCycle(baseChain(symbol.id())))
-                index.byId(symbol.id()).ifPresent(this::emitCycle);
+            if (symbol instanceof TopicSymbol topic && topic.baseTopic().isPresent()) {
+                var chain = baseChain(symbol.id());
+                if (hasCycle(chain)) {
+                    index.byId(symbol.id()).ifPresent(this::emitCycle);
+                    state.markIncompleteMembers(symbol.id());
+                } else if (state.hasIncompleteMembers(chain.getLast())) {
+                    state.markIncompleteMembers(symbol.id());
+                }
+            }
         }
     }
 
@@ -490,11 +509,14 @@ final class InheritanceBindings {
             diagnostics.emitRule(decl, "EXTENDED and EXTENDS cannot be combined in one declaration", "EXTENDED_EXPLICIT_BASE");
         Set<SymbolKind> kinds = decl.kind() == SymbolKind.CLASS
                 ? Set.of(SymbolKind.CLASS, SymbolKind.STRUCTURE) : Set.of(SymbolKind.STRUCTURE);
-        Optional<SymbolId> base=name.flatMap(n->names.bindTarget(decl,n,kinds,ReferenceUsage.BASE_TYPE,new ArrayList<>()));
+        Optional<SymbolId> base=name.flatMap(n->names.bindObjectBase(decl, n, kinds));
 
         if (base.isEmpty() && decl.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
             base = baseTopicMember(owner, decl.name(), Set.of(decl.kind()));
             if (base.isEmpty()) diagnostics.emitRule(decl, "EXTENDED needs a same-named inherited declaration", "EXTENDED_BASE");
+        }
+        if (base.isEmpty() && (name.isPresent() || decl.modifiers().contains(Modifier.EXTENDED))) {
+            state.markIncompleteMembers(owner);
         }
         base.ifPresent(id -> {
             state.bindBase(owner, id);
@@ -540,7 +562,7 @@ final class InheritanceBindings {
     }
 
     void resolveOverridesAndEffectiveMembers() {
-        for (IndexedDeclarations.ModelEntry entry : index.models()) {
+        for (ModelDecl entry : index.models()) {
             work.checkpoint();
             for (DeclInfo child : index.children(entry.id())) {
                 work.checkpoint();
@@ -559,6 +581,7 @@ final class InheritanceBindings {
             List<SymbolId> chain = baseChain(decl.id());
             if (hasCycle(chain)) {
                 emitCycle(decl);
+                state.markIncompleteMembers(decl.id());
                 state.setEffectiveMembers(decl.id(), localMembers(decl));
                 return;
             }
@@ -567,6 +590,7 @@ final class InheritanceBindings {
             for (int depth = chain.size() - 1; depth >= 0; depth--) {
                 work.checkpoint();
                 SymbolId current = chain.get(depth);
+                if (state.hasIncompleteMembers(current)) state.markIncompleteMembers(decl.id());
                 if (state.symbol(current) != null && state.symbol(current).origin() instanceof Origin.PredefinedOrigin) {
                     var predefined = state.symbol(current);
                     var members = predefined instanceof StructureSymbol s ? s.members() : predefined instanceof ClassSymbol c ? c.members() : List.<SymbolId>of();
@@ -589,10 +613,26 @@ final class InheritanceBindings {
                     ensureSymbol.apply(attribute);
                     Integer existing = positions.get(attribute.name());
                     if (existing != null) {
+                        EffectiveMember old = result.get(existing);
+                        DeclInfo previous = index.byId(old.declaredSymbol()).orElse(null);
+                        if (previous != null && previous.owner().filter(current::equals).isPresent()) {
+                            if (attribute.kind() == SymbolKind.ATTRIBUTE && previous.kind() == SymbolKind.ATTRIBUTE) {
+                                diagnostics.nameConflict(attribute, previous,
+                                        "attribute name must be unique in its declaring scope", "SCOPE_ATTRIBUTE_NAME_UNIQUE");
+                            }
+                            continue;
+                        }
+                        if (state.symbol(old.declaredSymbol()).kind() != attribute.kind()) {
+                            if (depth == 0) {
+                                String rule = "role and attribute share a name in the association";
+                                if (previous == null) diagnostics.emitRule(attribute, rule, "ROLE_ATTRIBUTE_CONFLICT");
+                                else diagnostics.nameConflict(attribute, previous, rule, "ROLE_ATTRIBUTE_CONFLICT");
+                            }
+                            continue;
+                        }
                         if (depth == 0 && !attribute.modifiers().contains(guru.interlis.model.Modifier.EXTENDED)) {
                             diagnostics.emitRule(attribute, "override requires EXTENDED", "OVERRIDE");
                         }
-                        EffectiveMember old = result.get(existing);
                         if (depth == 0 && attribute.kind() == SymbolKind.ATTRIBUTE && isFinalDeclaration(old.declaredSymbol()))
                             diagnostics.emitRule(attribute, "cannot override FINAL attribute", "ATTRIBUTE_FINAL");
                         result.set(existing, new EffectiveMember(attribute.id(), decl.id(),
@@ -703,6 +743,9 @@ final class InheritanceBindings {
     }
 
     void bindBase(SymbolId symbol, SymbolId base) { state.bindBase(symbol, base); }
+
+    boolean hasIncompleteMembers(SymbolId owner) { return state.hasIncompleteMembers(owner); }
+    void markIncompleteMembers(SymbolId owner) { state.markIncompleteMembers(owner); }
 
     void setEffectiveMembers(SymbolId owner, List<EffectiveMember> members) { state.setEffectiveMembers(owner, members); }
 }

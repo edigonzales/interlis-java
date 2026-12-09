@@ -251,7 +251,8 @@ final class MainFrame extends JFrame {
                 case CompilationOutcome.Cancelled(var analysis, var reason) -> "Cancelled · " + display(reason.name());
                 case CompilationOutcome.Failed(var id, var diagnostic) -> "Internal failure " + id.value();
             };
-            case CompileResult.InputFailed(var problems) -> "Input failure · " + problems.size() + " unreadable files";
+            case CompileResult.InputFailed(var problems) -> "Input failure · " + String.join(", ",
+                    problems.stream().map(problem -> problem.path().getFileName() + " · " + problem.message()).toList());
             case CompileResult.RepositoryRejected(var rejection) -> "Repository resolution rejected · "
                     + display(rejection.problems().getFirst().reason().name());
             case CompileResult.ResolutionStale ignored -> "Repository resolution became stale";

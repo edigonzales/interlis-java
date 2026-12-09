@@ -88,11 +88,11 @@ final class GraphBuilder {
                 state::defineSymbol, symbolHeader, ensureSymbol, effectiveDescriptor);
         this.oid = new OidBindings(state, work, index, diagnostics, names, this::types, this::inheritance,
                 state::defineSymbol, state::replaceSymbol, scopeRoot);
-        this.topics = new TopicBindings(state, work, index, diagnostics, this::inheritance, this::paths, oid,
+        this.topics = new TopicBindings(state, work, index, diagnostics, this::inheritance, this::paths, oid, units,
                 model -> generics().importedModels(model), effectiveDescriptor);
         this.inheritance = new InheritanceBindings(state, work, index, diagnostics, names, this::types, topics,
                 this::metadata, state::replaceSymbol, scopeRoot, ensureSymbol);
-        this.generics = new GenericBindings(state, work, index, diagnostics, names, inheritance, this::metadata,
+        this.generics = new GenericBindings(state, work, index, diagnostics, names, inheritance, this::metadata, this::lines,
                 state::replaceSymbol, symbolHeader, effectiveDescriptor, scopeRoot);
         this.structures = new StructureBindings(state, work, index, diagnostics, names, inheritance,
                 this::paths, generics, effectiveDescriptor);
@@ -122,7 +122,8 @@ final class GraphBuilder {
                 (constraint, fallback) -> constraints().externalConstraintTarget(constraint, fallback),
                 owner -> graphics().context(owner), ensureSymbol);
         this.views = new ViewBuilder(state, work, index, diagnostics, resolver, references, inheritance,
-                expressions, types, paths, structures, topics, lines, ensureSymbol, symbolHeader);
+                expressions, types, paths, structures, topics, lines, ensureSymbol, symbolHeader,
+                id -> declarations().buildingAssociation(id));
         this.declarations = new DeclarationBindings(state, work, index, diagnostics, resolver, closure,
                 overlays, units, lines, metadata, generics, constraints, graphics, views, names, inheritance,
                 references, types, expressions);
@@ -158,14 +159,14 @@ final class GraphBuilder {
                 diagnostics.emitUnsupported(source, text == null ? null : text.range(0, 0), feature, feature);
             }
         });
-        for (IndexedDeclarations.ModelEntry entry : index.models()) {
+        for (ModelDecl entry : index.models()) {
             work.checkpoint();
             for (DeclInfo child : index.children(entry.id())) {
                 work.checkpoint();
                 declarations.buildSymbol(child);
             }
         }
-        for (IndexedDeclarations.ModelEntry entry : index.models()) {
+        for (ModelDecl entry : index.models()) {
             work.checkpoint();
             declarations.buildModel(entry);
         }
@@ -177,7 +178,7 @@ final class GraphBuilder {
         metadata.validate();
         generics.validateGenericSystem();
         oid.bindOidRules();
-        topics.validateTopicDependencies();
+        topics.validateTopics();
         views.validateDependencies();
         graphics.validateDependencies();
         topics.validateReferenceTargets();
@@ -195,12 +196,10 @@ final class GraphBuilder {
         translations.complete();
         declarations.bindTransferNamespaces();
         Set<SymbolId> modelIds = closure.models().stream()
-                .map(m -> index.findModelId(m.name(), m.declarationOffset(), m.sourceId()).orElse(null))
-                .filter(Objects::nonNull)
+                .map(ModelDecl::id)
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         List<SymbolId> rootIds = closure.roots().stream()
-                .map(m -> index.findModelId(m.name(), m.declarationOffset(), m.sourceId()).orElse(null))
-                .filter(Objects::nonNull)
+                .map(ModelDecl::id)
                 .toList();
         Set<guru.interlis.model.LanguageVersion> languages = new LinkedHashSet<>();
         for (ModelSymbol model : state.symbolsInBuildOrder().stream()
@@ -218,17 +217,15 @@ final class GraphBuilder {
                         Map.Entry::getKey, e -> e.getValue().revision())));
         // Charge the closure's per-source coverage work before ending the semantic run.
         for (var source : closure.sources()) work.checkpoint();
-        return new GraphResult(graph, rootIds, new ArrayList<>(modelIds),
+        return new GraphResult(graph,
                 diagnostics.unsupportedFeatures(), diagnostics.fragmentTypeFailures());
     }
 
-    record GraphResult(SemanticGraph graph, List<SymbolId> roots, List<SymbolId> models,
+    record GraphResult(SemanticGraph graph,
                        Map<DiagnosticId, SemanticDiagnostics.UnsupportedFeature> unsupportedFeatures,
                        Set<DiagnosticId> fragmentTypeFailures) {
         GraphResult {
             Objects.requireNonNull(graph, "graph");
-            roots = List.copyOf(Objects.requireNonNull(roots, "roots"));
-            models = List.copyOf(Objects.requireNonNull(models, "models"));
             unsupportedFeatures = unsupportedFeatures.isEmpty() ? Map.of() : Map.copyOf(unsupportedFeatures);
             fragmentTypeFailures = Set.copyOf(fragmentTypeFailures);
         }

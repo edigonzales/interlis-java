@@ -78,6 +78,54 @@ class LifecycleBoundaryContractTest {
         assertEquals(Set.of("SOURCE_ERRORS"), completion.reasons());
     }
 
+    @Test void excludedLanguagesRejectTheRequestedClosureInEditorAndStrictModes() {
+        var token = CancellationToken.none();
+        var defaults = CompilerOptions.defaults();
+        for (var edition : guru.interlis.model.LanguageVersion.values()) {
+            var other = edition == guru.interlis.model.LanguageVersion.ILI23
+                    ? guru.interlis.model.LanguageVersion.ILI24 : guru.interlis.model.LanguageVersion.ILI23;
+            var excluded = new SourceText(new SourceId("memory:/peer.ili"), new SourceRevision(9),
+                    "INTERLIS " + other.literal() + "; MODEL Peer AT \"x\" VERSION \"1\" = END Peer.");
+            var allowed = new SourceText(new SourceId("memory:/root.ili"), new SourceRevision(5),
+                    "INTERLIS " + edition.literal() + "; MODEL Root AT \"x\" VERSION \"1\" = END Root.");
+            var options = new CompilerOptions(defaults.semanticProfile(), Set.of(edition), defaults.warningPolicy(),
+                    defaults.budget(), defaults.overlays());
+            var sources = SourceSet.of(Map.of(excluded.id(), excluded, allowed.id(), allowed));
+            var request = new CompilationRequest(List.of(new ModelSelector.BySource(excluded.id())), sources, options);
+            var events = new ArrayList<RunEvent>();
+            var engine = engine(events::add);
+            var analysis = engine.analyze(request, token);
+            var diagnostic = analysis.requestDiagnostics().getFirst();
+            assertEquals(1, analysis.requestDiagnostics().size());
+            assertEquals("ILI-RES-0016", diagnostic.code().value());
+            var range = diagnostic.primaryRange().orElseThrow();
+            assertEquals(excluded.revision(), range.revision());
+            assertEquals("INTERLIS " + other.literal() + ";", excluded.slice(range));
+            var completion = assertInstanceOf(RunCompletion.Rejected.class,
+                    assertFinishedRun(events, Phase.BINDING, PhaseStatus.SUCCEEDED));
+            assertEquals(Set.of("LANGUAGE_EXCLUDED"), completion.reasons());
+            assertEquals(List.of(diagnostic.id().value()), completion.diagnosticIds());
+            var reused = engine.analyze(request, new AnalysisReuse(Optional.of(analysis),
+                    Map.of(excluded.id(), analysis.syntaxSnapshot(excluded.id()).orElseThrow())), token);
+            assertEquals(analysis.requestDiagnostics(), reused.requestDiagnostics());
+
+            var strict = assertInstanceOf(CompilationOutcome.Rejected.class, engine.compile(request, token));
+            assertEquals(Set.of(RejectionReason.LANGUAGE_EXCLUDED), strict.rejection().reasons());
+            assertEquals(List.of(diagnostic.id()), strict.rejection().diagnosticIds());
+            var valid = new CompilationRequest(List.of(new ModelSelector.BySource(allowed.id())), sources, options);
+            assertInstanceOf(CompilationOutcome.Succeeded.class, engine.compile(valid, token));
+            var importing = new SourceText(allowed.id(), new SourceRevision(6),
+                    allowed.text().replace("END Root.", "IMPORTS Peer; END Root."));
+            var binding = CompilerTestSupport.binding(CompilerTestSupport.parse(importing), "Peer",
+                    excluded, CompilerTestSupport.parse(excluded));
+            var withImport = CompilerTestSupport.request(List.of("Root"),
+                    Map.of(excluded.id(), excluded, importing.id(), importing), List.of(binding), options);
+            var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, engine.compile(withImport, token));
+            assertEquals(Set.of(RejectionReason.LANGUAGE_EXCLUDED), rejected.rejection().reasons());
+            assertEquals(List.of(diagnostic), rejected.analysis().requestDiagnostics());
+        }
+    }
+
     @Test void repeatedMalformedSourcesAndDeeplyNestedValidSourcesTerminateWithExactOutcomeKinds() {
         var engine=CompilerEngines.create();
         for(String malformed:List.of("TOPIC T=CLASS C=x:;END C;END T;","/* outer /* inner */","DOMAIN D=((((;"))for(int i=0;i<20;i++) {

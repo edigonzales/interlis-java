@@ -7,7 +7,6 @@ import guru.interlis.compiler.SemanticProfileId;
 import guru.interlis.compiler.SemanticOverlays;
 import guru.interlis.diagnostics.DiagnosticArgument;
 import guru.interlis.execution.CancellationToken;
-import guru.interlis.source.SourceId;
 import guru.interlis.workspace.SourceChange;
 import guru.interlis.workspace.SourceExpectation;
 import guru.interlis.workspace.SourceUpdate;
@@ -52,9 +51,9 @@ public final class SessionRegistry {
                 var updates=new java.util.ArrayList<JsonValue>();
                 for (JsonValue value : sources.values()) {
                     JsonValue.JsonObject source = BridgeCodec.object(value);
-                    SourceId id = new SourceId(BridgeCodec.string(source, "sourceId"));
+                    String id = BridgeCodec.string(source, "sourceId");
                     String text = BridgeCodec.string(source, "text");
-                    updates.add(JsonValues.object("sourceId",JsonValues.string(id.value()),"expectation",JsonValues.object("kind",JsonValues.string("absent")),
+                    updates.add(JsonValues.object("sourceId",JsonValues.string(id),"expectation",JsonValues.object("kind",JsonValues.string("absent")),
                             "change",JsonValues.object("kind",JsonValues.string("replace"),"text",JsonValues.string(text))));
                 }
                 facade.updateSources(JsonValues.object("expectedWorkspaceRevision",JsonValues.string("0"),"updates",JsonValues.array(updates)));

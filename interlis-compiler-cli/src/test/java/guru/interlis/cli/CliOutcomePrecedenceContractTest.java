@@ -18,7 +18,7 @@ class CliOutcomePrecedenceContractTest {
                 SourceSet.of(Map.of(source.id(), source)), CompilerOptions.defaults()),
                 AnalysisReuse.none(), CancellationToken.none());
         var possible = RejectionReason.values();
-        assertEquals(6, possible.length);
+        assertEquals(7, possible.length);
         for (int mask = 1; mask < (1 << possible.length); mask++) {
             var reasons = EnumSet.noneOf(RejectionReason.class);
             for (int index = 0; index < possible.length; index++)
@@ -29,7 +29,8 @@ class CliOutcomePrecedenceContractTest {
                     : reasons.contains(RejectionReason.INCOMPLETE_SUPPORT) ? CliTermination.INCOMPLETE_ANALYSIS
                     : reasons.contains(RejectionReason.MISSING_INPUT) || reasons.contains(RejectionReason.AMBIGUOUS_INPUT)
                     ? CliTermination.INPUT_UNRESOLVED
-                    : reasons.contains(RejectionReason.SOURCE_ERRORS) ? CliTermination.SOURCE_REJECTED
+                    : reasons.contains(RejectionReason.SOURCE_ERRORS) || reasons.contains(RejectionReason.LANGUAGE_EXCLUDED)
+                    ? CliTermination.SOURCE_REJECTED
                     : CliTermination.WARNINGS_REJECTED;
             assertEquals(expected, new CliOutcomeMapper().classify(rejected), reasons.toString());
             assertEquals(reasons, rejected.rejection().reasons());

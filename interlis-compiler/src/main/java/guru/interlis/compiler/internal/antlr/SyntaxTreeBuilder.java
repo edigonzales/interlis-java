@@ -1,5 +1,12 @@
 package guru.interlis.compiler.internal.antlr;
 
+import guru.interlis.diagnostics.DiagnosticArgument;
+import guru.interlis.diagnostics.DiagnosticCode;
+import guru.interlis.diagnostics.DiagnosticId;
+import guru.interlis.diagnostics.DiagnosticDraft;
+import guru.interlis.diagnostics.Phase;
+import guru.interlis.diagnostics.RelatedLocation;
+import guru.interlis.diagnostics.Severity;
 import guru.interlis.model.BinaryOperator;
 import guru.interlis.model.Cardinality;
 import guru.interlis.model.CardinalityUpper;
@@ -34,6 +41,7 @@ import guru.interlis.syntax.DeclarationSyntax;
 import guru.interlis.syntax.DocumentSyntax;
 import guru.interlis.syntax.DomainDeclarationSyntax;
 import guru.interlis.syntax.DomainReferenceSyntax;
+import guru.interlis.syntax.ErrorSyntax;
 import guru.interlis.syntax.ExternalConstraintSyntax;
 import guru.interlis.syntax.FormattedTypeSyntax;
 import guru.interlis.syntax.BuiltinFunctionExpressionSyntax;
@@ -78,7 +86,6 @@ import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 import org.antlr.v4.runtime.tree.TerminalNode;
 
-import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -101,17 +108,14 @@ final class SyntaxTreeBuilder {
     private final LanguageVersion language;
     private final guru.interlis.compiler.AnalysisBudget budget;
     private final guru.interlis.compiler.internal.SyntaxWork work;
+    private final guru.interlis.compiler.internal.DiagnosticCollector diagnostics;
     private long nodeCounter;
     private final Set<String> unsupportedFeatures = new LinkedHashSet<>();
     private final List<SourceRange> recoveredRanges = new ArrayList<>();
     private final List<LanguageProfile.Feature> versionViolations = new ArrayList<>();
     private final List<SourceRange> versionViolationRanges = new ArrayList<>();
-    private final List<guru.interlis.diagnostics.DiagnosticDraft> propertyDiagnostics = new ArrayList<>();
-
-    List<guru.interlis.diagnostics.DiagnosticDraft> propertyDiagnostics() { return List.copyOf(propertyDiagnostics); }
-
     private void addModifier(Set<Modifier> modifiers, Modifier value, Token token) {
-        if (!modifiers.add(value)) propertyDiagnostics.add(guru.interlis.diagnostics.DiagnosticDraft.of(
+        if (!modifiers.add(value)) diagnostics.emit(guru.interlis.diagnostics.DiagnosticDraft.of(
                 new guru.interlis.diagnostics.DiagnosticCode("ILI-SYN-0007"), guru.interlis.diagnostics.Severity.WARNING,
                 guru.interlis.diagnostics.Phase.PARSING, "diagnostic.syntax.redundantProperty")
                 .at(tokenRange(token)).argument(new guru.interlis.diagnostics.DiagnosticArgument.TokenArgument("property", token.getText())));
@@ -119,13 +123,15 @@ final class SyntaxTreeBuilder {
 
     SyntaxTreeBuilder(SourceText source, AntlrOffsetMap offsets,
                       CommonTokenStream tokenStream, LanguageVersion language,
-                      guru.interlis.compiler.AnalysisBudget budget, guru.interlis.compiler.internal.SyntaxWork work) {
+                      guru.interlis.compiler.AnalysisBudget budget, guru.interlis.compiler.internal.SyntaxWork work,
+                      guru.interlis.compiler.internal.DiagnosticCollector diagnostics) {
         this.source = Objects.requireNonNull(source, "source");
         this.offsets = Objects.requireNonNull(offsets, "offsets");
         this.tokenStream = Objects.requireNonNull(tokenStream, "tokenStream");
         this.language = Objects.requireNonNull(language, "language");
         this.budget = Objects.requireNonNull(budget, "budget");
         this.work = Objects.requireNonNull(work, "work");
+        this.diagnostics = Objects.requireNonNull(diagnostics, "diagnostics");
     }
 
     Set<String> unsupportedFeatures() {
@@ -155,7 +161,7 @@ final class SyntaxTreeBuilder {
     }
 
     private ModelSyntax buildModel(InterlisParser.ModeldefContext context) {
-        Token nameToken = context.Name().isEmpty() ? null : context.Name(0).getSymbol();
+        Token nameToken = context.openName;
         String name = nameToken == null ? "<missing-model>" : nameToken.getText();
         String issuer = context.STRING().isEmpty() ? "" : unquote(context.STRING(0).getText());
         String version = context.STRING().size() < 2 ? "" : unquote(context.STRING(1).getText());
@@ -169,7 +175,7 @@ final class SyntaxTreeBuilder {
         return new ModelSyntax(nextId(), range(context), name, kind,
                 context.CONTRACTED() != null, version, issuer, language,
                 translationSource(context), translationVersion(context),
-                endName(context.END(), context), imports, members, modelOptions(context));
+                endName(context.openName, context.closeName), imports, members, modelOptions(context));
     }
 
     private guru.interlis.model.ModelOptions modelOptions(InterlisParser.ModeldefContext context) {
@@ -249,18 +255,28 @@ final class SyntaxTreeBuilder {
         return List.copyOf(result);
     }
 
-    private Optional<String> endName(TerminalNode end, ParserRuleContext context) {
-        if (end == null) {
+    private Optional<String> endName(Token opening, Token closing) {
+        if (closing == null || closing.getTokenIndex() < 0) {
             return Optional.empty();
         }
-        int endIndex = end.getSymbol().getTokenIndex();
-        for (int i = endIndex + 1; i <= context.getStop().getTokenIndex(); i++) {
-            Token token = tokenStream.get(i);
-            if (token.getType() == InterlisParser.Name) {
-                return Optional.of(token.getText());
-            }
+        String actual = closing.getText();
+        if (opening != null && opening.getTokenIndex() >= 0 && !opening.getText().equals(actual)) {
+            diagnostics.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-SYN-0002"),
+                            Severity.ERROR, Phase.PARSING, "diagnostic.syntax.unexpected")
+                    .at(tokenRange(closing))
+                    .argument(new DiagnosticArgument.TokenArgument("actual", actual))
+                    .argument(new DiagnosticArgument.IdentifierListArgument("expected", List.of(opening.getText())))
+                    .related(RelatedLocation.of(tokenRange(opening), "diagnostic.related.openingName")));
         }
-        return Optional.empty();
+        return Optional.of(actual);
+    }
+
+    private DiagnosticId unexpected(Token token, String expected) {
+        return diagnostics.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-SYN-0002"),
+                        Severity.ERROR, Phase.PARSING, "diagnostic.syntax.unexpected")
+                .at(tokenRange(token))
+                .argument(new DiagnosticArgument.TokenArgument("actual", token.getText()))
+                .argument(new DiagnosticArgument.IdentifierListArgument("expected", List.of(expected))));
     }
 
     private List<ImportSyntax> buildImports(InterlisParser.ModeldefContext context) {
@@ -334,10 +350,14 @@ final class SyntaxTreeBuilder {
             }
         }
         for (var lineForm : context.lineFormTypeDef()) {
+            if (lineForm.name == null || lineForm.structure == null
+                    || lineForm.name.getTokenIndex() < 0 || lineForm.structure.getTokenIndex() < 0) {
+                continue;
+            }
             members.add(new Member(lineForm.getStart().getTokenIndex(),
                     new guru.interlis.syntax.LineFormDeclarationSyntax(nextId(), range(lineForm),
-                            lineForm.Name(0).getText(), Optional.of(tokenRange(lineForm.Name(0).getSymbol())),
-                            nameSyntax(List.of(lineForm.Name(1).getSymbol())))));
+                            lineForm.name.getText(), Optional.of(tokenRange(lineForm.name)),
+                            nameFromToken(lineForm.structure))));
         }
         members.sort(Comparator.comparingInt(Member::index));
         return members.stream().map(Member::node).toList();
@@ -421,11 +441,17 @@ final class SyntaxTreeBuilder {
                 e.renamedViewableRef().stream().map(x -> viewBase(x, false)).toList()));
         List<ViewDeclarationSyntax.Member> members = new ArrayList<>();
         if (c.viewAttributes() != null) for (var a : c.viewAttributes().viewAttribute()) {
-            if (a.ALL() != null) members.add(new ViewDeclarationSyntax.AllOf(nameFromToken(a.Name().getSymbol())));
-            else if (a.attributeDef() != null) members.add(new ViewDeclarationSyntax.Attribute(buildAttribute(a.attributeDef())));
-            else members.add(new ViewDeclarationSyntax.Attribute(new AttributeDeclarationSyntax(nextId(), range(a), a.Name().getText(),
-                    Optional.of(tokenRange(a.Name().getSymbol())), false, a.TRANSIENT().size() > 0, true, false, false,
-                    finalViewAttributeModifiers(a), new GenericTypeSyntax(nextId(), range(a), "INFERRED"), List.of(buildExpression(a.expression())))));
+            if (a.attributeDef() != null) {
+                members.add(new ViewDeclarationSyntax.Attribute(buildAttribute(a.attributeDef())));
+            } else {
+                Token name = writtenToken(a.Name());
+                if (name == null) continue;
+                if (a.ALL() != null) members.add(new ViewDeclarationSyntax.AllOf(nameFromToken(name)));
+                else members.add(new ViewDeclarationSyntax.Attribute(new AttributeDeclarationSyntax(nextId(), range(a),
+                        name.getText(), Optional.of(tokenRange(name)), false, !a.TRANSIENT().isEmpty(), true, false, false,
+                        finalViewAttributeModifiers(a), new GenericTypeSyntax(nextId(), range(a), "INFERRED"),
+                        List.of(a.expression() == null ? missingSyntax(a, "attribute derivation") : buildAttributeDerivation(a.expression())))));
+            }
         }
         return new ViewDeclarationSyntax(nextId(), range(c), c.Name(0)==null?"<missing-view>":c.Name(0).getText(),
                 c.Name(0)==null?Optional.empty():Optional.of(tokenRange(c.Name(0).getSymbol())),
@@ -433,7 +459,7 @@ final class SyntaxTreeBuilder {
                 f == null ? Optional.empty() : Optional.of(new ViewDeclarationSyntax.Formation(kind, bases, paths)), extensions,
                 c.selection().stream().map(x -> buildExpression(x.expression())).toList(), members,
                 c.constraintDef().stream().map(this::buildConstraint).toList(),
-                c.Name().size() > 1 ? Optional.of(c.Name(c.Name().size() - 1).getText()) : Optional.empty());
+                endName(c.openName, c.closeName));
     }
 
     private FunctionDeclarationSyntax buildFunction(InterlisParser.FunctionDefContext context) {
@@ -576,7 +602,7 @@ final class SyntaxTreeBuilder {
     }
 
     private TopicSyntax buildTopic(InterlisParser.TopicDefContext context) {
-        Token nameToken = context.Name().isEmpty() ? null : context.Name(0).getSymbol();
+        Token nameToken = context.openName;
         String name = nameToken == null ? "<missing-topic>" : nameToken.getText();
         Set<Modifier> modifiers = directModifiers(context);
         if (context.VIEW() != null) {
@@ -604,7 +630,7 @@ final class SyntaxTreeBuilder {
             }
         }
         return new TopicSyntax(nextId(), range(context), name, modifiers,
-                endName(context.END(), context), base, dependencies, members, oidRules(context),
+                endName(context.openName, context.closeName), base, dependencies, members, oidRules(context),
                 context.genericRef().stream().map(this::nameFromContext).toList());
     }
 
@@ -637,18 +663,19 @@ final class SyntaxTreeBuilder {
     }
 
     private ClassDeclarationSyntax buildClass(InterlisParser.ClassDefContext context) {
-        Token nameToken = context.Name().isEmpty() ? null : context.Name(0).getSymbol();
+        Token nameToken = context.openName;
         String name = nameToken == null ? "<missing-class>" : nameToken.getText();
         Optional<NameSyntax> base = context.EXTENDS() == null || context.classOrStructureRef() == null
                 ? Optional.empty() : Optional.of(nameFromContext(context.classOrStructureRef()));
         List<SyntaxNode> members = buildClassMembers(context.classOrStructureDef());
         return new ClassDeclarationSyntax(nextId(), range(context), name,
                 optionalRange(nameToken, context), modifiers(context), base, members,
-                oidRules(context), endName(context.END(), context));
+                oidRules(context), endName(context.openName, context.closeName));
     }
 
     private StructureDeclarationSyntax buildStructure(InterlisParser.StructureDefContext context) {
-        Token nameToken = context.Name().isEmpty() ? null : context.Name(0).getSymbol();
+        endName(context.openName, context.closeName);
+        Token nameToken = context.openName;
         String name = nameToken == null ? "<missing-structure>" : nameToken.getText();
         Optional<NameSyntax> base = context.EXTENDS() == null || context.structureRef() == null
                 ? Optional.empty() : Optional.of(nameFromContext(context.structureRef()));
@@ -684,29 +711,28 @@ final class SyntaxTreeBuilder {
             }
             rules.add(new guru.interlis.syntax.GraphicDeclarationSyntax.Rule(nextId(),range(rule),rule.Name().getText(),Optional.of(tokenRange(rule.Name().getSymbol())),modifiers(rule),Optional.ofNullable(rule.classRef()).map(this::nameFromContext),clauses));
         }
-        return new guru.interlis.syntax.GraphicDeclarationSyntax(nextId(),range(context),context.Name(0)==null?"<missing-graphic>":context.Name(0).getText(),context.Name(0)==null?Optional.empty():Optional.of(tokenRange(context.Name(0).getSymbol())),modifiers(context),Optional.ofNullable(context.graphicRef()).map(this::nameFromContext),Optional.ofNullable(context.viewableRef()).map(this::nameFromContext),context.selection().stream().map(x->buildExpression(x.expression())).toList(),rules,endName(context.END(),context));
+        return new guru.interlis.syntax.GraphicDeclarationSyntax(nextId(),range(context),context.Name(0)==null?"<missing-graphic>":context.Name(0).getText(),context.Name(0)==null?Optional.empty():Optional.of(tokenRange(context.Name(0).getSymbol())),modifiers(context),Optional.ofNullable(context.graphicRef()).map(this::nameFromContext),Optional.ofNullable(context.viewableRef()).map(this::nameFromContext),context.selection().stream().map(x->buildExpression(x.expression())).toList(),rules,endName(context.openName, context.closeName));
     }
 
     private List<SyntaxNode> buildClassMembers(InterlisParser.ClassOrStructureDefContext context) {
         if (context == null) {
             return List.of();
         }
-        List<Member> members = new ArrayList<>();
-        for (InterlisParser.AttributeDefContext attribute : context.attributeDef()) {
-            members.add(new Member(attribute.getStart().getTokenIndex(), buildAttribute(attribute)));
+        List<SyntaxNode> members = new ArrayList<>();
+        for (var attribute : context.attributeDef()) {
+            members.add(buildAttribute(attribute));
         }
-        for (InterlisParser.ConstraintDefContext constraint : context.constraintDef()) {
-            members.add(new Member(constraint.getStart().getTokenIndex(), buildConstraint(constraint)));
+        for (var constraint : context.constraintDef()) {
+            members.add(buildConstraint(constraint));
         }
         for (var parameter : context.parameterDef()) {
             var type = parameter.attrTypeDef() != null ? buildAttrTypeDef(parameter.attrTypeDef()).type()
                     : new guru.interlis.syntax.MetaObjectTypeSyntax(nextId(), range(parameter), Optional.ofNullable(parameter.classRef()).map(this::nameFromContext));
-            members.add(new Member(parameter.getStart().getTokenIndex(), new guru.interlis.syntax.ParameterDeclarationSyntax(
+            members.add(new guru.interlis.syntax.ParameterDeclarationSyntax(
                     nextId(), range(parameter), parameter.Name().getText(), Optional.of(tokenRange(parameter.Name().getSymbol())),
-                    parameter.attrTypeDef() != null && parameter.attrTypeDef().MANDATORY() != null, modifiers(parameter), type)));
+                    parameter.attrTypeDef() != null && parameter.attrTypeDef().MANDATORY() != null, modifiers(parameter), type));
         }
-        members.sort(Comparator.comparingInt(Member::index));
-        return members.stream().map(Member::node).toList();
+        return List.copyOf(members);
     }
 
     private AttributeDeclarationSyntax buildAttribute(InterlisParser.AttributeDefContext context) {
@@ -716,7 +742,7 @@ final class SyntaxTreeBuilder {
         // The recovery grammar retains both flags; the language only permits
         // CONTINUOUS as part of CONTINUOUS SUBDIVISION.
         if(context.CONTINUOUS()!=null && context.SUBDIVISION()==null && nameToken!=null)
-            propertyDiagnostics.add(guru.interlis.diagnostics.DiagnosticDraft.of(
+            diagnostics.emit(guru.interlis.diagnostics.DiagnosticDraft.of(
                     new guru.interlis.diagnostics.DiagnosticCode("ILI-SYN-0002"),guru.interlis.diagnostics.Severity.ERROR,
                     guru.interlis.diagnostics.Phase.PARSING,"diagnostic.syntax.unexpected")
                     .at(tokenRange(nameToken)).argument(new guru.interlis.diagnostics.DiagnosticArgument.TokenArgument("actual",name))
@@ -728,9 +754,7 @@ final class SyntaxTreeBuilder {
             type = new TypeResult(unsupportedType(context.lineType(), "GEOMETRY_LINE",
                     "geometry line type"), false);
         } else {
-            type = new TypeResult(new UnsupportedTypeSyntax(nextId(), range(context),
-                    "MISSING_ATTRIBUTE_TYPE", "missing attribute type"), false);
-            unsupportedFeatures.add("MISSING_ATTRIBUTE_TYPE");
+            type = new TypeResult(missingSyntax(context, "attribute type"), false);
         }
         boolean transientAttribute = context.TRANSIENT() != null && !context.TRANSIENT().isEmpty();
         Set<Modifier> attributeModifiers = directModifiers(context);
@@ -768,7 +792,7 @@ final class SyntaxTreeBuilder {
         } else if (context.MANDATORY() != null) {
             type = new GenericTypeSyntax(nextId(), tokenRange(context.MANDATORY().getSymbol()), "INHERITED");
         } else {
-            type = unsupportedType(context, "UNSUPPORTED_DOMAIN_TYPE", "unsupported domain type");
+            type = missingSyntax(context, "domain type");
         }
         List<ConstraintDeclarationSyntax> constraints = new ArrayList<>();
         for (var constraint : context.domainConstraint()) {
@@ -790,8 +814,7 @@ final class SyntaxTreeBuilder {
 
     private AssociationDeclarationSyntax buildAssociation(
             InterlisParser.AssociationDefContext context) {
-        Token nameToken = associationNameToken(context);
-        String name = nameToken == null ? "<anonymous-association>" : nameToken.getText();
+        Token nameToken = context.openName;
         Optional<SourceRange> nameRange = nameToken == null ? Optional.empty()
                 : Optional.of(tokenRange(nameToken));
         List<RoleDeclarationSyntax> roles = new ArrayList<>();
@@ -800,9 +823,11 @@ final class SyntaxTreeBuilder {
             if (role.COLON() != null) {
                 attributes.add(buildAssociationAttribute(role));
             } else {
-                roles.add(buildRole(role));
+                buildRole(role).ifPresent(roles::add);
             }
         }
+        String name = nameToken != null ? nameToken.getText() : roles.isEmpty() ? "<anonymous-association>"
+                : roles.stream().map(RoleDeclarationSyntax::name).collect(java.util.stream.Collectors.joining());
         for (InterlisParser.AttributeDefContext attribute : context.attributeDef()) {
             attributes.add(buildAttribute(attribute));
         }
@@ -810,17 +835,7 @@ final class SyntaxTreeBuilder {
         for (InterlisParser.ConstraintDefContext constraint : context.constraintDef()) {
             constraints.add(buildConstraint(constraint));
         }
-        Optional<String> endName = Optional.empty();
-        if (context.END() != null) {
-            int endIndex = context.END().getSymbol().getTokenIndex();
-            for (int i = endIndex + 1; i <= context.getStop().getTokenIndex(); i++) {
-                Token token = tokenStream.get(i);
-                if (token.getType() == InterlisParser.Name) {
-                    endName = Optional.of(token.getText());
-                    break;
-                }
-            }
-        }
+        Optional<String> endName = endName(context.openName, context.closeName);
         Optional<NameSyntax> baseAssociation = context.associationRef() == null ? Optional.empty()
                 : Optional.of(nameFromContext(context.associationRef()));
         Set<Modifier> associationModifiers = modifiers(context);
@@ -828,7 +843,7 @@ final class SyntaxTreeBuilder {
         return new AssociationDeclarationSyntax(nextId(), range(context), name, nameRange,
                 endName, baseAssociation, associationModifiers, roles, attributes, constraints,
                 oidRules(context), context.cardinality() == null ? Optional.empty()
-                        : Optional.of(cardinality(context.cardinality())), context.renamedViewableRef() == null
+                        : cardinality(context.cardinality()), context.renamedViewableRef() == null
                         ? Optional.empty() : Optional.of(viewBase(context.renamedViewableRef(), false)));
     }
 
@@ -844,41 +859,24 @@ final class SyntaxTreeBuilder {
         } else if (context.numeric() != null) {
             type = new TypeResult(numericType(context.numeric()), false);
         } else {
-            type = new TypeResult(new UnsupportedTypeSyntax(nextId(), range(context),
-                    "MISSING_ATTRIBUTE_TYPE", "missing association attribute type"), false);
-            unsupportedFeatures.add("MISSING_ATTRIBUTE_TYPE");
+            type = new TypeResult(missingSyntax(context, "attribute type"), false);
         }
         return new AttributeDeclarationSyntax(nextId(), range(context), name,
                 optionalRange(nameToken, context), context.MANDATORY() != null || type.mandatory,
                 false, context.ASSIGN() != null, false, false, directModifiers(context), type.type, List.of());
     }
 
-    private Token associationNameToken(InterlisParser.AssociationDefContext context) {
-        if (context.Name().isEmpty()) {
-            return null;
-        }
-        Token candidate = context.Name(0).getSymbol();
-        int firstRole = context.roleDef().isEmpty()
-                ? Integer.MAX_VALUE : context.roleDef(0).getStart().getTokenIndex();
-        return candidate.getTokenIndex() < firstRole ? candidate : null;
-    }
-
-    private RoleDeclarationSyntax buildRole(InterlisParser.RoleDefContext context) {
+    private Optional<RoleDeclarationSyntax> buildRole(InterlisParser.RoleDefContext context) {
         Token nameToken = context.Name() == null ? null : context.Name().getSymbol();
         String name = nameToken == null ? "<missing-role>" : nameToken.getText();
-        RoleAggregation aggregation = context.HASH() != null ? RoleAggregation.COMPOSITION
-                : context.LT() != null ? RoleAggregation.AGGREGATION : RoleAggregation.NONE;
-        if (context.COLON() != null) {
-            unsupportedFeatures.add("ATTRIBUTE_STYLE_ROLE");
-            NameSyntax target = syntheticName("UNSUPPORTED_ROLE", range(context));
-            return new RoleDeclarationSyntax(nextId(), range(context), name,
-                    optionalRange(nameToken, context), Cardinality.unboundedFrom(0), List.of(new RoleDeclarationSyntax.Target(target, List.of())),
-                    modifiers(context), aggregation, false, Optional.empty());
-        }
+        RoleAggregation aggregation = context.ROLE_COMPOSITION() != null ? RoleAggregation.COMPOSITION
+                : context.ROLE_AGGREGATION() != null ? RoleAggregation.AGGREGATION : RoleAggregation.NONE;
         boolean explicitCardinality = context.cardinality() != null;
         Cardinality cardinality;
         if (explicitCardinality) {
-            cardinality = cardinality(context.cardinality());
+            var bounds = cardinality(context.cardinality());
+            if (bounds.isEmpty()) return Optional.empty();
+            cardinality = bounds.orElseThrow();
         } else if (aggregation == RoleAggregation.COMPOSITION) {
             cardinality = Cardinality.of(0, 1);
         } else {
@@ -898,15 +896,16 @@ final class SyntaxTreeBuilder {
             targets.add(new RoleDeclarationSyntax.Target(syntheticName("UNRESOLVED_ROLE_TARGET", range(context)), List.of()));
             unsupportedFeatures.add("MISSING_ROLE_TARGET");
         }
-        return new RoleDeclarationSyntax(nextId(), range(context), name,
+        return Optional.of(new RoleDeclarationSyntax(nextId(), range(context), name,
                 optionalRange(nameToken, context), cardinality, targets, modifiers(context),
-                aggregation, explicitCardinality, context.factor() == null ? Optional.empty() : Optional.of(buildFactor(context.factor())));
+                aggregation, explicitCardinality, context.factor() == null ? Optional.empty() : Optional.of(buildFactor(context.factor()))));
     }
 
     private ConstraintDeclarationSyntax buildConstraint(InterlisParser.ConstraintDefContext context) {
         if (context.mandatoryConstraint() != null) {
             InterlisParser.MandatoryConstraintContext mandatory = context.mandatoryConstraint();
-            if(language==LanguageVersion.ILI23 && (mandatory.Name()!=null)) {
+            if(language==LanguageVersion.ILI23 && mandatory.Name()!=null
+                    && mandatory.Name().getSymbol().getType() == InterlisParser.Name) {
                 versionViolations.add(LanguageProfile.Feature.NAMED_OR_BASKET_CONSTRAINT);versionViolationRanges.add(range(mandatory));
             }
             Optional<String> name = mandatory.Name() == null ? Optional.empty()
@@ -918,8 +917,7 @@ final class SyntaxTreeBuilder {
         }
         if (context.uniquenessConstraint() != null) {
             InterlisParser.UniquenessConstraintContext unique = context.uniquenessConstraint();
-            Optional<String> name = unique.Name() == null ? Optional.empty()
-                    : Optional.of(unique.Name().getText());
+            Optional<String> name = constraintHead(unique.constraintName, unique.nameSeparator, unique.BASKET());
             Optional<ExpressionSyntax> where = unique.expression() == null ? Optional.empty()
                     : Optional.of(buildExpression(unique.expression()));
             List<ExpressionSyntax> uniqueKeys = new ArrayList<>();
@@ -930,10 +928,6 @@ final class SyntaxTreeBuilder {
                 var local = unique.localUniqueness();
                 prefix = Optional.of(tokenPath(local.prefix));
                 for (Token field : local.fields) uniqueKeys.add(tokenPath(List.of(field)));
-            }
-            if (language == LanguageVersion.ILI23 && (unique.Name() != null || unique.BASKET() != null)) {
-                versionViolations.add(LanguageProfile.Feature.NAMED_OR_BASKET_CONSTRAINT);
-                versionViolationRanges.add(range(unique));
             }
             return new ConstraintDeclarationSyntax(nextId(), range(context), name,
                     ConstraintKind.UNIQUENESS, where, uniqueKeys, Optional.empty(), prefix, unique.BASKET() != null, Optional.empty(), Optional.empty());
@@ -974,11 +968,7 @@ final class SyntaxTreeBuilder {
         }
         if (context.setConstraint() != null) {
             InterlisParser.SetConstraintContext set = context.setConstraint();
-            if(language==LanguageVersion.ILI23 && (set.Name()!=null || set.BASKET()!=null)) {
-                versionViolations.add(LanguageProfile.Feature.NAMED_OR_BASKET_CONSTRAINT);versionViolationRanges.add(range(set));
-            }
-            Optional<String> name = set.Name() == null ? Optional.empty()
-                    : Optional.of(set.Name().getText());
+            Optional<String> name = constraintHead(set.constraintName, set.nameSeparator, set.BASKET());
             Optional<ExpressionSyntax> condition = set.expression().isEmpty() ? Optional.empty()
                     : Optional.of(buildExpression(set.expression(set.expression().size() - 1)));
             return new ConstraintDeclarationSyntax(nextId(), range(context), name,
@@ -990,30 +980,56 @@ final class SyntaxTreeBuilder {
                 ConstraintKind.MANDATORY, Optional.empty(), List.of(), Optional.empty(), Optional.empty(), false, Optional.empty(), Optional.empty());
     }
 
+    private Optional<String> constraintHead(Token name, Token separator, TerminalNode basket) {
+        if (basket != null) {
+            expressionFeature(LanguageProfile.Feature.NAMED_OR_BASKET_CONSTRAINT, tokenRange(basket.getSymbol()));
+        }
+        // An inserted colon in a damaged UNIQUE key does not make it a named constraint.
+        if (name == null || name.getTokenIndex() < 0 || separator == null || separator.getTokenIndex() < 0) {
+            return Optional.empty();
+        }
+        expressionFeature(LanguageProfile.Feature.NAMED_OR_BASKET_CONSTRAINT, tokenRange(name));
+        return Optional.of(name.getText());
+    }
+
     private TypeResult buildAttrTypeDef(InterlisParser.AttrTypeDefContext context) {
+        if (context.BAG() != null || context.LIST() != null) {
+            return new TypeResult(collectionType(context), false);
+        }
         boolean mandatory = context.MANDATORY() != null;
         if (context.attrType() != null) {
             return new TypeResult(buildAttrType(context.attrType()), mandatory);
         }
-        if (context.enumeration() != null) {
-            return new TypeResult(enumerationType(context.enumeration()), mandatory);
-        }
-        if (context.numeric() != null) {
-            return new TypeResult(numericType(context.numeric()), mandatory);
-        }
-        if (context.NUMERIC() != null) {
-            return new TypeResult(numericTypeUnbounded(context), mandatory);
-        }
-        if (context.BAG() != null || context.LIST() != null) {
-            return new TypeResult(collectionType(context), mandatory);
-        }
         if (mandatory) {
             return new TypeResult(new GenericTypeSyntax(nextId(), range(context), "INHERITED"), true);
         }
-        UnsupportedTypeSyntax unsupported = new UnsupportedTypeSyntax(nextId(), range(context),
-                "MISSING_ATTRIBUTE_TYPE", "missing attribute type");
-        unsupportedFeatures.add("MISSING_ATTRIBUTE_TYPE");
-        return new TypeResult(unsupported, mandatory);
+        return new TypeResult(missingSyntax(context, "attribute type"), false);
+    }
+
+    private ErrorSyntax missingSyntax(ParserRuleContext context, String expected) {
+        Token at = context.exception != null ? context.exception.getOffendingToken() : null;
+        if (at == null) {
+            at = context.getStop() == null || context.getStop().getTokenIndex() < context.getStart().getTokenIndex()
+                    ? context.getStart() : nextVisibleToken(context.getStop());
+        }
+        return missingSyntax(at, expected);
+    }
+
+    private Token nextVisibleToken(Token token) {
+        int index = Math.min(token.getTokenIndex() + 1, tokenStream.size() - 1);
+        Token next = tokenStream.get(index);
+        while (next.getChannel() != Token.DEFAULT_CHANNEL) next = tokenStream.get(++index);
+        return next;
+    }
+
+    private ErrorSyntax missingSyntax(Token at, String expected) {
+        SourceRange primary = tokenRange(at);
+        var missing = source.range(primary.startOffset(), primary.startOffset());
+        var cause = diagnostics.parsingErrorAt(primary).orElseGet(() -> diagnostics.emit(DiagnosticDraft.of(
+                        new DiagnosticCode("ILI-SYN-0003"), Severity.ERROR, Phase.PARSING, "diagnostic.syntax.missing")
+                .at(missing).argument(new DiagnosticArgument.IdentifierListArgument("expected", List.of(expected)))));
+        recoveredRanges.add(missing);
+        return new ErrorSyntax(nextId(), missing, expected, cause);
     }
 
     private ReferenceTypeSyntax referenceType(InterlisParser.ReferenceAttrContext context) {
@@ -1038,30 +1054,15 @@ final class SyntaxTreeBuilder {
             return referenceType(context.referenceAttr());
         }
         if (context.restrictedStructureRef() != null) {
-            InterlisParser.RestrictedStructureRefContext restricted = context.restrictedStructureRef();
-            // CLASS/STRUCTURE type restrictions also contain structureRef children.
-            // Preserve the enclosing type instead of mistaking its first restriction for the type.
-            if (restricted.type() != null) {
-                var type = buildType(restricted.type());
-                if (type instanceof ClassValueTypeSyntax value && !restricted.structureRef().isEmpty()) {
-                    var restrictions = new ArrayList<>(value.restrictions());
-                    restricted.structureRef().stream().map(this::nameFromContext).forEach(restrictions::add);
-                    return new ClassValueTypeSyntax(value.id(), range(restricted), value.structureValue(), restrictions);
-                }
-                return type;
-            }
-            if (restricted.ANYSTRUCTURE() != null || !restricted.structureRef().isEmpty()) return structureValueType(restricted);
-            if (restricted.numeric() != null) return numericType(restricted.numeric());
-            if (restricted.enumeration() != null) return enumerationType(restricted.enumeration());
-            if (restricted.referenceAttr() != null) {
-                return referenceType(restricted.referenceAttr());
-            }
-
+            return structureValueType(context.restrictedStructureRef());
         }
-        UnsupportedTypeSyntax unsupported = new UnsupportedTypeSyntax(nextId(), range(context),
-                "UNSUPPORTED_ATTRIBUTE_TYPE", "unsupported attribute type");
-        unsupportedFeatures.add("UNSUPPORTED_ATTRIBUTE_TYPE");
-        return unsupported;
+        if (context.numeric() != null) {
+            return numericType(context.numeric());
+        }
+        if (context.enumeration() != null) {
+            return enumerationType(context.enumeration());
+        }
+        return missingSyntax(context, "attribute type");
     }
 
     private TypeSyntax buildType(InterlisParser.TypeContext context) {
@@ -1075,15 +1076,18 @@ final class SyntaxTreeBuilder {
             return new FormattedTypeSyntax(nextId(), range(context), Optional.empty(), false, false, List.of(),
                     Optional.of(unquote(context.STRING(0).getText())), Optional.of(unquote(context.STRING(1).getText())));
         }
-        unsupportedFeatures.add("UNSUPPORTED_TYPE");
-        return unsupportedType(context, "UNSUPPORTED_TYPE", "unsupported type");
+        return missingSyntax(context, "type");
     }
 
-    private TextTypeSyntax textType(InterlisParser.TextTypeContext text) {
+    private TypeSyntax textType(InterlisParser.TextTypeContext text) {
         TextKind kind = text.MTEXT() != null ? TextKind.MTEXT : text.TEXT() != null ? TextKind.TEXT
                 : text.NAME() != null ? TextKind.NAME : TextKind.URI;
-        OptionalInt length = text.PosNumber() == null ? OptionalInt.empty()
-                : OptionalInt.of(Integer.parseInt(text.PosNumber().getText()));
+        if (text.MUL() == null) return new TextTypeSyntax(nextId(), range(text), kind, OptionalInt.empty());
+        Token number = writtenToken(text.PosNumber());
+        String expected = "text length representable by the SDK (at most 2147483647)";
+        if (number == null) return missingSyntax(text, "text length");
+        OptionalInt length = integer(number);
+        if (length.isEmpty()) return new ErrorSyntax(nextId(), tokenRange(number), expected, unexpected(number, expected));
         return new TextTypeSyntax(nextId(), range(text), kind, length);
     }
 
@@ -1095,10 +1099,6 @@ final class SyntaxTreeBuilder {
             return new BooleanTypeSyntax(nextId(), range(context));
         }
         if (context.numericType() != null) {
-            InterlisParser.NumericTypeContext numericType = context.numericType();
-            if (numericType.numeric() != null) {
-                return numericType(numericType.numeric());
-            }
             return numericTypeUnbounded(context.numericType());
         }
         if (context.coordinateType() != null) {
@@ -1157,7 +1157,7 @@ final class SyntaxTreeBuilder {
                             unquote(literal.getText()), tokenRange(literal.getSymbol())));
                 else if (child instanceof InterlisParser.BaseAttrRefContext attribute)
                     parts.add(new FormattedTypeSyntax.Part(Optional.of(nameSyntax(List.of(attribute.Name().getSymbol()))),
-                            attribute.PosNumber() == null ? Optional.empty() : Optional.of(new BigInteger(attribute.PosNumber().getText())),
+                            Optional.ofNullable(writtenToken(attribute.PosNumber())).map(this::exactInteger),
                             attribute.domainRef() == null ? Optional.empty() : Optional.of(nameFromContext(attribute.domainRef())),
                             "", range(attribute)));
             }
@@ -1177,10 +1177,20 @@ final class SyntaxTreeBuilder {
         }
         if (context.attributeType() != null) {
             var attribute = context.attributeType();
-            return new guru.interlis.syntax.AttributePathTypeSyntax(nextId(), range(attribute),
-                    attribute.attributePath() == null ? Optional.empty() : Optional.of(pathExpression(attribute.attributePath().objectOrAttributePath())),
-                    attribute.Name() == null ? Optional.empty() : Optional.of(nameFromToken(attribute.Name().getSymbol())),
-                    attribute.attrTypeDef().stream().map(t -> buildAttrTypeDef(t).type()).toList());
+            var id = nextId();
+            Optional<ExpressionSyntax> owner = attribute.attributePath() == null ? Optional.empty()
+                    : Optional.of(pathExpression(attribute.attributePath().objectOrAttributePath()));
+            Optional<NameSyntax> argument = attribute.Name() == null ? Optional.empty()
+                    : Optional.of(nameFromToken(attribute.Name().getSymbol()));
+            List<TypeSyntax> restrictions = new ArrayList<>();
+            Set<Integer> mandatoryRestrictions = new LinkedHashSet<>();
+            for (var restriction : attribute.attrTypeDef()) {
+                var result = buildAttrTypeDef(restriction);
+                if (result.mandatory()) mandatoryRestrictions.add(restrictions.size());
+                restrictions.add(result.type());
+            }
+            return new guru.interlis.syntax.AttributePathTypeSyntax(id, range(attribute), owner, argument,
+                    restrictions, mandatoryRestrictions);
         }
         if (context.enumTreeValueType() != null) {
             return new EnumTreeValueSyntax(nextId(), range(context),
@@ -1220,27 +1230,45 @@ final class SyntaxTreeBuilder {
                 lineAttributes, overlap, context.DIRECTED() != null, context.intersectionDef() != null);
     }
 
-    private CoordinateTypeSyntax coordinateType(InterlisParser.CoordinateTypeContext context) {
+    private TypeSyntax coordinateType(InterlisParser.CoordinateTypeContext context) {
         boolean multi = context.MULTICOORD() != null;
         List<NumericTypeSyntax> axes = new ArrayList<>();
         for (ParseTree child : context.children) {
             if (child instanceof InterlisParser.NumericContext numeric) axes.add(numericType(numeric));
             else if (child instanceof InterlisParser.NumericTypeContext numeric)
-                axes.add(numeric.numeric() == null ? numericTypeUnbounded(numeric) : numericType(numeric.numeric()));
+                axes.add(numericTypeUnbounded(numeric));
         }
         if (axes.isEmpty()) {
-            unsupportedFeatures.add("COORDINATE_WITHOUT_AXES");
-            axes.add(numericTypeUnbounded(context));
+            if (language == LanguageVersion.ILI24
+                    && context.getParent().getParent().getParent() instanceof InterlisParser.DomainDefContext domain
+                    && !domain.ABSTRACT().isEmpty() && domain.GENERIC().isEmpty()) {
+                return unsupportedType(context, "COORDINATE_WITHOUT_AXES", "abstract coordinate with unspecified dimensions");
+            }
+            String expected = "coordinate axis";
+            return new ErrorSyntax(nextId(), range(context), expected, unexpected(context.getStart(), expected));
         }
         if (axes.size() > 3) {
             unsupportedFeatures.add("COORDINATE_TOO_MANY_AXES");
         }
         List<NumericTypeSyntax> limited = axes.size() > 3 ? axes.subList(0, 3) : axes;
-        Optional<String> referenceSystem = context.REFSYS() != null && context.STRING() != null
-                ? Optional.of(unquote(context.STRING().getText())) : Optional.empty();
+        Optional<String> referenceSystem = Optional.ofNullable(context.STRING()).map(token -> {
+            String code = unquote(token.getText());
+            if (!code.startsWith("EPSG:") || code.length() == 5
+                    || !code.substring(5).chars().allMatch(c -> c >= '0' && c <= '9')) {
+                unexpected(token.getSymbol(), "EPSG:<unsigned decimal code>");
+            }
+            return code;
+        });
         return new CoordinateTypeSyntax(nextId(), range(context), limited.size(), limited, multi,
-                referenceSystem, Optional.ofNullable(context.rotationDef()).map(rotation -> new guru.interlis.model.CoordinateType.Rotation(
-                        Integer.parseInt(rotation.PosNumber(0).getText()), Integer.parseInt(rotation.PosNumber(1).getText()))));
+                referenceSystem, rotation(context.rotationDef()));
+    }
+
+    private Optional<guru.interlis.model.CoordinateType.Rotation> rotation(InterlisParser.RotationDefContext context) {
+        if (context == null) return Optional.empty();
+        var zero = axis(context.PosNumber(0));
+        var quarterTurn = axis(context.PosNumber(1));
+        if (zero.isEmpty() || quarterTurn.isEmpty()) return Optional.empty();
+        return Optional.of(new guru.interlis.model.CoordinateType.Rotation(zero.getAsInt(), quarterTurn.getAsInt()));
     }
 
     private NumericTypeSyntax numericType(InterlisParser.NumericContext context) {
@@ -1267,7 +1295,7 @@ final class SyntaxTreeBuilder {
             if(canonical && text.charAt(start+2)=='0') {
                 for(int i=start+2;i<exponent;i++)if(text.charAt(i)!='0') {canonical=false;break;}
             }
-            if(!canonical)propertyDiagnostics.add(guru.interlis.diagnostics.DiagnosticDraft.of(
+            if(!canonical)diagnostics.emit(guru.interlis.diagnostics.DiagnosticDraft.of(
                     new guru.interlis.diagnostics.DiagnosticCode("ILI-SYN-0002"),guru.interlis.diagnostics.Severity.ERROR,
                     guru.interlis.diagnostics.Phase.PARSING,"diagnostic.syntax.unexpected")
                     .at(range(literal)).argument(new guru.interlis.diagnostics.DiagnosticArgument.TokenArgument("actual",text))
@@ -1289,9 +1317,19 @@ final class SyntaxTreeBuilder {
 
     private Optional<NumericTypeSyntax.ReferenceSystem> referenceSystem(InterlisParser.RefSysContext context) {
         if (context == null) return Optional.empty();
+        OptionalInt axis = axis(context.PosNumber());
+        if (context.LSBR() != null && axis.isEmpty()) return Optional.empty();
         return Optional.of(new NumericTypeSyntax.ReferenceSystem(nameFromContext(
                 context.domainRef() != null ? context.domainRef() : context.metaObjectRef()), context.domainRef() != null,
-                context.PosNumber() == null ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(Integer.parseInt(context.PosNumber().getText()))));
+                axis));
+    }
+
+    private OptionalInt axis(TerminalNode terminal) {
+        var token = writtenToken(terminal);
+        if (token == null) return OptionalInt.empty();
+        var index = integer(token);
+        if (index.isEmpty()) unexpected(token, "existing coordinate axis (1 to 3)");
+        return index;
     }
 
     private Optional<String> numericLexeme(InterlisParser.DecimalLiteralContext literal) {
@@ -1301,7 +1339,7 @@ final class SyntaxTreeBuilder {
         SourceRange literalRange = range(literal);
         String text = source.slice(literalRange);
         if (literal.sign != null && tokenRange(literal.sign).endOffset() != tokenRange(literal.magnitude).startOffset()) {
-            propertyDiagnostics.add(guru.interlis.diagnostics.DiagnosticDraft.of(
+            diagnostics.emit(guru.interlis.diagnostics.DiagnosticDraft.of(
                     new guru.interlis.diagnostics.DiagnosticCode("ILI-SYN-0002"),
                     guru.interlis.diagnostics.Severity.ERROR, guru.interlis.diagnostics.Phase.PARSING,
                     "diagnostic.syntax.unexpected").at(literalRange)
@@ -1319,45 +1357,32 @@ final class SyntaxTreeBuilder {
 
     private EnumerationTypeSyntax enumerationType(InterlisParser.EnumerationContext context) {
         List<EnumerationTypeSyntax.EnumerationValueSyntax> values = new ArrayList<>();
-        for (InterlisParser.EnumElementContext element : context.enumElement()) {
-            collectEnumValues(element, "", values);
-        }
-        Set<String> finals = new java.util.LinkedHashSet<>();
-        collectEnumFinals(context, "", finals);
+        Set<String> finals = new LinkedHashSet<>();
+        collectEnumTree(context.enumTree(), "", values, finals);
         return new EnumerationTypeSyntax(nextId(), range(context), values,
                 context.ORDERED() != null, context.CIRCULAR() != null, finals);
     }
 
-    private void collectEnumFinals(InterlisParser.EnumerationContext context, String parent, Set<String> finals) {
-        if (context.FINAL() != null) finals.add(parent);
-        for (var element : context.enumElement()) {
-            String name = element.Name().stream().map(TerminalNode::getText).collect(java.util.stream.Collectors.joining("."));
-            String path = parent.isEmpty() ? name : parent + "." + name;
-            if (element.enumeration() != null) collectEnumFinals(element.enumeration(), path, finals);
-        }
-    }
-
-    private void collectEnumValues(InterlisParser.EnumElementContext context, String prefix,
-                                   List<EnumerationTypeSyntax.EnumerationValueSyntax> values) {
-        List<Token> names = new ArrayList<>();
-        for (TerminalNode node : context.Name()) {
-            names.add(node.getSymbol());
-        }
-        if (names.isEmpty()) {
-            return;
-        }
-        Token first = names.getFirst();
-        String ownPath = names.stream().map(Token::getText)
-                .collect(java.util.stream.Collectors.joining("."));
-        String path = prefix.isEmpty() ? ownPath : prefix + "." + ownPath;
-        boolean nested = context.enumeration() != null
-                && (!context.enumeration().enumElement().isEmpty()
-                || context.enumeration().FINAL() != null);
-        values.add(new EnumerationTypeSyntax.EnumerationValueSyntax(path, tokenRange(first), nested, names.size() > 1));
-        if (context.enumeration() != null) {
-            for (InterlisParser.EnumElementContext child : context.enumeration().enumElement()) {
-                collectEnumValues(child, path, values);
+    private void collectEnumTree(InterlisParser.EnumTreeContext tree, String prefix,
+                                 List<EnumerationTypeSyntax.EnumerationValueSyntax> values, Set<String> finals) {
+        if (tree.FINAL() != null) finals.add(prefix);
+        for (var element : tree.enumElement()) {
+            Token first = element.getStart();
+            if (element.LOCAL() != null || element.BASKET() != null) {
+                unexpected(first, "enumeration element name");
+                continue;
             }
+            var names = element.Name();
+            if (names.isEmpty()) continue;
+            String ownPath = names.stream().map(TerminalNode::getText)
+                    .collect(java.util.stream.Collectors.joining("."));
+            String path = prefix.isEmpty() ? ownPath : prefix + "." + ownPath;
+            var nested = element.enumTree();
+            values.add(new EnumerationTypeSyntax.EnumerationValueSyntax(path, tokenRange(names.getLast().getSymbol()),
+                    nested != null && (!nested.enumElement().isEmpty() || nested.FINAL() != null), names.size() > 1,
+                    names.subList(0, names.size() - 1).stream().map(node ->
+                            new NameSyntax.NameSegmentSyntax(node.getText(), tokenRange(node.getSymbol()))).toList()));
+            if (nested != null) collectEnumTree(nested, path, values, finals);
         }
     }
 
@@ -1369,74 +1394,53 @@ final class SyntaxTreeBuilder {
                 names.stream().skip(any?0:1).map(this::nameFromContext).toList());
     }
 
-    private CollectionTypeSyntax collectionType(InterlisParser.AttrTypeDefContext context) {
+    private TypeSyntax collectionType(InterlisParser.AttrTypeDefContext context) {
         CollectionKind kind = context.BAG() != null ? CollectionKind.BAG : CollectionKind.LIST;
-        Cardinality cardinality = context.cardinality() == null
-                ? Cardinality.unboundedFrom(0) : cardinality(context.cardinality());
-        InterlisParser.RestrictedStructureRefContext restricted = context.restrictedStructureRef();
+        var declared = context.cardinality();
+        var bounds = declared == null ? Optional.of(Cardinality.unboundedFrom(0)) : cardinality(declared);
+        if (bounds.isEmpty()) {
+            var upper = writtenToken(declared.PosNumber(1));
+            if (upper == null || writtenToken(declared.PosNumber(0)) == null) {
+                return declared.DOTDOT() == null ? missingSyntax(declared, "cardinality bound")
+                        : missingSyntax(nextVisibleToken(declared.DOTDOT().getSymbol()), "cardinality bound");
+            }
+            var range = tokenRange(upper);
+            return new ErrorSyntax(nextId(), range, "cardinality maximum", diagnostics.parsingErrorAt(range).orElseThrow());
+        }
+        var item = context.attrType();
         TypeSyntax element;
-        if (context.enumeration() != null) {
-            element = enumerationType(context.enumeration());
-        } else if (restricted == null) {
-            element = new UnsupportedTypeSyntax(nextId(), range(context),
-                    "MISSING_COLLECTION_ELEMENT", "missing collection element type");
-            unsupportedFeatures.add("MISSING_COLLECTION_ELEMENT");
-        } else if (restricted.type() != null) {
-            element = buildType(restricted.type());
-        } else if (language == LanguageVersion.ILI24 && restricted.ANYSTRUCTURE() == null
-                && restricted.RESTRICTION() == null && restricted.structureRef().size() == 1) {
-            // In 2.4 OF accepts AttrType, so an unqualified/qualified named element
-            // may denote either a domain or a structure. Keep its actual identity;
-            // structure restrictions and ANYSTRUCTURE retain their dedicated binder.
-            element = new DomainReferenceSyntax(nextId(), range(restricted),
-                    nameFromContext(restricted.structureRef(0)));
-        } else if (restricted.ANYSTRUCTURE() != null || !restricted.structureRef().isEmpty()) {
-            element = structureValueType(restricted);
-        } else if (restricted.referenceAttr() != null) {
-            element = referenceType(restricted.referenceAttr());
-        } else if (restricted.numeric() != null) {
-            element = numericType(restricted.numeric());
-        } else if (restricted.enumeration() != null) {
-            if (!LanguageProfile.supports(language,
-                    LanguageProfile.Feature.INLINE_ENUM_COLLECTION)) {
-                versionViolations.add(LanguageProfile.Feature.INLINE_ENUM_COLLECTION);
-                versionViolationRanges.add(range(restricted.enumeration()));
-            }
-            element = enumerationType(restricted.enumeration());
+        if (item == null) {
+            element = missingSyntax(context, "collection element type");
+        } else if (language == LanguageVersion.ILI23 && item.domainRef() != null) {
+            // In 2.3 OF introduces a structure reference. In 2.4 the same
+            // spelling can also refer to an already defined value domain.
+            element = new guru.interlis.syntax.StructureValueTypeSyntax(nextId(), range(item),
+                    Optional.of(nameFromContext(item.domainRef())), List.of());
         } else {
-            element = new UnsupportedTypeSyntax(nextId(), range(restricted),
-                    "ANYSTRUCTURE", "ANYSTRUCTURE element");
-
-        }
-        return new CollectionTypeSyntax(nextId(), range(context), kind, cardinality, element);
-    }
-
-    private Cardinality cardinality(InterlisParser.CardinalityContext context) {
-        List<Token> numbers = new ArrayList<>();
-        for (ParseTree child : context.children) {
-            if (child instanceof TerminalNode terminal
-                    && terminal.getSymbol().getType() == InterlisParser.PosNumber) {
-                numbers.add(terminal.getSymbol());
+            element = buildAttrType(item);
+            if (!(element instanceof guru.interlis.syntax.StructureValueTypeSyntax)
+                    && !(element instanceof UnsupportedTypeSyntax) && !(element instanceof ErrorSyntax)) {
+                expressionFeature(LanguageProfile.Feature.COLLECTION_ELEMENT_TYPE, element.range());
             }
         }
-        boolean unbounded = context.MUL() != null;
-        if (numbers.isEmpty()) {
-            return unbounded ? Cardinality.unboundedFrom(0)
-                    : new Cardinality(BigInteger.ZERO, CardinalityUpper.unbounded());
-        }
-        BigInteger lower = new BigInteger(numbers.getFirst().getText());
-        if (numbers.size() == 1 && context.DOTDOT() != null) {
-            return CardinialityUnbounded(lower);
-        }
-        if (numbers.size() == 1 && unbounded) {
-            return CardinialityUnbounded(lower);
-        }
-        BigInteger upper = numbers.size() > 1 ? new BigInteger(numbers.get(1).getText()) : lower;
-        return new Cardinality(lower, new CardinalityUpper.Finite(upper));
+        return new CollectionTypeSyntax(nextId(), range(context), kind, bounds.orElseThrow(), element, declared != null);
     }
 
-    private static Cardinality CardinialityUnbounded(BigInteger lower) {
-        return new Cardinality(lower, CardinalityUpper.unbounded());
+    private Optional<Cardinality> cardinality(InterlisParser.CardinalityContext context) {
+        Token minimum = writtenToken(context.PosNumber(0));
+        if (minimum == null) return context.MUL() != null && context.DOTDOT() == null
+                ? Optional.of(Cardinality.unboundedFrom(0)) : Optional.empty();
+        BigInteger lower = exactInteger(minimum);
+        if (context.MUL() != null) return Optional.of(new Cardinality(lower, CardinalityUpper.unbounded()));
+        Token maximum = writtenToken(context.PosNumber(1));
+        if (maximum == null) return context.DOTDOT() == null
+                ? Optional.of(new Cardinality(lower, new CardinalityUpper.Finite(lower))) : Optional.empty();
+        BigInteger upper = exactInteger(maximum);
+        if (upper.compareTo(lower) < 0) {
+            unexpected(maximum, "cardinality maximum at least " + minimum.getText());
+            return Optional.empty();
+        }
+        return Optional.of(new Cardinality(lower, new CardinalityUpper.Finite(upper)));
     }
 
     ExpressionSyntax buildExpressionFragment(InterlisParser.ExpressionContext context) {
@@ -1465,7 +1469,7 @@ final class SyntaxTreeBuilder {
     private ExpressionSyntax buildTerm(InterlisParser.TermContext context) {
         if (context.term0().size() == 2) {
             expressionFeature(LanguageProfile.Feature.IMPLICATION,
-                    tokenRange(context.EQ().getSymbol(), context.GT().getSymbol()));
+                    tokenRange(context.IMPLIES().getSymbol()));
             return new BinaryExpressionSyntax(nextId(), range(context),
                     guru.interlis.model.BinaryOperator.IMPLIES,
                     buildTerm0(context.term0(0)), buildTerm0(context.term0(1)));
@@ -1499,8 +1503,10 @@ final class SyntaxTreeBuilder {
         }
         ExpressionSyntax result = operands.getFirst();
         for (int i = 0; i < operators.size() && i + 1 < operands.size(); i++) {
-            result = new BinaryExpressionSyntax(nextId(), range(context), operators.get(i),
-                    result, operands.get(i + 1));
+            var right = operands.get(i + 1);
+            result = new BinaryExpressionSyntax(nextId(),
+                    source.range(result.range().startOffset(), right.range().endOffset()), operators.get(i),
+                    result, right);
         }
         return result;
     }
@@ -1531,16 +1537,17 @@ final class SyntaxTreeBuilder {
         }
         ExpressionSyntax result = operands.getFirst();
         for (int i = 0; i < operators.size() && i + 1 < operands.size(); i++) {
-            result = new BinaryExpressionSyntax(nextId(), range(context), operators.get(i),
-                    result, operands.get(i + 1));
+            var right = operands.get(i + 1);
+            result = new BinaryExpressionSyntax(nextId(),
+                    source.range(result.range().startOffset(), right.range().endOffset()), operators.get(i),
+                    result, right);
         }
         return result;
     }
 
     private ExpressionSyntax buildTerm2(InterlisParser.Term2Context context) {
         if (context.relation() != null && context.predicate().size() >= 2) {
-            BinaryOperator operator = context.relation().LT()!=null && context.relation().GT()!=null
-                    ? BinaryOperator.NEQ : relationOperator(context.relation().getStart().getType());
+            BinaryOperator operator = relationOperator(context.relation().getStart().getType());
             return new BinaryExpressionSyntax(nextId(), range(context), operator,
                     buildPredicate(context.predicate(0)), buildPredicate(context.predicate(1)));
         }
@@ -1552,7 +1559,7 @@ final class SyntaxTreeBuilder {
 
     private BinaryOperator relationOperator(int tokenType) {
         return switch (tokenType) {
-            case InterlisParser.EQ -> BinaryOperator.EQ;
+            case InterlisParser.EQEQ -> BinaryOperator.EQ;
             case InterlisParser.NOT_EQ -> BinaryOperator.NEQ;
             case InterlisParser.LT -> BinaryOperator.LT;
             case InterlisParser.LTEQ -> BinaryOperator.LTE;
@@ -1563,6 +1570,9 @@ final class SyntaxTreeBuilder {
     }
 
     private ExpressionSyntax buildPredicate(InterlisParser.PredicateContext context) {
+        if (context.BASKET() != null) {
+            unexpected(context.BASKET().getSymbol(), "expression without a BASKET prefix");
+        }
         if (context.DEFINED() != null && context.factor() != null) {
             return new DefinedExpressionSyntax(nextId(), range(context), buildFactor(context.factor()));
         }
@@ -1584,23 +1594,37 @@ final class SyntaxTreeBuilder {
     }
 
     private ViewDeclarationSyntax.Formation inspectionFormation(InterlisParser.InspectionContext context) {
-        var path = new PathExpressionSyntax(nextId(), range(context), context.Name().stream()
-                .map(n -> new PathExpressionSyntax.Segment(nameFromToken(n.getSymbol()), false,
-                    Optional.empty(), Optional.empty(), tokenRange(n.getSymbol()))).toList());
+        var names = context.path.stream().filter(token -> token.getTokenIndex() >= 0).toList();
+        var basis = context.renamedViewableRef();
         return new ViewDeclarationSyntax.Formation(context.AREA() == null
                 ? ViewDeclarationSyntax.FormationKind.INSPECTION : ViewDeclarationSyntax.FormationKind.AREA_INSPECTION,
-                List.of(viewBase(context.renamedViewableRef(), false)), List.of(path));
+                basis == null || basis.viewableRef() == null || basis.viewableRef().exception != null
+                        ? List.of() : List.of(viewBase(basis, false)),
+                names.isEmpty() || names.size() != context.ARROW().size() ? List.of() : List.of(tokenPath(names)));
     }
 
     private ExpressionSyntax buildFactor(InterlisParser.FactorContext context) {
         if (context.inspection() != null || context.INSPECTION() != null) {
+            var formation = Optional.ofNullable(context.inspection()).map(this::inspectionFormation);
+            if (formation.isPresent()) {
+                var inspection = formation.orElseThrow();
+                if (inspection.bases().isEmpty() || inspection.paths().isEmpty()) {
+                    return missingSyntax(context.inspection(), "inspection basis and path");
+                }
+            } else if (context.viewableRef() == null || context.viewableRef().exception != null) {
+                return missingSyntax(context, "inspection view");
+            }
             return new guru.interlis.syntax.InspectionExpressionSyntax(nextId(), range(context),
                     Optional.ofNullable(context.viewableRef()).map(this::nameFromContext),
-                    Optional.ofNullable(context.inspection()).map(this::inspectionFormation),
+                    formation,
                     Optional.ofNullable(context.objectOrAttributePath()).map(this::pathExpression));
         }
-        if (context.ALL() != null && context.objectOrAttributePath() != null) {
-            return unsupportedExpression(context, "ALL_OF_PATH", "ALL OF path requires view semantics");
+        if (context.ALL() != null) {
+            if (context.objectOrAttributePath() != null) {
+                return unsupportedExpression(context, "ALL_OF_PATH", "ALL OF path requires view semantics");
+            }
+            unexpected(context.ALL().getSymbol(), "factor");
+            return new guru.interlis.syntax.ObjectSetExpressionSyntax(nextId(), range(context), Optional.empty());
         }
         if (context.objectOrAttributePath() != null) {
             return pathExpression(context.objectOrAttributePath());
@@ -1623,12 +1647,6 @@ final class SyntaxTreeBuilder {
             NameSyntax name = new NameSyntax(nextId(), nameRange, segments);
             return new FunctionCallExpressionSyntax(nextId(), range(context), name, arguments);
         }
-        if (context.ALL() != null) {
-            if (context.objectOrAttributePath() != null) {
-                return unsupportedExpression(context, "ALL_OF_PATH", "ALL OF path requires view semantics");
-            }
-            return new guru.interlis.syntax.ObjectSetExpressionSyntax(nextId(), range(context), Optional.empty());
-        }
         if (context.INTERLIS() != null) {
             checkFunctionList(context.argument().size(), context.LPAR(), context.RPAR(), LanguageProfile.Feature.EMPTY_FUNCTION_ARGUMENTS);
             List<ExpressionSyntax> arguments = new ArrayList<>();
@@ -1650,7 +1668,6 @@ final class SyntaxTreeBuilder {
     }
 
     private ExpressionSyntax buildArgument(InterlisParser.ArgumentContext context) {
-        // ALL is also accepted by the factor grammar. Explicit selection belongs here.
         if (context.ALL() == null) return buildExpression(context.expression());
         Optional<guru.interlis.syntax.ObjectArgumentTypeSyntax> selection = Optional.empty();
         if (context.restrictedClassOrAssRef() != null) {
@@ -1704,8 +1721,9 @@ final class SyntaxTreeBuilder {
                     nameFromToken(constant.Name().getSymbol()));
         }
         if (context.enumerationConst() != null) {
-            return new EnumerationConstantExpressionSyntax(nextId(), range(context),
-                    context.enumerationConst().getText());
+            var constant = context.enumerationConst();
+            return new EnumerationConstantExpressionSyntax(nextId(), range(context), constant.getText(),
+                    constant.Name().stream().map(TerminalNode::getSymbol).map(this::tokenRange).toList());
         }
         unsupportedFeatures.add("CONSTANT_KIND");
         return unsupportedExpression(context, "CONSTANT_KIND", "unsupported constant");
@@ -1733,13 +1751,13 @@ final class SyntaxTreeBuilder {
     private ExpressionSyntax pathExpression(InterlisParser.ObjectOrAttributePathContext context) {
         List<PathExpressionSyntax.Segment> segments = new ArrayList<>();
         for (InterlisParser.PathElContext element : context.pathEl()) {
-            if (element.COLON() != null || !element.EQ().isEmpty()) {
-                return unsupportedExpression(context, "INSPECTION_PATH",
-                        "inspection context is not yet represented");
-            }
             Token token = firstMeaningfulToken(element);
-            if (token == null) {
-                continue;
+            if (token == null) return missingSyntax(element, "path element");
+            Optional<NameSyntax> qualifier = Optional.empty();
+            if (element.LSBR() != null) {
+                Token association = writtenToken(element.Name(1));
+                if (association == null) return missingSyntax(element, "association qualifier");
+                qualifier = Optional.of(nameFromToken(association));
             }
             Optional<guru.interlis.model.PathIndex> selection = Optional.empty();
             if (element.attributeRef() != null && element.attributeRef().LSBR() != null) {
@@ -1747,20 +1765,18 @@ final class SyntaxTreeBuilder {
                 var kind = attribute.FIRST() != null ? guru.interlis.model.PathIndex.Kind.FIRST
                         : attribute.LAST() != null ? guru.interlis.model.PathIndex.Kind.LAST
                         : guru.interlis.model.PathIndex.Kind.POSITION;
-                selection = Optional.of(new guru.interlis.model.PathIndex(kind,
-                        attribute.PosNumber() == null ? Optional.empty()
-                                : Optional.of(new java.math.BigInteger(attribute.PosNumber().getText()))));
+                var position = Optional.ofNullable(writtenToken(attribute.PosNumber())).map(this::exactInteger);
+                if (kind == guru.interlis.model.PathIndex.Kind.POSITION && position.isEmpty()) {
+                    return missingSyntax(attribute, "attribute index");
+                }
+                selection = Optional.of(new guru.interlis.model.PathIndex(kind, position));
             }
-            segments.add(new PathExpressionSyntax.Segment(new NameSyntax(nextId(), tokenRange(token), List.of(
-                    new NameSyntax.NameSegmentSyntax(token.getText(), tokenRange(token)))),
+            segments.add(new PathExpressionSyntax.Segment(nameFromToken(token),
                     element.associationPath() != null && element.associationPath().BACKSLASH() != null,
-                    element.LSBR() == null ? Optional.empty() : Optional.of(new NameSyntax(nextId(),
-                            tokenRange(element.Name(1).getSymbol()), List.of(new NameSyntax.NameSegmentSyntax(
-                            element.Name(1).getText(), tokenRange(element.Name(1).getSymbol()))))), selection, range(element)));
+                    qualifier, selection, range(element)));
         }
         if (segments.isEmpty()) {
-            unsupportedFeatures.add("EMPTY_PATH");
-            return unsupportedExpression(context, "EMPTY_PATH", "empty object path");
+            return missingSyntax(context, "object path");
         }
         return new PathExpressionSyntax(nextId(), range(context), segments);
     }
@@ -1778,7 +1794,7 @@ final class SyntaxTreeBuilder {
                 return token;
             }
         }
-        return context.getStart();
+        return null;
     }
 
     private NameSyntax nameFromContext(ParserRuleContext context) {
@@ -1876,6 +1892,32 @@ final class SyntaxTreeBuilder {
         return new UnsupportedExpressionSyntax(nextId(), range(context), feature, construct);
     }
 
+    private static Token writtenToken(TerminalNode number) {
+        return number == null || number.getSymbol().getTokenIndex() < 0 ? null : number.getSymbol();
+    }
+
+    private BigInteger exactInteger(Token number) {
+        return new BigInteger(integerLexeme(number));
+    }
+
+    private OptionalInt integer(Token number) {
+        String lexeme = integerLexeme(number);
+        try {
+            return OptionalInt.of(Integer.parseInt(lexeme));
+        } catch (NumberFormatException overflow) {
+            return OptionalInt.empty();
+        }
+    }
+
+    private String integerLexeme(Token number) {
+        String lexeme = number.getText();
+        if (lexeme.length() > budget.maxNumericLiteralDigits()) {
+            throw new guru.interlis.compiler.internal.AnalysisBudgetExceededException(
+                    "maxNumericLiteralDigits", budget.maxNumericLiteralDigits());
+        }
+        return lexeme;
+    }
+
     private Optional<DecimalLiteral> decimal(String lexeme,SourceRange numericRange) {
         int digits=0;
         for(int i=0;i<lexeme.length();i++)if(lexeme.charAt(i)>='0' && lexeme.charAt(i)<='9' && ++digits>budget.maxNumericLiteralDigits())
@@ -1893,7 +1935,7 @@ final class SyntaxTreeBuilder {
         try {
             return Optional.of(DecimalLiteral.parse(lexeme));
         } catch (NumberFormatException | ArithmeticException invalid) {
-            propertyDiagnostics.add(guru.interlis.diagnostics.DiagnosticDraft.of(new guru.interlis.diagnostics.DiagnosticCode("ILI-SYN-0002"),
+            diagnostics.emit(guru.interlis.diagnostics.DiagnosticDraft.of(new guru.interlis.diagnostics.DiagnosticCode("ILI-SYN-0002"),
                     guru.interlis.diagnostics.Severity.ERROR,guru.interlis.diagnostics.Phase.PARSING,"diagnostic.syntax.unexpected")
                     .at(numericRange).argument(new guru.interlis.diagnostics.DiagnosticArgument.TokenArgument("actual",lexeme))
                     .argument(new guru.interlis.diagnostics.DiagnosticArgument.IdentifierListArgument("expected",List.of("decimal literal"))));

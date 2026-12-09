@@ -169,6 +169,251 @@ class InheritanceFoundationContractTest {
             ok(input(v,body.replace("(FINAL)","")));
         }
     }
+
+    @Test void topicContinuationsBindTheSameClassChainInEverySourceOrderAndRevision() {
+        for (String version : VERSIONS) for (String order : List.of("012", "021", "102", "120", "201", "210")) {
+            var first = source("memory:/" + order.charAt(0) + ".ili", model(version, "First",
+                    "TOPIC T0 = CLASS Item = code:TEXT*10; count:0..12; END Item; END T0;"));
+            var last = source("memory:/" + order.charAt(2) + ".ili", model(version, "Last",
+                    "IMPORTS Middle; TOPIC T2 EXTENDS Middle.T1 = CLASS Item (EXTENDED) = "
+                            + "code (EXTENDED):MANDATORY TEXT*6; flag:BOOLEAN; END Item; END T2;"));
+            var engine = CompilerEngines.create();
+            AnalysisSnapshot previous = null;
+            SemanticGraph original = null;
+            for (int revision = 1; revision <= 4; revision++) {
+                boolean gap = revision == 2;
+                boolean conflict = revision == 3;
+                var middle = new SourceText(new SourceId("memory:/" + order.charAt(1) + ".ili"),
+                        new SourceRevision(revision), model(version, "Middle", "IMPORTS First; "
+                        + "TOPIC T1 EXTENDS First.T0 = "
+                        + (conflict ? "CLASS Side EXTENDS First.T0.Item = END Side;"
+                                : gap ? "" : "CLASS Item (EXTENDED) = label:TEXT*5; END Item;") + " END T1;"));
+                var input = request(List.of("Last"), Map.of(first.id(), first, middle.id(), middle, last.id(), last),
+                        List.of(binding(parse(last), "Middle", middle, parse(middle)),
+                                binding(parse(middle), "First", first, parse(first))), CompilerOptions.defaults());
+                var reuse = previous == null ? AnalysisReuse.none()
+                        : new AnalysisReuse(Optional.of(previous), previous.syntaxSnapshots());
+                if (conflict) {
+                    var fresh = bad(input, "EXTENDED_CLASS_CONFLICT");
+                    var reused = assertInstanceOf(CompilationOutcome.Rejected.class, engine.compile(input, reuse, TOKEN));
+                    assertEquals(fresh.rejection().reasons(), reused.rejection().reasons());
+                    assertEquals(fresh.analysis().diagnostics(), reused.analysis().diagnostics());
+                    previous = reused.analysis();
+                    continue;
+                }
+                var fresh = ok(input);
+                var reused = assertInstanceOf(CompilationOutcome.Succeeded.class, engine.compile(input, reuse, TOKEN),
+                        () -> version + " / " + order + " / " + middle.revision());
+                assertEquals(fresh.analysis().diagnostics(), reused.analysis().diagnostics());
+                assertContinuation(fresh.schema().semanticGraph(), gap, middle.revision());
+                assertContinuation(reused.schema().semanticGraph(), gap, middle.revision());
+                if (original == null) original = reused.schema().semanticGraph();
+                previous = reused.analysis();
+            }
+            assertContinuation(Objects.requireNonNull(original), false, new SourceRevision(1));
+        }
+    }
+
+    private static void assertContinuation(SemanticGraph graph, boolean gap, SourceRevision middleRevision) {
+        var root = named(graph, "T0");
+        var middle = assertInstanceOf(TopicSymbol.class, named(graph, "T1"));
+        var last = assertInstanceOf(TopicSymbol.class, named(graph, "T2"));
+        assertEquals(root.id(), middle.baseTopic().orElseThrow());
+        assertEquals(middle.id(), last.baseTopic().orElseThrow());
+        var base = topicClass(graph, (TopicSymbol) root);
+        var leaf = topicClass(graph, last);
+        var predecessor = gap ? base : topicClass(graph, middle);
+        if (!gap) {
+            assertEquals(base.id(), predecessor.baseType().orElseThrow());
+            assertEquals(middleRevision, predecessor.header().nameRange().orElseThrow().revision());
+        }
+        assertEquals(predecessor.id(), leaf.baseType().orElseThrow());
+        var members = graph.effectiveMembers(leaf.id());
+        assertEquals(gap ? List.of("code", "count", "flag") : List.of("code", "count", "label", "flag"),
+                members.stream().map(m -> graph.symbol(m.declaredSymbol()).orElseThrow().name().value()).toList());
+        var code = assertInstanceOf(AttributeSymbol.class, graph.symbol(members.getFirst().declaredSymbol()).orElseThrow());
+        assertEquals(base.members().getFirst(), code.overrides().orElseThrow());
+        assertTrue(code.mandatory());
+        assertEquals(6, assertInstanceOf(TextType.class,
+                graph.type(code.declaredType()).orElseThrow()).maxLength().orElseThrow());
+        assertEquals(List.of(leaf.id()), members.getFirst().inheritancePath());
+        assertEquals(gap ? List.of(base.id(), leaf.id()) : List.of(base.id(), predecessor.id(), leaf.id()),
+                members.get(1).inheritancePath());
+        assertEquals(List.of(EffectiveMemberOrigin.OVERRIDDEN, EffectiveMemberOrigin.INHERITED),
+                members.subList(0, 2).stream().map(EffectiveMember::origin).toList());
+        for (int slot = 0; slot < members.size(); slot++) assertEquals(slot, members.get(slot).position());
+    }
+
+    private static ClassSymbol topicClass(SemanticGraph graph, TopicSymbol topic) {
+        return topic.members().stream().map(graph::symbol).flatMap(Optional::stream)
+                .filter(ClassSymbol.class::isInstance).map(ClassSymbol.class::cast).findFirst().orElseThrow();
+    }
+
+    @Test void topicClassContinuationRejectsCompetingExplicitSpecializations() {
+        for (String version : VERSIONS) {
+            String middle = "TOPIC Middle EXTENDS Base = %s END Middle;";
+            String last = "TOPIC Last EXTENDS Middle = CLASS Item (EXTENDED) = END Item; %s END Last;";
+            String base = "TOPIC Base = CLASS Item = END Item; %s END Base;";
+            String side = "CLASS Side EXTENDS F.Base.Item = END Side;";
+            bad(input(version, base.formatted(side) + middle.formatted("") + last.formatted("")),
+                    "EXTENDED_CLASS_CONFLICT");
+            bad(input(version, base.formatted("") + middle.formatted(side) + last.formatted("")),
+                    "EXTENDED_CLASS_CONFLICT");
+            bad(input(version, base.formatted("") + middle.formatted("") + last.formatted(side)),
+                    "EXTENDED_CLASS_CONFLICT");
+            var graph = ok(input(version, base.formatted("") + middle.formatted("") + last.formatted("")))
+                    .schema().semanticGraph();
+            assertEquals(topicClass(graph, (TopicSymbol) named(graph, "Base")).id(),
+                    topicClass(graph, (TopicSymbol) named(graph, "Last")).baseType().orElseThrow());
+            ok(input(version, base.formatted("") + middle.formatted(side)
+                    + last.formatted("").replace("CLASS Item (EXTENDED) = END Item;", "")));
+        }
+    }
+
+    @Test void associationOverridesPreserveMemberKindAndRejectLocalDuplicates() {
+        for (String version : VERSIONS) {
+            String body = association("TEXT*10", "TEXT*5");
+            for (String declaration : List.of("right (EXTENDED):TEXT*5;", "right:TEXT*5;")) {
+                var rejected = bad(input(version, body.replace("tail:BOOLEAN;", declaration)),
+                        "ROLE_ATTRIBUTE_CONFLICT");
+                var graph = rejected.analysis().semanticGraph();
+                assertTrue(attribute(graph, "Leaf", "right").overrides().isEmpty());
+                var role = named(graph, "right");
+                assertEquals(role.id(),
+                        graph.effectiveMembers(named(graph, "Leaf").id()).get(1).declaredSymbol());
+                var collision = rejected.analysis().diagnostics().stream()
+                        .filter(d -> d.arguments().toString().contains("ROLE_ATTRIBUTE_CONFLICT")).findFirst().orElseThrow();
+                assertEquals(List.of(role.header().nameRange().orElseThrow()),
+                        collision.relatedLocations().stream().map(guru.interlis.diagnostics.RelatedLocation::range).toList());
+            }
+            var rejected = bad(input(version, body.replace("tail:BOOLEAN;", "value (EXTENDED)--{1}B;")),
+                    "ROLE_ATTRIBUTE_CONFLICT");
+            var graph = rejected.analysis().semanticGraph();
+            assertEquals(attribute(graph, "Middle", "value").id(),
+                    graph.effectiveMembers(named(graph, "Leaf").id()).get(2).declaredSymbol());
+            var duplicate = bad(input(version, body.replace("tail:BOOLEAN;",
+                    "tail:TEXT*8; tail (EXTENDED):TEXT*5;")), "SCOPE_ATTRIBUTE_NAME_UNIQUE");
+            assertTrue(duplicate.analysis().semanticGraph().symbols().stream()
+                    .filter(AttributeSymbol.class::isInstance).map(AttributeSymbol.class::cast)
+                    .filter(a -> a.name().value().equals("tail")).allMatch(a -> a.overrides().isEmpty()));
+        }
+    }
+
+    @Test void associationAndViewChooseEitherExplicitBaseOrTopicContinuation() {
+        for (String version : VERSIONS) {
+            String roles = association("TEXT*10", "TEXT*5");
+            bad(input(version, roles.replace("Leaf EXTENDS Middle", "Leaf (EXTENDED) EXTENDS Middle")),
+                    "EXTENDED_EXPLICIT_BASE");
+            var graph = ok(input(version, roles)).schema().semanticGraph();
+            assertEquals(named(graph, "Middle").id(),
+                    assertInstanceOf(AssociationSymbol.class, named(graph, "Leaf")).baseAssociation().orElseThrow());
+            String view = "TOPIC T = CLASS Item=code:TEXT*10; END Item; "
+                    + "VIEW Original PROJECTION OF Item; = ALL OF Item; END Original; "
+                    + "VIEW Next %s = END Next; END T;";
+            bad(input(version, view.formatted("(EXTENDED) EXTENDS Original")), "EXTENDED_EXPLICIT_BASE");
+            graph = ok(input(version, view.formatted("EXTENDS Original"))).schema().semanticGraph();
+            assertEquals(named(graph, "Original").id(),
+                    assertInstanceOf(ViewSymbol.class, named(graph, "Next")).baseView().orElseThrow());
+            String continuation = view.formatted("EXTENDS Original").replace(
+                    "VIEW Next EXTENDS Original = END Next; END T;",
+                    "END T; TOPIC T2 EXTENDS T = VIEW Original (EXTENDED) = END Original; END T2;");
+            graph = ok(input(version, continuation)).schema().semanticGraph();
+            var topic = (TopicSymbol) named(graph, "T2");
+            var continued = assertInstanceOf(ViewSymbol.class, graph.symbol(topic.members().getFirst()).orElseThrow());
+            assertEquals(named(graph, "Original").id(), continued.baseView().orElseThrow());
+            String link = "TOPIC T = CLASS A=END A; CLASS B=END B; ASSOCIATION Link = "
+                    + "left--{1}A; right--{1}B; END Link; END T; "
+                    + "TOPIC T2 EXTENDS T = ASSOCIATION Link (EXTENDED) = END Link; END T2;";
+            graph = ok(input(version, link)).schema().semanticGraph();
+            topic = (TopicSymbol) named(graph, "T2");
+            var association = assertInstanceOf(AssociationSymbol.class, graph.symbol(topic.members().getFirst()).orElseThrow());
+            assertEquals(named(graph, "Link").id(), association.baseAssociation().orElseThrow());
+        }
+    }
+
+    @Test void isolatedClassInheritanceRequiresAnUnrelatedBaseOrTheWholeTopic() {
+        for (String version : VERSIONS) {
+            String base = "TOPIC T = OID AS INTERLIS.UUIDOID; CLASS Item=END Item; CLASS Other=END Other; "
+                    + "CLASS Free=END Free; ASSOCIATION Link = left--{1}Item; right--{1}Other; END Link; END T; ";
+            String extension = "CLASS Special EXTENDS F.T.%s = END Special; END Child;";
+            bad(input(version, base + "TOPIC Child = DEPENDS ON T; " + extension.formatted("Item")),
+                    "CLASS_RELATION_TOPIC");
+            var graph = ok(input(version, base + "TOPIC Child = DEPENDS ON T; " + extension.formatted("Free")))
+                    .schema().semanticGraph();
+            assertEquals(named(graph, "Free").id(), ((ClassSymbol) named(graph, "Special")).baseType().orElseThrow());
+            graph = ok(input(version, base + "TOPIC Child EXTENDS T = " + extension.formatted("Item")))
+                    .schema().semanticGraph();
+            assertEquals(named(graph, "Item").id(), ((ClassSymbol) named(graph, "Special")).baseType().orElseThrow());
+            assertEquals(List.of(named(graph, "Item").id()), ((RoleSymbol) named(graph, "left")).targetRoots());
+        }
+    }
+
+    @Test void topicAbstractionFollowsDefinitionsAndTheirActualSpecializations() {
+        for (String version : VERSIONS) {
+            var graph = ok(input(version, "TOPIC Parent (ABSTRACT) = END Parent; "
+                    + "TOPIC Child EXTENDS Parent = END Child;")).schema().semanticGraph();
+            assertEquals(named(graph, "Parent").id(), ((TopicSymbol) named(graph, "Child")).baseTopic().orElseThrow());
+        }
+        String definition = "STRUCTURE Item (ABSTRACT) = value (ABSTRACT):TEXT*8; END Item;";
+        String concrete = "STRUCTURE Complete EXTENDS F.Parent.Item = value (EXTENDED):TEXT*5; END Complete;";
+        bad(input("2.4", "TOPIC T = " + definition + " END T;"), "ABSTRACT_TOPIC");
+        ok(input("2.3", "TOPIC T = " + definition + " END T;"));
+        String parent = "TOPIC Parent (ABSTRACT) = " + definition + " END Parent;";
+        String middle = "TOPIC Middle (ABSTRACT) EXTENDS Parent = END Middle;";
+        bad(input("2.4", parent + middle + "TOPIC Child EXTENDS Middle = CLASS Other=END Other; END Child;"),
+                "ABSTRACT_TOPIC");
+        ok(input("2.4", parent + middle + "TOPIC Child (ABSTRACT) EXTENDS Middle = END Child;"));
+        var graph = ok(input("2.4", parent + middle + "TOPIC Child EXTENDS Middle = " + concrete + " END Child;"))
+                .schema().semanticGraph();
+        assertEquals(named(graph, "Item").id(), ((StructureSymbol) named(graph, "Complete")).baseType().orElseThrow());
+        assertEquals(attribute(graph, "Item", "value").id(), attribute(graph, "Complete", "value").overrides().orElseThrow());
+        ok(input("2.4", parent + middle.replace("END Middle;", concrete + " END Middle;")
+                + "TOPIC Child EXTENDS Middle = END Child;"));
+    }
+
+    @Test void concreteUnitsResolveAbstractUnitsInTheTopicChain() {
+        String parent = "TOPIC Parent (ABSTRACT) = UNIT Extent (ABSTRACT); END Parent;";
+        String child = "TOPIC Child EXTENDS Parent = %s END Child;";
+        var open = bad(input("2.4", parent + child.formatted("UNIT Other;")), "ABSTRACT_TOPIC");
+        assertTrue(open.analysis().diagnostics().stream()
+                .anyMatch(d -> d.arguments().toString().contains("F.Parent.Extent")));
+        bad(input("2.4", parent + child.formatted("UNIT Intermediate (ABSTRACT) EXTENDS Extent;")),
+                "ABSTRACT_TOPIC");
+
+        String concrete = "UNIT Gauge EXTENDS Extent;";
+        var graph = ok(input("2.4", parent + child.formatted(concrete))).schema().semanticGraph();
+        var gauge = assertInstanceOf(UnitSymbol.class, named(graph, "Gauge"));
+        assertEquals(named(graph, "Extent").id(), gauge.base().orElseThrow());
+        assertFalse(gauge.abstractUnit());
+        ok(input("2.4", "TOPIC T = UNIT Extent (ABSTRACT); " + concrete + " END T;"));
+
+        String libraryUnit = "UNIT Standard EXTENDS F.Parent.Extent;";
+        String converted = "UNIT SmallGauge = 0.1 [Standard];";
+        graph = ok(input("2.4", libraryUnit + parent + child.formatted(converted))).schema().semanticGraph();
+        var smallGauge = assertInstanceOf(UnitSymbol.class, named(graph, "SmallGauge"));
+        var standard = assertInstanceOf(UnitSymbol.class, named(graph, "Standard"));
+        assertEquals(standard.id(), smallGauge.derivedFrom().orElseThrow());
+        assertEquals(named(graph, "Extent").id(), standard.base().orElseThrow());
+    }
+
+    @Test void completeAbstractDomainsStillRequireAbstractAttributes() {
+        for (String version : VERSIONS) for (String type : List.of("TEXT*8", "0.0..100.0")) {
+            String domain = "DOMAIN SourceDomain (ABSTRACT) = " + type + "; ";
+            String topic = "TOPIC T = CLASS Item = value : %s; END Item; END T;";
+            bad(input(version, domain + topic.formatted("SourceDomain")), "ATTRIBUTE_ABSTRACT_DOMAIN");
+            if ("2.4".equals(version))
+                bad(input(version, domain + topic.formatted("LIST OF SourceDomain")), "ATTRIBUTE_ABSTRACT_DOMAIN");
+            var graph = ok(input(version, domain + "Concrete EXTENDS SourceDomain = " + type + "; "
+                    + topic.formatted("Concrete")))
+                    .schema().semanticGraph();
+            var value = attribute(graph, "Item", "value");
+            var ref = assertInstanceOf(DomainReferenceType.class, graph.type(value.declaredType()).orElseThrow());
+            assertEquals(named(graph, "Concrete").id(), ref.targetDomain());
+            assertFalse(value.header().has(Modifier.ABSTRACT));
+            ok(input(version, domain + "TOPIC T (ABSTRACT) = CLASS Item (ABSTRACT) = "
+                    + "value (ABSTRACT):SourceDomain; END Item; END T;"));
+        }
+    }
     private static String association(String value,String childValue) {
         return "TOPIC T=OID AS INTERLIS.UUIDOID;CLASS A=END A;CLASS A1 EXTENDS A=END A1;CLASS B=END B;"
                 +"ASSOCIATION Root=left--{1}A;right--{1}B;value:"+value+";END Root;"

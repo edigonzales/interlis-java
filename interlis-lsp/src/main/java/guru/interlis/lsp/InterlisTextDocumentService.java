@@ -828,11 +828,11 @@ final class InterlisTextDocumentService implements TextDocumentService {
     }
 
     private CompletableFuture<List<Either<org.eclipse.lsp4j.SymbolInformation, DocumentSymbol>>> documentSymbolNow(HostView view, DocumentSymbolParams params, CancellationToken token) {
-        String uri = params.getTextDocument().getUri();
         Synchronized state = requireState(view, new Position(0, 0), params.getTextDocument());
         List<Either<org.eclipse.lsp4j.SymbolInformation, DocumentSymbol>> result = new ArrayList<>();
         var byId=new LinkedHashMap<guru.interlis.model.SymbolId,DocumentSymbol>();
-        for (Symbol symbol : state.analysis().semanticGraph().declarationsInOrder()) {
+        var declarations = state.analysis().semanticGraph().declarationsInOrder();
+        for (Symbol symbol : declarations) {
             if (symbol.origin() instanceof guru.interlis.model.Origin.DeclaredOrigin declared
                     && declared.range().source().equals(state.sourceId())
                     && symbol.nameRange().isPresent()) {
@@ -844,7 +844,7 @@ final class InterlisTextDocumentService implements TextDocumentService {
                 byId.put(symbol.id(),documentSymbol);
             }
         }
-        for(Symbol symbol:state.analysis().semanticGraph().declarationsInOrder()) {
+        for (Symbol symbol : declarations) {
             var item=byId.get(symbol.id()); if(item==null) continue;
             var parent=symbol.owner().map(byId::get).orElse(null);
             if(parent==null) result.add(Either.forRight(item)); else parent.getChildren().add(item);
@@ -1283,7 +1283,8 @@ final class InterlisTextDocumentService implements TextDocumentService {
         };
     }
 
-    private void applyRepositoryUpdate(guru.interlis.repository.PreparedRepositoryUpdate update) {
+    private void applyRepositoryUpdate(guru.interlis.repository.PreparedRepositoryUpdate update,
+                                       guru.interlis.execution.CancellationToken token) {
         var texts = new LinkedHashMap<SourceId, String>();
         for (var source : update.sources()) {
             // Repository updates supply complete texts for absent sources.
@@ -1291,6 +1292,7 @@ final class InterlisTextDocumentService implements TextDocumentService {
         }
         long limit = update.configuration().compilerOptions().budget().maxTotalSourceUtf16Length();
         var prefixes = externalSources.prepare(texts, limit);
+        token.throwIfCancellationRequested();
         var applied = update.apply(workspace);
 
         var retired = new LinkedHashSet<String>();
@@ -1337,7 +1339,22 @@ final class InterlisTextDocumentService implements TextDocumentService {
         var retired = new LinkedHashSet<String>();
         var diagnostics = new ArrayList<>(analysis.diagnostics());
         rejection.ifPresent(rejected -> {
-            diagnostics.addAll(rejected.diagnostics());
+            // For the same missing import, the repository diagnostic also carries the search details.
+            var searchedMissingImports = new LinkedHashMap<SourceRange, Diagnostic>();
+            for (var diagnostic : rejected.diagnostics()) {
+                if (diagnostic.code().value().equals("ILI-RES-0001")) {
+                    diagnostic.primaryRange().ifPresent(range -> searchedMissingImports.put(range, diagnostic));
+                }
+            }
+            diagnostics.replaceAll(diagnostic -> diagnostic.code().value().equals("ILI-RES-0001")
+                    ? diagnostic.primaryRange().map(searchedMissingImports::remove).orElse(diagnostic)
+                    : diagnostic);
+            for (var diagnostic : rejected.diagnostics()) {
+                if (!diagnostic.code().value().equals("ILI-RES-0001")
+                        || diagnostic.primaryRange().map(searchedMissingImports::containsKey).orElse(true)) {
+                    diagnostics.add(diagnostic);
+                }
+            }
             if (output == null) return;
             rejected.sources().forEach((id, source) -> {
                 if (!state.sourceRevisions().containsKey(id)) {

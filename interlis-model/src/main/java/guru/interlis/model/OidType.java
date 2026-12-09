@@ -19,6 +19,12 @@ public record OidType(TypeId id, Origin origin, OidKind oidKind, java.util.Optio
         Objects.requireNonNull(valueType, "valueType");
     }
 
+    /** Whether this effective descriptor is the predefined unstable INTERLIS 2.4 NOOID. */
+    public boolean isNoOid() {
+        return origin instanceof Origin.PredefinedOrigin predefined
+                && predefined.key().equals("INTERLIS.NOOID");
+    }
+
     @Override
     public TypeKind kind() {
         return TypeKind.OID;

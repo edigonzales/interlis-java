@@ -137,7 +137,7 @@ public final class DefaultCompilerEngine implements CompilerEngine {
                 lifecycle.finish(new RunCompletion.Succeeded(
                         (int) analysis.diagnostics().stream()
                                 .filter(d -> d.severity() == Severity.ERROR).count(),
-                        result.output().graphResult().roots().size(), true));
+                        analysis.semanticGraph().rootModels().size(), true));
                 return new CompilationOutcome.Succeeded(schema, analysis);
             }
             RejectionSummary summary = result.gate().rejection().orElseThrow();
@@ -174,7 +174,7 @@ public final class DefaultCompilerEngine implements CompilerEngine {
                 .filter(d -> d.severity() == Severity.ERROR).count();
         if (result.gate().accepted()) {
             return new RunCompletion.Succeeded(errors,
-                    result.output().graphResult().roots().size(), true, false);
+                    analysis.semanticGraph().rootModels().size(), true, false);
         }
         RejectionSummary summary = result.gate().rejection().orElseThrow();
         return new RunCompletion.Rejected(summary.reasons().stream().map(Enum::name)

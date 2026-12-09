@@ -9,19 +9,17 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
-import java.util.Set;
 import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
-import org.w3c.dom.Node;
+import javax.xml.parsers.SAXParserFactory;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
-import org.xml.sax.helpers.DefaultHandler;
+import org.xml.sax.ext.DefaultHandler2;
 
 /** Stores the current, atomically published content digest for each URL. */
 final class DirectoryMetadataStore {
     private static final int LIMIT = 4096;
-    private static final Set<String> ATTRIBUTES = Set.of("version", "source-key", "sha256", "downloaded-at");
-
     record Current(ContentDigest digest, Instant downloadedAt) { }
 
     private final Path directory;
@@ -41,29 +39,63 @@ final class DirectoryMetadataStore {
         try (var input = Files.newInputStream(file(key))) {
             byte[] bytes = input.readNBytes(LIMIT + 1);
             if (bytes.length > LIMIT) return Optional.empty();
-            var factory = DocumentBuilderFactory.newInstance();
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-            factory.setXIncludeAware(false);
-            factory.setExpandEntityReferences(false);
-            var builder = factory.newDocumentBuilder();
-            builder.setErrorHandler(new DefaultHandler());
-            var entry = builder.parse(new ByteArrayInputStream(bytes)).getDocumentElement();
-            if (!entry.getTagName().equals("interlis-cache") || !entry.getAttribute("version").equals("3")
-                    || !entry.getAttribute("source-key").equals(key)) return Optional.empty();
-            for (int i = 0; i < entry.getAttributes().getLength(); i++) {
-                if (!ATTRIBUTES.contains(entry.getAttributes().item(i).getNodeName())) return Optional.empty();
-            }
-            for (Node child = entry.getFirstChild(); child != null; child = child.getNextSibling()) {
-                if (child.getNodeType() != Node.TEXT_NODE || !child.getTextContent().isBlank()) return Optional.empty();
-            }
-            return Optional.of(new Current(new ContentDigest("sha256", entry.getAttribute("sha256")),
-                    Instant.parse(entry.getAttribute("downloaded-at"))));
-        } catch (IOException | ParserConfigurationException | SAXException | IllegalArgumentException | DateTimeParseException failure) {
+            var parser = SAXParserFactory.newDefaultInstance().newSAXParser().getXMLReader();
+            parser.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            parser.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            parser.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            parser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            var receipt = new Receipt(key);
+            parser.setContentHandler(receipt);
+            parser.setErrorHandler(receipt);
+            parser.setProperty("http://xml.org/sax/properties/lexical-handler", receipt);
+            parser.parse(new InputSource(new ByteArrayInputStream(bytes)));
+            return Optional.ofNullable(receipt.current);
+        } catch (IOException | ParserConfigurationException | SAXException | IllegalArgumentException
+                 | DateTimeParseException failure) {
             return Optional.empty();
+        }
+    }
+
+    private static final class Receipt extends DefaultHandler2 {
+        private final String key;
+        private Current current;
+        private boolean inRoot;
+
+        Receipt(String key) { this.key = key; }
+
+        @Override
+        public void startElement(String uri, String localName, String name, Attributes attributes) throws SAXException {
+            String digest = attributes.getValue("sha256");
+            String downloadedAt = attributes.getValue("downloaded-at");
+            if (current != null || !name.equals("interlis-cache") || attributes.getLength() != 4
+                    || !"3".equals(attributes.getValue("version")) || !key.equals(attributes.getValue("source-key"))
+                    || digest == null || downloadedAt == null) throw new SAXException("invalid cache receipt");
+            current = new Current(new ContentDigest("sha256", digest), Instant.parse(downloadedAt));
+            inRoot = true;
+        }
+
+        @Override
+        public void endElement(String uri, String localName, String name) { inRoot = false; }
+
+        @Override
+        public void characters(char[] text, int start, int length) throws SAXException {
+            for (int i = start; i < start + length; i++) {
+                if (!Character.isWhitespace(text[i])) throw new SAXException("text in cache receipt");
+            }
+        }
+
+        @Override
+        public void processingInstruction(String target, String data) throws SAXException { requireOutsideRoot(); }
+
+        @Override
+        public void comment(char[] text, int start, int length) throws SAXException { requireOutsideRoot(); }
+
+        @Override
+        public void startCDATA() throws SAXException { requireOutsideRoot(); }
+
+        private void requireOutsideRoot() throws SAXException {
+            if (inRoot) throw new SAXException("extra content in cache receipt");
         }
     }
 

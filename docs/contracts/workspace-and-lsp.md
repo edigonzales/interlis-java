@@ -12,7 +12,7 @@ Workspace und Adapter besitzen Versionen und Nebenläufigkeit explizit. Signatur
 |---|---|---|
 | `Workspace` | `guru.interlis.workspace` | Öffentliche synchrone API für Quellen, Analysen und Kompilierung. |
 | `Workspaces` | `guru.interlis.workspace` | Öffentliche Fabrik für einen unmittelbar nutzbaren leeren Workspace. |
-| `DefaultWorkspace` | `guru.interlis.workspace.internal` | Zustandsautomat, Cachebesitz und Orchestrierung; keine Host-I/O. |
+| `DefaultWorkspace` (package-private) | `guru.interlis.workspace` | Zustandsautomat, Cachebesitz und Orchestrierung; keine Host-I/O. |
 | `WorkspaceState` | `guru.interlis.workspace` | Unveränderliche Übersicht über Revision, Quellrevisionen und Konfigurationsfingerprint. |
 | `SourceUpdate` | `guru.interlis.workspace` | Eine bedingte Änderung genau einer Quelle. |
 | `SourceExpectation` | `guru.interlis.workspace` | `Absent` oder `At(SourceRevision)` als optimistische Vorbedingung. |
@@ -24,8 +24,6 @@ Workspace und Adapter besitzen Versionen und Nebenläufigkeit explizit. Signatur
 | `WorkspaceCapture` | `guru.interlis.workspace` | Eingefrorener Eingabesatz für einen einzelnen Lauf. |
 | `WorkspaceCompilation` | `guru.interlis.workspace` | Ergebnis und strikter Capture desselben Compilerlaufs. |
 | `AnalysisAcceptance` | `guru.interlis.workspace` | `ACCEPTED` oder `STALE_NO_COMMIT` für die bedingte Übernahme eines abgeschlossenen Analyselaufs. |
-| `DependencyIndex` | `guru.interlis.workspace.internal` | Vorwärts- und Rückwärtsabhängigkeiten samt negativen Lookups. |
-| `PublicationController` | JVM-/Browser-Hostadapter | Vergleicht Ergebnisstand mit aktuellem Dokumentstand vor Veröffentlichung. |
 | `LanguageQueries` | `guru.interlis.compiler.query` | Reine IDE-Abfragen auf einem expliziten `AnalysisSnapshot`. |
 
 Der Workspace gehört genau einem orchestrierenden Aufrufer. Seine mutierenden Methoden und Methoden, die interne Caches ändern, sind nicht reentrant und nicht gleichzeitig auf derselben Instanz aufrufbar. Der JVM-Host serialisiert solche Aufrufe. Mehrere Instanzen dürfen unabhängig parallel laufen. Unveränderliche Snapshots dürfen gleichzeitig gelesen werden.
@@ -37,7 +35,7 @@ Diese Einschränkung ist Teil der öffentlichen Javadoc. Sie darf nicht durch ei
 
 `SourceRevision` ist eine streng zunehmende, positive Revision je `SourceId`. Der Workspace vergibt sie. `WorkspaceRevision` beginnt bei 0 und steigt bei jeder tatsächlich wirksamen Quell- oder Konfigurationsänderung. Die Zähler sind sitzungslokal; ihre Werte begründen keine Gleichheit zwischen Sitzungen.
 
-Entfernte Quellen behalten intern einen kleinen Revisions-Tombstone. Wird dieselbe URI erneut angelegt, darf ihre Revision nicht wieder bei 1 beginnen. Das verhindert die irrtümliche Akzeptanz alter Quellverweise. Ein Überlauf wird vor einer Mutation als `REVISION_EXHAUSTED` zurückgewiesen; ein Wrap-around ist verboten.
+Bis zum Schliessen behalten entfernte Quellen intern einen kleinen Revisions-Tombstone. Wird dieselbe URI erneut angelegt, darf ihre Revision nicht wieder bei 1 beginnen. Das verhindert die irrtümliche Akzeptanz alter Quellverweise. Ein Überlauf wird vor einer Mutation als `REVISION_EXHAUSTED` zurückgewiesen; ein Wrap-around ist verboten.
 
 Identischer Text mit identischer fachlicher Konfiguration ist ein No-op: keine neue SourceRevision und keine neue WorkspaceRevision. Die eingehende LSP-Dokumentversion kann trotzdem steigen. Diese Zuordnung hält der LSP-Adapter separat.
 
@@ -81,7 +79,7 @@ Die öffentliche SDK-Fabrik lautet `Workspaces.create(CompilerEngine engine, Wor
 | `WorkspaceCapture` | `WorkspaceRevision workspaceRevision`, `CompilationRequest request`, `AnalysisReuse reuse`, `PreparedClosure resolution`. |
 | `AnalysisAcceptance` | Enum `ACCEPTED`, `STALE_NO_COMMIT`; kein neues Analyse- oder Kompilierungsoutcome. |
 | `ConfigurationReceipt` | Alte/neue WorkspaceRevision, alter/neuer fachlicher Konfigurationsfingerprint, `boolean changed`, Invalidierungsgründe. |
-| `WorkspaceMetrics` | Unveränderliche Zähler für Parses, Reuse, semantische Neuanalysen, Cacheeinträge/-Evictions und Abbrüche. Laufzeiten und verworfene Veröffentlichungen erfasst der zuständige Host-Observer beziehungsweise PublicationController. |
+| `WorkspaceMetrics` | Unveränderliche Zähler für Parses, Reuse, semantische Neuanalysen, Cacheeinträge/-Evictions und Abbrüche. Laufzeiten und verworfene Veröffentlichungen erfasst der zuständige Host. |
 
 `parses` zählt tatsächliche Parseraufrufe des Workspace, `syntaxReuses` tatsächlich
 übernommene passende Syntaxsnapshots. `semanticAnalyses` zählt vom Workspace
@@ -104,7 +102,7 @@ Collections sind defensiv kopiert, null ist in Pflichtfeldern oder Optional-Cont
 | `remove(id,r)` | Quelle vorhanden mit Revision r. | Quelle aus aktivem Zustand entfernt; Tombstone fortgeführt; Dependents invalidiert. | Fehlende Quelle und falsche Revision werden unterschieden. |
 | `configure(config,r)` | WorkspaceRevision genau r; Konfiguration konsistent. | Vollständig neue Konfiguration oder unveränderter Zustand bei No-op. | Konflikt oder ungültige Konfiguration ohne Teilübernahme. |
 | `source(id)` | Workspace offen. | Optionaler unveränderlicher Text des aktuellen Stands; kein Laden. | Kein Fehler für unbekannte URI. |
-| `close()` | Keine besondere Vorbedingung; laufender synchroner Aufruf vorher beendet. | Interne Caches und Referenzen freigegeben; idempotent. | Bestehende externe Snapshots bleiben gültig; neue Operationen melden `WORKSPACE_CLOSED`. |
+| `close()` | Keine besondere Vorbedingung; laufender synchroner Aufruf vorher beendet. | Idempotent. Quelltexte, Tombstones und Caches des Workspace werden freigegeben. `state()`, `currentRevision()` und `metrics()` bleiben verfügbar. | Bestehende externe Snapshots bleiben gültig. Andere Workspace-Operationen melden `WORKSPACE_CLOSED`. |
 
 `SourceUpdate` enthält keine vom Aufrufer frei gewählte neue SourceRevision. Konflikte werden als `UpdateRejectedException` mit stabilem `UpdateRejectionCode`, erwarteter und beobachteter Revision gemeldet. Sie sind API-/Synchronisationsprobleme, keine INTERLIS-Compilerdiagnosen. Ausnahmeobjekte enthalten keinen vollständigen Quelltext.
 
@@ -163,16 +161,16 @@ Der verbindliche Ablauf lautet:
 1. Workspace muss offen sein. Capture und Analyse müssen nicht null sein; der Capture muss von dieser Workspaceinstanz stammen. Fremde Captures werden auch bei zufällig gleicher Revision zurückgewiesen.
 2. Die Analyse muss den im Capture enthaltenen Compilerrequest wiedergeben: dieselben Wurzelselektoren, Sprach-/Semantikoptionen, Overlays, eingefrorenen Quellrevisionen und Inhalte, Importbindungen sowie Grammatik-/Builtin-Fingerprints. Die Snapshotprovenienz und `CompilationFingerprint` werden gegen den nach [Compilervertrag](compiler-and-model.md) aus dem tatsächlichen `capture.request()` gebildeten Compilerfingerprint geprüft.
 3. Der Lauf muss regulär abgeschlossen sein und die Snapshotinvarianten aus [Modellvertrag](compiler-and-model.md) und [Compilervertrag](compiler-and-model.md) erfüllen. Quellfehler, nicht auflösbare Namen und ausdrücklich nicht implementierte Sprachmerkmale verhindern für sich genommen keinen Reuse. Ein durch Abbruch oder internen Fehler abgetrenntes Teilergebnis ist kein regulär abgeschlossener Analyselauf.
-4. Stimmen aktueller Workspace-Stand, sämtliche erfassten Quellrevisionen/Inhaltsfingerprints und die fachlichen Konfigurations-/Resolverfingerprints nicht mehr mit dem Capture überein, lautet das Ergebnis `STALE_NO_COMMIT`. Für die Übernahme genügt bereits eine andere WorkspaceRevision für diesen Ausgang. Kein alter Abhängigkeitsindex, Syntaxcache oder letzter Analysezeiger wird übernommen.
-5. Bei aktuellem Stand werden die geeigneten Syntax-/Analyse-Reuse-Kandidaten und die vollständig erfassten positiven und negativen Abhängigkeiten gemeinsam installiert. Cachelimits dürfen Einträge dabei auslassen oder verdrängen. Das Ergebnis lautet `ACCEPTED`; SourceRevision und WorkspaceRevision bleiben unverändert.
+4. Stimmen aktueller Workspace-Stand, sämtliche erfassten Quellrevisionen/Inhaltsfingerprints und die fachlichen Konfigurations-/Resolverfingerprints nicht mehr mit dem Capture überein, lautet das Ergebnis `STALE_NO_COMMIT`. Für die Übernahme genügt bereits eine andere WorkspaceRevision für diesen Ausgang. Dabei werden weder Syntaxcache noch letzter Analysezeiger verändert.
+5. Bei aktuellem Stand werden die geeigneten Syntax-/Analyse-Reuse-Kandidaten gemeinsam installiert. Cachelimits dürfen Einträge dabei auslassen oder verdrängen. Das Ergebnis lautet `ACCEPTED`; SourceRevision und WorkspaceRevision bleiben unverändert.
 
 Ein zum Capture inkonsistenter Snapshot, ein fremder Capture und ein nicht regulär abgeschlossenes Teilergebnis sind API-Vertragsverletzungen und führen zu `IllegalArgumentException` mit konkreter Fehlerbeschreibung. Sie dürfen nicht als normale Veraltung kaschiert werden. Der geschlossene Workspace verwendet den bestehenden `WORKSPACE_CLOSED`-Pfad. Diese Prüfungen und die Entscheidung finden vor jeder Cachemutation statt. Der Commit besitzt keinen eigenen Cancel-Parameter: Nach der Annahme eines abgeschlossenen Ergebnisses darf kein halber Cache-/Abhängigkeitsstand sichtbar werden.
 
 Eine wiederholte Übernahme desselben Captures und desselben Snapshots ist bei weiterhin aktuellem Eingabestand idempotent: `ACCEPTED`, aber keine doppelten Einträge oder erneut gezählten semantischen Berechnungen. Metriken dürfen einen getrennten Annahmeversuch zählen, wenn dessen Bedeutung dokumentiert ist.
 
-Der synchrone Komfortpfad `Workspace.analyze` verwendet intern diesen Commit. `Workspace.compile` verwendet ihn für die abgeschlossene Analyse in `Succeeded` und `Rejected`, während `Cancelled` und `Failed` keinen vollständigen Analyse-/Abhängigkeitscommit auslösen. Der Compiler darf den Erfolg eines alten eingefrorenen Requests weiterhin korrekt beschreiben; der Workspace entscheidet getrennt über aktuelle Wiederverwendung und Veröffentlichung.
+Der synchrone Komfortpfad `Workspace.analyze` verwendet intern diesen Commit. `Workspace.compile` verwendet ihn für die abgeschlossene Analyse in `Succeeded` und `Rejected`, während `Cancelled` und `Failed` keinen Analysecommit auslösen. Der Compiler darf den Erfolg eines alten eingefrorenen Requests weiterhin korrekt beschreiben; der Workspace entscheidet getrennt über aktuelle Wiederverwendung und Veröffentlichung.
 
-`PublicationController.accept(capture, snapshot, currentState)` bleibt ein Hostvertrag für die Veröffentlichung und ersetzt `Workspace.acceptAnalysis` nicht. Der Host übernimmt zuerst die Analyse. Nur nach `ACCEPTED` prüft er zusätzlich Dokumentgeneration, LSP-Version beziehungsweise Worker-Epoche und sendet die darauf bezogene Darstellung. Zwischen Annahme und Einreihen der Veröffentlichung darf kein ungeprüftes Workspace-Update auftreten: Beide Schritte laufen in derselben Ownerqueue-Aktion, oder der Publisher prüft unmittelbar vor dem Versand nochmals den erfassten Stand. `STALE_NO_COMMIT` veröffentlicht keine aktuellen Diagnosen und erzeugt keinen aktuellen Diagramm-/Renamezustand.
+Vor der Veröffentlichung übernimmt der Host die Analyse im Workspace. Nur nach `ACCEPTED` prüft er zusätzlich Dokumentgeneration, LSP-Version beziehungsweise Worker-Epoche und sendet die darauf bezogene Darstellung. Zwischen Annahme und Einreihen der Veröffentlichung darf kein ungeprüftes Workspace-Update auftreten: Beide Schritte laufen in derselben Ownerqueue-Aktion, oder der Publisher prüft unmittelbar vor dem Versand nochmals den erfassten Stand. `STALE_NO_COMMIT` veröffentlicht keine aktuellen Diagnosen und erzeugt keinen aktuellen Diagramm-/Renamezustand.
 
 Später darf eine unabhängig geänderte Quelle bei der Annahme oder Veröffentlichung ignoriert werden, falls der vollständige Abhängigkeitsfingerprint nachweislich unverändert ist. Diese Optimierung benötigt eigene Tests und muss auch negative Lookups und den Resolverkatalog berücksichtigen.
 
@@ -188,8 +186,7 @@ Ein veraltetes Ergebnis darf zur Diagnose interner Laufzeiten aufbewahrt werden.
 |---|---|---|---|
 | Syntax | Exakter Inhaltshash, Sprachprofil, Grammatikbuild, ParseMode, parserwirksame Optionen. | Syntaxstruktur ohne unbeprüfte fremde Positionsbindung. | Dateipfad oder Änderungszeit allein. |
 | Dateigebundener Syntaxsnapshot | Syntaxschlüssel plus SourceId und SourceRevision. | Vollständiger `SyntaxSnapshot` mit korrekten Bereichen. | Alten SourceRange in neuen Snapshot kopieren. |
-| Analyse | Wurzelauswahl, alle Eingabefingerprints, Importe, Builtins, Overlays, semantische Optionen. | Vollständiger `AnalysisSnapshot` und Abhängigkeiten. | Nur Namen exportierter Klassen vergleichen. |
-| Modell-/Root-Closure | Wurzeln plus relevante aufgelöste und negative Abhängigkeiten. | Geprüfte Auswahl und deterministische Abhängigkeitsreihenfolge. | Fehlende Imports nicht im Schlüssel führen. |
+| Analyse | Wurzelauswahl, alle Eingabefingerprints, Importe, Builtins, Overlays, semantische Optionen. | Vollständiger `AnalysisSnapshot`. | Nur Namen exportierter Klassen vergleichen. |
 | IDE-Abfrage | SnapshotId, Querytyp, Position/Referenz, Optionen. | Unveränderliches Queryresultat. | Queryresultat allein per FQN sitzungsweit speichern. |
 
 Der Cache darf gröbere Schlüssel verwenden, sofern sie konservativ korrekt sind. Beispielsweise darf jede semantische Änderung einer importierten Quelle ihre gesamten Dependents invalidieren. Das ist einer unvollständigen vermeintlich präzisen Analyse vorzuziehen.
@@ -199,29 +196,13 @@ Ein Inhaltshash kann unabhängig von der URI gleich sein. Trotzdem ist ein Synta
 <a id="abhängigkeitsdatentypen"></a>
 ### Abhängigkeitsdatentypen
 
-`DependencyIndex` arbeitet mit einer geschlossenen `DependencyKey`-Hierarchie:
-
-- `SourceDependency(SourceId)` für gelesene Quelldaten;
-- `ModelLookupDependency(ModelSelector, ResolverFingerprint)` für erfolgreiche, fehlende oder mehrdeutige Modellauflösung;
-- `ScopeLookupDependency(ScopeId, NameKey, LookupKind)` für gelesene Namensmengen;
-- `SymbolDependency(SymbolId, SemanticFacet)` für feinere spätere Abhängigkeiten;
-- `ConfigurationDependency(ConfigurationFacet)` für Optionen, Builtins oder Overlays.
-
-Die Abhängigkeitsanalyse darf konservativ den gesamten betroffenen Typ oder Scope invalidieren. Eine spätere feinere Facettierung muss Signatur, effektive Vererbung, Constraint-Inhalt, Übersetzungsbezug und Dokumentation getrennt berücksichtigen.
-
-Interne Methoden:
-
-```java
-DependencySet dependenciesOf(AnalysisUnitId unit);
-Set<AnalysisUnitId> dependentsOf(Set<DependencyKey> changed);
-InvalidationPlan plan(ChangeSummary change, WorkspaceState state);
-void replace(AnalysisUnitId unit, DependencySet completeDependencies);
-void remove(AnalysisUnitId unit);
-```
-
-`replace` erfolgt erst für eine vollständig abgeschlossene, konsistente Analyseeinheit. Ein Abbruch darf keine halbe neue Abhängigkeitsmenge installieren. Der `InvalidationPlan` enthält betroffene Einheiten und maschinenlesbare Gründe. Reihenfolgen in Logs und Tests sind deterministisch sortiert.
-
-Snapshotgebundene IDs in internen DependencyKeys sind immer im Kontext ihrer `AnalysisUnitId` samt Herkunftssnapshot zu interpretieren. Der Index darf zwei nackte ScopeIds aus unabhängigen Snapshots nicht gleichsetzen. Für den Vergleich eines alten und neuen Zustands verwendet er belegte Identitätszuordnung oder konservative Quell-/Scopeinvalidierung. Für die Übernahme genügt die gröbere Quellenebene; falsch zugeordnete feingranulare Schlüssel sind keine zulässige Optimierung.
+Ein Capture löst die angeforderten Wurzeln und ihre Importe aus dem
+aktuellen Quelleninventar auf. `PreparedClosure` führt die aufgelösten
+Abhängigkeiten und bei unvollständiger Closure die negativen Lookups mit.
+Der Repository-Host verwendet diese Daten für die Beschaffung. Beim
+nächsten Capture bewertet der Workspace die Auflösung erneut, auch wenn
+der importierende Text unverändert ist. Die wiederverwendbaren, exakt
+versionsgebundenen Syntaxsichten beschränken den Aufwand.
 
 <a id="negative-abhängigkeiten"></a>
 ### Negative Abhängigkeiten
@@ -252,7 +233,7 @@ Ein Resolverfehler durch temporär fehlenden Netz-/Dateizugriff ist kein unbegre
 
 Ein `SymbolRef` enthält `SnapshotId` und `SymbolId`. Auch wenn die SymbolId einer unveränderten Klasse erhalten bleibt, ist der Ref eines alten Snapshots kein Ref des neuen Snapshots. Querydienste prüfen beides. Eine explizite `rebind(previousRef, newSnapshot)`-Funktion darf später angeboten werden; sie muss `Unresolved` liefern, wenn die Identitätskontinuität nicht belegbar ist.
 
-Der interne `IdentityReconciler` des Compilers vergleicht vorherige Syntax und Analyse mit dem neuen Stand. Geeignete Anker sind dokumentierte Deklarationsart, zugeordneter Container, eindeutige lokale Namen und editbedingte Positionszuordnung. Ein globaler Zähler oder der komplette FQN allein ist kein geeigneter Identitätsvertrag. Bei zwei gleichnamigen fehlerhaften Deklarationen darf der Reconciler nicht anhand einer zufälligen Map-Reihenfolge raten.
+Der `DeclarationIndexer` des Compilers gleicht die Deklarationen mit der vorherigen Analyse ab. Die Zuordnung benötigt einen eindeutigen Anker aus Quelle, Art und qualifiziertem Namen sowie eine eindeutige Besitzerkette. Bei mehrdeutigen Deklarationen vergibt er neue IDs.
 
 Öffentliche Positionsbereiche sind halb offen und in UTF-16-Codeeinheiten angegeben. Die Quelltextschicht stellt eine `LineMap` und die Abbildung von ANTLR-Codepoint-Offsets bereit. CRLF zählt als ein Zeilenwechsel; Originaltext und absolute Offsets bleiben unverändert. Endpositionen nach einem abschliessenden Zeilenwechsel müssen auf die vorhandene leere letzte Zeile zeigen können.
 
@@ -493,7 +474,7 @@ Ausgangsfixture: zwei Klassen `Building` und `Parcel` in derselben Datei, eine i
 1. Capture für WorkspaceRevision 21 erstellen.
 2. Host nimmt anschliessend Revision 22 an.
 3. Analyse von 21 endet nach der Analyse von 22.
-4. `acceptAnalysis` für 22 liefert `ACCEPTED`; für 21 anschliessend `STALE_NO_COMMIT`. Der letzte Reuse-Stand und Abhängigkeitsindex bleiben auf 22; Client bleibt auf 22.
+4. `acceptAnalysis` für 22 liefert `ACCEPTED`; für 21 anschliessend `STALE_NO_COMMIT`. Der letzte Reuse-Stand bleibt auf 22; Client bleibt auf 22.
 5. Ein RenamePlan aus 21 wird abgelehnt, auch wenn der betroffene Name im neuen Dokument zufällig gleich geschrieben ist.
 6. Revision 23 ändert nur eine Nachbardeklaration. Der neue Capture bietet den akzeptierten Stand 22 zur Wiederverwendung an; unveränderte eindeutige SymbolIds bleiben erhalten. Ein frischer Lauf bestätigt das fachliche Ergebnis.
 7. Ein Snapshot aus einem anderen Capture bei gleicher WorkspaceRevision wird wegen abweichender Wurzeln oder Optionen zurückgewiesen. Ein Capture aus einer anderen Workspaceinstanz wird auch bei identischem Text nicht angenommen.
@@ -571,7 +552,9 @@ verfügbare Werte sind leere Strings/Listen. DiagnosticEntry enthält code,
 severity, lokalisierte message, uri und range (zwei UTF-16-Coordinate-Werte,
 bei globalen Diagnosen leer und uri leer). LspCompileMapper verwendet dafür
 allein `requestDiagnostics()` des Gateergebnisses. Unbeteiligte IDE-Problems
-werden nicht in den Rootreport kopiert.
+werden nicht in den Rootreport kopiert. Bei der Editordiagnostik
+steht pro fehlender Importstelle genau eine Meldung. Wenn die Beschaffung
+dieselbe Stelle meldet, enthält diese Meldung ihre Suchdetails.
 
 <a id="versionierte-readonly-diagramme-für-editorhosts"></a>
 ### Versionierte readonly Diagramme für Editorhosts

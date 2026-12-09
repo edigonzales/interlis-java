@@ -4,5 +4,5 @@ EXISTENCE CONSTRAINT Check : ExternalIdentifier REQUIRED IN Catalogue.Entry: Ide
 UNIQUE (BASKET) Named: WHERE DEFINED(FirstKey): FirstKey, SecondKey, ThirdKey;
 UNIQUE (LOCAL) Details->Subdetails: FirstKey, SecondKey;
 SET CONSTRAINT (BASKET) First: WHERE DEFINED(FirstKey): DEFINED(ReallyLongAttributeName);
-SET CONSTRAINT WHERE DEFINED(SecondKey): Second: DEFINED(ReallyLongAttributeName);
+SET CONSTRAINT Second: WHERE DEFINED(SecondKey): DEFINED(ReallyLongAttributeName);
 END Entry; END Data; END Example.

@@ -27,6 +27,7 @@ import guru.interlis.model.ModelSymbol;
 import guru.interlis.model.NumericRange;
 import guru.interlis.model.NumericType;
 import guru.interlis.model.Origin;
+import guru.interlis.model.ParameterSymbol;
 import guru.interlis.model.PlausibilityConstraint;
 import guru.interlis.model.ReferenceType;
 import guru.interlis.model.RoleSymbol;
@@ -45,6 +46,7 @@ import guru.interlis.model.UnitSymbol;
 import guru.interlis.model.ViewSymbol;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -56,6 +58,7 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 /** Checks and completes translation correspondences on the bound graph. */
 final class TranslationBindings {
@@ -215,14 +218,11 @@ final class TranslationBindings {
         }
         SymbolId previous = map.putIfAbsent(source.id(), target.id());
         if (previous != null && !previous.equals(target.id())) return false;
-        if (source instanceof DomainSymbol || source instanceof AttributeSymbol) {
-            var a = index.children(source.id()).stream().filter(d -> d.kind() == SymbolKind.ENUM_ELEMENT).map(DeclInfo::id).toList();
-            var b = index.children(target.id()).stream().filter(d -> d.kind() == SymbolKind.ENUM_ELEMENT).map(DeclInfo::id).toList();
-            if (!childCorrespondence(a, b, map)) return false;
+        if (source instanceof DomainSymbol || source instanceof AttributeSymbol
+                || source instanceof FunctionSymbol || source instanceof ParameterSymbol) {
+            return childCorrespondence(index.children(source.id()).stream().map(DeclInfo::id).toList(),
+                    index.children(target.id()).stream().map(DeclInfo::id).toList(), map);
         }
-        var sourceConstraints=index.children(source.id()).stream().filter(d->d.kind()==SymbolKind.CONSTRAINT).map(DeclInfo::id).toList();
-        var targetConstraints=index.children(target.id()).stream().filter(d->d.kind()==SymbolKind.CONSTRAINT).map(DeclInfo::id).toList();
-        if(!constraintCorrespondence(sourceConstraints,targetConstraints,map))return false;
         if (source instanceof ModelSymbol sourceModel && target instanceof ModelSymbol targetModel) {
             return childCorrespondence(sourceModel.members(), targetModel.members(), map);
         }
@@ -234,18 +234,13 @@ final class TranslationBindings {
             return childCorrespondence(sourceTopic.members(), targetTopic.members(), map);
         }
         if (source instanceof ClassSymbol sourceClass && target instanceof ClassSymbol targetClass) {
-            if (!childCorrespondence(sourceClass.members(), targetClass.members(), map)) {
-                return false;
-            }
-            return constraintCorrespondence(sourceClass.constraints(), targetClass.constraints(), map);
+            return childCorrespondence(declarationOrder(sourceClass.members(), sourceClass.constraints()),
+                    declarationOrder(targetClass.members(), targetClass.constraints()), map);
         }
         if (source instanceof StructureSymbol sourceStructure
                 && target instanceof StructureSymbol targetStructure) {
-            if (!childCorrespondence(sourceStructure.members(), targetStructure.members(), map)) {
-                return false;
-            }
-            return constraintCorrespondence(sourceStructure.constraints(),
-                    targetStructure.constraints(), map);
+            return childCorrespondence(declarationOrder(sourceStructure.members(), sourceStructure.constraints()),
+                    declarationOrder(targetStructure.members(), targetStructure.constraints()), map);
         }
         if (source instanceof ViewSymbol a && target instanceof ViewSymbol b) {
             if (a.formation().orElse(null) instanceof ViewSymbol.Aggregation
@@ -258,7 +253,7 @@ final class TranslationBindings {
             }
             return childCorrespondence(a.bases(), b.bases(), map)
                     && childCorrespondence(a.members(), b.members(), map)
-                    && constraintCorrespondence(a.constraints(), b.constraints(), map);
+                    && childCorrespondence(a.constraints(), b.constraints(), map);
         }
         if (source instanceof AssociationSymbol sourceAssociation
                 && target instanceof AssociationSymbol targetAssociation) {
@@ -272,10 +267,16 @@ final class TranslationBindings {
                     targetAssociation.attributes(), map)) {
                 return false;
             }
-            return constraintCorrespondence(sourceAssociation.constraints(),
+            return childCorrespondence(sourceAssociation.constraints(),
                     targetAssociation.constraints(), map);
         }
         return true;
+    }
+
+    private List<SymbolId> declarationOrder(List<SymbolId> members, List<SymbolId> constraints) {
+        if (constraints.isEmpty()) return members;
+        return Stream.concat(members.stream(), constraints.stream())
+                .sorted(Comparator.comparingInt(id -> state.symbol(id).header().declarationOrder())).toList();
     }
 
     private boolean childCorrespondence(List<SymbolId> sourceIds, List<SymbolId> targetIds,
@@ -290,19 +291,6 @@ final class TranslationBindings {
             if (source == null || target == null || !correspondenceInto(source, target, map)) {
                 return false;
             }
-        }
-        return true;
-    }
-
-    private boolean constraintCorrespondence(List<SymbolId> sourceIds, List<SymbolId> targetIds,
-                                             Map<SymbolId, SymbolId> map) {
-        if (sourceIds.size() != targetIds.size()) {
-            return false;
-        }
-        for (int i = 0; i < sourceIds.size(); i++) {
-            work.checkpoint();
-            var previous = map.putIfAbsent(sourceIds.get(i), targetIds.get(i));
-            if (previous != null && !previous.equals(targetIds.get(i))) return false;
         }
         return true;
     }
@@ -588,6 +576,7 @@ final class TranslationBindings {
                     && (a.valueType().isEmpty() || sameMappedType(a.valueType().orElseThrow(),b.valueType().orElseThrow(),correspondence));
         if(sourceType instanceof guru.interlis.model.MetaObjectType a && targetType instanceof guru.interlis.model.MetaObjectType b) return sameMapped(a.target(),b.target(),correspondence);
         if (sourceType instanceof guru.interlis.model.AttributePathType a && targetType instanceof guru.interlis.model.AttributePathType b) {
+            if (!a.mandatoryRestrictions().equals(b.mandatoryRestrictions())) return false;
             if (!sameAttributePathOwner(a.owner(), b.owner(), correspondence)
                     || a.restrictions().size() != b.restrictions().size()) return false;
             for (int i = 0; i < a.restrictions().size(); i++)
@@ -702,27 +691,16 @@ final class TranslationBindings {
     private boolean sameReferenceSystem(Optional<NumericRange.ReferenceSystem> a,Optional<NumericRange.ReferenceSystem> b,Map<SymbolId,SymbolId> map) {
         if(a.isEmpty() || b.isEmpty())return a.isEmpty() && b.isEmpty();
         var x=a.orElseThrow();var y=b.orElseThrow();
-        return x.domain() == y.domain() && x.axis().equals(y.axis()) && map.getOrDefault(x.target(), x.target()).equals(y.target());
+        return x.domain() == y.domain() && x.axis().equals(y.axis())
+                && map.getOrDefault(x.target(), x.target()).equals(y.target())
+                && sameMapped(x.startBasket(), y.startBasket(), map);
     }
 
     private List<SymbolId> constraintReferenceTargets(ConstraintDefinition definition) {
-        List<ExpressionId> ids = new ArrayList<>();
         List<SymbolId> targets = new ArrayList<>();
-        switch (definition) {
-            case MandatoryConstraint c -> ids.add(c.condition());
-            case DomainConstraint c -> ids.add(c.condition());
-            case PlausibilityConstraint c -> ids.add(c.condition());
-            case guru.interlis.model.SetConstraint c -> { c.where().ifPresent(ids::add); ids.add(c.condition()); }
-            case UniquenessConstraint c -> {
-                c.where().ifPresent(ids::add); ids.addAll(c.keys());
-                for (var local : c.localKeys()) { ids.add(local.prefix()); ids.addAll(local.fields()); }
-            }
-            case guru.interlis.model.ExistenceConstraint c -> {
-                ids.add(c.source());
-                for (var target : c.targets()) { targets.add(target.viewable()); ids.add(target.path()); }
-            }
-        }
-        for (var id : ids) targets.addAll(expressionReferenceTargets(id));
+        if (definition instanceof guru.interlis.model.ExistenceConstraint existence)
+            existence.targets().forEach(target -> targets.add(target.viewable()));
+        ConstraintBindings.forEachExpression(definition, id -> targets.addAll(expressionReferenceTargets(id)));
         return targets;
     }
 
@@ -852,8 +830,17 @@ final class TranslationBindings {
             return map.getOrDefault(x.target(),x.target()).equals(y.target());
         if(a instanceof guru.interlis.model.ConstantExpression x && b instanceof guru.interlis.model.ConstantExpression y) {
             var at=effectiveDescriptor.apply(x.typeId());var bt=effectiveDescriptor.apply(y.typeId());
-            if(at instanceof EnumerationType e && bt instanceof EnumerationType f && x.constantName().startsWith("#") && y.constantName().startsWith("#"))
-                return sameMappedType(e.id(),f.id(),map) && enumValueIndex(e,x.constantName().substring(1))==enumValueIndex(f,y.constantName().substring(1));
+            if (at instanceof EnumerationType e && bt instanceof EnumerationType f
+                    && x.constantName().startsWith("#") && y.constantName().startsWith("#")) {
+                String sourcePath = x.constantName().substring(1);
+                String targetPath = y.constantName().substring(1);
+                String sourceLevel = ExpressionBindings.othersLevel(sourcePath);
+                String targetLevel = ExpressionBindings.othersLevel(targetPath);
+                if ((sourceLevel == null) != (targetLevel == null)) return false;
+                return sameMappedType(e.id(), f.id(), map)
+                        && enumValueIndex(e, sourceLevel == null ? sourcePath : sourceLevel)
+                        == enumValueIndex(f, targetLevel == null ? targetPath : targetLevel);
+            }
             return x.constantName().equals(y.constantName()) && sameNumericContext(x.typeId(),y.typeId(),map);
         }
         if (a instanceof guru.interlis.model.ObjectSetExpression x && b instanceof guru.interlis.model.ObjectSetExpression y)
@@ -954,7 +941,7 @@ final class TranslationBindings {
         if(left instanceof guru.interlis.model.DrawingRuleSymbol.ExpressionValue a && right instanceof guru.interlis.model.DrawingRuleSymbol.ExpressionValue b)
             return sameExpressionLists(List.of(a.expression()),List.of(b.expression()),map);
         if(left instanceof guru.interlis.model.DrawingRuleSymbol.MetaObjectValue a && right instanceof guru.interlis.model.DrawingRuleSymbol.MetaObjectValue b)
-            return sameMapped(a.object(),b.object(),map);
+            return sameMapped(a.object(), b.object(), map) && sameMapped(a.startBasket(), b.startBasket(), map);
         if(left instanceof guru.interlis.model.DrawingRuleSymbol.AccordingValue a && right instanceof guru.interlis.model.DrawingRuleSymbol.AccordingValue b) {
             if(!sameExpressionLists(List.of(a.selector()),List.of(b.selector()),map) || a.cases().size()!=b.cases().size()) return false;
             var at=effectiveDescriptor.apply(state.expression(a.selector()).typeId()); var bt=effectiveDescriptor.apply(state.expression(b.selector()).typeId());

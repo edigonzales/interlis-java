@@ -29,28 +29,12 @@ final class Xtf24Names {
     private record ObjectLocalName(SymbolRef model, String localName) {}
 
     private final TransferPlan plan;
-    private final Map<SymbolRef, SymbolRef> originals;
     private final Map<SymbolRef, QName> objectNames;
     private final Map<QName, List<ObjectDescriptor>> objects;
     private final Map<QName, List<TopicDescriptor>> topics;
 
     Xtf24Names(TransferPlan plan) {
         this.plan = plan;
-        var links = new HashMap<SymbolRef, SymbolRef>();
-        for (var descriptor : plan.models()) {
-            var model = (ModelSymbol) symbol(descriptor.symbol());
-            model.translation().ifPresent(translation -> translation.correspondences().forEach(link -> {
-                var translated = new SymbolRef(plan.snapshotId(), link.translated());
-                var original = new SymbolRef(plan.snapshotId(), link.original());
-                if (!translated.equals(original)) {
-                    SymbolRef previous = links.putIfAbsent(translated, original);
-                    if (previous != null && !previous.equals(original)) {
-                        throw failure(UNSUPPORTED, "Conflicting checked translation correspondences");
-                    }
-                }
-            }));
-        }
-        originals = Map.copyOf(links);
         Map<ObjectLocalName, Set<SymbolRef>> collisions = new HashMap<>();
         Map<QName, SymbolRef> declarations = new HashMap<>();
         for (var object : plan.objects()) {
@@ -105,14 +89,7 @@ final class Xtf24Names {
     }
 
     QualifiedName originalName(SymbolRef ref) {
-        var seen = new HashSet<SymbolRef>();
-        while (originals.containsKey(ref)) {
-            if (!seen.add(ref)) {
-                throw failure(UNSUPPORTED, "Cyclic checked translation correspondence");
-            }
-            ref = originals.get(ref);
-        }
-        Symbol current = symbol(ref);
+        Symbol current = symbol(plan.canonicalSymbol(ref));
         var segments = new java.util.ArrayDeque<String>();
         segments.addFirst(current.name().value());
         while (current.owner().isPresent()) {

@@ -38,6 +38,7 @@ final class SemanticBuildState implements SemanticGraphRead.Symbols, SemanticGra
     private final Map<ReferenceId, NameReference> references = new LinkedHashMap<>();
     private final Map<SymbolId, TypeId> declaredTypes = new LinkedHashMap<>();
     private final Map<SymbolId, EffectiveType> effectiveTypes = new LinkedHashMap<>();
+    private final Set<SymbolId> incompleteMembers = new java.util.HashSet<>();
     private final Map<SymbolId, List<EffectiveMember>> effectiveMembers = new LinkedHashMap<>();
     private final Map<SymbolId, SymbolId> bases = new LinkedHashMap<>();
     private int typeCounter;
@@ -167,6 +168,13 @@ final class SemanticBuildState implements SemanticGraphRead.Symbols, SemanticGra
         return Collections.unmodifiableMap(effectiveMembers).entrySet();
     }
 
+    public boolean hasIncompleteMembers(SymbolId owner) { return incompleteMembers.contains(owner); }
+
+    public void markIncompleteMembers(SymbolId owner) {
+        requireOpen();
+        incompleteMembers.add(owner);
+    }
+
     public SymbolId baseOf(SymbolId symbol) { return bases.get(symbol); }
 
     public boolean hasBase(SymbolId symbol) { return bases.containsKey(symbol); }
@@ -195,7 +203,7 @@ final class SemanticBuildState implements SemanticGraphRead.Symbols, SemanticGra
                          Set<LanguageVersion> languages, Map<SourceId, SourceRevision> revisions) {
         requireOpen();
         SemanticGraph graph = new SemanticGraph(snapshot, symbols.values(), types.values(), expressions.values(),
-                references.values(), declaredTypes, effectiveTypes, effectiveMembers, roots, models, languages, revisions);
+                references.values(), declaredTypes, effectiveTypes, effectiveMembers, roots, models, languages, revisions, incompleteMembers);
         frozen = true;
         return graph;
     }

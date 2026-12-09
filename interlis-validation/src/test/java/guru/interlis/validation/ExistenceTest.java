@@ -288,8 +288,8 @@ class ExistenceTest {
     @Test
     void reportsMissingWitnessWhenTheReferencePathIsUndefined() {
         var plan = plan("""
-                STRUCTURE Link = target: REFERENCE TO Peer; END Link;
                 CLASS Peer = number: 0.00..20.00; END Peer;
+                STRUCTURE Link = target: REFERENCE TO Peer; END Link;
                 CLASS Subject =
                   number: 0.00..20.00;
                   link: Link;

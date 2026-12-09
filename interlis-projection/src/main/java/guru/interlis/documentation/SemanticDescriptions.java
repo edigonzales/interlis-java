@@ -247,8 +247,9 @@ final class SemanticDescriptions {
                                                                         + " ";
                                                     })
                                     .orElse("")
-                            + a.restrictions().stream()
-                                    .map(t -> type(t, new HashSet<>(seen)))
+                            + java.util.stream.IntStream.range(0, a.restrictions().size())
+                                    .mapToObj(i -> (a.mandatoryRestrictions().contains(i) ? "MANDATORY " : "")
+                                            + type(a.restrictions().get(i), new HashSet<>(seen)))
                                     .collect(Collectors.joining("; "));
             case EnumArgumentType e -> e.treeValues() ? "ENUMTREEVAL" : "ENUMVAL";
             case ObjectArgumentType o ->

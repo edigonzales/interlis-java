@@ -34,9 +34,9 @@ mit SDK 0.4 eingeführt.
 | Vertrag | Wert | Bedeutung |
 |---|---|---|
 | Werkzeug und Artefakte | `0.2.0-SNAPSHOT` | Entwicklungsstand der ausgelieferten Module |
-| Öffentliche Java-API | `0.16` | Öffentliche Packages und Typen von `guru.interlis` |
+| Öffentliche Java-API | `0.22` | Öffentliche Packages und Typen von `guru.interlis` |
 | Diagnosekatalog | `interlis-diagnostics/v4` | Stabile Diagnosecodes und typisierte Argumente |
-| Bridge | `interlis.compiler/3.0` | Nachrichtenhülle, Ergebnisse und Abfragen |
+| Bridge | `interlis.compiler/3.1` | Nachrichtenhülle, Ergebnisse und Abfragen |
 | Browser-Buildmanifest | `4.0` | Produktversionen, Commit und Ressourcen des Browserpakets |
 | Quellformatierung | `2.0` | Formatierungsoptionen und Ergebnisvertrag |
 | Diagramm und Diagrammoptionen | `1.0` | Diagrammstruktur, Identitäten und Optionsschema |
@@ -46,6 +46,41 @@ mit SDK 0.4 eingeführt.
 Werkzeug- und Protokollversion, die auch die Bridge beim Öffnen einer Sitzung
 zurückgibt. Snapshot- und Schemahandles gehören zu ihrer Sitzung und Generation.
 Sie werden weder persistiert noch zwischen Clients übertragen.
+
+Java-API 0.22 ergänzt `RejectionReason.LANGUAGE_EXCLUDED`. Exhaustive
+Switch-Ausdrücke über `RejectionReason` müssen den neuen Wert behandeln.
+
+Java-API 0.21 veröffentlicht die gebundenen Zwischenwerte von `ObjectPath`
+und die Quellsegmente von Enum-Konstanten und qualifizierten Enum-Deklarationen.
+Die bisherigen Konstruktoren bleiben verfügbar. Java-Record-Patterns für
+`ObjectPath`, `EnumerationConstantExpressionSyntax` und
+`EnumerationTypeSyntax.EnumerationValueSyntax` müssen die zusätzliche
+Komponente aufnehmen.
+
+Java-API 0.20 ergänzt `DrawingRuleSymbol.MetaObjectValue` und
+`NumericRange.ReferenceSystem` um `startBasket`. Compilerergebnisse weisen
+damit die Deklarationsidentität und den Suchstart separat aus. Konstruktoren
+der bisherigen Form bleiben verfügbar. Record-Patterns müssen beim
+Neukompilieren die zusätzliche Komponente aufnehmen. Die Gleichheit der
+gebundenen Werte berücksichtigt den Suchstart.
+
+Java-API 0.19 verwendet die wirksame Objekt-OID-Regel im Topic des
+Vorkommens. `TransferPlan.objectOidRule(object, topic)` erhält die gebundene
+Regel einschliesslich ihres Ursprungs. Bei `INTERLIS.NOOID` liefert XTF 2.4
+transferlokale Kennungen für Objekte, Links und Baskets. Anwendungen, die
+stabile Identitäten aus alten Explorer-Importen gespeichert haben, können
+deren Projektionen durch einen erneuten Import aus dem XTF aktualisieren.
+
+Java-API 0.18 ergänzt `CollectionTypeSyntax` um `explicitCardinality` sowie
+`AttributePathTypeSyntax` und `AttributePathType` um `mandatoryRestrictions`.
+Beim Neukompilieren beziehen Record-Patterns die zusätzliche letzte Komponente ein.
+Die bisherigen Konstruktoren und Accessors bleiben verfügbar.
+
+Java-API 0.17 verwendet `ErrorSyntax` auch als Typ- und Ausdruckssyntax.
+Erschöpfende Switches über `TypeSyntax` oder `ExpressionSyntax` erfassen den
+neuen Fall. Ein Switch über `SyntaxNode` behandelt `ErrorSyntax` vor den
+beiden allgemeineren Fällen, wenn er eine eigene Behandlung benötigt.
+Die Fehlerknoten verweisen auf die Diagnose im Syntaxsnapshot.
 
 Java-API 0.16 führt die Diagramm-, Compiler- und Repository-APIs aus dem
 Compiler-SDK mit den Transfer-, Speicher- und Validierungs-APIs bis 0.15

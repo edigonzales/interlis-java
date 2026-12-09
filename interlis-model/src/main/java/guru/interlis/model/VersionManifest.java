@@ -27,11 +27,11 @@ public record VersionManifest(String toolVersion, String apiVersion,
     /** Current tool/package version. */
     public static final String TOOL_VERSION = "0.2.0-SNAPSHOT";
     /** Current Java SDK contract version. */
-    public static final String API_VERSION = "0.16";
+    public static final String API_VERSION = "0.22";
     /** Current bridge protocol name. */
     public static final String PROTOCOL_NAME = "interlis.compiler";
     /** Current bridge protocol version. */
-    public static final String PROTOCOL_VERSION = "3.0";
+    public static final String PROTOCOL_VERSION = "3.1";
     /** Supported language profiles. */
     public static final String LANGUAGE_PROFILES = "2.3, 2.4";
     /** Current source-formatting contract version. */

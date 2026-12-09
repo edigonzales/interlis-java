@@ -67,6 +67,13 @@ public final class DiagnosticCollector {
                 .filter(d -> d.primaryRange().filter(site::equals).isPresent()).map(Diagnostic::id).findFirst();
     }
 
+    /** Locates the parser error at the token where syntax recovery begins. */
+    public Optional<DiagnosticId> parsingErrorAt(guru.interlis.source.SourceRange site) {
+        return diagnostics.values().stream().filter(d -> d.code().value().equals("ILI-SYN-0002")
+                        || d.code().value().equals("ILI-SYN-0003"))
+                .filter(d -> d.primaryRange().filter(site::equals).isPresent()).map(Diagnostic::id).findFirst();
+    }
+
     public Map<DiagnosticId, DiagnosticId> importAll(List<Diagnostic> imported) {
         Objects.requireNonNull(imported, "imported");
         Map<DiagnosticId, DiagnosticId> mapping = new LinkedHashMap<>();

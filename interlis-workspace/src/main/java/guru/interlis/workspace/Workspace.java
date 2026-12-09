@@ -181,7 +181,11 @@ public interface Workspace extends AutoCloseable {
      */
     WorkspaceMetrics metrics();
 
-    /** Closes the workspace; later mutating calls are rejected. */
+    /**
+     * Closes the workspace and releases its source texts and caches. This operation is
+     * idempotent. Previously returned snapshots remain valid. The final state, current
+     * revision and metrics remain available; other workspace operations are rejected.
+     */
     @Override
     void close();
 }

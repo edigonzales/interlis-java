@@ -83,6 +83,38 @@ class PlausibilityTest {
     }
 
     @Test
+    void evaluatesZeroAndHundredPercentWithBothDirectionsInBothTransferEditions() {
+        for (String version : List.of("2.3", "2.4")) {
+            var plan = plan(version, """
+                    CLASS Item =
+                      active: BOOLEAN;
+                      CONSTRAINT >= 0% active;
+                      CONSTRAINT <= 0% active;
+                      CONSTRAINT >= 100% active;
+                      CONSTRAINT <= 100% active;
+                    END Item;
+                    """);
+            var input = primary("p", version.equals("2.3") ? """
+                    <Checks.Data BID="data">
+                      <Checks.Data.Item TID="one"><active>true</active></Checks.Data.Item>
+                      <Checks.Data.Item TID="two"><active>false</active></Checks.Data.Item>
+                    </Checks.Data>
+                    """ : basket("data", """
+                    <Item i:tid="one"><active>true</active></Item>
+                    <Item i:tid="two"><active>false</active></Item>
+                    """));
+            var report = validate(plan, DatasetScope.SUPPLIED_DATASET, input);
+            assertEquals(2, report.detectedViolations());
+            assertTrue(report.examples().stream().allMatch(d -> d.code() == ValidationCode.PLAUSIBILITY_CONSTRAINT_FALSE));
+            assertEquals(List.of(List.of("1", "2", "LTE", "0"), List.of("1", "2", "GTE", "100")),
+                    report.examples().stream().map(d -> d.arguments()).toList());
+            assertEquals(List.of(DatasetRuleCoverage.Outcome.SATISFIED, DatasetRuleCoverage.Outcome.VIOLATED,
+                            DatasetRuleCoverage.Outcome.VIOLATED, DatasetRuleCoverage.Outcome.SATISFIED),
+                    report.coverage().datasetRules().stream().map(DatasetRuleCoverage::outcome).toList());
+        }
+    }
+
+    @Test
     void leavesAnOpenPopulationUndecidedEvenWhenTheAvailableRatioViolatesTheRule() {
         var plan = plan(MODEL);
         var report = validate(plan, DatasetScope.PARTIAL_DATASET, primary("p", basket("pop", OBJECTS)));

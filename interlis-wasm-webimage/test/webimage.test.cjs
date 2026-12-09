@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {stat} = require('node:fs/promises');
 const {setTimeout: delay} = require('node:timers/promises');
 const {test} = require('node:test');
-const {protocol, withSession, compile} = require('../../interlis-wasm-teavm/test/compiler-smoke.cjs');
+const {protocol, withSession, compile, checkCompileClassification} = require('../../interlis-wasm-teavm/test/compiler-smoke.cjs');
 
 test('Web Image compiles Unicode sources and distinguishes source errors', {timeout: 15000}, async () => {
   const bundle = require.resolve('../build/webimage/interlis-compiler.js');
@@ -29,4 +29,5 @@ test('Web Image compiles Unicode sources and distinguishes source errors', {time
     const diagnostic = rejected.diagnostics.find(d => d.code === 'ILI-SEM-0001');
     assert.equal(diagnostic.range.startOffset, broken.indexOf('Missing'));
   });
+  checkCompileClassification(call);
 });

@@ -1,9 +1,13 @@
 package guru.interlis.lsp;
 
+import guru.interlis.compiler.ImportResolution;
 import guru.interlis.execution.*;
 import guru.interlis.repository.*;
+import guru.interlis.repository.RepositoryClosureService.CapturedResolution;
+import guru.interlis.syntax.ParseMode;
 import guru.interlis.workspace.*;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -33,16 +37,34 @@ final class RepositoryHostCoordinator implements AutoCloseable {
         });
         loader=new CoalescingSourceLoader(access.loader());
     }
-    boolean needsResolution(WorkspaceCapture capture) {
-        return !capture.resolution().complete() || verifiesLoadedSources();
+    static boolean needsResolution(WorkspaceCapture capture, WorkspaceConfiguration configuration,
+                                   boolean verifiesLoadedSources) {
+        if (!capture.resolution().complete() || verifiesLoadedSources) return true;
+        var ranked = configuration.resolutionPolicy().sourcePriorities();
+        if (ranked.isEmpty()) return false;
+        var syntax = capture.reuse().previousSyntax();
+        for (var binding : capture.request().sources().imports()) {
+            if (binding.resolution() instanceof ImportResolution.Resolved resolved
+                    && ranked.containsKey(resolved.target().source())) {
+                var importer = syntax.get(binding.site().nameRange().source()).root().models().getFirst();
+                var target = syntax.get(resolved.target().source()).root().models().getFirst();
+                if (importer.languageVersion() != target.languageVersion()) return true;
+            }
+        }
+        // A previously installed bundle can contain an unchecked declaration
+        // which a new root, import or translation now selects.
+        return java.util.stream.Stream.concat(capture.resolution().rootLocations().stream(),
+                        capture.resolution().dependencies().stream().flatMap(dependency -> dependency.candidates().stream()))
+                .anyMatch(location -> ranked.containsKey(location.source())
+                        && syntax.get(location.source()).root().models().size() > 1);
     }
     boolean verifiesLoadedSources() {
         var options = settings.options();
         return !options.modelPins().isEmpty() || !options.sourcePins().isEmpty() || options.lock().isPresent();
     }
-    CompletableFuture<RepositoryResolutionOutcome> resolve(Workspace owner,WorkspaceCapture capture,
+    CompletableFuture<CapturedResolution> resolve(Workspace owner,WorkspaceCapture capture,
             WorkspaceConfiguration configuration,CancellationToken token) {
-        var result=new CompletableFuture<RepositoryResolutionOutcome>();
+        var result=new CompletableFuture<CapturedResolution>();
         pending.add(result);result.whenComplete((value,failure) -> pending.remove(result));
         var service=access.closureService(loader);var options=settings.options();
         CancellationToken bounded=new CancellationToken() {
@@ -50,7 +72,10 @@ final class RepositoryHostCoordinator implements AutoCloseable {
             public CancellationReason reason() { return closed.get()?CancellationReason.HOST_SHUTDOWN:token.reason(); }
         };
         try { io.execute(() -> {
-            try { result.complete(service.resolveCaptured(owner,capture,configuration,options,bounded)); }
+            try {
+                result.complete(service.resolveCaptured(owner, capture, configuration, options,
+                        List.of(), ParseMode.EDITOR, event -> { }, bounded));
+            }
             catch(RuntimeException failure) { result.completeExceptionally(failure); }
         }); } catch(RejectedExecutionException full) { result.completeExceptionally(LspFailures.error(
                 org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode.RequestFailed,"repository queue is full or closed")); }

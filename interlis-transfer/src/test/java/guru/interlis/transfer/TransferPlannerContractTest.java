@@ -42,6 +42,91 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TransferPlannerContractTest {
     @Test
+    void projectsCanonicalOriginalsForIdenticalDirectSiblingAndSkippedImports() {
+        for (var edition : List.of("2.3", "2.4")) {
+            for (var scenario : List.of("identical", "direct", "siblings", "skipped")) {
+                String parentModel = scenario.equals("siblings") ? "FirstLang" : "Common";
+                String parentType = scenario.equals("siblings") ? "FirstLang.FirstT.FirstC" : "Common.BaseT.BaseC";
+                String childModel = scenario.equals("identical") ? "Common" : "OtherLang";
+                String childType = scenario.equals("identical") ? "Common.BaseT.BaseC" : "OtherLang.OtherT.OtherC";
+                var schema = compileInline("Child", """
+                        INTERLIS %s;
+                        MODEL Common AT "https://example.org" VERSION "1" =
+                          TOPIC BaseT = CLASS BaseC = keyValue: TEXT; END BaseC; END BaseT;
+                        END Common.
+                        MODEL FirstLang AT "https://example.org" VERSION "1" TRANSLATION OF Common ["1"] =
+                          TOPIC FirstT = CLASS FirstC = cle: TEXT; END FirstC; END FirstT;
+                        END FirstLang.
+                        MODEL OtherLang AT "https://example.org" VERSION "1" TRANSLATION OF %s ["1"] =
+                          TOPIC OtherT = CLASS OtherC = clave: TEXT; END OtherC; END OtherT;
+                        END OtherLang.
+                        MODEL ParentM AT "https://example.org" VERSION "1" =
+                          IMPORTS %s;
+                          TOPIC LocalT = CLASS LocalC EXTENDS %s = END LocalC; END LocalT;
+                        END ParentM.
+                        MODEL Child AT "https://example.org" VERSION "1" TRANSLATION OF ParentM ["1"] =
+                          IMPORTS %s;
+                          TOPIC LocalT = CLASS LocalC EXTENDS %s = END LocalC; END LocalT;
+                        END Child.
+                        """.formatted(edition, scenario.equals("skipped") ? "FirstLang" : "Common",
+                        parentModel, parentType, childModel, childType));
+                var originalName = QualifiedName.of("Common", "BaseT", "BaseC");
+                var original = ref(schema, "Common", "BaseT", "BaseC");
+                var local = ref(schema, "Child", "LocalT", "LocalC");
+                var childBase = ref(schema, childType.split("\\."));
+                for (var names : TransferPlanner.Names.values()) {
+                    var plan = assertInstanceOf(TransferPlanningResult.Ready.class, TransferPlanner.plan(schema, names),
+                            edition + " " + scenario + " " + names).plan();
+                    assertEquals(Optional.of(childBase), plan.object(local).orElseThrow().baseType());
+                    assertEquals(ref(schema, "Common", "BaseT", "BaseC", "keyValue"),
+                            plan.object(local).orElseThrow().slots().getFirst().name().canonical());
+                    var paths = new java.util.LinkedHashSet<>(List.of("Common.BaseT.BaseC", parentType, childType));
+                    if (scenario.equals("skipped")) paths.add("FirstLang.FirstT.FirstC");
+                    for (var path : paths) {
+                        var segments = path.split("\\.");
+                        var declared = QualifiedName.of(segments);
+                        var symbol = ref(schema, segments);
+                        var name = plan.object(symbol).orElseThrow().name();
+                        assertEquals(original, name.canonical());
+                        assertEquals(original, plan.canonicalSymbol(symbol));
+                        assertEquals(declared, name.declared());
+                        assertEquals(names == TransferPlanner.Names.ORIGINAL ? originalName : declared, name.transfer());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void abstractViewsDoNotBlockTransferOfConcreteClasses() {
+        for (var edition : List.of("2.3", "2.4")) {
+            var text = """
+                    INTERLIS %s;
+                    MODEL M AT "https://example.org" VERSION "1" =
+                      TOPIC Data = CLASS Item = label : TEXT; END Item; END Data;
+                      VIEW TOPIC Output = DEPENDS ON Data;
+                        VIEW Base (ABSTRACT) PROJECTION OF src~M.Data.Item; = ALL OF src; END Base;
+                        VIEW Local (TRANSIENT) EXTENDS Base = END Local;
+                      END Output;
+                    END M.
+                    """.formatted(edition);
+            var schema = compileInline("M", text);
+            var plan = ready(schema);
+            var item = ref(schema, "M", "Data", "Item");
+            assertEquals(List.of(item), plan.topic(ref(schema, "M", "Data")).orElseThrow().objectTypes());
+            assertEquals(List.of(), plan.topic(ref(schema, "M", "Output")).orElseThrow().objectTypes());
+            assertEquals(List.of("label"), slotNames(plan.object(item).orElseThrow()));
+            assertTrue(plan.object(ref(schema, "M", "Output", "Base")).isEmpty());
+            assertTrue(plan.object(ref(schema, "M", "Output", "Local")).isEmpty());
+            var concrete = compileInline("M", text.replace("Local (TRANSIENT)", "Local"));
+            var unsupported = assertInstanceOf(TransferPlanningResult.Unsupported.class,
+                    TransferPlanner.plan(concrete, TransferPlanner.Names.DECLARED));
+            assertEquals(List.of(new TransferPlanningResult.Issue(QualifiedName.of("M", "Output", "Local"),
+                    TransferPlanningResult.Feature.VIEW)), unsupported.issues());
+        }
+    }
+
+    @Test
     void projectsEffectiveMemberOrderAndOriginAcrossTheImportClosure() throws IOException {
         var schema = survey();
         var snapshot = schema.snapshotId();

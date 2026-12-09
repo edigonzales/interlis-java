@@ -25,6 +25,7 @@ import guru.interlis.syntax.GenericTypeSyntax;
 import guru.interlis.syntax.NumericTypeSyntax;
 import guru.interlis.syntax.UnitDeclarationSyntax;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -32,11 +33,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** Builds and checks the bound unit graph and numeric unit requirements. */
 final class UnitBindings {
-    private final SemanticGraphRead state;
+    private final SemanticGraphRead.Symbols state;
     private final SemanticWork work;
     private final IndexedDeclarations index;
     private final SemanticDiagnostics diagnostics;
@@ -47,7 +49,7 @@ final class UnitBindings {
     private final Function<DeclInfo, Symbol> ensureSymbol;
     private final Function<TypeId, TypeDescriptor> effectiveDescriptor;
 
-    UnitBindings(SemanticGraphRead state,
+    UnitBindings(SemanticGraphRead.Symbols state,
                  SemanticWork work,
                  IndexedDeclarations index,
                  SemanticDiagnostics diagnostics,
@@ -71,7 +73,10 @@ final class UnitBindings {
 
     UnitSymbol buildUnit(DeclInfo decl) {
         UnitDeclarationSyntax syntax = (UnitDeclarationSyntax) decl.syntax();
-        Optional<SymbolId> base = syntax.base().flatMap(name -> bindUnit(decl, name));
+        Optional<SymbolId> base = syntax.base().isPresent()
+                ? names.bindTarget(decl, syntax.base().orElseThrow(), Set.of(SymbolKind.UNIT),
+                        ReferenceUsage.BASE_TYPE, new ArrayList<>(), false)
+                : syntax.derivedFrom().isEmpty() ? builtinUnit(decl.id(), "INTERLIS.ANYUNIT") : Optional.empty();
         Optional<SymbolId> derived = syntax.derivedFrom().flatMap(name -> bindUnit(decl, name));
         List<UnitSymbol.Component> components = new ArrayList<>();
         for (var component : syntax.components()) {
@@ -144,7 +149,7 @@ final class UnitBindings {
             if (index.children(decl.owner().orElseThrow()).stream()
                     .anyMatch(other -> !other.id().equals(decl.id()) && other.name().equals(decl.name())))
                 diagnostics.emitRule(decl, "unit short name is not unique in its scope", "UNIT_NAME_UNIQUE");
-            var pending = new java.util.ArrayDeque<SymbolId>(unitDependencies(unit));
+            var pending = new ArrayDeque<>(unitDependencies(unit));
             Set<SymbolId> seen = new HashSet<>();
             while (!pending.isEmpty()) {
                 work.checkpoint();
@@ -165,8 +170,13 @@ final class UnitBindings {
                 if (unit.abstractUnit() || target.abstractUnit())
                     diagnostics.emitRule(decl, "derived units require a concrete conversion target and are concrete", "UNIT_DERIVED_ABSTRACT");
             }
+            if (syntax.base().isEmpty() && unit.derivedFrom().isPresent()) {
+                inheritedUnitBase(unit).ifPresent(base -> state.replaceSymbol(new UnitSymbol(unit.header(), unit.designation(),
+                        unit.abstractUnit(), Optional.of(base), unit.derivedFrom(), unit.components(), unit.conversionFactors(),
+                        unit.conversionFunction(), unit.definition())));
+            }
             UnitSymbol base = unit.base().map(state::symbol).filter(UnitSymbol.class::isInstance).map(UnitSymbol.class::cast).orElse(null);
-            if (base == null) continue;
+            if (base == null || syntax.base().isEmpty()) continue;
             if (!base.abstractUnit()) diagnostics.emitRule(decl, "only abstract units can be extended", "UNIT_BASE_ABSTRACT");
             if (!syntax.components().isEmpty()) {
                 boolean compatible = !base.components().isEmpty() && base.components().size() == unit.components().size();
@@ -181,6 +191,18 @@ final class UnitBindings {
         }
     }
 
+    private Optional<SymbolId> inheritedUnitBase(UnitSymbol unit) {
+        var seen = new HashSet<SymbolId>();
+        var current = unit;
+        while (current.derivedFrom().isPresent() && seen.add(current.id())) {
+            work.checkpoint();
+            if (!(state.symbol(current.derivedFrom().orElseThrow()) instanceof UnitSymbol target)) break;
+            if (target.base().isPresent()) return target.base();
+            current = target;
+        }
+        return Optional.empty();
+    }
+
     private List<SymbolId> unitDependencies(UnitSymbol unit) {
         List<SymbolId> result = new ArrayList<>();
         unit.base().ifPresent(result::add); unit.derivedFrom().ifPresent(result::add);
@@ -190,18 +212,33 @@ final class UnitBindings {
     boolean unitExtends(SymbolId actual, SymbolId expected) {
         UnitSymbol target = extensionUnit(expected);
         if (target == null) return false;
-        if (target.name().value().equals("INTERLIS.ANYUNIT")) return true;
-        var pending = new java.util.ArrayDeque<SymbolId>(); pending.add(actual);
+        if (target.origin() instanceof Origin.PredefinedOrigin predefined && predefined.key().equals("INTERLIS.ANYUNIT")) return true;
+        return anyUnitInBaseChain(actual, unit -> unit.id().equals(expected)
+                || unit.header().origin() instanceof Origin.SyntheticOrigin
+                && target.header().origin() instanceof Origin.SyntheticOrigin && unit.name().equals(target.name()));
+    }
+
+    void removeConcretizedBases(UnitSymbol concrete, Set<SymbolId> open) {
+        if (concrete.base().isEmpty() && concrete.derivedFrom().isEmpty()) return;
+        anyUnitInBaseChain(concrete.id(), unit -> {
+            open.remove(unit.id());
+            return open.isEmpty();
+        });
+    }
+
+    private boolean anyUnitInBaseChain(SymbolId start, Predicate<UnitSymbol> matches) {
+        var pending = new ArrayDeque<SymbolId>();
+        pending.add(start);
         Set<SymbolId> seen = new HashSet<>();
         while (!pending.isEmpty()) {
-            work.checkpoint(); SymbolId next = pending.removeFirst();
-            if (next.equals(expected)) return true;
+            work.checkpoint();
+            SymbolId next = pending.removeFirst();
             if (!seen.add(next)) continue;
             UnitSymbol unit = extensionUnit(next);
             if (unit == null) continue;
-            if (unit.header().origin() instanceof Origin.SyntheticOrigin
-                    && target.header().origin() instanceof Origin.SyntheticOrigin && unit.name().equals(target.name())) return true;
-            unit.base().ifPresent(pending::add); unit.derivedFrom().ifPresent(pending::add);
+            if (matches.test(unit)) return true;
+            unit.base().ifPresent(pending::add);
+            unit.derivedFrom().ifPresent(pending::add);
         }
         return false;
     }
@@ -235,10 +272,19 @@ final class UnitBindings {
     }
 
     void validateNumericUnit(NumericRange range,DeclInfo declaration,SourceRange sourceRange,List<DiagnosticId> errors) {
-        if(range.minimum().isPresent() && range.maximum().isPresent() && range.unit().isPresent()) {
-            UnitSymbol unit=extensionUnit(range.unit().orElseThrow());
-            if(unit!=null && unit.abstractUnit())errors.add(diagnostics.emitRule(declaration,"concrete numeric range requires a concrete unit","NUMERIC_ABSTRACT_UNIT",sourceRange));
-        }
+        if (range.minimum().isPresent() && range.maximum().isPresent())
+            validateConcreteUnit(range, declaration, sourceRange, errors, "concrete numeric range");
+    }
+
+    void validateCoordinateUnit(NumericRange range, DeclInfo declaration, SourceRange sourceRange, List<DiagnosticId> errors) {
+        validateConcreteUnit(range, declaration, sourceRange, errors, "coordinate axis");
+    }
+
+    private void validateConcreteUnit(NumericRange range, DeclInfo declaration, SourceRange sourceRange,
+                                      List<DiagnosticId> errors, String use) {
+        var unit = range.unit().map(this::extensionUnit).orElse(null);
+        if (unit != null && unit.abstractUnit())
+            errors.add(diagnostics.emitRule(declaration, use + " requires a concrete unit", "NUMERIC_ABSTRACT_UNIT", sourceRange));
     }
 
     void validateNumericUses() {

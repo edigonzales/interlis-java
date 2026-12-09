@@ -18,6 +18,8 @@ import guru.interlis.model.ExpressionId;
 import guru.interlis.model.GeometryType;
 import guru.interlis.model.LanguageVersion;
 import guru.interlis.model.NumericType;
+import guru.interlis.model.ObjectPath;
+import guru.interlis.model.PathStep;
 import guru.interlis.model.Origin;
 import guru.interlis.model.ReferenceType;
 import guru.interlis.model.ReferenceUsage;
@@ -156,7 +158,8 @@ final class ObjectPathBindings {
     ExpressionResult pathExpression(ExpressionId id, PathExpressionSyntax syntax,
             SymbolId owner, SymbolId start, boolean localPrefix, PathContext pathContext) {
         boolean inspection=pathContext==PathContext.INSPECTION;
-        List<guru.interlis.model.PathStep> steps = new ArrayList<>();
+        List<PathStep> steps = new ArrayList<>();
+        List<ObjectPath.StepValue> values = new ArrayList<>();
         SymbolId currentScope = start;
         SymbolId contextTopic = scopeRoot(graphicContext.apply(owner));
         currentScope = contextualObject(currentScope, contextTopic);
@@ -168,6 +171,11 @@ final class ObjectPathBindings {
             var segment = syntax.segments().get(i);
             guru.interlis.syntax.NameSyntax name = segment.name();
             String text = name.text();
+            TypeId input = currentType;
+            if (input == null && currentScope != null) {
+                input = state.declaredType(currentScope);
+                if (input == null) input = objectPathType(currentScope, name.range());
+            }
             if (Set.of("PARENT", "THISAREA", "THATAREA").contains(text)) {
                 var inspected = views.get().inspection(expressions.get().expressionContext(owner));
                 boolean valid = inspected != null && (text.equals("PARENT") != inspected.area())
@@ -175,24 +183,24 @@ final class ObjectPathBindings {
                         && (i == 0 || java.util.Objects.equals(currentScope, inspected.element())
                             || java.util.Objects.equals(currentScope, expressions.get().expressionContext(owner)));
                 if (!valid) {
-                    var diagnostic = diagnostics.emitRule(index.byId(owner).orElseThrow(), "invalid inspection path context", "VIEW_INSPECTION_CONTEXT");
+                    var diagnostic = diagnostics.emitRule(index.byId(owner).orElseThrow(), "invalid inspection path context", "VIEW_INSPECTION_CONTEXT", name.range());
                     currentType = typeBindings.get().nextTypeId();
                     typeBindings.get().defineType(new ErrorType(currentType, new Origin.DeclaredOrigin(name.range()), List.of(diagnostic)));
-                    steps.add(new guru.interlis.model.PathStep.UnresolvedStep(text, name.range()));
+                    steps.add(new PathStep.UnresolvedStep(text, name.range()));
+                    values.add(unresolvedValue(input));
                     error = true; break;
                 }
                 currentScope = inspected.parent(); currentType = objectPathType(currentScope, name.range());
-                steps.add(new guru.interlis.model.PathStep.InspectionStep(guru.interlis.model.PathStep.InspectionKind.valueOf(text),
+                steps.add(new PathStep.InspectionStep(PathStep.InspectionKind.valueOf(text),
                         expressions.get().expressionContext(owner), currentScope, name.range()));
+                values.add(new ObjectPath.StepValue(input, currentType, Cardinality.exactly(1)));
                 continue;
             }
             if ("THIS".equals(text) && segment.index().isEmpty() && !segment.associationAccess() && (currentScope != null || currentType != null
                     && typeBindings.get().effectiveDescriptor(currentType) instanceof guru.interlis.model.ObjectArgumentType)) {
-                steps.add(new guru.interlis.model.PathStep.ThisStep(name.range()));
-                currentType = i == 0 ? state.declaredType(currentScope) : currentType;
-                if (currentType == null) {
-                    currentType = objectPathType(currentScope, name.range());
-                }
+                steps.add(new PathStep.ThisStep(name.range()));
+                currentType = input;
+                values.add(new ObjectPath.StepValue(input, currentType, Cardinality.exactly(1)));
                 TypeDescriptor descriptor = typeBindings.get().effectiveDescriptor(currentType);
                 if (!(descriptor instanceof ReferenceType)
                         && !(descriptor instanceof StructureValueType)
@@ -211,7 +219,10 @@ final class ObjectPathBindings {
                 var projection = views.get().projectionBase(currentScope);
                 if (projection != null) {
                     currentScope = projection.target();
-                    steps.add(new guru.interlis.model.PathStep.ViewBaseStep(projection.id(), currentScope, name.range()));
+                    steps.add(new PathStep.ViewBaseStep(projection.id(), currentScope, name.range()));
+                    var output = objectPathType(currentScope, name.range());
+                    values.add(new ObjectPath.StepValue(input, output, Cardinality.exactly(1)));
+                    input = output;
                     if (!segment.associationAccess() && segment.associationQualifier().isEmpty())
                         member = findMember(currentScope, text).filter(candidate ->
                                 index.byId(candidate).map(d -> d.kind() == SymbolKind.ROLE).orElse(false));
@@ -224,9 +235,10 @@ final class ObjectPathBindings {
             }
             if (!localPrefix && segment.index().isEmpty() && member.isEmpty() && !objectScopes.isEmpty()) {
                 boolean outgoing = segment.associationQualifier().isPresent();
-                List<RoleAccess> accesses = associationAccesses(objectScopes, contextTopic, name, i == 0, outgoing);
+                List<RoleAccess> accesses = associationAccesses(objectScopes, contextTopic, name, i == 0, outgoing,
+                        owner);
                 if (!outgoing && !segment.associationAccess() && accesses.isEmpty()) {
-                    accesses = associationAccesses(objectScopes, contextTopic, name, i == 0, true);
+                    accesses = associationAccesses(objectScopes, contextTopic, name, i == 0, true, owner);
                 }
                 if (segment.associationQualifier().isPresent()) {
                     var qualifier = segment.associationQualifier().orElseThrow();
@@ -255,13 +267,14 @@ final class ObjectPathBindings {
                                     Optional.of(currentScope), List.of(), many)
                             : rolePathType(currentType, access.target().orElseThrow(), contextTopic, segment.range(), many));
                     if (access.target().isEmpty()) {
-                        steps.add(new guru.interlis.model.PathStep.AssociationSourceStep(text, access.association(),
+                        steps.add(new PathStep.AssociationSourceStep(text, access.association(),
                                 access.source().id(), cardinality, currentType, segment.range()));
                     } else {
-                        steps.add(new guru.interlis.model.PathStep.AssociationAccessStep(text,
+                        steps.add(new PathStep.AssociationAccessStep(text,
                                 access.association(), access.source().id(), access.target().orElseThrow().id(),
                                 associationObject, cardinality, currentType, segment.range()));
                     }
+                    values.add(new ObjectPath.StepValue(input, currentType, cardinality));
                     references.recordReference(index.byId(owner).orElseThrow(), name,
                             access.target().orElse(access.source()).id(), ReferenceUsage.EXPRESSION);
                     continue;
@@ -279,14 +292,16 @@ final class ObjectPathBindings {
                             ReferenceUsage.EXPRESSION);
                     currentType = typeBindings.get().nextTypeId();
                     typeBindings.get().defineType(new ErrorType(currentType, new Origin.DeclaredOrigin(segment.range()), List.of(diagnostic)));
-                    steps.add(new guru.interlis.model.PathStep.UnresolvedStep(text, segment.range()));
+                    steps.add(new PathStep.UnresolvedStep(text, segment.range()));
+                    values.add(unresolvedValue(input));
                     error = true;
                     break;
                 }
             }
             if (member.isEmpty()) {
                 DiagnosticId diagnostic = diagnostics.unresolved(name);
-                steps.add(new guru.interlis.model.PathStep.UnresolvedStep(text, name.range()));
+                steps.add(new PathStep.UnresolvedStep(text, name.range()));
+                values.add(unresolvedValue(input));
                 TypeId errorType = typeBindings.get().nextTypeId();
                 typeBindings.get().defineType(new ErrorType(errorType,
                         new Origin.DeclaredOrigin(name.range()), List.of(diagnostic)));
@@ -303,15 +318,19 @@ final class ObjectPathBindings {
                 DiagnosticId diagnostic = diagnostics.emitTypeMismatch(expressions.get().ownerSource(owner), name.range(), "role", "structure attribute");
                 currentType = typeBindings.get().nextTypeId();
                 typeBindings.get().defineType(new ErrorType(currentType, new Origin.DeclaredOrigin(name.range()), List.of(diagnostic)));
+                steps.add(new PathStep.UnresolvedStep(text, segment.range()));
+                values.add(unresolvedValue(input));
                 error = true;
                 break;
             }
             if (kind == SymbolKind.VIEW_BASE) {
                 ViewSymbol.Base base = (ViewSymbol.Base) ensureSymbol.apply(index.byId(member.get()).orElseThrow());
-                steps.add(new guru.interlis.model.PathStep.ViewBaseStep(base.id(), views.get().basisTarget(base), name.range()));
+                steps.add(new PathStep.ViewBaseStep(base.id(), views.get().basisTarget(base), name.range()));
                 currentScope = views.get().basisTarget(base); currentType = objectPathType(currentScope, name.range());
+                values.add(new ObjectPath.StepValue(input, currentType,
+                        Cardinality.of(views.get().isNullableBase(expressions.get().expressionContext(owner), base.id()) ? 0 : 1, 1)));
             } else if (kind == SymbolKind.ROLE) {
-                steps.add(new guru.interlis.model.PathStep.RoleStep(text, member.get(),
+                steps.add(new PathStep.RoleStep(text, member.get(),
                         name.range()));
                 // A role declared on this association selects one participant of
                 // the association instance. Its relationship cardinality does
@@ -320,13 +339,17 @@ final class ObjectPathBindings {
                 currentScope = commonRoleScope(role, contextTopic);
                 currentType = typeBindings.get().nextTypeId();
                 typeBindings.get().defineType(rolePathType(currentType, role, contextTopic, name.range(), incomingMany));
+                values.add(new ObjectPath.StepValue(input, currentType, Cardinality.exactly(1)));
             } else {
-                steps.add(new guru.interlis.model.PathStep.AttributeStep(text, member.get(),
+                steps.add(new PathStep.AttributeStep(text, member.get(),
                         name.range()));
                 currentType = state.declaredType(member.get());
                 if (currentType == null) currentType = typeBindings.get().attributeType(index.byId(member.get()).orElseThrow());
                 TypeDescriptor descriptor = currentType == null ? null
                         : typeBindings.get().effectiveDescriptor(currentType);
+                var cardinality = attributeCardinality(member.orElseThrow(), descriptor);
+                int attributeStep = values.size();
+                values.add(new ObjectPath.StepValue(input, currentType, cardinality));
                 currentScope = null;
                 if (segment.index().isPresent()) {
                     var selection = segment.index().orElseThrow();
@@ -336,12 +359,15 @@ final class ObjectPathBindings {
                                 typeBindings.get().typeName(currentType), "valid LIST position or coordinate axis");
                         currentType = typeBindings.get().nextTypeId();
                         typeBindings.get().defineType(new ErrorType(currentType, new Origin.DeclaredOrigin(segment.range()), List.of(diagnostic)));
+                        steps.add(new PathStep.UnresolvedStep(text, segment.range()));
+                        values.add(unresolvedValue(values.getLast().outputType().orElseThrow()));
                         error = true;
                         break;
                     }
+                    values.add(new ObjectPath.StepValue(currentType, selected, indexCardinality(descriptor, selection)));
                     currentType = selected;
                     descriptor = typeBindings.get().effectiveDescriptor(currentType);
-                    steps.add(new guru.interlis.model.PathStep.IndexStep(selection, currentType, segment.range()));
+                    steps.add(new PathStep.IndexStep(selection, currentType, segment.range()));
                 }
                 if (localPrefix) {
                     currentScope = structures.localUniquenessTarget(descriptor, index.byId(owner).orElseThrow().language());
@@ -370,6 +396,7 @@ final class ObjectPathBindings {
                                 reference.target().map(t -> contextualObject(t, contextTopic)),
                                 reference.restrictions().stream().map(t -> contextualObject(t, contextTopic)).toList(), reference.external()));
                     }
+                    if (segment.index().isEmpty()) values.set(attributeStep, new ObjectPath.StepValue(input, currentType, cardinality));
                 } else if (inspection && descriptor instanceof GeometryType geometry && i + 1 < syntax.segments().size()) {
                     currentScope = views.get().geometryElement(index.byId(owner).orElseThrow(), geometry, false);
                 } else if (!incomingMany && descriptor instanceof StructureValueType structure) {
@@ -384,6 +411,8 @@ final class ObjectPathBindings {
                             "multiple attribute values", "single attribute value");
                     currentType = typeBindings.get().nextTypeId();
                     typeBindings.get().defineType(new ErrorType(currentType, new Origin.DeclaredOrigin(name.range()), List.of(diagnostic)));
+                    values.set(attributeStep, unresolvedValue(input));
+                    steps.set(attributeStep, new PathStep.UnresolvedStep(text, name.range()));
                     error = true;
                     break;
                 }
@@ -395,18 +424,40 @@ final class ObjectPathBindings {
                     "UNIQUE_LOCAL_PREFIX", syntax.range());
             error = true;
         }
+        if (steps.isEmpty()) {
+            steps.add(new PathStep.UnresolvedStep(syntax.segments().getFirst().name().text(), syntax.range()));
+            values.add(unresolvedValue(null));
+        }
         if (currentType == null) {
             currentType = typeBindings.get().errorType(expressions.get().ownerSource(owner), syntax.range(), "PATH");
             error = true;
         }
-        guru.interlis.model.ObjectPath path = new guru.interlis.model.ObjectPath(steps.isEmpty()
-                ? List.of(new guru.interlis.model.PathStep.ThisStep(syntax.range())) : steps);
+        ObjectPath path = new ObjectPath(steps, values);
         TypedExpression expression = new guru.interlis.model.PathExpression(id, currentType,
                 error ? guru.interlis.model.ExpressionTypeState.ERROR
                         : guru.interlis.model.ExpressionTypeState.RESOLVED,
                 syntax.range(), List.of(), path);
         expressions.get().defineExpression(expression);
         return new ExpressionResult(id, currentType, error);
+    }
+
+    Cardinality attributeCardinality(SymbolId member, TypeDescriptor type) {
+        if (type instanceof CollectionType collection) return collection.cardinality();
+        boolean mandatory = state.symbol(member) instanceof guru.interlis.model.AttributeSymbol attribute
+                && attribute.mandatory();
+        return Cardinality.of(mandatory ? 1 : 0, 1);
+    }
+
+    private Cardinality indexCardinality(TypeDescriptor type, guru.interlis.model.PathIndex index) {
+        if (type instanceof CollectionType collection) {
+            var required = index.position().orElse(java.math.BigInteger.ONE);
+            return Cardinality.of(collection.cardinality().lower().compareTo(required) >= 0 ? 1 : 0, 1);
+        }
+        return Cardinality.exactly(1);
+    }
+
+    private static ObjectPath.StepValue unresolvedValue(TypeId input) {
+        return new ObjectPath.StepValue(Optional.ofNullable(input), Optional.empty(), Optional.empty());
     }
 
     private TypeId indexedType(TypeDescriptor type, guru.interlis.model.PathIndex index,
@@ -462,11 +513,14 @@ final class ObjectPathBindings {
     }
 
     private List<RoleAccess> associationAccesses(List<SymbolId> fromTargets, SymbolId contextTopic,
-            guru.interlis.syntax.NameSyntax name, boolean first, boolean outgoing) {
+            guru.interlis.syntax.NameSyntax name, boolean first, boolean outgoing, SymbolId owner) {
         List<RoleAccess> result = new ArrayList<>();
         for (DeclInfo association : index.all()) {
             work.checkpoint();
             if (association.kind() != SymbolKind.ASSOCIATION) continue;
+            // A path computing a derived link cannot navigate through that link.
+            if (association.id().equals(owner)
+                    && ((AssociationDeclarationSyntax) association.syntax()).derivedFrom().isPresent()) continue;
             SymbolId topic = scopeRoot(association.id());
             // Traversing a role or projecting an object retains the role namespace
             // of that reached object, in addition to the declaring context.
@@ -594,6 +648,8 @@ final class ObjectPathBindings {
                 work.checkpoint();
                 if ((child.kind() == SymbolKind.ATTRIBUTE || child.kind() == SymbolKind.ROLE || child.kind() == SymbolKind.VIEW_BASE)
                         && child.name().equals(name)) {
+                    if (child.kind() == SymbolKind.VIEW_BASE && ensureSymbol.apply(child) instanceof guru.interlis.model.UnsupportedSymbol)
+                        continue;
                     return Optional.of(child.id());
                 }
             }

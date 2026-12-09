@@ -87,6 +87,27 @@ class RepositoryCacheContractTest {
         assertThrows(SourceLoadException.class,()->load(host(),url,OFFLINE));
     }
 
+    @Test void cacheReceiptAcceptsBlankTextAndRejectsExtraContent() throws Exception {
+        String url = serve(e -> send(e, "original", null)) + "file";
+        var original = load(host(), url, ONLINE);
+        Path receipt = metadata(url);
+        String element = Files.readString(receipt).strip();
+        String openingTag = element.substring(0, element.length() - 2) + ">";
+        String closingTag = "</interlis-cache>";
+        Files.writeString(receipt, "<?xml version='1.0'?>\n<!-- before -->\n"
+                + openingTag + "\n\t&#x2003;" + closingTag + "\n<?after root?>");
+        var cached = load(host(), url, OFFLINE);
+        assertEquals(original.text(), cached.text());
+        assertEquals(original.byteSha256(), cached.byteSha256());
+
+        for (String extra : List.of("<!-- inside -->", "<?inside root?>", "<![CDATA[ ]]>", "extra", "<unexpected/>")) {
+            Files.writeString(receipt, openingTag + extra + closingTag);
+            var failure = assertThrows(SourceLoadException.class, () -> load(host(), url, OFFLINE), extra);
+            assertEquals(SourceLoadException.Reason.OFFLINE, failure.reason());
+        }
+        assertEquals(1, requests.get());
+    }
+
     @Test void lastModifiedNoValidatorsRedirectsAndUnsupportedVariants() throws Exception {
         var modifiedHeaders=new ArrayList<String>();
         String base=serve(e -> {

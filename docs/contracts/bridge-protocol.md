@@ -1,6 +1,6 @@
 # Compiler-Bridge und portabler Host
 
-Die gemeinsame Bridge bedient TeaVM und Web Image mit dem Protokoll `interlis.compiler/3.0`. Browser- und Buildanleitungen stehen in [Browserclient](../usage/browser.md) und [Build](../development/build.md).
+Die gemeinsame Bridge bedient TeaVM und Web Image mit dem Protokoll `interlis.compiler/3.1`. Browser- und Buildanleitungen stehen in [Browserclient](../usage/browser.md) und [Build](../development/build.md).
 
 <a id="gemeinsame-bridge-und-klassengrenzen"></a>
 ## Gemeinsame Bridge und Klassengrenzen
@@ -34,10 +34,11 @@ Ein fataler Runtime-Trap oder eine nicht mehr sicher behandelbare Speicherersch�
 Alle Operationen einer Sitzung werden serialisiert. Eine Runtime darf mehrere isolierte Sitzungen halten; das stellt keine Multicore-Ausführungsgarantie dar. Eine Sitzung darf keine referenzierten Javaobjekte einer anderen Sitzung akzeptieren.
 
 <a id="protokoll-interliscompiler-version-30"></a>
-## Protokoll `interlis.compiler` Version 3.0
+## Protokoll `interlis.compiler` Version 3.1
 
-Version 3.0 entfernt die Operation `capabilities`. Die Werkzeugversion
-und die angenommenen Limits stehen in der Antwort auf `openSession`.
+Version 3.1 ergänzt `LANGUAGE_EXCLUDED` als Ablehnungsgrund bei einer
+in der Closure ausgeschlossenen Sprachversion. Die Werkzeugversion und die
+angenommenen Limits stehen seit Version 3.0 in der Antwort auf `openSession`.
 
 <a id="nachrichtenhülle"></a>
 ### Nachrichtenhülle
@@ -47,7 +48,7 @@ Eine Anfrage hat exakt diese Pflichtfelder und abhängig von der Operation eine 
 ```json
 {
   "protocol": "interlis.compiler",
-  "protocolVersion": "3.0",
+  "protocolVersion": "3.1",
   "requestId": "r-17",
   "sessionId": "s-4",
   "operation": "analyze",
@@ -66,7 +67,7 @@ Eine erfolgreiche Antwort:
 ```json
 {
   "protocol": "interlis.compiler",
-  "protocolVersion": "3.0",
+  "protocolVersion": "3.1",
   "requestId": "r-17",
   "sessionId": "s-4",
   "status": "ok",
@@ -86,7 +87,7 @@ Dieses kleine Antwortbeispiel illustriert die Hülle; eine echte partielle Analy
 
 Bei `status: "error"` steht anstelle von `result` ein Objekt `error` mit `code`, `messageKey`, getaggten Argumenten und optionalen strukturierten Details. Bei `status: "cancelled"` enthält `cancellation` einen Grund und den letztbekannten unveränderten Workspace-Stand. `null` wird nicht als unspezifischer Sammelwert für Fehler, fehlende Quelle und nicht analysierten Inhalt verwendet.
 
-`protocolVersion` wird getrennt von Tool-, Sprach-, Diagramm- und Datenbankprofilversionen geführt. Die Bridge 3.0 lehnt andere Protokollversionen mit `UNSUPPORTED_PROTOCOL` ab. Clients dürfen additive optionale Antwortfelder ignorieren. Unbekannte Operationsnamen und unbekannte diskriminierende Varianten in Pflichtdaten werden als Fehler behandelt. JSON-Schemas und TypeScript-Typen sind neben den Java-DTOs zu pflegen, und Vertragstests verhindern deren Auseinanderlaufen.
+`protocolVersion` wird getrennt von Tool-, Sprach-, Diagramm- und Datenbankprofilversionen geführt. Die Bridge 3.1 lehnt andere Protokollversionen mit `UNSUPPORTED_PROTOCOL` ab. Clients dürfen additive optionale Antwortfelder ignorieren. Unbekannte Operationsnamen und unbekannte diskriminierende Varianten in Pflichtdaten werden als Fehler behandelt. JSON-Schemas und TypeScript-Typen sind neben den Java-DTOs zu pflegen, und Vertragstests verhindern deren Auseinanderlaufen.
 
 <a id="operationen-und-methodenkontrakte"></a>
 ### Operationen und Methodenkontrakte
@@ -111,7 +112,7 @@ Alle sitzungsgebundenen Antworten enthalten die sessionId. Queryantworten enthal
 
 | Wire-Feld | Typ und Vertrag |
 |---|---|
-| `reasons` | Nichtleeres, kanonisch sortiertes Array ohne Duplikate aus `SOURCE_ERRORS`, `WARNINGS_REJECTED`, `MISSING_INPUT`, `AMBIGUOUS_INPUT`, `ENVIRONMENT_FAILURE`, `INCOMPLETE_SUPPORT`. |
+| `reasons` | Nichtleeres, kanonisch sortiertes Array ohne Duplikate aus `SOURCE_ERRORS`, `WARNINGS_REJECTED`, `MISSING_INPUT`, `AMBIGUOUS_INPUT`, `ENVIRONMENT_FAILURE`, `INCOMPLETE_SUPPORT`, `LANGUAGE_EXCLUDED`. |
 | `diagnosticIds` | Geordnete IDs der relevanten kanonischen Diagnosen des gelieferten Snapshots. |
 | `requestedRoots` | Ursprüngliche ModelSelectorDto-Liste des öffentlichen Compile-Aufrufs, ohne Ergänzung oder Umformung. |
 | `resolvedRoots` | ModelSelectorDto-Liste in der Reihenfolge der Gate-Summary. Eindeutig aufgelöste Namensselektoren enthalten Version und Quelle aus der Resolverentscheidung. Bei fehlender oder mehrdeutiger Auflösung ergänzt die Sitzung die konfigurierten Einschränkungen, soweit sie im Selektor fehlen. |
@@ -153,7 +154,7 @@ bleiben ungültig. Nach `dispose` gilt weiterhin der geschlossene Clientvertrag.
 ```json
 {
   "protocol": "interlis.compiler",
-  "protocolVersion": "3.0",
+  "protocolVersion": "3.1",
   "requestId": "r-18",
   "sessionId": "s-4",
   "operation": "updateSource",

@@ -7,8 +7,11 @@ import guru.interlis.model.DeclaredName;
 import guru.interlis.model.Documentation;
 import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.MetaAttributeSet;
+import guru.interlis.model.Modifier;
 import guru.interlis.model.NumericRange;
 import guru.interlis.model.NumericType;
+import guru.interlis.model.OidRule;
+import guru.interlis.model.OidType;
 import guru.interlis.model.Origin;
 import guru.interlis.model.ReferenceUsage;
 import guru.interlis.model.Symbol;
@@ -73,8 +76,30 @@ final class OidBindings {
     void bindOidRules() {
         Map<SymbolId, List<guru.interlis.model.OidRule>> bound = new LinkedHashMap<>();
         for (Symbol symbol : List.copyOf(state.symbolsInBuildOrder())) {
-            if (symbol instanceof ClassSymbol || symbol instanceof TopicSymbol || symbol instanceof AssociationSymbol)
-                bindOidRules(symbol.id(), bound, new HashSet<>());
+            if (symbol instanceof ClassSymbol || symbol instanceof TopicSymbol || symbol instanceof AssociationSymbol) {
+                var rules = bindOidRules(symbol.id(), bound, new HashSet<>());
+                if (symbol instanceof TopicSymbol topic && topic.header().has(Modifier.ABSTRACT)
+                        && topic.baseTopic().isPresent() && rules.stream().anyMatch(rule -> !rule.basket() && oidState(rule) == 1)
+                        && bound.getOrDefault(topic.baseTopic().orElseThrow(), List.of()).stream().noneMatch(rule -> !rule.basket())) {
+                    checkAdoptedClasses(topic, bound);
+                }
+            }
+        }
+    }
+
+    private void checkAdoptedClasses(TopicSymbol topic, Map<SymbolId, List<OidRule>> bound) {
+        var namesInTopic = new HashSet<String>();
+        for (var id : inheritance.get().baseChain(topic.id())) {
+            if (!(state.symbol(id) instanceof TopicSymbol scope)) continue;
+            for (var member : scope.members()) {
+                work.checkpoint();
+                if (state.symbol(member) instanceof ClassSymbol clazz
+                        && namesInTopic.add(clazz.name().value()) && !id.equals(topic.id())
+                        && !clazz.header().has(Modifier.ABSTRACT) && bindOidRules(member, bound, new HashSet<>()).isEmpty()) {
+                    diagnostics.emitRule(index.byId(topic.id()).orElseThrow(),
+                            "ANYOID requires an abstract class or a concrete OID rule for " + clazz.name().value(), "OID_ABSTRACT");
+                }
+            }
         }
     }
 
@@ -96,7 +121,8 @@ final class OidBindings {
         List<guru.interlis.model.OidRule> inherited = state.hasBase(id)
                 ? bindOidRules(state.baseOf(id), bound, active) : List.of();
         List<guru.interlis.model.OidRule> rules = new ArrayList<>(inherited);
-        if (!(symbol instanceof TopicSymbol) && rules.isEmpty()) {
+        if (rules.isEmpty() && (symbol instanceof ClassSymbol
+                || symbol instanceof AssociationSymbol && requiresAssociationOid(id))) {
             SymbolId topic = scopeRoot.apply(id);
             if (topic != null && !topic.equals(id) && state.symbol(topic) instanceof TopicSymbol)
                 bindOidRules(topic, bound, active).stream().filter(r -> !r.basket()).forEach(rules::add);
@@ -131,11 +157,7 @@ final class OidBindings {
             Cardinality cardinality = association.cardinality();
             boolean multiple = !(cardinality.upper() instanceof guru.interlis.model.CardinalityUpper.Finite finite)
                     || finite.value().compareTo(java.math.BigInteger.ONE) > 0;
-            boolean identified = rules.isEmpty()
-                    ? inheritance.get().baseChain(id).stream().map(index::byId).flatMap(Optional::stream)
-                        .anyMatch(d -> d.modifiers().contains(guru.interlis.model.Modifier.OID))
-                    : rules.stream().anyMatch(r -> !r.basket() && oidState(r) != 0);
-            if (multiple && !identified)
+            if (multiple && !hasAssociationOid(id, rules))
                 diagnostics.emitRule(decl, "multiple links for the same participants require OID", "ASSOCIATION_CARDINALITY_OID");
         }
         var h = symbol.header();
@@ -151,12 +173,29 @@ final class OidBindings {
         var result = List.copyOf(rules); bound.put(id, result); return result;
     }
 
+    boolean hasAssociationOid(AssociationSymbol association) {
+        return hasAssociationOid(association.id(), association.header().oidRules());
+    }
+
+    private boolean hasAssociationOid(SymbolId id, List<guru.interlis.model.OidRule> rules) {
+        return rules.isEmpty() ? requiresAssociationOid(id)
+                : rules.stream().anyMatch(rule -> !rule.basket() && oidState(rule) != 0);
+    }
+
+    private boolean requiresAssociationOid(SymbolId id) {
+        var declaration = index.byId(id).orElseThrow();
+        if (declaration.modifiers().contains(guru.interlis.model.Modifier.OID)) return true;
+        SymbolId base = state.baseOf(id);
+        return base != null && inheritance.get().baseChain(base).stream().map(index::byId).flatMap(Optional::stream)
+                .anyMatch(ancestor -> ancestor.modifiers().contains(guru.interlis.model.Modifier.OID));
+    }
+
     int oidState(guru.interlis.model.OidRule rule) {
         if (rule.domain().isEmpty()) return 0;
-        Symbol domain = state.symbol(rule.domain().orElseThrow());
-        if (domain != null && domain.name().value().equals("INTERLIS.NOOID")) return 0;
-        return typeBindings.get().effectiveDescriptor(state.declaredType(rule.domain().orElseThrow())) instanceof guru.interlis.model.OidType oid
-                && oid.oidKind() == guru.interlis.model.OidKind.ANY ? 1 : 2;
+        var type = typeBindings.get().effectiveDescriptor(state.declaredType(rule.domain().orElseThrow()));
+        if (type instanceof OidType oid && oid.oidKind() == guru.interlis.model.OidKind.ANY)
+            return oid.isNoOid() ? 0 : 1;
+        return 2;
     }
 
     private boolean oidOverrideAllowed(guru.interlis.model.OidRule base, guru.interlis.model.OidRule derived,

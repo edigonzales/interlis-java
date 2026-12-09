@@ -22,6 +22,7 @@ public final class DiagnosticMessageFormatter {
             text("resolution.missing", "The requested or imported model '{model}' could not be found.", "Das angeforderte oder importierte Modell '{model}' wurde nicht gefunden."),
             text("resolution.ambiguous", "The model '{model}' is ambiguous. Candidates: {candidates}.", "Das Modell '{model}' ist mehrdeutig. Kandidaten: {candidates}."),
             text("resolution.source", "The source '{source}' could not be provided: {reason}.", "Die Quelle '{source}' konnte nicht bereitgestellt werden: {reason}."),
+            text("resolution.languageExcluded", "INTERLIS {actual} is excluded by the compiler configuration. Allowed versions: {allowed}.", "INTERLIS {actual} ist durch die Compilerkonfiguration ausgeschlossen. Zugelassene Versionen: {allowed}."),
             text("resolution.identity", "The source was expected to contain model '{expected}', but contains {actual}.", "In der Quelle wurde das Modell '{expected}' erwartet; enthalten ist {actual}."),
             text("resolution.overlay.missing", "The translation original '{model}' required by overlay '{overlay}' could not be found.", "Das vom Overlay '{overlay}' benötigte Übersetzungsoriginal '{model}' wurde nicht gefunden."),
             text("resolution.overlay.ambiguous", "The translation original '{model}' for overlay '{overlay}' is ambiguous. Candidates: {candidates}.", "Das Übersetzungsoriginal '{model}' für das Overlay '{overlay}' ist mehrdeutig. Kandidaten: {candidates}."),
@@ -73,6 +74,10 @@ public final class DiagnosticMessageFormatter {
                 .filter(DiagnosticArgument.TextArgument.class::isInstance)
                 .map(DiagnosticArgument.TextArgument.class::cast).map(DiagnosticArgument.TextArgument::value)
                 .findFirst().orElse("");
+        if (diagnostic.code().value().equals("ILI-SEM-0004") && rule.equals("BASE_BEFORE_DECLARATION"))
+            return new DiagnosticMessage(
+                    replace(language == DiagnosticLanguage.DE ? "Die Basis '{name}' muss vor ihrer Verwendung deklariert sein."
+                            : "The base '{name}' must be declared before it is used.", values), Optional.empty());
         if (diagnostic.code().value().equals("ILI-SEM-0010")) {
             if (rule.endsWith("/SCOPE_OUTER_TYPE_NAME")) return new DiagnosticMessage(
                     replace(language == DiagnosticLanguage.DE
@@ -84,6 +89,9 @@ public final class DiagnosticMessageFormatter {
             if (rule.endsWith("/SCOPE_TYPE_NAME_UNIQUE")) return new DiagnosticMessage(
                     replace(language == DiagnosticLanguage.DE ? "Der Typname '{element}' ist in diesem Namensraum bereits deklariert."
                             : "The type name '{element}' is already declared in this namespace.", values), Optional.empty());
+            if (rule.endsWith("/SCOPE_ATTRIBUTE_NAME_UNIQUE")) return new DiagnosticMessage(
+                    replace(language == DiagnosticLanguage.DE ? "Das Attribut '{element}' ist in diesem Namensraum bereits deklariert."
+                            : "The attribute '{element}' is already declared in this namespace.", values), Optional.empty());
             if (rule.endsWith("/SCOPE_INHERITED_TYPE_NAME")) return new DiagnosticMessage(
                     replace(language == DiagnosticLanguage.DE ? "Der geerbte Typname '{element}' benötigt eine explizite EXTENDED-Deklaration."
                             : "The inherited type name '{element}' requires an explicit EXTENDED declaration.", values), Optional.empty());
@@ -138,6 +146,9 @@ public final class DiagnosticMessageFormatter {
         if (location.messageKey().equals("diagnostic.related.conflictingDeclaration"))
             return replace(language == DiagnosticLanguage.DE ? "Kollidierende Deklaration von '{name}'."
                     : "Conflicting declaration of '{name}'.", arguments(location.arguments()));
+        if (location.messageKey().equals("diagnostic.related.cycleMember"))
+            return replace(language == DiagnosticLanguage.DE ? "'{name}' ist Teil der zyklischen Abhängigkeit."
+                    : "'{name}' is part of the dependency cycle.", arguments(location.arguments()));
         return language == DiagnosticLanguage.DE ? "Verwandte Quellstelle." : "Related source location.";
     }
 

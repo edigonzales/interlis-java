@@ -57,16 +57,18 @@ class DatasetGeometryTest {
     }
 
     @Test
-    void includesInheritedAndNestedAreaFieldsInTheSelectedPopulation() {
+    void includesInheritedAreaAndNestedMultiAreaFieldsInTheSelectedPopulation() {
         var engine = new CoverageProbe();
         var plan = plan("2.4", POINT + """
-                STRUCTURE Patch = shape: %1$s; END Patch;
+                STRUCTURE Patch = shape: MULTIAREA WITH (STRAIGHTS) VERTEX Point WITHOUT OVERLAPS > 0.002; END Patch;
                 CLASS Holder = patch: Patch; END Holder;
-                CLASS Base (ABSTRACT) = shape: %1$s; END Base;
+                CLASS Base (ABSTRACT) = shape: %s; END Base;
                 CLASS Parcel EXTENDS Base = END Parcel;
                 """.formatted(AREA), RuntimeBindings.empty().withGeometry(engine));
+        var multi = POLYGON.replace("<shape>", "<shape><g:multisurface>")
+                .replace("</shape>", "</g:multisurface></shape>");
         var report = validate(plan, DatasetScope.SUPPLIED_DATASET, primary("p", basket("b",
-                "<Holder i:tid='h'><patch><Patch>" + POLYGON + "</Patch></patch></Holder>"
+                "<Holder i:tid='h'><patch><Patch>" + multi + "</Patch></patch></Holder>"
                         + "<Parcel i:tid='p'>" + POLYGON + "</Parcel>")));
 
         assertEquals(2, report.inspectedObjects());

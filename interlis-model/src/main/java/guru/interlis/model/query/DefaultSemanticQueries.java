@@ -8,6 +8,8 @@ import guru.interlis.model.ExpressionRef;
 import guru.interlis.model.LookupKind;
 import guru.interlis.model.NamePrefix;
 import guru.interlis.model.NameReference;
+import guru.interlis.model.ModelSymbol;
+import guru.interlis.model.Origin;
 import guru.interlis.model.NotAnalyzedReason;
 import guru.interlis.model.QualifiedName;
 import guru.interlis.model.ReferenceId;
@@ -61,13 +63,18 @@ public final class DefaultSemanticQueries implements SemanticQueries {
         }
     }
 
+    private static <T> QueryResult<T> missing(boolean excluded) {
+        return excluded ? new QueryResult.NotAnalyzed<>(NotAnalyzedReason.OUTSIDE_SELECTION)
+                : new QueryResult.Unresolved<>(UnresolvedReason.UNKNOWN_ID, List.of());
+    }
+
     @Override
     public QueryResult<Symbol> symbol(SymbolRef ref) {
         Objects.requireNonNull(ref, "ref");
         check(ref.snapshot());
         return graph.symbol(ref.symbol())
                 .<QueryResult<Symbol>>map(QueryResult.Known::new)
-                .orElseGet(() -> new QueryResult.Unresolved<>(UnresolvedReason.UNKNOWN_ID, List.of()));
+                .orElseGet(() -> missing(graph.outsideSelection(ref.symbol())));
     }
 
     @Override
@@ -76,7 +83,7 @@ public final class DefaultSemanticQueries implements SemanticQueries {
         check(ref.snapshot());
         return graph.type(ref.type())
                 .<QueryResult<TypeDescriptor>>map(QueryResult.Known::new)
-                .orElseGet(() -> new QueryResult.Unresolved<>(UnresolvedReason.UNKNOWN_ID, List.of()));
+                .orElseGet(() -> missing(graph.outsideSelection(ref.type())));
     }
 
     @Override
@@ -85,13 +92,14 @@ public final class DefaultSemanticQueries implements SemanticQueries {
         check(ref.snapshot());
         return graph.expression(ref.expression())
                 .<QueryResult<TypedExpression>>map(QueryResult.Known::new)
-                .orElseGet(() -> new QueryResult.Unresolved<>(UnresolvedReason.UNKNOWN_ID, List.of()));
+                .orElseGet(() -> missing(graph.outsideSelection(ref.expression())));
     }
 
     @Override
     public QueryResult<TypeDescriptor> declaredType(SymbolRef ref) {
         Objects.requireNonNull(ref, "ref");
         check(ref.snapshot());
+        if (graph.symbol(ref.symbol()).isEmpty()) return missing(graph.outsideSelection(ref.symbol()));
         return graph.declaredType(ref.symbol())
                 .flatMap(graph::type)
                 .<QueryResult<TypeDescriptor>>map(QueryResult.Known::new)
@@ -102,6 +110,7 @@ public final class DefaultSemanticQueries implements SemanticQueries {
     public QueryResult<EffectiveType> effectiveType(SymbolRef ref) {
         Objects.requireNonNull(ref, "ref");
         check(ref.snapshot());
+        if (graph.symbol(ref.symbol()).isEmpty()) return missing(graph.outsideSelection(ref.symbol()));
         return graph.effectiveType(ref.symbol())
                 .<QueryResult<EffectiveType>>map(QueryResult.Known::new)
                 .orElseGet(() -> new QueryResult.Unresolved<>(UnresolvedReason.NOT_A_TYPE, List.of()));
@@ -111,9 +120,7 @@ public final class DefaultSemanticQueries implements SemanticQueries {
     public QueryResult<List<EffectiveMember>> effectiveMembers(SymbolRef viewable) {
         Objects.requireNonNull(viewable, "viewable");
         check(viewable.snapshot());
-        if (graph.symbol(viewable.symbol()).isEmpty()) {
-            return new QueryResult.Unresolved<>(UnresolvedReason.UNKNOWN_ID, List.of());
-        }
+        if (graph.symbol(viewable.symbol()).isEmpty()) return missing(graph.outsideSelection(viewable.symbol()));
         if (!graph.hasEffectiveMembers(viewable.symbol())) {
             return new QueryResult.NotAnalyzed<>(NotAnalyzedReason.PENDING);
         }
@@ -124,9 +131,7 @@ public final class DefaultSemanticQueries implements SemanticQueries {
     public QueryResult<SymbolRef> resolveReference(ReferenceId reference) {
         Objects.requireNonNull(reference, "reference");
         Optional<NameReference> maybe = graph.reference(reference);
-        if (maybe.isEmpty()) {
-            return new QueryResult.Unresolved<>(UnresolvedReason.UNKNOWN_ID, List.of());
-        }
+        if (maybe.isEmpty()) return missing(graph.outsideSelection(reference));
         BindingResolution resolution = maybe.get().resolution();
         return switch (resolution) {
             case BindingResolution.BoundTarget bound -> new QueryResult.Known<>(
@@ -146,8 +151,9 @@ public final class DefaultSemanticQueries implements SemanticQueries {
         Objects.requireNonNull(scope, "scope");
         Objects.requireNonNull(prefix, "prefix");
         check(scope.snapshot());
-        Symbol owner = graph.symbol(new SymbolId(scope.scope().value())).orElse(null);
-        if (owner == null) return new QueryResult.Unresolved<>(guru.interlis.model.UnresolvedReason.UNKNOWN_ID, List.of());
+        SymbolId ownerId = new SymbolId(scope.scope().value());
+        Symbol owner = graph.symbol(ownerId).orElse(null);
+        if (owner == null) return missing(graph.outsideSelection(ownerId));
         var result = new ArrayList<SymbolRef>();
         var names = new java.util.HashSet<String>();
         var seen = new java.util.HashSet<SymbolId>();
@@ -160,14 +166,19 @@ public final class DefaultSemanticQueries implements SemanticQueries {
         }
         if (model != null) {
             var importedMembers = new ArrayList<Symbol>();
+            var predefinedMembers = new ArrayList<Symbol>();
             var qualifiers = new ArrayList<Symbol>(); qualifiers.add(model);
             for (var imported : model.imports()) {
                 imported.targetModel().flatMap(graph::symbol).ifPresent(target -> {
                     qualifiers.add(target);
-                    if (imported.unqualified()) importedMembers.addAll(scopeMembers(target));
+                    if (imported.unqualified()) {
+                        var members = target.origin() instanceof Origin.PredefinedOrigin ? predefinedMembers : importedMembers;
+                        members.addAll(scopeMembers(target));
+                    }
                 });
             }
             addVisible(result, names, importedMembers, prefix);
+            addVisible(result, names, predefinedMembers, prefix);
             addVisible(result, names, qualifiers, prefix);
         }
         var language = owner.languageVersion();
@@ -179,10 +190,13 @@ public final class DefaultSemanticQueries implements SemanticQueries {
     }
 
     private List<Symbol> scopeMembers(Symbol owner) {
+        if (owner instanceof ModelSymbol model && owner.origin() instanceof Origin.PredefinedOrigin) {
+            return model.members().stream().map(graph::symbol).flatMap(Optional::stream).toList();
+        }
         var result = new LinkedHashMap<SymbolId,Symbol>();
         graph.symbols().stream().filter(symbol -> symbol.owner().filter(owner.id()::equals).isPresent())
                 .forEach(symbol -> result.put(symbol.id(), symbol));
-        if (graph.hasEffectiveMembers(owner.id())) for (var member : graph.effectiveMembers(owner.id()))
+        for (var member : graph.effectiveMembers(owner.id()))
             graph.symbol(member.declaredSymbol()).ifPresent(symbol -> result.putIfAbsent(symbol.id(), symbol));
         var seen = new java.util.HashSet<SymbolId>();
         Symbol current = owner;
@@ -202,18 +216,22 @@ public final class DefaultSemanticQueries implements SemanticQueries {
 
     @Override
     public QueryResult<List<SymbolRef>> membersOf(SymbolRef owner) {
-        return symbol(owner).map(value -> scopeMembers(value).stream()
-                .filter(member -> !member.name().synthetic())
+        var result = symbol(owner);
+        if (result instanceof QueryResult.Known<Symbol> known && graph.hasIncompleteMembers(known.value().id())) {
+            return new QueryResult.NotAnalyzed<>(NotAnalyzedReason.PENDING);
+        }
+        return result.map(value -> scopeMembers(value).stream()
+                .filter(member -> member.bindingName().isPresent())
                 .map(member -> new SymbolRef(graph.snapshotId(), member.id())).toList());
     }
 
     private void addVisible(List<SymbolRef> result, Set<String> seen, List<Symbol> candidates,
                             NamePrefix prefix) {
         var local = new java.util.HashSet<String>();
-        candidates.stream().filter(symbol -> !symbol.name().synthetic() && symbol.name().value().startsWith(prefix.value()))
-                .sorted(Comparator.comparing((Symbol symbol) -> symbol.name().value()).thenComparing(symbol -> symbol.id().value()))
+        candidates.stream().filter(symbol -> symbol.bindingName().filter(name -> name.startsWith(prefix.value())).isPresent())
+                .sorted(Comparator.comparing((Symbol symbol) -> symbol.bindingName().orElseThrow()).thenComparing(symbol -> symbol.id().value()))
                 .forEach(symbol -> {
-                    String key = namespace(symbol.kind()) + ":" + symbol.name().value();
+                    String key = namespace(symbol.kind()) + ":" + symbol.bindingName().orElseThrow();
                     if (!seen.contains(key)) {
                         result.add(new SymbolRef(graph.snapshotId(), symbol.id())); local.add(key);
                     }

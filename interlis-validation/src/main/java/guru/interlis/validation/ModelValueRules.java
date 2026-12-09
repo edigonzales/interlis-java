@@ -68,7 +68,9 @@ final class ModelValueRules {
             return Result.CHECKED;
         }
         boolean unresolved = false;
-        for (var restriction : type.restrictions()) {
+        for (int i = 0; i < type.restrictions().size(); i++) {
+            if (type.mandatoryRestrictions().contains(i) && !slot.orElseThrow().attribute().mandatory()) continue;
+            var restriction = type.restrictions().get(i);
             var relation = plan.typeRelations().canAssign(slot.orElseThrow().effectiveType(),
                     new TypeRef(plan.snapshotId(), restriction), AssignmentContext.NORMAL).known();
             if (relation.isPresent() && relation.orElseThrow().decision() == RelationDecision.ALLOWED) {

@@ -1,5 +1,6 @@
 package guru.interlis.compiler.internal;
 
+import guru.interlis.diagnostics.DiagnosticId;
 import guru.interlis.model.BindingResolution;
 import guru.interlis.model.DomainReferenceType;
 import guru.interlis.model.LanguageVersion;
@@ -46,7 +47,7 @@ final class ReferenceBindings {
     private final Consumer<NameReference> storeReference;
     private final Function<LanguageVersion, SymbolId> ensurePredefined;
     private final Set<RecordedReference> recordedReferences = new HashSet<>();
-    private final Map<ReferenceSite, BindingResolution.UnresolvedTarget> ambiguousSites = new HashMap<>();
+    private final Map<ReferenceSite, BindingResolution> exceptionalBases = new HashMap<>();
     private int referenceCounter;
 
     ReferenceBindings(IndexedDeclarations index, SemanticGraphRead state, SemanticWork work,
@@ -62,7 +63,7 @@ final class ReferenceBindings {
     void complete() {
         // Walk the complete declaration tree: attributes and roles also carry
         // navigable type/role references, not only model-level declarations.
-        for (IndexedDeclarations.ModelEntry entry : index.models()) {
+        for (ModelDecl entry : index.models()) {
             work.checkpoint();
             if (state.symbol(entry.id()) instanceof ModelSymbol model) {
                 for (var imported : model.imports()) {
@@ -118,18 +119,24 @@ final class ReferenceBindings {
 
     private void completeBaseReference(DeclInfo owner, NameSyntax name) {
         var site = new ReferenceSite(owner.id(), name.range(), ReferenceUsage.BASE_TYPE);
-        var ambiguity = ambiguousSites.get(site);
-        if (ambiguity == null)
+        var checked = exceptionalBases.get(site);
+        if (checked == null)
             recordReference(owner, name, state.baseOf(owner.id()), ReferenceUsage.BASE_TYPE);
         else
-            record(owner, name, ambiguity, ReferenceUsage.BASE_TYPE);
+            record(owner, name, checked, ReferenceUsage.BASE_TYPE);
     }
 
     /** Topic and association base references are published by the final reference walk. */
     void deferBaseAmbiguity(DeclInfo owner, NameSyntax name, NameResolver.Resolution resolution) {
         if (resolution.status() == NameResolver.Status.AMBIGUOUS)
-            ambiguousSites.putIfAbsent(new ReferenceSite(owner.id(), name.range(), ReferenceUsage.BASE_TYPE),
+            exceptionalBases.putIfAbsent(new ReferenceSite(owner.id(), name.range(), ReferenceUsage.BASE_TYPE),
                     ambiguous(resolution));
+    }
+
+    void recordInvalidBase(DeclInfo owner, NameSyntax name, DiagnosticId diagnostic) {
+        var invalid = new BindingResolution.InvalidTarget(List.of(diagnostic));
+        exceptionalBases.putIfAbsent(new ReferenceSite(owner.id(), name.range(), ReferenceUsage.BASE_TYPE), invalid);
+        record(owner, name, invalid, ReferenceUsage.BASE_TYPE);
     }
 
     private record ReferenceSite(SymbolId owner, SourceRange range, ReferenceUsage usage) { }
@@ -139,6 +146,10 @@ final class ReferenceBindings {
     void recordReference(DeclInfo owner, NameSyntax name,
                                  SymbolId target, ReferenceUsage usage) {
         record(owner, name, target == null ? NAME_NOT_FOUND : new BindingResolution.BoundTarget(target), usage);
+    }
+
+    void recordQualifiedReference(DeclInfo owner, NameSyntax name, SymbolId qualifier, SymbolId target, ReferenceUsage usage) {
+        record(owner, name, new BindingResolution.BoundTarget(target), usage, qualifier);
     }
 
     void recordResolution(DeclInfo owner, NameSyntax name, NameResolver.Resolution resolution, ReferenceUsage usage) {
@@ -155,10 +166,15 @@ final class ReferenceBindings {
     }
 
     private void record(DeclInfo owner, NameSyntax name, BindingResolution resolution, ReferenceUsage usage) {
+        record(owner, name, resolution, usage, null);
+    }
+
+    private void record(DeclInfo owner, NameSyntax name, BindingResolution resolution, ReferenceUsage usage,
+                        SymbolId qualifier) {
         var site = new ReferenceSite(owner.id(), name.range(), usage);
         if (usage == ReferenceUsage.BASE_TYPE && resolution instanceof BindingResolution.UnresolvedTarget unresolved
                 && unresolved.reason() == UnresolvedReason.AMBIGUOUS_NAME)
-            ambiguousSites.putIfAbsent(site, unresolved);
+            exceptionalBases.putIfAbsent(site, unresolved);
         ReferenceId id = reserveReference(site, resolution);
         if (id == null) return;
         List<ReferenceSegment> segments = new ArrayList<>();
@@ -166,7 +182,9 @@ final class ReferenceBindings {
         for (int i = name.segments().size() - 1; i >= 0; i--) {
             work.checkpoint();
             var segment = name.segments().get(i);
-            if (i < name.segments().size() - 1) {
+            if (qualifier != null && i == name.segments().size() - 2) {
+                current = qualifier;
+            } else if (i < name.segments().size() - 1) {
                 current = referenceOwner(current);
                 while (current != null && !referenceName(current).equals(segment.text())) {
                     work.checkpoint();

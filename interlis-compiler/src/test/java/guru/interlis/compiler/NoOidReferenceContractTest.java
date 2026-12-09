@@ -147,6 +147,33 @@ class NoOidReferenceContractTest {
         ok("2.4",body.replace("OID AS INTERLIS.UUIDOID;","NO OID;"));
     }
 
+    @Test void topicOidProvidesADomainOnlyWhenTheAssociationRequestsIdentity() {
+        for (String version : List.of("2.3", "2.4")) {
+            String topic = "TOPIC T = OID AS INTERLIS.UUIDOID; CLASS A = END A; CLASS B = END B; ";
+            String link = "ASSOCIATION Link%s = %s a -- {1} A; b -- {0..1} B; %s END Link;";
+            var graph = ok(version, topic + link.formatted("", "", "") + "END T;").schema().semanticGraph();
+            assertTrue(named(graph, "Link").header().oidRules().isEmpty());
+            assertEquals(named(graph, "T").header().oidRules(), named(graph, "A").header().oidRules());
+            assertFalse(named(graph, "T").header().oidRules().isEmpty());
+            var uses = Map.of(
+                    "STRUCTURE Holder = ref: REFERENCE TO Link; END Holder;", "REFERENCE_ASSOCIATION_OID",
+                    "ASSOCIATION Other = linkRef -- Link; participant -- A; END Other;", "REFERENCE_ASSOCIATION_OID",
+                    "", "ASSOCIATION_CARDINALITY_OID");
+            for (var use : uses.entrySet()) {
+                String multiplicity = use.getKey().isEmpty() ? "CARDINALITY = {0..2};" : "";
+                bad(version, topic + link.formatted("", "", multiplicity) + use.getKey() + "END T;", use.getValue());
+                var identified = ok(version, topic + link.formatted(" (OID)", "", multiplicity)
+                        + use.getKey() + "END T;").schema().semanticGraph();
+                assertEquals(named(identified, "T").header().oidRules(), named(identified, "Link").header().oidRules());
+                var own = ok(version, topic + link.formatted("", "OID AS INTERLIS.UUIDOID;", multiplicity)
+                        + use.getKey() + "END T;").schema().semanticGraph();
+                var rule = named(own, "Link").header().oidRules().getFirst();
+                assertEquals(named(own, "T").header().oidRules().getFirst().domain(), rule.domain());
+                assertNotEquals(named(own, "T").header().oidRules().getFirst().origin(), rule.origin());
+            }
+        }
+    }
+
     @Test void externalAndAnyClassAreIndependentOfStableIdentity() {
         for (String version : List.of("2.3", "2.4")) {
             ok(version, reference("NO OID;", "ANYCLASS"));

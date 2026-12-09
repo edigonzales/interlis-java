@@ -10,15 +10,23 @@ import java.util.Objects;
  *
  * @param id stable identifier
  * @param range source range
- * @param text source text including the leading hash
+ * @param text normalized constant text including the leading hash
+ * @param segments immutable ranges of the written names, in path order
  */
-public record EnumerationConstantExpressionSyntax(SyntaxNodeId id, SourceRange range, String text)
+public record EnumerationConstantExpressionSyntax(SyntaxNodeId id, SourceRange range, String text,
+                                                  List<SourceRange> segments)
         implements ExpressionSyntax {
+    /** Creates a constant without separately recorded segment ranges. */
+    public EnumerationConstantExpressionSyntax(SyntaxNodeId id, SourceRange range, String text) {
+        this(id, range, text, List.of());
+    }
+
     /** Creates a validated instance. */
     public EnumerationConstantExpressionSyntax {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(range, "range");
         Objects.requireNonNull(text, "text");
+        segments = List.copyOf(segments);
     }
 
     @Override

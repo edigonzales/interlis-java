@@ -73,7 +73,7 @@ class FormatterSoStandardTest {
         assertTrue(output.contains("UNIQUE (BASKET) Named : WHERE DEFINED(A) : A, B;"));
         assertTrue(output.contains("UNIQUE (LOCAL) Parts : Key;"));
         assertTrue(output.contains("SET CONSTRAINT (BASKET) First : WHERE DEFINED(A) : DEFINED(B);"));
-        assertTrue(output.contains("SET CONSTRAINT WHERE DEFINED(B) : Second : DEFINED(A);"));
+        assertTrue(output.contains("SET CONSTRAINT Second : WHERE DEFINED(B) : DEFINED(A);"));
     }
 
     @Test
@@ -82,12 +82,12 @@ class FormatterSoStandardTest {
                 .replace("REQUIRED IN", "REQUIRED !! requirement\nIN")
                 .replace("FirstKey, SecondKey, ThirdKey", "FirstKey, !! key\nSecondKey, ThirdKey")
                 .replace("Subdetails: FirstKey", "Subdetails: /* field list */ FirstKey")
-                .replace("Second: DEFINED", "Second: !! condition\nDEFINED");
+                .replace("DEFINED(SecondKey): DEFINED", "DEFINED(SecondKey): !! condition\nDEFINED");
         var output = verify(input, new FormatOptions(2, FormatOptions.LineEnding.PRESERVE, true, 40));
         assertTrue(output.contains("REQUIRED !! requirement\n"));
         assertTrue(output.contains("FirstKey, !! key\n"));
         assertTrue(output.contains(": /* field list */\n        FirstKey"), output);
-        assertTrue(output.contains("Second : !! condition\n"));
+        assertTrue(output.contains("WHERE DEFINED(SecondKey) : !! condition\n"));
     }
 
     @Test

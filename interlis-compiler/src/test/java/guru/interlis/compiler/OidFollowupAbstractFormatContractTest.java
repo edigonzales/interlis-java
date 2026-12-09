@@ -2,6 +2,9 @@ package guru.interlis.compiler;
 
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.*;
+import guru.interlis.source.SourceId;
+import guru.interlis.source.SourceRevision;
+import guru.interlis.source.SourceText;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -48,6 +51,118 @@ class OidFollowupAbstractFormatContractTest {
             ok(version,topics.replace("INTERLIS.UUIDOID","INTERLIS.ANYOID"));
         }
 
+    }
+
+    @Test void inheritedConcreteClassesRequireTheSameOidAsLocalExtensions() {
+        String topics = """
+                TOPIC Base = CLASS A = END A; END Base;
+                TOPIC Child (ABSTRACT) EXTENDS Base =
+                  OID AS INTERLIS.ANYOID;
+                  %s
+                END Child;
+                """;
+        for (String version : List.of("2.3", "2.4")) {
+            bad(version, topics.formatted(""), "OID_ABSTRACT");
+            bad(version, topics.formatted("CLASS A (EXTENDED) = END A;"), "OID_ABSTRACT");
+            ok(version, topics.formatted("CLASS A (EXTENDED) = OID AS INTERLIS.UUIDOID; END A;"));
+            ok(version, topics.formatted("").replace("CLASS A =", "CLASS A = NO OID;"));
+        }
+    }
+
+    @Test void addedTopicOidDefaultUsesTheCurrentRevisionAfterReuse() {
+        for (String version : List.of("2.3", "2.4")) {
+            String model = """
+                    INTERLIS %s;
+                    MODEL F AT "https://example.org" VERSION "1" =
+                      TOPIC Base = CLASS A = END A; END Base;
+                      TOPIC Child (ABSTRACT) EXTENDS Base = OID AS INTERLIS.UUIDOID; END Child;
+                    END F.
+                    """.formatted(version);
+            var source = new SourceId("memory:/adopted-oid.ili");
+            var first = new SourceText(source, new SourceRevision(1), model);
+            var changed = new SourceText(source, new SourceRevision(2), model.replace("UUIDOID", "ANYOID"));
+            var initial = CompilerTestSupport.request(List.of("F"), Map.of(source, first), List.of(), CompilerOptions.defaults());
+            var update = CompilerTestSupport.request(List.of("F"), Map.of(source, changed), List.of(), CompilerOptions.defaults());
+            var engine = CompilerEngines.create();
+            var previous = assertInstanceOf(CompilationOutcome.Succeeded.class, engine.compile(initial, CancellationToken.none()));
+            var reuse = new AnalysisReuse(Optional.of(previous.analysis()), previous.analysis().syntaxSnapshots());
+            var fresh = assertInstanceOf(CompilationOutcome.Rejected.class, engine.compile(update, CancellationToken.none()));
+            var reused = assertInstanceOf(CompilationOutcome.Rejected.class, engine.compile(update, reuse, CancellationToken.none()));
+            assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), fresh.rejection().reasons());
+            assertEquals(fresh.rejection().reasons(), reused.rejection().reasons());
+            var error = fresh.analysis().diagnostics().getFirst();
+            assertEquals(List.of(error), fresh.analysis().diagnostics());
+            assertTrue(error.arguments().toString().contains("OID_ABSTRACT"));
+            var range = error.primaryRange().orElseThrow();
+            assertEquals(changed.range(changed.text().indexOf("TOPIC Child"),
+                    changed.text().indexOf("END Child;") + "END Child;".length()), range);
+            assertEquals(List.of(error.code()), reused.analysis().diagnostics().stream().map(diagnostic -> diagnostic.code()).toList());
+            assertEquals(error.arguments(), reused.analysis().diagnostics().getFirst().arguments());
+            assertEquals(error.primaryRange(), reused.analysis().diagnostics().getFirst().primaryRange());
+        }
+    }
+
+    @Test void oidAttributeOverrideUsesItsDeclaredDomainExtension() {
+        String body = """
+                DOMAIN Local EXTENDS INTERLIS.ANYOID = OID TEXT*11;
+                       Other = OID TEXT*11;
+                TOPIC T (ABSTRACT) =
+                  CLASS A (ABSTRACT) = externalId (ABSTRACT): INTERLIS.ANYOID; END A;
+                  CLASS B EXTENDS A = externalId (EXTENDED): %s; END B;
+                END T;
+                """;
+        for (String version : List.of("2.3", "2.4")) {
+            var outcome = assertInstanceOf(CompilationOutcome.Succeeded.class,
+                    compile(version, body.formatted("Local")));
+            var graph = outcome.schema().semanticGraph();
+            var local = (DomainSymbol) symbol(graph, "Local");
+            var any = (DomainSymbol) symbol(graph, "INTERLIS.ANYOID");
+            assertEquals(Optional.of(any.id()), local.baseDomain());
+            var override = graph.effectiveMembers(symbol(graph, "B").id()).getFirst();
+            assertEquals(EffectiveMemberOrigin.OVERRIDDEN, override.origin());
+            var attr = assertInstanceOf(AttributeSymbol.class, graph.symbol(override.declaredSymbol()).orElseThrow());
+            var reference = assertInstanceOf(DomainReferenceType.class, graph.type(attr.declaredType()).orElseThrow());
+            assertEquals(local.id(), reference.targetDomain());
+            var relations = new guru.interlis.model.query.TypeRelations(graph);
+            var language = version.equals("2.3") ? LanguageVersion.ILI23 : LanguageVersion.ILI24;
+            var derived = new TypeRef(graph.snapshotId(), local.typeId());
+            var base = new TypeRef(graph.snapshotId(), any.typeId());
+            assertEquals(RelationDecision.ALLOWED, relations.canExtend(derived, base,
+                    ExtensionContext.DOMAIN_EXTENSION, language).known().orElseThrow().decision());
+            assertEquals(RelationDecision.DISALLOWED, relations.canAssign(derived, base,
+                    AssignmentContext.NORMAL).known().orElseThrow().decision());
+            bad(version, body.formatted("Other"), "ATTRIBUTE_OVERRIDE_TYPE");
+            for (String builtin : List.of("INTERLIS.UUIDOID", "INTERLIS.STANDARDOID", "INTERLIS.I32OID")) {
+                if (language == LanguageVersion.ILI23) bad(version, body.formatted(builtin), "ATTRIBUTE_OVERRIDE_TYPE");
+                else {
+                    var builtinGraph = ok(version, body.formatted(builtin));
+                    var type = (DomainSymbol) symbol(builtinGraph, builtin);
+                    var open = (DomainSymbol) symbol(builtinGraph, "INTERLIS.ANYOID");
+                    var unstable = (DomainSymbol) symbol(builtinGraph, "INTERLIS.NOOID");
+                    var builtinRelations = new guru.interlis.model.query.TypeRelations(builtinGraph);
+                    for (var edge : List.of(List.of(type, open), List.of(open, unstable))) {
+                        assertEquals(Optional.of(edge.getLast().id()), edge.getFirst().baseDomain());
+                        assertEquals(RelationDecision.ALLOWED, builtinRelations.canExtend(
+                                new TypeRef(builtinGraph.snapshotId(), edge.getFirst().typeId()),
+                                new TypeRef(builtinGraph.snapshotId(), edge.getLast().typeId()),
+                                ExtensionContext.DOMAIN_EXTENSION, language).known().orElseThrow().decision());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void concreteNumericOidDomainsMayNarrowOnlyInIli23() {
+        String body = "DOMAIN Large = OID 1..99; Small EXTENDS Large = OID 2..8;";
+        var graph = ok("2.3", body);
+        var small = (DomainSymbol) symbol(graph, "Small");
+        assertEquals(Optional.of(symbol(graph, "Large").id()), small.baseDomain());
+        var oid = assertInstanceOf(OidType.class, graph.type(small.typeId()).orElseThrow());
+        var carrier = assertInstanceOf(NumericType.class, graph.type(oid.valueType().orElseThrow()).orElseThrow());
+        assertEquals(DecimalLiteral.parse("2"), carrier.range().minimum().orElseThrow());
+        assertEquals(DecimalLiteral.parse("8"), carrier.range().maximum().orElseThrow());
+        bad("2.3", body.replace("2..8", "0..100"), "OID_EXTENSION");
+        bad("2.4", body, "OID_EXTENSION");
     }
 
     @Test void anyOidRequiresAnAbstractTopicAndAbstractInheritingClasses() {

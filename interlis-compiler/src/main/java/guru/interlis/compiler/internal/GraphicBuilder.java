@@ -76,7 +76,6 @@ final class GraphicBuilder {
                     diagnostics.emitRule(decl,"graphic basis must specialize inherited basis","GRAPHIC_BASIS");
             }
         }
-        if(syntax.endName().filter(n->!n.equals(decl.name())).isPresent()) diagnostics.emitRule(decl,"graphic END name mismatch","GRAPHIC_END_NAME");
         basis.ifPresent(id->{ index.byId(id).ifPresent(ensureSymbol::apply); contexts.put(decl.id(),id); });
         List<ExpressionId> selections=new ArrayList<>(parent==null?List.of():parent.selections());
         for(var selection:syntax.selections()) selections.add(condition(decl,selection));
@@ -199,11 +198,18 @@ final class GraphicBuilder {
         return List.copyOf(values.values());
     }
 
-    private void objects(DrawingRuleSymbol.Value value, Set<SymbolId> result) {
+    private boolean collectObjects(DrawingRuleSymbol.Value value, Set<SymbolId> result) {
         work.checkpoint();
-        if (value instanceof DrawingRuleSymbol.MetaObjectValue object) object.object().ifPresent(result::add);
-        else if (value instanceof DrawingRuleSymbol.AccordingValue according)
-            for (var entry : according.cases()) objects(entry.value(), result);
+        if (value instanceof DrawingRuleSymbol.MetaObjectValue object) {
+            object.object().ifPresent(result::add);
+            return true;
+        }
+        if (value instanceof DrawingRuleSymbol.AccordingValue according) {
+            boolean objectValues = true;
+            for (var entry : according.cases()) objectValues &= collectObjects(entry.value(), result);
+            return objectValues;
+        }
+        return false;
     }
 
     /** Check each bound Sign alternative. This is static parameter presence/type
@@ -221,7 +227,7 @@ final class GraphicBuilder {
     }
 
     private void checkContext(DeclInfo decl, SymbolId declared, List<DrawingRuleSymbol.Assignment> used, Set<String> assigned) {
-        Set<SymbolId> signs = new LinkedHashSet<>(); boolean signExpression = false;
+        Set<SymbolId> signs = new LinkedHashSet<>();
         for (var assignment : used) {
             work.checkpoint();
             var original = state.symbol(assignment.parameter().orElseThrow());
@@ -232,9 +238,8 @@ final class GraphicBuilder {
                     .map(state::symbol).map(ParameterSymbol.class::cast)
                     .filter(p -> typeBindings.effectiveDescriptor(p.typeId()) instanceof MetaObjectType)
                     .ifPresent(p -> checkValue(decl, p, assignment.value()));
-            if (original.name().value().equals("Sign")) {
-                objects(assignment.value(), signs); signExpression |= assignment.value() instanceof DrawingRuleSymbol.ExpressionValue;
-            }
+            if (original.name().value().equals("Sign") && !collectObjects(assignment.value(), signs))
+                diagnostics.emitRule(decl, "Sign requires a metaobject reference in each assigned alternative", "GRAPHIC_SIGN_VALUE");
         }
         Set<SymbolId> responsibleClasses = new LinkedHashSet<>();
         for (var object : signs) {
@@ -254,9 +259,6 @@ final class GraphicBuilder {
             }
             responsibleClasses.add(responsible);
         }
-        // A non-object expression (e.g. UNDEFINED) retains the existing static
-        // declared-signature checks; no runtime sign value is invented.
-        if (signs.isEmpty() && signExpression) responsibleClasses.add(declared);
         for (SymbolId responsible : responsibleClasses) {
             work.checkpoint();
             for (var id : parameters(responsible)) {
@@ -271,7 +273,7 @@ final class GraphicBuilder {
                 if (!effective.id().equals(original.id())) checkValue(decl, effective, assignment.value());
                 if (!effective.name().value().equals("Sign")
                         && typeBindings.effectiveDescriptor(effective.typeId()) instanceof MetaObjectType meta && meta.target().isEmpty()) {
-                    Set<SymbolId> targets = new LinkedHashSet<>(); objects(assignment.value(), targets);
+                    Set<SymbolId> targets = new LinkedHashSet<>(); collectObjects(assignment.value(), targets);
                     for (SymbolId object : targets) {
                         work.checkpoint(); var actual = ((MetaObjectSymbol)state.symbol(object)).objectClass();
                         if (actual.isPresent() && !specializes(actual.orElseThrow(), responsible))
@@ -313,7 +315,8 @@ final class GraphicBuilder {
     private DrawingRuleSymbol.Value value(DeclInfo decl,Optional<SymbolId> parameter,GraphicDeclarationSyntax.Value syntax) {
         TypeDescriptor expected=parameter.map(state::symbol).map(ParameterSymbol.class::cast).map(p->typeBindings.effectiveDescriptor(p.typeId())).orElse(null);
         if(syntax instanceof GraphicDeclarationSyntax.MetaObjectValue m) {
-            var target=metadata.objectReference(decl,m.object());
+            var bound = metadata.objectReference(decl, m.object());
+            var target = bound.map(MetadataBindings.ObjectReference::object);
             if(expected!=null && !(expected instanceof MetaObjectType)) diagnostics.emitRule(decl,"metadata object assigned to an ordinary parameter","GRAPHIC_PARAMETER_TYPE");
             if(expected instanceof MetaObjectType type) {
                 var required=type.target();
@@ -321,11 +324,11 @@ final class GraphicBuilder {
                 if(actual.isPresent() && required.isPresent() && !guru.interlis.model.internal.TypeCompatibility.specializes(actual.get(),required.get(),state::baseOf))
                     diagnostics.emitRule(decl,"metadata object class does not match signature parameter","GRAPHIC_METAOBJECT_TYPE");
             }
-            return new DrawingRuleSymbol.MetaObjectValue(target);
+            return new DrawingRuleSymbol.MetaObjectValue(target, bound.map(MetadataBindings.ObjectReference::startBasket));
         }
         if(syntax instanceof GraphicDeclarationSyntax.ExpressionValue e) {
             var expression=expressions.get().buildExpression(e.expression(),decl.id());
-            if(expected!=null)expression=expressions.get().assignmentValue(expression,expected.id(),decl.id());
+            if(expected!=null)expression=expressions.get().assignmentValue(expression,expected.id(),decl.id(),false);
             if(!expression.error() && parameter.isPresent())checkMandatoryValue(decl,(ParameterSymbol)state.symbol(parameter.orElseThrow()),state.expression(expression.id()));
             if(expected!=null && !expression.error() && !typeBindings.assignable(expression.typeId(),expected.id()))
                 diagnostics.emitRule(decl,"incompatible signature parameter assignment","GRAPHIC_PARAMETER_TYPE");

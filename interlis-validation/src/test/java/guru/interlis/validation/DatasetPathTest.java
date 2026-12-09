@@ -95,14 +95,16 @@ class DatasetPathTest {
     @Test
     void followsTwoCrossBasketReferenceHopsIncludingACycle() {
         var plan = plan("""
-                CLASS Node =
-                  amount: 0..100;
-                  pointer: Pointer;
+                CLASS Endpoint = amount: 0..100; END Endpoint;
+                STRUCTURE BackPointer = link: REFERENCE TO (EXTERNAL) Endpoint; END BackPointer;
+                CLASS Relay EXTENDS Endpoint = pointer: BackPointer; END Relay;
+                STRUCTURE Pointer EXTENDS BackPointer =
+                  link (EXTENDED): REFERENCE TO (EXTERNAL) Relay;
+                END Pointer;
+                CLASS Node EXTENDS Relay =
+                  pointer (EXTENDED): Pointer;
                   MANDATORY CONSTRAINT pointer->link->pointer->link->amount == amount;
                 END Node;
-                STRUCTURE Pointer =
-                  link: REFERENCE TO (EXTERNAL) Node;
-                END Pointer;
                 """);
         var first = basket("first", """
                 <Node i:tid="a"><amount>5</amount><pointer><Pointer><link i:ref="b"/></Pointer></pointer></Node>

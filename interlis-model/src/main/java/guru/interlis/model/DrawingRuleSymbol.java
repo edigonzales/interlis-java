@@ -18,7 +18,25 @@ public record DrawingRuleSymbol(SymbolHeader header, Optional<SymbolId> signatur
     }
     public sealed interface Value permits ExpressionValue, MetaObjectValue, AccordingValue {}
     public record ExpressionValue(ExpressionId expression) implements Value { public ExpressionValue { Objects.requireNonNull(expression); } }
-    public record MetaObjectValue(Optional<SymbolId> object) implements Value { public MetaObjectValue { Objects.requireNonNull(object); } }
+    /**
+     * Bound metaobject and basket from which to search at runtime. A basket
+     * can inherit the declaration, so the object's owner can differ from the
+     * search start. IDs belong to the containing snapshot.
+     *
+     * @param object declared metaobject identity, empty on failed binding
+     * @param startBasket explicit or inferred search start, empty if unavailable
+     */
+    public record MetaObjectValue(Optional<SymbolId> object, Optional<SymbolId> startBasket) implements Value {
+        public MetaObjectValue {
+            Objects.requireNonNull(object);
+            Objects.requireNonNull(startBasket);
+        }
+
+        /** Creates a value without a known search start. */
+        public MetaObjectValue(Optional<SymbolId> object) {
+            this(object, Optional.empty());
+        }
+    }
     public record AccordingValue(ExpressionId selector, List<EnumAssignment> cases) implements Value {
         public AccordingValue { Objects.requireNonNull(selector); cases=List.copyOf(cases); }
     }

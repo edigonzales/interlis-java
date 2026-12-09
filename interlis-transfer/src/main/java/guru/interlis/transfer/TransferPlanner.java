@@ -32,7 +32,6 @@ import guru.interlis.transfer.TransferPlanningResult.Issue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -92,6 +91,7 @@ public final class TransferPlanner {
                     throw new MissingModelInformation(path);
                 }).toList();
                 declarations.forEach(this::indexTranslations);
+                originals.replaceAll((translated, original) -> translationRoot(translated, original));
                 declarations.forEach(this::projectModel);
             } catch (MissingModelInformation missing) {
                 issues.add(new Issue(missing.path, Feature.MISSING_MODEL_INFORMATION));
@@ -99,13 +99,18 @@ public final class TransferPlanner {
             if (!issues.isEmpty()) {
                 return new TransferPlanningResult.Unsupported(List.copyOf(issues));
             }
-            return new TransferPlanningResult.Ready(new TransferPlan(schema, models, topics, objects));
+            return new TransferPlanningResult.Ready(new TransferPlan(schema, models, topics, objects, originals));
         }
 
         private void indexTranslations(ModelSymbol model) {
             model.translation().ifPresent(translation -> {
+                var source = translation.sourceTarget().orElseThrow(
+                        () -> new MissingModelInformation(qualifiedName(model)));
                 for (var link : translation.correspondences()) {
-                    if (!link.original().equals(link.translated())) {
+                    // Contextual import pairs may relate siblings or skip intermediate models.
+                    if (!link.original().equals(link.translated())
+                            && model.id().equals(declaringModel(link.translated()))
+                            && source.equals(declaringModel(link.original()))) {
                         var previous = originals.putIfAbsent(link.translated(), link.original());
                         if (previous != null && !previous.equals(link.original())) {
                             throw new MissingModelInformation(qualifiedName(model));
@@ -113,6 +118,22 @@ public final class TransferPlanner {
                     }
                 }
             });
+        }
+
+        private SymbolId declaringModel(SymbolId id) {
+            for (var declaration = symbol(id); ; declaration = symbol(declaration.owner().orElseThrow())) {
+                if (declaration instanceof ModelSymbol) return declaration.id();
+                if (declaration.owner().isEmpty()) return null;
+            }
+        }
+
+        private SymbolId translationRoot(SymbolId translated, SymbolId original) {
+            int remaining = originals.size();
+            for (var next = originals.get(original); next != null; next = originals.get(original)) {
+                if (--remaining == 0) throw new MissingModelInformation(qualifiedName(symbol(translated)));
+                original = next;
+            }
+            return original;
         }
 
         private void projectModel(ModelSymbol model) {
@@ -169,7 +190,7 @@ public final class TransferPlanner {
                     }
                 }
                 case ViewSymbol view -> {
-                    if (!view.header().has(Modifier.TRANSIENT)
+                    if (!view.header().has(Modifier.ABSTRACT) && !view.header().has(Modifier.TRANSIENT)
                             && topic.map(ref -> symbol(ref.symbol()).header().has(Modifier.VIEW)).orElse(false)) {
                         issues.add(new Issue(qualifiedName(view), Feature.VIEW));
                     }
@@ -262,14 +283,7 @@ public final class TransferPlanner {
         }
 
         private TransferName name(Symbol symbol) {
-            SymbolId canonical = symbol.id();
-            var visited = new HashSet<SymbolId>();
-            while (originals.containsKey(canonical)) {
-                if (!visited.add(canonical)) {
-                    throw new MissingModelInformation(qualifiedName(symbol));
-                }
-                canonical = originals.get(canonical);
-            }
+            SymbolId canonical = originals.getOrDefault(symbol.id(), symbol.id());
             QualifiedName declared = qualifiedName(symbol);
             QualifiedName transfer = names == Names.ORIGINAL && !canonical.equals(symbol.id())
                     ? qualifiedName(symbol(canonical)) : declared;

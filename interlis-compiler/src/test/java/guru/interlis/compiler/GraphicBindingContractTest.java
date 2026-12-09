@@ -22,7 +22,7 @@ class GraphicBindingContractTest {
           END Map;
         END Maps;
         """;
-    static String model(String version,String body) { return "INTERLIS "+version+"; CONTRACTED MODEL M AT \"https://example.org\" VERSION \"1\" = "+body+" END M."; }
+    static String model(String version,String body) { return "INTERLIS "+version+"; CONTRACTED SYMBOLOGY MODEL M AT \"https://example.org\" VERSION \"1\" = "+body+" END M."; }
     static CompilationOutcome compile(String text) {
         var s=CompilerTestSupport.source("memory:/graphic.ili",text);
         return CompilerEngines.create().compile(CompilerTestSupport.request(List.of("M"),Map.of(s.id(),s),List.of(),CompilerOptions.defaults()),CancellationToken.none());
@@ -108,7 +108,14 @@ class GraphicBindingContractTest {
             bad(model(version,BODY.replace("{Dot}","{Missing}")),"METAOBJECT_REFERENCE");
             bad(model(version,BODY.replace("DEPENDS ON Data;", "")),"GRAPHIC_TOPIC_DEPENDENCY");
             bad(model(version,BODY.replace("OF M.Signs.Mark", "OF M.Data.Point")),"GRAPHIC_SIGNATURE");
-            bad(model(version,BODY.replace("END Map;", "END Wrong;")),"GRAPHIC_END_NAME");
+            String wrongEnd = model(version, BODY.replace("END Map;", "END Wrong;"));
+            var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, compile(wrongEnd));
+            assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+            var input = rejected.analysis().syntaxSnapshots().values().iterator().next().source();
+            var mismatch = rejected.analysis().diagnostics().getFirst();
+            assertEquals("ILI-SYN-0002", mismatch.code().value());
+            assertEquals("Wrong", input.slice(mismatch.primaryRange().orElseThrow()));
+            assertEquals("Map", input.slice(mismatch.relatedLocations().getFirst().range()));
         }
     }
 

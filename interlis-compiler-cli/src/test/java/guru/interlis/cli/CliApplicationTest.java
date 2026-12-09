@@ -29,17 +29,17 @@ class CliApplicationTest {
         Run version = run("version");
         assertEquals(0, version.result().exitCode());
         assertTrue(version.out().contains("INTERLIS 2.3, 2.4"));
-        assertTrue(version.out().contains("api: 0.16"));
+        assertTrue(version.out().contains("api: 0.22"));
         assertTrue(version.out().contains("diagnostics: interlis-diagnostics/v4"));
-        assertTrue(version.out().contains("protocol: interlis.compiler/3.0"));
+        assertTrue(version.out().contains("protocol: interlis.compiler/3.1"));
         assertTrue(version.out().contains("format: 2.0"));
         assertTrue(version.out().contains("diagram: 1.0"));
         Run json = run("version", "--json");
         assertEquals(0, json.result().exitCode());
         assertTrue(json.out().contains("\"tool\":\"interlis-compiler\""));
-        assertTrue(json.out().contains("\"apiVersion\":\"0.16\""));
+        assertTrue(json.out().contains("\"apiVersion\":\"0.22\""));
         assertTrue(json.out().contains("\"diagnosticCatalogVersion\":\"interlis-diagnostics/v4\""));
-        assertTrue(json.out().contains("\"protocol\":\"interlis.compiler/3.0\""));
+        assertTrue(json.out().contains("\"protocol\":\"interlis.compiler/3.1\""));
         assertTrue(json.out().contains("\"formatVersion\":\"2.0\""));
         assertTrue(json.out().contains("\"diagramSchemaVersion\":\"1.0\""));
     }
@@ -83,6 +83,30 @@ class CliApplicationTest {
         var json = JsonParser.parseString(accepted.out()).getAsJsonObject();
         assertEquals("ok", json.get("status").getAsString());
         assertFalse(json.has("rejection"));
+    }
+
+    @Test
+    void overflowingTextLengthIsAJsonSourceRejectionAtTheLiteral() throws Exception {
+        var file = tempDir.resolve("model.ili");
+        var input = "INTERLIS 2.4; MODEL M AT \"x\" VERSION \"1\" = DOMAIN D=TEXT*2147483648; END M.";
+        Files.writeString(file, input);
+        var failure = run("compile", "--json", "--offline", "--no-cache", file.toString());
+        assertEquals(CliTermination.SOURCE_REJECTED, failure.result().termination());
+        assertEquals(1, failure.result().exitCode());
+        var response = JsonParser.parseString(failure.out()).getAsJsonObject();
+        var rejection = response.getAsJsonObject("rejection");
+        assertEquals("SOURCE_ERRORS", rejection.getAsJsonArray("reasons").get(0).getAsString());
+        assertEquals(1, rejection.getAsJsonArray("reasons").size());
+        assertTrue(rejection.getAsJsonArray("unsupportedFeatureIds").isEmpty());
+        var diagnostic = response.getAsJsonArray("diagnostics").get(0).getAsJsonObject();
+        assertEquals("ILI-SYN-0002", diagnostic.get("code").getAsString());
+        var span = diagnostic.getAsJsonObject("range");
+        assertEquals("2147483648", input.substring(span.get("startOffset").getAsInt(), span.get("endOffset").getAsInt()));
+
+        Files.writeString(file, input.replace("2147483648", "2147483647"));
+        var repaired = run("compile", "--json", "--offline", "--no-cache", file.toString());
+        assertEquals(CliTermination.SUCCESS, repaired.result().termination());
+        assertTrue(JsonParser.parseString(repaired.out()).getAsJsonObject().getAsJsonArray("diagnostics").isEmpty());
     }
 
     @Test

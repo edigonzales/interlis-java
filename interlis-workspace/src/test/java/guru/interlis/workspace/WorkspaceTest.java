@@ -9,22 +9,26 @@ import guru.interlis.model.BinaryExpression;
 import guru.interlis.model.BinaryOperator;
 import guru.interlis.model.ClassSymbol;
 import guru.interlis.model.CompiledSchema;
+import guru.interlis.model.DomainSymbol;
 import guru.interlis.model.EffectiveMember;
 import guru.interlis.model.NumericRange;
 import guru.interlis.model.NumericType;
 import guru.interlis.model.PrecisionOrigin;
 import guru.interlis.model.QualifiedName;
 import guru.interlis.model.SymbolRef;
+import guru.interlis.model.TypeRef;
 import guru.interlis.source.SourceId;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WorkspaceTest {
@@ -250,6 +254,50 @@ class WorkspaceTest {
         WorkspaceTestSupport.add(workspace, id.value(), BASE);
         assertEquals(deletedRevision.value() + 1,
                 workspace.source(id).orElseThrow().revision().value());
+    }
+
+    @Test
+    void closeReleasesSourcesAndTombstonesWhileKeepingFinalStateAndOldSchema() throws ReflectiveOperationException {
+        var workspace = WorkspaceTestSupport.workspace();
+        var original = WorkspaceTestSupport.add(workspace, "memory:/base.ili", BASE);
+        var roots = List.<ModelSelector>of(new ModelSelector.BySource(original.id()));
+        var old = assertInstanceOf(CompilationOutcome.Succeeded.class, workspace.compile(
+                new WorkspaceCompileRequest(workspace.currentRevision(), roots), CancellationToken.none()));
+
+        WorkspaceTestSupport.replace(workspace, original.id(), BASE.replace("999", "99"));
+        var current = workspace.source(original.id()).orElseThrow();
+        var removed = WorkspaceTestSupport.add(workspace, "memory:/removed.ili", BASE);
+        workspace.remove(removed.id(), removed.revision());
+        var end = workspace.state();
+        assertEquals(new WorkspaceRevision(4), end.revision());
+        assertEquals(Map.of(current.id(), current.revision()), end.sourceRevisions());
+
+        workspace.close();
+        workspace.close();
+        assertEquals(new WorkspaceState(end.revision(), end.sourceRevisions(), end.configurationFingerprint(), true),
+                workspace.state());
+        assertEquals(end.revision(), workspace.currentRevision());
+        assertEquals(new WorkspaceMetrics(1, 0, 1, 1, 0, 0, 0, 0, 0), workspace.metrics());
+        assertThrows(WorkspaceClosedException.class, () -> workspace.source(current.id()));
+        var request = new AnalysisRequest(end.revision(), roots);
+        assertThrows(WorkspaceClosedException.class, () -> workspace.capture(request));
+
+        var schema = old.schema();
+        assertEquals(Map.of(original.id(), original.revision()), schema.sourceRevisions());
+        assertEquals(original, old.analysis().syntaxSnapshot(original.id()).orElseThrow().source());
+        var queries = schema.queries();
+        var count = queries.findQualifiedName(QualifiedName.of("Base", "Count")).getFirst();
+        var domain = assertInstanceOf(DomainSymbol.class, queries.symbol(count).known().orElseThrow());
+        var type = assertInstanceOf(NumericType.class, queries.type(new TypeRef(schema.snapshotId(), domain.typeId()))
+                .known().orElseThrow());
+        assertEquals(999, type.range().maximum().orElseThrow().exactValue().intValueExact());
+
+        // Inspect the ownership edges directly so the test does not depend on garbage collection.
+        for (String name : List.of("sources", "tombstones")) {
+            var field = DefaultWorkspace.class.getDeclaredField(name);
+            field.setAccessible(true);
+            assertEquals(Map.of(), field.get(workspace), name);
+        }
     }
 
     @Test

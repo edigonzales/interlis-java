@@ -3,6 +3,8 @@ package guru.interlis.workspace;
 import guru.interlis.compiler.CompilationOutcome;
 import guru.interlis.compiler.CompilerEngines;
 import guru.interlis.compiler.ModelSelector;
+import guru.interlis.compiler.RejectionReason;
+import guru.interlis.compiler.query.LanguageQueries;
 import guru.interlis.execution.CancellationReason;
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.execution.RunContextFactory;
@@ -12,10 +14,39 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkspaceCompilationTest {
+    @Test
+    void malformedTypesAndFormationsKeepTheirWorkspaceSourceAndNeighbour() {
+        for (String version : List.of("2.3", "2.4")) {
+            for (String body : List.of("DOMAIN Broken=TEXT*2147483648;",
+                    "STRUCTURE S=END S; STRUCTURE B=items:LIST {2..1} OF S; END B;",
+                    "STRUCTURE S EXTENDS INTERLIS.LineSegment=END S; LINE FORM Curve:M.S;",
+                    "STRUCTURE S EXTENDS INTERLIS.LineSegment=END S; LINE FORM Curve (ABSTRACT):S;",
+                    "TOPIC T=CLASS A=END A; VIEW V INSPECTION OF A->; = END V; END T;",
+                    "TOPIC T=CLASS A=END A; VIEW V INSPECTION; = END V; END T;")) {
+                try (var workspace = WorkspaceTestSupport.workspace()) {
+                    var source = WorkspaceTestSupport.add(workspace, "memory:/root.ili", "INTERLIS " + version
+                            + "; CONTRACTED MODEL M AT \"x\" VERSION \"1\" = " + body + " DOMAIN Next=TEXT*7; END M.");
+                    var request = new WorkspaceCompileRequest(workspace.currentRevision(),
+                            List.of(new ModelSelector.BySource(source.id())));
+                    var result = assertInstanceOf(CompilationOutcome.Rejected.class,
+                            workspace.compile(request, RunContextFactory.defaults().createRoot(), CancellationToken.none()), body);
+                    assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), result.rejection().reasons());
+                    assertTrue(result.analysis().requestDiagnostics().stream().flatMap(d -> d.primaryRange().stream())
+                            .anyMatch(range -> range.source().equals(source.id()) && range.revision().equals(source.revision())));
+                    int next = source.text().indexOf("Next");
+                    var hit = LanguageQueries.create().symbolAt(result.analysis(), source.range(next, next), CancellationToken.none())
+                            .known().orElseThrow();
+                    assertEquals("Next", result.analysis().semanticGraph().symbol(hit.symbol()).orElseThrow().name().value());
+                }
+            }
+        }
+    }
+
     @Test
     void detachedSyntaxHintsRequireTheCapturedRevisionAndParseMode() {
         var id = new SourceId("memory:/root.ili");

@@ -63,21 +63,24 @@ final class NameBindings {
     /** One source-name selection for user declarations and canonical predefined targets. */
     NameResolver.Resolution resolveName(DeclInfo owner, NameSyntax name,
             Set<SymbolKind> kinds, boolean relativeQualifiers) {
+        return resolveName(owner, name, kinds, relativeQualifiers, false);
+    }
+
+    private NameResolver.Resolution resolveName(DeclInfo owner, NameSyntax name,
+            Set<SymbolKind> kinds, boolean relativeQualifiers, boolean preceding) {
         work.checkpoint();
-        if(name.text().startsWith("INTERLIS.")) {
-            var predefined=predefinedTarget(owner,name.text(),kinds);
-            if(predefined.isPresent())return new NameResolver.Resolution(NameResolver.Status.BOUND,predefined,List.of());
-            return resolver.resolve(owner.id(),name,kinds,relativeQualifiers);
+        if (name.segments().size() > 1 && name.segments().getFirst().text().equals("INTERLIS")) {
+            var predefined = predefinedTarget(owner, name.text(), kinds);
+            if (predefined.isPresent()) return new NameResolver.Resolution(NameResolver.Status.BOUND, predefined, List.of());
         }
-        if(name.segments().size()!=1)return resolver.resolve(owner.id(),name,kinds,relativeQualifiers);
-        var local=resolver.resolveLocal(owner.id(),name,kinds);
-        if(local.status()!=NameResolver.Status.UNRESOLVED)return local;
-        var normal=resolver.resolve(owner.id(),name,kinds,relativeQualifiers);
-        boolean visible=index.modelOfSymbol(owner.id()).flatMap(index::byId).filter(d->d.syntax() instanceof guru.interlis.syntax.ModelSyntax)
-                .map(d->((guru.interlis.syntax.ModelSyntax)d.syntax()).imports().stream().anyMatch(i->i.modelName().equals("INTERLIS") && i.unqualified())).orElse(false);
-        // Preserve the existing priority of actual imported declarations. In particular,
-        // ambiguity is a result, never a reason to substitute a builtin function.
-        if(!visible || normal.status()!=NameResolver.Status.UNRESOLVED)return normal;
+        var normal = resolver.resolve(owner.id(), name, kinds, relativeQualifiers, preceding);
+        if (normal.status() != NameResolver.Status.UNRESOLVED || name.segments().size() != 1) return normal;
+        boolean visible = index.modelOfSymbol(owner.id()).flatMap(index::byId)
+                .filter(d -> d.syntax() instanceof guru.interlis.syntax.ModelSyntax)
+                .map(d -> ((guru.interlis.syntax.ModelSyntax) d.syntax()).imports().stream()
+                        .anyMatch(i -> i.modelName().equals("INTERLIS") && i.unqualified())).orElse(false);
+        // Actual imported declarations retain priority, including an ambiguous result.
+        if (!visible) return normal;
         var predefined=predefinedTarget(owner,"INTERLIS."+name.text(),kinds);
         return predefined.isPresent()
                 ? new NameResolver.Resolution(NameResolver.Status.BOUND,predefined,List.of()) : normal;
@@ -105,7 +108,34 @@ final class NameBindings {
 
     Optional<SymbolId> bindTarget(DeclInfo owner, NameSyntax name,
             Set<SymbolKind> kinds, ReferenceUsage usage, List<DiagnosticId> errors, boolean relativeQualifiers) {
-        var resolution = resolveName(owner, name, kinds, relativeQualifiers);
+        return bindResolution(owner, name, usage, errors, resolveName(owner, name, kinds, relativeQualifiers));
+    }
+
+    Optional<SymbolId> bindEarlierTarget(DeclInfo owner, NameSyntax name, Set<SymbolKind> kinds,
+                                         ReferenceUsage usage, List<DiagnosticId> errors) {
+        return bindResolution(owner, name, usage, errors, resolveName(owner, name, kinds, true, true));
+    }
+
+    /** Keep a forward base only in the rejected graph so inheritance cycles can still be diagnosed. */
+    Optional<SymbolId> bindObjectBase(DeclInfo owner, NameSyntax name, Set<SymbolKind> kinds) {
+        var resolution = resolveName(owner, name, kinds, true, true);
+        if (resolution.status() == NameResolver.Status.UNRESOLVED) {
+            var forward = resolver.resolve(owner.id(), name, kinds).target();
+            if (forward.isPresent()) {
+                var diagnostic = diagnostics.emit(DiagnosticDraft.of(new DiagnosticCode("ILI-SEM-0004"),
+                                Severity.ERROR, Phase.BINDING, "diagnostic.semantics.visibility")
+                        .at(name.range())
+                        .argument(new DiagnosticArgument.IdentifierArgument("name", name.text()))
+                        .argument(new DiagnosticArgument.TextArgument("rule", "BASE_BEFORE_DECLARATION")));
+                references.recordInvalidBase(owner, name, diagnostic);
+                return forward;
+            }
+        }
+        return bindResolution(owner, name, ReferenceUsage.BASE_TYPE, new java.util.ArrayList<>(), resolution);
+    }
+
+    private Optional<SymbolId> bindResolution(DeclInfo owner, NameSyntax name, ReferenceUsage usage,
+                                              List<DiagnosticId> errors, NameResolver.Resolution resolution) {
         Optional<SymbolId> target = resolution.target();
         references.recordResolution(owner, name, resolution, usage);
         if (resolution.status() == NameResolver.Status.AMBIGUOUS) {

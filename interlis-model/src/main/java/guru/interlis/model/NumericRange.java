@@ -51,11 +51,29 @@ public record NumericRange(Optional<DecimalLiteral> minimum, Optional<DecimalLit
         return new NumericRange(Optional.empty(), Optional.empty(), false,
                 NumericDirection.NONE, Optional.empty(), Optional.empty());
     }
-    /** Reference to a declared metadata object or numeric/coordinate domain; axis numbers are one-based. */
-    public record ReferenceSystem(SymbolId target, boolean domain, java.util.OptionalInt axis) {
+    /**
+     * Reference to a declared metadata object or numeric/coordinate domain.
+     * IDs belong to the containing snapshot.
+     *
+     * @param target declaration identity
+     * @param domain whether the target is a domain
+     * @param axis optional one-based axis number
+     * @param startBasket optional search start for a metaobject, which may inherit
+     *                    its declaration from another basket
+     */
+    public record ReferenceSystem(SymbolId target, boolean domain, java.util.OptionalInt axis,
+                                  Optional<SymbolId> startBasket) {
         public ReferenceSystem {
-            Objects.requireNonNull(target); Objects.requireNonNull(axis);
+            Objects.requireNonNull(target);
+            Objects.requireNonNull(axis);
+            Objects.requireNonNull(startBasket);
             if (axis.isPresent() && axis.getAsInt() < 1) throw new IllegalArgumentException("axis must be positive");
+            if (domain && startBasket.isPresent()) throw new IllegalArgumentException("domain reference cannot have a start basket");
+        }
+
+        /** Creates a reference without a known search start. */
+        public ReferenceSystem(SymbolId target, boolean domain, java.util.OptionalInt axis) {
+            this(target, domain, axis, Optional.empty());
         }
     }
 }

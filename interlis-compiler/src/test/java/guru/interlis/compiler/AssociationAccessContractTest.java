@@ -43,14 +43,18 @@ class AssociationAccessContractTest {
 
     @Test void associationTargetsAnyClassAndInheritedTopicTargetsRemainBound() {
         for (String version : List.of("2.3", "2.4")) {
-            var result = succeeds(version, """
+            String topic = """
                     TOPIC Base = OID AS INTERLIS.UUIDOID; CLASS A = END A; END Base;
                     TOPIC T EXTENDS Base =
                       CLASS B = END B;
-                      ASSOCIATION Link = a -- {1} A; b -- {1} B; END Link;
+                      ASSOCIATION Link (OID) = a -- {1} A; b -- {1} B; END Link;
                       ASSOCIATION Meta = link -- Link; any -- ANYCLASS; END Meta;
                     END T;
-                    """);
+                    """;
+            var result = succeeds(version, topic);
+            var rejected = rejects(version, topic.replace("Link (OID)", "Link"));
+            assertTrue(rejected.analysis().requestDiagnostics().stream().anyMatch(diagnostic ->
+                    diagnostic.arguments().toString().contains("REFERENCE_ASSOCIATION_OID")));
             var graph = result.schema().semanticGraph();
             var role = graph.symbols().stream().filter(RoleSymbol.class::isInstance)
                     .map(RoleSymbol.class::cast).filter(r -> r.name().value().equals("link")).findFirst().orElseThrow();

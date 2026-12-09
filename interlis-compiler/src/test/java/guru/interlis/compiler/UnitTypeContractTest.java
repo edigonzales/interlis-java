@@ -4,6 +4,7 @@ import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.AttributeSymbol;
 import guru.interlis.model.ClassSymbol;
 import guru.interlis.model.NumericType;
+import guru.interlis.model.QualifiedName;
 import guru.interlis.model.UnitSymbol;
 import guru.interlis.source.SourceId;
 import guru.interlis.source.SourceRevision;
@@ -38,9 +39,9 @@ class UnitTypeContractTest {
         CompilationOutcome.Succeeded succeeded = assertInstanceOf(
                 CompilationOutcome.Succeeded.class,
                 CompilerEngines.create().compile(request, CancellationToken.none()));
-        UnitSymbol unit = succeeded.analysis().semanticGraph().symbols().stream()
-                .filter(UnitSymbol.class::isInstance).map(UnitSymbol.class::cast)
-                .findFirst().orElseThrow();
+        var queries = succeeded.schema().queries();
+        var unitRef = queries.findQualifiedName(QualifiedName.of("Units", "m")).getFirst();
+        var unit = assertInstanceOf(UnitSymbol.class, queries.symbol(unitRef).known().orElseThrow());
         ClassSymbol clazz = succeeded.analysis().semanticGraph().symbols().stream()
                 .filter(ClassSymbol.class::isInstance).map(ClassSymbol.class::cast)
                 .findFirst().orElseThrow();

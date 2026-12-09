@@ -42,7 +42,7 @@ class Xtf24InheritanceTest {
                 INTERLIS 2.4;
                 MODEL Base AT "https://example.org" VERSION "1" =
                   XMLNS "urn:base";
-                  TOPIC Common =
+                  TOPIC Common (ABSTRACT) =
                     CLASS Parent = END Parent;
                     CLASS Item = title: TEXT; END Item;
                     ASSOCIATION Note (ABSTRACT) =
