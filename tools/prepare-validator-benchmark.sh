@@ -1,9 +1,26 @@
 #!/bin/sh
 set -eu
 
+if [ "$#" -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ]; }; then
+    cat <<'HELP'
+Usage: tools/prepare-validator-benchmark.sh
+
+Downloads public XTF transfers and INTERLIS models using curl and unzip.
+Writes or reuses files under VALIDATOR_BENCHMARK_ROOT/inputs (default: build/validator-benchmark/inputs)
+and prints the workload, transfer and model paths. The government data and model servers
+must be reachable. Run tools/benchmark-validator.sh prepare to freeze the inputs for offline runs.
+HELP
+    exit 0
+fi
+if [ "$#" -ne 0 ]; then
+    printf 'Unexpected argument: %s\n' "$1" >&2
+    exit 2
+fi
+
 # Prepare the same local XTF and model inputs for both validator CLIs.
 cd "$(dirname "$0")/.."
-inputs="$PWD/build/validator-benchmark/inputs"
+root=${VALIDATOR_BENCHMARK_ROOT:-"$PWD/build/validator-benchmark"}
+inputs="$root/inputs"
 federal_models=https://models.geo.admin.ch
 reference_models=https://models.interlis.ch
 solothurn_data=https://data.geo.so.ch/files

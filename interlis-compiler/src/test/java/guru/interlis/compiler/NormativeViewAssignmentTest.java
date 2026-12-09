@@ -10,7 +10,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** K1: a value's whole range must fit its destination (2.3 §2.6 / 2.4 §3.6). */
+/** a value's whole range must fit its destination (2.3 §2.6 / 2.4 §3.6). */
 class NormativeViewAssignmentTest {
     private CompilationOutcome compile(String version, String body) {
         var source = new SourceText(new SourceId("memory:/assignment.ili"), new SourceRevision(1),

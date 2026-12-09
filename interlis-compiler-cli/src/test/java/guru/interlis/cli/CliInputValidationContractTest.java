@@ -19,7 +19,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** P3 host boundaries: command validation and output safety. */
+/** CLI host boundaries: command validation and output safety. */
 class CliInputValidationContractTest {
     @TempDir Path directory;
 

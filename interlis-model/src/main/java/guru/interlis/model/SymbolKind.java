@@ -1,6 +1,6 @@
 package guru.interlis.model;
 
-/** Closed symbol categories used by the P1 model. */
+/** Closed categories of symbols in the semantic model. */
 public enum SymbolKind {
     GRAPHIC, DRAWING_RULE,
     /** The {@code MODEL} constant. */

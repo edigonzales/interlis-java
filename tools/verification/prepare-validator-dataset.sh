@@ -67,7 +67,7 @@ reference_inventory_transfer() {
 }
 
 reference_inventory() {
-    directory="$root/p2-reference-24"
+    directory="$root/reference-integrity-2.4"
     mkdir -p "$directory/models"
     cat > "$directory/models/ReferenceInventory24.ili" <<'MODEL'
 INTERLIS 2.4;
@@ -194,24 +194,6 @@ MODEL
     done
 }
 
-case ${2:-} in
-    p2-reference) reference_inventory; exit ;;
-    p2-extra)
-        scalar unique-work-4-10000-many-baskets WorkUnique4 10000 100 yes code number amount other
-        mkdir -p "$root/scalar-24"
-        awk '
-            /^<Item i:tid="item-/ && ++items % 2 == 0 {
-                if (!sub(/<sample>[0-9]+[.]00<\/sample>/, "<sample>abc</sample>")) exit 1
-                replaced++
-            }
-            { print }
-            END { if (items != 60000 || replaced != 30000) exit 1 }
-        ' "${3:?Provide the frozen valid scalar XTF 2.4}" > "$root/scalar-24/frequent.xtf"
-        exit ;;
-    '') ;;
-    *) printf 'Unknown benchmark dataset %s\n' "$2" >&2; exit 2 ;;
-esac
-
 xtf24() {
     awk -v model="$1" -v variant="$2" '
         function field(name, value) {
@@ -335,3 +317,5 @@ MODEL
 for variant in data duplicate; do
     xtf24 ReferenceUnique24 "$variant" > "$directory/$variant.xtf"
 done
+
+reference_inventory

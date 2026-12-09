@@ -54,7 +54,7 @@ class DiagnosticPresentationContractTest {
     }
 
     @Test void unchangedOfficeOriginalPassesWithTheSameNameAsItsTopic() throws Exception {
-        var original = Path.of(System.getProperty("repo.root"), "testdata/cli-modernization/original/SO_AGI_DataCatalog_Base_20260529.ili");
+        var original = Path.of(System.getProperty("repo.root"), "testdata/compiler/name-resolution/SO_AGI_DataCatalog_Base_20260529.ili");
         var bytes = Files.readAllBytes(original);
         assertEquals("fbb1bccc0e84795284f9fb1a3c0be9e6db516c3c4b8ae43ad2f856cf70948431", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
         var en = run("check", "--diagnostic-context", original.toString()); var de = run("check", "--diagnostic-context", "--diagnostic-language", "de", original.toString());

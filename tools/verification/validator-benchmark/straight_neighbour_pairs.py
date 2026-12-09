@@ -8,8 +8,7 @@ import shlex
 import subprocess
 import sys
 
-from benchmark import INSTALL, TOOLS, VM, interval, rows, sha256, spread
-from replay import manifest
+from benchmark import INSTALL, TOOLS, VM, interval, manifest, rows, sha256, spread
 
 ALARM = ("perl", "-e", "alarm shift; exec @ARGV or die $!", "300")
 
@@ -114,13 +113,15 @@ def summarize(directory, stream):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path)
-    parser.add_argument("baseline", type=Path, nargs="?")
-    parser.add_argument("candidate", type=Path, nargs="?")
-    parser.add_argument("--from-runs", action="store_true")
+    parser.add_argument("directory", type=Path, help="new output directory with runs.tsv and summary.tsv")
+    parser.add_argument("baseline", type=Path, nargs="?", help="baseline worktree with an installed validator")
+    parser.add_argument("candidate", type=Path, nargs="?", help="candidate worktree with an installed validator")
+    parser.add_argument("--from-runs", action="store_true", help="summarize an existing local runs.tsv without running Java")
     args = parser.parse_args()
     output = args.directory.resolve()
     if args.from_runs:
+        if args.baseline or args.candidate:
+            parser.error("--from-runs takes only the existing output directory")
         summarize(output, sys.stdout)
         return
     if not args.baseline or not args.candidate:

@@ -26,12 +26,12 @@ jobs:
           java-version: '25.0.3'
       - name: Build and check JVM modules and installed packages
         run: ./gradlew check packageTest compilerZipChecksum
-      - name: Run upstream swisstopo validator suite
+      - name: Run validator test suite
         run: |
           git clone --depth 1 --branch master https://github.com/geostandards-ch/suite-interlis.git "$RUNNER_TEMP/suite-interlis"
-          ./gradlew swisstopoConformance "-PswisstopoSuiteDir=$RUNNER_TEMP/suite-interlis"
-      - name: Run pinned Codeberg suite
-        run: ./gradlew codebergConformance
+          ./gradlew validatorTestSuite "-PvalidatorTestSuiteDir=$RUNNER_TEMP/suite-interlis"
+      - name: Run compiler test suite
+        run: ./gradlew compilerTestSuite
       - name: Retain native JVM and conformance reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -41,11 +41,12 @@ jobs:
           retention-days: 30
           path: |
             **/build/test-results/
-            build/conformance/codeberg/report.json
-            build/conformance/codeberg/summary.json
-            build/conformance/codeberg/runner.*
-            build/conformance/swisstopo/TEST-*.xml
-            build/conformance/swisstopo/summary.txt
+            build/conformance/compiler-test-suite/report.json
+            build/conformance/compiler-test-suite/report.junit.xml
+            build/conformance/compiler-test-suite/summary.json
+            build/conformance/compiler-test-suite/runner.*
+            build/conformance/validator-test-suite/TEST-*.xml
+            build/conformance/validator-test-suite/summary.txt
       - name: Retain the verified compiler ZIP
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

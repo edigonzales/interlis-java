@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 import javax.management.ObjectName;
 
-/** P5 diagnostic replay. Explicit GC and histograms run in separate JVMs. */
+/** Measures memory across dataset validation steps. Use separate JVMs for explicit GC or histograms. */
 public final class PhaseMemoryProbe implements ValidatorStoreProbe.StorageObservation {
     private final ThreadMXBean allocations = (ThreadMXBean) ManagementFactory.getThreadMXBean();
     private final boolean collectLive = Boolean.getBoolean("measureLive");

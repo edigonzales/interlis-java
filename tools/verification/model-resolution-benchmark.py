@@ -192,9 +192,15 @@ def check_arp_json(payload, source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("java", "reference", "baseline", "current", "arp", "arp-modern", "arp-reference", "out"):
-        parser.add_argument("--" + name, type=lambda value: Path(value).expanduser().resolve(),
-                            required=name != "current")
+    path = lambda value: Path(value).expanduser().resolve()
+    parser.add_argument("--java", type=path, required=True, help="Java 25 executable for all launchers")
+    parser.add_argument("--baseline", type=path, required=True, help="installed baseline compiler launcher")
+    parser.add_argument("--current", type=path, help="optional installed candidate compiler launcher")
+    parser.add_argument("--out", type=path, required=True, help="directory for process logs, runs.jsonl and summary")
+    parser.add_argument("--reference", type=path, help="ili2c JAR, required unless --no-reference is set")
+    parser.add_argument("--arp", type=path, help="pinned ARP model directory for B4/B5 cases")
+    parser.add_argument("--arp-modern", type=path, help="compiler cache matching the pinned ARP inputs")
+    parser.add_argument("--arp-reference", type=path, help="ili2c cache for checking matching ARP input bytes")
     parser.add_argument("--warmups", type=int, default=3)
     parser.add_argument("--runs", type=int, default=10)
     parser.add_argument("--no-reference", action="store_true", help="Measure only the interlis-compiler launchers.")
@@ -218,8 +224,14 @@ def main():
     if selected & (special_cases | {"B3", "B3v", "replayv"}) and args.warmups < 1:
         parser.error("warm HTTP, pin, offline, and replay require at least one warmup")
     work = args.out
-    if any(work.is_relative_to(source) for source in (args.arp, args.arp_modern, args.arp_reference)):
-        parser.error("output must be outside the ARP source and input caches")
+    if not args.no_reference and args.reference is None:
+        parser.error("--reference is required unless --no-reference is set")
+    if selected & arp_cases:
+        arp_inputs = (args.arp, args.arp_modern, args.arp_reference)
+        if any(source is None for source in arp_inputs):
+            parser.error("ARP cases require --arp, --arp-modern and --arp-reference")
+        if any(work.is_relative_to(source) for source in arp_inputs):
+            parser.error("output must be outside the ARP source and input caches")
     work.mkdir(parents=True)
     cases = inputs(work, args.arp if selected & arp_cases else None, args.edition, "B6typed" in selected)
     content = repository(args.edition)

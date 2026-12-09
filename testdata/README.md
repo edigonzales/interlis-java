@@ -1,8 +1,10 @@
 # Testdaten
 
 - `models/` enthält kleine Modelle für gemeinsame CLI-, Paket- und SDK-Checks.
-  `compiler/` und `conformance/` enthalten gezielte Compilerfixtures,
-  Normoriginale und Gegenproben sowie die Eingaben für die externen Test Suites.
+  [`compiler/`](compiler/name-resolution/README.md) und `conformance/` enthalten gezielte Compilerfixtures,
+  [Normoriginale und Gegenproben](conformance/normative/README.md). Für die
+  externen Compiler Test Suite und Validator Test Suite liegen die
+  qualifizierten Abweichungen und der Compiler-Pin unter `conformance/`.
 - `formatter/` trennt unveränderte `originals`, gezielte `cases` und die
   erwartete formatierte Ausgabe unter `golden`.
 - `reference/` enthält Referenzdaten mit Herkunft und Lizenz. Dazu gehören

@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Frozen resolver catalog (empty in the in-memory P1 workspace).
+ * Immutable catalog of model candidates for workspace resolution.
  *
  * @param entries entries
  */

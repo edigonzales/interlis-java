@@ -1,4 +1,4 @@
-# Gepinnte echte Phase-3-Closures
+# Gepinnte Modell-Closures für die Repositoryauflösung
 
 Unveränderte Originalbytes, am 30.10.2026 ausdrücklich von den offiziellen
 Modellservern beschafft. Quellen und SHA-256 stehen in `pins.json`;

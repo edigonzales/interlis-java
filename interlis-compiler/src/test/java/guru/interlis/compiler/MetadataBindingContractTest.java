@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** K4: bound metadata, axes, class parameters and translation identities. */
+/** bound metadata, axes, class parameters and translation identities. */
 class MetadataBindingContractTest {
     private static final CancellationToken TOKEN = CancellationToken.none();
     private static final String BASE = "TOPIC Systems = CLASS CS EXTENDS INTERLIS.COORDSYSTEM = END CS; CLASS SS EXTENDS INTERLIS.SCALSYSTEM = END SS; END Systems; ";

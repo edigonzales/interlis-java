@@ -64,6 +64,24 @@ class NoOidReferenceContractTest {
         assertTrue(classes.stream().allMatch(target -> target.header().oidRules().isEmpty()));
     }
 
+    @Test void classAttributeBindsAStableTargetIn24() throws Exception {
+        var fixture = "class-reference-to-standard-oid-2.4.ili";
+        var path = Path.of("../testdata/conformance/normative", fixture);
+        var source = CompilerTestSupport.source("memory:/" + fixture, Files.readString(path));
+        var request = CompilerTestSupport.request(List.of("model"), Map.of(source.id(), source), List.of(),
+                CompilerOptions.defaults());
+        var result = CompilerEngines.create().compile(request, CancellationToken.none());
+        var graph = assertInstanceOf(CompilationOutcome.Succeeded.class, result, result::toString)
+                .schema().semanticGraph();
+        var attribute = assertInstanceOf(AttributeSymbol.class, named(graph, "attr"));
+        assertEquals(named(graph, "ClassB").id(), attribute.header().owner().orElseThrow());
+        var type = assertInstanceOf(ReferenceType.class, graph.type(attribute.declaredType()).orElseThrow());
+        var target = assertInstanceOf(ClassSymbol.class, named(graph, "ClassA"));
+        assertEquals(target.id(), type.target().orElseThrow());
+        var oid = graph.symbol(target.header().oidRules().getFirst().domain().orElseThrow()).orElseThrow();
+        assertEquals("INTERLIS.STANDARDOID", oid.name().value());
+    }
+
     @Test void rolesAndAttributesAcceptClassesWithoutStableObjectOids() {
         for (String version : List.of("2.3", "2.4")) {
             for (String oid : List.of("", "NO OID;", "OID AS INTERLIS.UUIDOID;")) {

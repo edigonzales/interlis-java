@@ -22,7 +22,7 @@ workdir=$(pwd -P)
 checkout=$(git -C "$here" rev-parse --show-toplevel)
 image=${VALIDATOR_BENCHMARK_IMAGE:-sha256:58fd7a206bdb9a3ff91032699b083f8943b71d7bdd2698cfbd2e04f538f1b8d4}
 set -- --workdir "$workdir" \
-    --env "P6_OBSERVE_STORE=${VALIDATOR_BENCHMARK_OBSERVE_STORE:-0}" \
+    --env "VALIDATOR_BENCHMARK_OBSERVE_STORE=${VALIDATOR_BENCHMARK_OBSERVE_STORE:-0}" \
     --env LC_ALL=C --env TZ=UTC --env 'JAVA_OPTS=-Xms256m -Xmx2g -XX:+UseG1GC' \
     --entrypoint /bin/bash "$image" "$here/guest-process.sh" "$sample" "$seconds" "$@"
 # Paths are preserved in the guest. Additional product worktrees are mounted read-only.

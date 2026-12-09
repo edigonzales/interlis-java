@@ -11,14 +11,61 @@ import guru.interlis.source.SourceText;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class SemanticGraphQueryContractTest {
     private static final CancellationToken TOKEN = CancellationToken.none();
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2.3", "2.4"})
+    void keepsMemberOrderAndTopicLocalRolesEvenWithAnInvalidRange(String edition) throws Exception {
+        var fixtures = Path.of("../testdata/compiler/semantic-projection");
+        var acceptedFile = "ordered-members-and-role-targets-" + edition + ".ili";
+        var accepted = CompilerTestSupport.source("memory:/" + acceptedFile,
+                Files.readString(fixtures.resolve(acceptedFile)));
+        var complete = success(accepted, "F").schema().queries();
+        assertMemberOrderAndRoleTargets(complete);
+        var third = ref(complete, "F", "Child", "third");
+        assertInstanceOf(NumericType.class,
+                complete.graph().type(complete.graph().declaredType(third.symbol()).orElseThrow()).orElseThrow());
+
+        var rejectedFile = "reversed-numeric-range-" + edition + ".ili";
+        var broken = CompilerTestSupport.source("memory:/" + rejectedFile,
+                Files.readString(fixtures.resolve(rejectedFile)));
+        var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, compile(broken, "F"));
+        assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+        var diagnostic = rejected.analysis().requestDiagnostics().stream()
+                .filter(item -> item.arguments().toString().contains("NUMERIC_BOUNDS")).findFirst().orElseThrow();
+        assertEquals("10..0", broken.slice(diagnostic.primaryRange().orElseThrow()));
+        var partial = rejected.analysis().queries();
+        assertMemberOrderAndRoleTargets(partial);
+        var invalid = ref(partial, "F", "Child", "third");
+        assertInstanceOf(ErrorType.class,
+                partial.graph().type(partial.graph().declaredType(invalid.symbol()).orElseThrow()).orElseThrow());
+    }
+
+    private static void assertMemberOrderAndRoleTargets(SemanticQueries queries) {
+        var graph = queries.graph();
+        var child = ref(queries, "F", "Child");
+        assertEquals(List.of("first", "second", "third"), graph.effectiveMembers(child.symbol()).stream()
+                .map(member -> name(queries, member.declaredSymbol())).toList());
+        for (var topic : List.of("T", "U")) {
+            var association = assertInstanceOf(AssociationSymbol.class,
+                    graph.symbol(ref(queries, "F", topic, "Link").symbol()).orElseThrow());
+            var roles = association.roles().stream()
+                    .map(id -> assertInstanceOf(RoleSymbol.class, graph.symbol(id).orElseThrow())).toList();
+            assertEquals(List.of("a", "b"), roles.stream().map(role -> role.name().value()).toList());
+            assertEquals(List.of(ref(queries, "F", topic, "A").symbol()), roles.getFirst().targetRoots());
+            assertEquals(List.of(ref(queries, "F", topic, "B").symbol()), roles.getLast().targetRoots());
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"2.3", "2.4"})

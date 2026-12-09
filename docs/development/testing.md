@@ -17,21 +17,21 @@ prüfen tatsächliche Schreibverbote des Betriebssystems.
   wählt eine Methode.
 - `./gradlew packageTest` prüft die entpackten CLI- und SDK-Pakete, die
   SDK-Beispiele und den installierten LSP-Prozess. Der LSP-Check braucht Node.
-- `./gradlew codebergConformance` führt die gepinnte Compiler Test Suite für
+- `./gradlew compilerTestSuite` führt die gepinnte Compiler Test Suite für
   INTERLIS 2.3 und 2.4. Der Build prüft die SHA-256 des Archivs vom GitHub-Spiegel.
-  `-PcodebergFilter='^ili23\.Class23Test\.classComplete$'` wählt einen Fall.
-  Die [Baseline](../../testdata/conformance/baseline.json) enthält die fachlichen
+  `-PcompilerTestSuiteFilter='^ili23\.Class23Test\.classComplete$'` wählt einen Fall.
+  Die [Baseline](../../testdata/conformance/compiler-test-suite-baseline.json) enthält die fachlichen
   Abweichungen. Der Runner speichert die Antwort jedes Originalfalls im nativen
   Report. Der gepinnte Runner fragt die Version mit `-version` ab. Für die
   Identifikation eines Laufs verwende den Launcher aus `run-config.json`,
   seine Ausgabe von `version --json`, das verwendete JDK sowie die SHA-256
   des Launchers und seiner JARs. Die [direkten JVM-Tests](../../interlis-compiler-cli/src/test/java/guru/interlis/cli/LanguageDecisionTest.java)
   prüfen die konkreten Diagnosen und Kontrollen. Die Berichte liegen unter
-  `build/conformance/codeberg/`.
-- `./gradlew swisstopoConformance -PswisstopoSuiteDir=../suite-interlis` führt
+  `build/conformance/compiler-test-suite/`.
+- `./gradlew validatorTestSuite -PvalidatorTestSuiteDir=../suite-interlis` führt
   die Validator Test Suite gegen die modulare Validator-Installation aus. Gradle gibt den Commit
   des Suite-Checkouts aus. Die Ergebnisse liegen unter
-  `build/conformance/swisstopo/` und `build/test-results/swisstopoAdapterTest/`.
+  `build/conformance/validator-test-suite/` und `build/test-results/validatorTestSuiteAdapterTest/`.
 - `node tools/verification/repository-hygiene.cjs` prüft lokale Links und Anker.
   Die CI verwendet dafür den Node-Pin aus `gradle.properties`.
 - `./gradlew guiImageTest` prüft das GUI-Laufzeitimage. `guiShellTest` und
@@ -100,9 +100,9 @@ Validatoradapter. Die Suite prüft INTERLIS 2.3 und XTF 2.3 über den Launcher a
 der mit `installDist` gebauten Installation. Bei `RHE.T05a/b` und `RSU.T17a/d` übergibt
 der Adapter die Suite-Modelle explizit, damit der XTF-Reader den abweichenden
 Modellnamen oder die Version im Header diagnostiziert. Für einen Einzelfall
-verwende beispielsweise `-PswisstopoFilter='.*ConstraintTest\.RKo_T09a'`.
+verwende beispielsweise `-PvalidatorTestSuiteFilter='.*ConstraintTest\.RKo_T09a'`.
 
-Die [Abweichungsliste](../../testdata/conformance/swisstopo-deviations.tsv)
+Die [Abweichungsliste](../../testdata/conformance/validator-test-suite-deviations.tsv)
 dokumentiert die erwarteten Befunde. Technische Fehler, unerwartete Failures,
 ein inzwischen bestandener Baselinefall und eine leere Auswahl lassen die
 Prüfung fehlschlagen.
@@ -125,7 +125,7 @@ die positiven Originalfälle. ilivalidator 1.15.1 bestätigt die zehn Erwartunge
 Bei `RSU.T16a` akzeptieren
 der native Validator und ilivalidator 1.15.1 den gelieferten Kurvenrand,
 für den das Original einen Fehler erwartet.
-Die [Abweichungen im Detail](swisstopo-suite-deviations.md)
+Die [Abweichungen im Detail](validator-test-suite-deviations.md)
 beschreiben die Originalerwartungen und die beobachteten Befunde.
 
 `RAt.T09e/g` prüfen die numerische Bereichsprüfung nach Rundung auf
