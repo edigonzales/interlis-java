@@ -1,17 +1,16 @@
-# Transfer als Java-Bibliothek
+# Transferdaten und Validierung
 
 `interlis-transfer` projiziert einen unveränderlichen `CompiledSchema` in einen
 `TransferPlan`. `interlis-xtf` bietet objektweise Reader und
 Writer für die jeweiligen FULL-Profile. Die Laufzeitclosure eines XML-Adapters
 enthält nur das Modell, den Transferkern und den Adapter sowie JDK-Module.
-Compiler, LSP und Browser nehmen den XML-Adapter über diese Ergänzung nicht auf.
+Die Java-[SDK-Anleitung](../usage/sdk.md) beschreibt den Einstieg in Compiler und Validator.
 
 ## XTF 2.4 verwenden
 
-Das Maven-Artefakt heisst `guru.interlis:interlis-xtf`, das JPMS-Modul
-`guru.interlis.xtf`. Es exportiert `guru.interlis.xtf23` und `guru.interlis.xtf24` und macht den
-Transferkern transitiv lesbar. Der Compiler wird nur zum Erstellen des Schemas
-benötigt. Die [SDK-Anleitung](sdk.md) beschreibt die Kompilierung.
+Das Modul `guru.interlis.xtf` exportiert `guru.interlis.xtf23` und
+`guru.interlis.xtf24` und macht den Transferkern transitiv lesbar. Der Compiler
+wird zum Erstellen des Schemas benötigt.
 
 ```java
 var result = TransferPlanner.plan(schema, TransferPlanner.Names.DECLARED);
@@ -83,8 +82,27 @@ Fehlerdarstellung vor einer typabhängigen Verarbeitung. XML-, Struktur-,
 Protokoll-, Limit- und I/O-Fehler folgen weiterhin den Fehlerverträgen des Adapters.
 Die handgeschriebenen
 Beispiele unter `testdata/reference/iox/ili24` enthalten dafür einen bewusst
-ungültigen Transfer. Ausgewählte externe Referenzprüfungen stehen in der
-[IOX-Referenz](../reference/iox-legacy.md).
+ungültigen Transfer. Begründungen und Normquellen für abweichende
+Geometrieregeln stehen in der [Normauslegung](norm-decisions.md).
+
+### Identitäten und XTF 2.3
+
+Die neutralen Ereignisse erhalten Basket- und Objektidentität, stabile OID
+und transferlokale Kennung sowie gegebenenfalls Zielbasket und Position
+eines geordneten Rollenbezugs. Eingebettete Links können eigene
+Assoziationsattribute tragen. XTF 2.3 FULL prüft BID und TID gemeinsam auf
+transferweite Eindeutigkeit. Der XTF-2.4-Adapter prüft eindeutige Behälter-
+und Objektkennungen im Transfer. Die Norm beschreibt Objektstrom und
+FULL-Identitäten in [2.3 §§3.2.6 und 3.3.7][norm23] sowie
+[2.4 §§4.2.5 und 4.3.7][norm24].
+
+XTF 2.3 liest bei entsprechendem Modell `LINEATTR` vor dem Startsegment
+einer Randlinie (§§3.3.11.12–13). Die neutralen Werte bewahren das
+Strukturelement und den zugehörigen Linienzug. Das Schreibprofil meldet
+LINEATTR-Payloads als nicht unterstützt.
+
+[norm23]: https://www.interlis.ch/download/interlis2/ili2-refman_2006-04-13_d.pdf#page=77
+[norm24]: https://www.interlis.ch/download/interlis2/STAN_d_DEF_2024-04-24_eCH-0031_V2.1.0_INTERLIS_2-Referenzhandbuch.pdf#page=99
 
 ## Grenzen und Fehler
 
@@ -127,8 +145,7 @@ Anzahl eindeutiger IDs. In einer direkten Reader-Writer-Pipeline existieren die
 Identitätsindizes beider Instanzen. Die Einzelgrenzen für XML liefern keine
 feste Heap-Kapazitätsgarantie.
 
-Der [Java-SDK-Vertrag](sdk.md#getrennte-versionen) ist Version 0.22. Ein
-`TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
+Ein `TransferValue.Malformed` steht für einen gelieferten, unbrauchbaren Wert.
 `TransferValue.Invalid` erhält das Lexem und verfügbare XML-Positionen.
 Ein Referenzwert mit brauchbarem Ziel kann einen Fehler der Ordnungsangabe
 separat tragen. Validierungssitzungen zählen jeden Wertbefund bei der Aufnahme
@@ -144,7 +161,7 @@ Writer verlangen bei vorhandenem Radius die Konvention ihres Formats.
 
 ## Lokale Datenvalidierung
 
-`guru.interlis:interlis-validation` (`requires guru.interlis.validation;`)
+`interlis-validation` (`requires guru.interlis.validation;`)
 prüft neutrale Daten nach INTERLIS 2.3 und 2.4. Modell und Transferkern
 bilden die Laufzeitclosure der Bibliothek. Für XML wählt der Host zusätzlich
 den passenden XTF-Reader. Beispiel mit einem `CompiledSchema` und einem
@@ -208,12 +225,12 @@ ursprünglichen Werte. `ValidationOptions.withNumericRounding(false)`
 schaltet die Rundung gelieferter Werte vor der Prüfung aus. Für das
 Datensatzprofil wird dieselbe lokale Option über `DatasetOptions` gesetzt.
 
-BID und TID müssen in XTF 2.3 FULL im Transfer eindeutig sein. Wenn die
+Wenn die
 wirksame Regel für den Behälter oder das Objekt `INTERLIS.UUIDOID` vorgibt,
 prüft der Validator auch transferlokale Kennungen aus der Quelle auf
 UUID-Form. Das gilt auch ohne `OIDSPACES` und lässt Gross- und Kleinbuchstaben
 zu. Die Kennung bleibt transferlokal. Gelieferte stabile OIDs werden gegen
-ihre Domäne geprüft. INITIAL und UPDATE benötigen stabile Identifikatoren.
+ihre Domäne geprüft. Für INITIAL und UPDATE verlangt die Norm stabile Identifikatoren.
 
 Bei XTF 2.3 gelten für die Basket-OID auch die Domänen zusätzlicher Topics
 aus `TOPICS`. Eine gemeinsam geerbte Domäne wird pro Basket einmal geprüft.
@@ -241,7 +258,7 @@ Kontakte an gemeinsamen Segmentendpunkten eines Linienzugs. Der Punkt
 muss in beiden Durchgängen als Stützpunkt vorliegen. Für Schnitte im
 Segmentinneren gilt die bestehende Prüfung einschliesslich der Toleranz
 für bestimmte Bogenüberschneidungen. Flächenränder haben eigene
-Topologieregeln. Die [Normauslegung](../contracts/norm-decisions.md#gemeinsame-segmentendpunkte-bei-linienzügen)
+Topologieregeln. Die [Normauslegung](norm-decisions.md#gemeinsame-segmentendpunkte-bei-linienzügen)
 dokumentiert die Kompatibilitätsentscheidung.
 
 Die Funktionen `INTERLIS_ext.areAreas2` und `INTERLIS_ext.areAreas3` des
@@ -359,255 +376,3 @@ Der Bericht nennt den vereinbarten Lieferumfang. Die Modellroots bestimmen
 die Prüfsubjekte in den Primäreingaben. Referenzeingaben liefern Ziele und Zeugen
 und zählen nicht zur primären SET-Population. Reader und Validator müssen mit
 derselben unveränderlichen Schemainstanz geplant sein.
-
-## INTERLIS Object Explorer
-
-Starte den lokalen Explorer mit `./gradlew :interlis-explorer-gui:run`.
-Wähle unter **Open dataset…** die zum Transfer gehörenden lokalen ILI-Dateien
-und anschliessend eine XTF-2.4-FULL-Datei. Der Explorer sucht fehlende
-Modellimporte in benachbarten ILI-Dateien und danach in den öffentlichen
-Modellrepos `models.geo.admin.ch` und `models.interlis.ch`. Er löst auch
-weitere Modellnamen aus dem XTF-Kopf auf. Für die Codierung im amtlichen
-DMAV-1.1-Testtransfer akzeptiert der Import einen Bogen-Zwischenpunkt vor dem
-Endpunkt, mehrere Struktureinträge pro Attributelement einer Sammlung und
-ausgeschriebene Topic-Namen vor Objekttypen. Der Explorer
-merkt sich den Ordner des letzten erfolgreichen Imports auch über einen
-Neustart hinweg. Im Modellbaum kennzeichnen **M**, **T**, **C** und **A**
-Modelle, Topics, Klassen und Assoziationen. Beim Öffnen zeigt der Baum die Topics der
-importierten Baskets und ihre Modelle. Auch ein leerer Basket macht sein
-Topic sichtbar. Mit **Show all models** blendest du den vollständigen
-Modellbaum ein. Wähle eine Klasse oder eine Assoziation mit eigenständigen
-Vorkommen und danach ein Objekt. Die Liste zeigt bis zu 100 Instanzen des
-gewählten Typs in Transferreihenfolge. Bei Assoziationen ohne TID oder OID
-zeigt die Zeile die Transferposition, Rollennamen und Zielkennungen,
-etwa **Object 4  source → TID first, destination → OID …**. Der Tooltip
-zeigt die vollständige Zeile. Der Inspektor zeigt die Attribute in
-effektiver Modellreihenfolge. Ein Klick auf ein aufklappbares Attribut oder die
-Leertaste auf seiner Zeile zeigt Struktur- und Sammlungseinträge direkt
-darunter. LIST-Einträge sind nummeriert. BAG-Einträge behalten Duplikate
-und erscheinen ohne Nummer. Mit **⌘C** unter macOS bzw. **Strg+C** auf den
-anderen Plattformen kopierst du den angezeigten Wert der ausgewählten
-Zeile. In der Objektliste und im Inspektor öffnen der unterstrichene Pfeil und
-die Zielkennung das aufgelöste Referenz- oder Rollenziel. **Go to target**
-ist im Kontextmenü auch mit **Umschalt+F10** erreichbar. Im Inspektor führt
-ebenfalls **Enter** zum Ziel. Ein Ziel ausserhalb der ersten 100 Instanzen wird
-zusätzlich in die Liste aufgenommen. **Back** oder **Alt+←** kehrt zum
-Ausgangsobjekt und gegebenenfalls zur Referenzzeile zurück.
-Der Abschnitt **Beziehungen** zeigt aufklappbare
-Assoziationen mit Rollennamen, Zielen und eigenen Attributen. Beim
-Schliessen wird die temporäre DuckDB-Datenbank entfernt.
-
-**Validate object** am Objekttitel oder im Kontextmenü prüft genau die
-ausgewählte Instanz mit dem originalen Basketkontext. Der Dialog zeigt lokale
-Befunde mit Datenpfad und prüft Geometrien mit JTS. Basketregeln,
-Referenzzielprüfung und weitere Datensatzregeln liegen ausserhalb des lokalen
-Prüfumfangs. Ein Wechsel der Auswahl oder des Datensatzes verwirft die laufende
-Prüfung.
-
-### Daten abfragen
-
-Im Tab **Query** wählst du **IQL** oder **SQL**. **Run** führt die Abfrage aus.
-Auf macOS geht das auch mit **⌘Enter**, auf den übrigen Plattformen mit
-**Strg+Enter**. Vorschläge erscheinen beim Tippen und auf **⌘⇧Leertaste**
-unter macOS bzw. **Strg+Leertaste**. Ein gewählter Vorschlag ersetzt den
-ganzen Bezeichner an der Cursorposition.
-Mit **Cancel** kannst du eine laufende Abfrage abbrechen. Die Ergebnistabelle
-zeigt bis zu 1000 Zeilen und meldet, wenn weitere Treffer vorhanden sind.
-Echte `NULL`-Werte erscheinen kursiv und haben den Tooltip «SQL NULL».
-Spaltennamen werden als Klartext angezeigt.
-
-IQL verwendet die deklarierten Namen aus dem Modell. Ein Klassen- oder
-Assoziationsname in `FROM` darf kurz sein, wenn er in den geladenen
-Modellen eindeutig ist. Mit `RelationsDemo.ili` und `relations-demo.xtf`
-liefert diese Abfrage den Namen des aufgelösten Zielobjekts.
-
-```sql
-SELECT i.details.owner.title
-FROM RelationsDemo.Data.Item AS i
-WHERE i.title = 'Item with relationships'
-```
-
-Beim Vergleich zweier numerischer Attribute verlangt IQL dieselbe Einheit
-und passende Referenzsysteme. Eine einfache Zahl wird in der Einheit des
-Attributs interpretiert. Bei Aufzählungen prüft IQL, ob die Modelltypen der
-beiden Attribute vergleichbar sind.
-
-`IN` und `NOT IN` vergleichen mit typgeprüften Literalen.
-`BETWEEN` und `NOT BETWEEN` verwenden inklusive Grenzen für Zahlen und
-ISO-Daten. `CONTAINS(pfad, 'text')` und `STARTS_WITH(pfad, 'text')` suchen
-wörtlich und unterscheiden Gross- und Kleinschreibung. Fehlende und
-undefinierte Werte ergeben bei diesen Filtern ein unbekanntes Ergebnis.
-
-Bei Sammlungen bindet `EXISTS` die Bedingungen an ein einzelnes Vorkommen.
-Mit `Reference24.ili` und `structures-and-link.xtf` findest du das Objekt, das
-einen Eintrag mit dem Namen `first` enthält.
-
-```sql
-SELECT i.count
-FROM Reference24.Data.Item AS i
-WHERE EXISTS(i.details AS detail WHERE detail.label = 'first')
-```
-
-`EXPAND pfad AS eintrag` gibt eine Zeile pro Eintrag einer `LIST` oder
-eines `BAG` aus. Bei mehrwertigen Rollen liefert es die aufgelösten Ziele
-je Rollenvorkommen. Jede Folge-Expansion beginnt beim unmittelbar
-vorangehenden Eintragsalias. Leere, fehlende und undefinierte Sammlungen
-liefern null Zeilen. Ein `BAG` behält Duplikate. Für eine `LIST` bindet
-`AT pos` optional die ursprüngliche Position ab `1`. Diese Position kannst
-du in `SELECT`, `WHERE` und `ORDER BY` verwenden. Ohne eigene Sortierung
-folgen die Einträge einer `LIST` ihrer Reihenfolge im Transfer.
-
-Die folgende DMAV-Abfrage liefert die Strassenachsen der Lokalisation
-`1193` in einem kleinen LV95-Ausschnitt. Ein ausdrücklich gewählter
-Geometriepfad und `GEOMETRY(pfad)` liefern beide die native Geometrie.
-Die Ergebnistabelle zeigt Geometrietyp und CRS oder einen Hinweis zum
-Projektionsfehler. `SELECT *` verwendet die kompakte Geometrieübersicht.
-
-```sql
-SELECT l.LokalisationNummer, pos AS Listenposition, s.IstAchse,
-       s.Geometrie AS Linie
-FROM DMAV_Gebaeudeadressen_V1_1.Gebaeudeadressen.Lokalisation AS l
-EXPAND l.Strassenstueck AS s AT pos
-WHERE l.LokalisationNummer = '1193'
-  AND s.IstAchse
-  AND INTERSECTS(s.Geometrie, BOX(2586065, 1224223, 2586066, 1224225))
-ORDER BY pos
-```
-
-Markiere in der Ergebnistabelle eine navigierbare IQL-Zeile und öffne
-sie mit **Open in Inspector** oder **Enter**. Bei der DMAV-Abfrage
-öffnet der Explorer die Lokalisation am betreffenden Strassenstück.
-Bei der Expansion einer Rolle öffnet er das Zielobjekt. Mit `TID(alias)`,
-`OID(alias)` und `BID(alias)` kannst du die einzelnen Transferidentitäten
-eines Objekt- oder Assoziationsalias ausgeben und als Filter verwenden.
-
-`ELEMENT_COUNT(pfad)` zählt LIST- und BAG-Einträge einschliesslich
-Duplikaten. Im Transfer fehlende und leere Sammlungen zählen als `0`.
-Explizit undefinierte Sammlungen liefern `NULL`. Gruppen und einfache
-Häufigkeiten lassen sich zusammen abfragen.
-
-```sql
-SELECT l.Lokalisationsart, COUNT(*) AS Anzahl
-FROM Lokalisation AS l
-GROUP BY l.Lokalisationsart
-ORDER BY Anzahl DESC
-```
-
-`IS MISSING` fragt nach einem im Transfer fehlenden Attribut.
-`IS UNDEFINED` prüft einen explizit undefinierten Wert. Mit
-`INTERSECTS(pfad, BOX(xmin, ymin, xmax, ymax))` suchst du Geometrien im
-Koordinatenreferenzsystem des Attributs. Die Vorprüfung berücksichtigt
-nicht räumliche Filter, die festlegen, ob eine Geometrie das Ergebnis
-beeinflussen kann. Innerhalb von `EXISTS` gilt das für den jeweiligen
-Eintrag. Für die verbleibenden Geometrien meldet IQL fehlende Projektionen
-und unbekannte oder unterschiedliche CRS. Die räumliche Abfrage benötigt
-DuckDB Spatial. `WITHIN_DISTANCE(pfad, POINT(x, y), 20)` findet Geometrien
-innerhalb von 20 Metern um den angegebenen LV95-Punkt. Die Distanzprüfung
-verlangt `EPSG:2056` für die relevanten Geometrien. Der Explorer lädt die
-signierte Extension aus dem lokalen Cache oder bezieht sie beim Öffnen aus
-dem offiziellen DuckDB-Repository.
-
-SQL arbeitet mit Tabellen und Spalten aus dem DuckDB-Katalog. Nach einem
-Tabellenalias und einem Punkt schlägt der Editor die Spalten der zugehörigen
-Quelle vor. Das gilt auch für qualifizierte oder in doppelte Anführungszeichen
-gesetzte Tabellennamen und für erkennbare Ausgabespalten von `WITH`-Abfragen.
-Der Datensatz ist für diese Abfragen schreibgeschützt. Die folgende Abfrage
-zählt Objekte je konkreter Klasse.
-
-```sql
-SELECT type_name, count(*) AS objects
-FROM object
-GROUP BY type_name
-ORDER BY type_name
-```
-
-## Objektspeicher in DuckDB
-
-`interlis-explorer` ist ein lokaler Java-25-Prototyp für einen XTF-2.4-FULL-Transfer
-pro DuckDB-Datei. Import und Export verwenden die Transferwerte und XTF-Codecs
-der Bibliothek. Die Transaktion wird nach `EndTransfer` und bestätigtem
-Quellenende abgeschlossen. Readerfehler, unbrauchbare Werte oder
-Referenzpositionen und beobachteter Abbruch rollen den Import zurück.
-Für einen weiteren Transfer braucht es eine neue Datei.
-Die fachliche Datenvalidierung bleibt Aufgabe des Validators.
-
-Der Host benötigt `requires guru.interlis.explorer;` und für den
-`Xtf24Reader` zusätzlich `requires guru.interlis.xtf;`. Auf dem Modulpfad
-aktiviert `--enable-native-access=duckdb.jdbc` den nativen JDBC-Treiber.
-
-```java
-var ready = (TransferPlanningResult.Ready)
-        TransferPlanner.plan(schema, TransferPlanner.Names.DECLARED);
-var plan = ready.plan();
-try (var store = DuckDbStore.open(database, plan);
-     var reader = new Xtf24Reader(plan, input)) {
-    store.importTransfer(reader, cancellation);
-}
-
-try (var store = DuckDbStore.open(database, reboundPlan)) {
-    var type = QualifiedName.of("Reference24", "Data", "Item");
-    for (var item : store.objects(type)) {
-        var object = item.object();
-        var outgoing = store.outgoing(item.position());
-        var incoming = store.incoming(item.position());
-    }
-    store.exportTransfer(output, cancellation);
-}
-```
-
-`input` und `output` gehören dem Aufrufer. Der Import erwartet einen frischen,
-zum Plan passenden Reader mit XTF-2.4-FULL-Ereignissen. Beim erneuten Öffnen
-liefert der Aufrufer den passenden Plan aus dem Compiler. Der Store bindet
-Typen und Slots anhand ihrer deklarierten qualifizierten Namen neu und meldet
-fehlende oder mehrdeutige Deklarationen beim Lesen der betroffenen Werte.
-`basketTopics()` liefert die eindeutigen Topic-Referenzen der gespeicherten
-Baskets im aktuell gebundenen Plan, einschliesslich leerer Baskets.
-`find(basketId, objectKey)` sucht nach TID oder OID im angegebenen Basket.
-Vorkommen ohne TID oder OID bleiben über `objects(type)` zugänglich.
-`objects(type, limit)` liest höchstens die angegebene Anzahl Vorkommen des
-exakten Typs in Transferreihenfolge. `objectAt(position)` öffnet ein
-Vorkommen direkt. `referencePositions(sourcePosition)` liefert die
-indizierten Referenzen mit ihren aufgelösten Positionen.
-`storedObjectTypes()` liefert die deklarierten Namen der als eigenständige
-Objekte gespeicherten Typen. `resolvedReferences(positions, slots)` liest
-aufgelöste Zielpositionen gebündelt für Quellpositionen und Slots.
-`objectContext(position)` liefert den originalen Basketheader und die
-Konsistenz des Objekt-Ereignisses. Die Symbolreferenzen gehören zum
-Transferplan des geöffneten Speichers.
-`incomingRoleSources(targetPosition, limit)` liefert bis zum angegebenen
-Limit die Quellvorkommen eingehender Assoziationsrollen in
-Transferreihenfolge. Die Positionsnummern gelten innerhalb der Datei.
-
-| Tabelle | Inhalt |
-|---|---|
-| `transfer` | Eine Zeile mit den Header-Metadaten und den geordneten Modelldeklarationen |
-| `basket` | Position, BID und Basket-Metadaten einschliesslich Domainbindungen |
-| `object` | Position, Basket, deklarierter Typ, TID, OID, vollständige Identität, Konsistenz und typisierte JSON-Attributwerte |
-| `reference` | Abgeleitete Referenzen mit Quellposition, qualifiziertem Slot, ursprünglichem Referenzwert und optionaler Zielposition |
-
-Referenzen aus verschachtelten Strukturen und eingebetteten Assoziationen
-führen vom gespeicherten Quellobjekt zum referenzierten Vorkommen. Der Index
-bindet eine TID oder OID an ein eindeutiges lokales Ziel im erforderlichen
-Basketkontext. Fehlt ein eindeutiger Treffer, bleibt die ursprüngliche
-Referenz mit leerer Zielposition verfügbar.
-
-Die Schlüssel in `object.fields` sind deklarierte qualifizierte Slotnamen.
-Ein Zahlenwert enthält Typkennung, Lexem und exakten Dezimalwert als
-`["number", "5", "5"]`. Abfragen können DuckDBs JSON-Funktionen verwenden.
-
-```sql
-SELECT tid FROM object
-WHERE type_name = 'Reference24.Data.Item'
-  AND CAST(json_extract_string(fields, '$."Reference24.Data.Item.count"[2]') AS INTEGER) = 5;
-```
-
-Der Store erhält Reihenfolge, Duplikate, Referenzmetadaten, eingebettete
-Assoziationsattribute und native Geometrien einschliesslich Kreisbögen.
-Explizit undefinierte Werte haben eine eigene JSON-Darstellung, sofern ein
-neutraler Reader sie liefert. Beim XTF-Export gelten die Grenzen des
-bestehenden Writers, unter anderem für explizites UNDEFINED, leere
-LIST-/BAG-Werte und negative native Radien. Inkrementelle Transfers,
-OID-Namensraumaliase und LINEATTR-Payloads werden beim Import abgelehnt.
-Modellquellen verbleiben beim Aufrufer. Der Prototyp ist auf einen Aufrufer
-ausgelegt. Direkte SQL-Abfragen sind möglich. Schreibende SQL-Änderungen
-umgehen den Store und können den Referenzindex inkonsistent machen.

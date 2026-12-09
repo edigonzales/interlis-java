@@ -158,18 +158,25 @@ final class DistributionChecks {
             require(info.equals(JSON.fromJson(Files.readString(folder.resolve("version/version-manifest.json")), Map.class)),
                     "Wrong version manifest in SDK archive");
             checkCli(root, folder, launcher);
+            require(Files.isRegularFile(folder.resolve("examples/sdk/README.md"))
+                    && !Files.exists(folder.resolve("examples/sdk/validation")), "Wrong Compiler SDK example content");
             Path classes = Files.createDirectory(folder.resolve("classes"));
-            var moduleOptions = List.of("--module-path", cli.resolve("lib").toString(), "--add-modules", "guru.interlis.compiler");
-            var javac = new ArrayList<>(List.of(javaTool("javac"), "--release", "25", "-encoding", "UTF-8"));
-            javac.addAll(moduleOptions);
-            javac.addAll(List.of("-d", classes.toString(), "examples/sdk/SdkExample.java"));
-            run(folder, javac).requireExit(0);
-            var java = new ArrayList<>(List.of(javaTool("java")));
-            java.addAll(moduleOptions);
-            java.addAll(List.of("-cp", classes.toString(), "SdkExample"));
-            var consumer = run(folder, java);
-            consumer.requireExit(0);
-            require(consumer.stdout().startsWith("SDK PASS ") && consumer.stderr().isEmpty(), "SDK consumer failed");
+            for (var example : List.of("CompileModel", "RepositoryNetworkExample")) {
+                String module = example.equals("CompileModel") ? "guru.interlis.compiler" : "guru.interlis.repository";
+                var options = List.of("--module-path", cli.resolve("lib").toString(), "--add-modules", module);
+                var javac = new ArrayList<>(List.of(javaTool("javac"), "--release", "25", "-encoding", "UTF-8"));
+                javac.addAll(options);
+                javac.addAll(List.of("-d", classes.toString(), "examples/sdk/" + example + ".java"));
+                run(folder, javac).requireExit(0);
+                var java = new ArrayList<>(List.of(javaTool("java")));
+                java.addAll(options);
+                java.addAll(List.of("-cp", classes.toString(), example));
+                var consumer = run(folder, java);
+                consumer.requireExit(0);
+                String expected = example.equals("CompileModel") ? "SDK PASS " : "connect=PT15S read=PT40S request=off";
+                require(consumer.stdout().startsWith(expected) && consumer.stderr().isEmpty(),
+                        "SDK consumer failed: " + example + "\n" + consumer.stdout() + consumer.stderr());
+            }
         } finally {
             deleteTree(folder);
         }

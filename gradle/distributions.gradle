@@ -20,7 +20,9 @@ tasks.register('sdkZip', Zip) {
     destinationDirectory = layout.buildDirectory.dir('distributions/sdk')
     into('cli') { from compilerInstall }
     filesMatching('**/bin/interlis-compiler') { permissions { unix('rwxr-xr-x') } }
-    into('examples/sdk') { from 'examples/sdk' }
+    into('examples/sdk') {
+        from('examples/sdk') { exclude 'validation/**' }
+    }
     into('version') { from compilerVersion }
 }
 

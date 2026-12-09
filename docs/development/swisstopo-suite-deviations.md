@@ -1,4 +1,4 @@
-# Abweichungen der swisstopo-Validatorsuite
+# Abweichungen der Validator Test Suite
 
 Stand der Originalsuite ist `f307111`. Der vollständige
 Lauf für INTERLIS 2.3 und XTF 2.3 ergab 222 bestandene Originaltests und
@@ -14,7 +14,7 @@ enthält pro Originaltest die erwartete Beobachtung. Im nativen JUnit-Bericht
 bleibt dieser Fall als Fehler sichtbar. Der Runner scheitert bei neuen
 Fehlern, technischen Störungen, geänderten Befunden und inzwischen
 bestandenen Fällen mit noch vorhandenem Eintrag. Den lokalen Aufruf
-beschreibt die [Testanleitung](testing.md#swisstopo-validator-konformität).
+beschreibt die [Testanleitung](testing.md#validator-test-suite).
 
 ## Geometrie von RSU.T16a
 

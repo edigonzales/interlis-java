@@ -27,7 +27,7 @@ Nicht gefundene, mehrdeutige oder technisch blockierte Imports bleiben Daten im 
 
 Die vorhandenen `resolutionDiagnostics` werden über `DiagnosticCollector.importAll` nach [Diagnosevertrag](diagnostics.md) in den aktuellen Lauf übernommen. Dabei werden Diagnose-IDs und Ursachen-/Related-Bezüge konsistent auf die aktuelle Diagnosemenge abgebildet. Unverändert kopierte IDs eines fremden Snapshots dürfen keine zufälligen Verknüpfungen mit aktuellen Fehlern erzeugen. `ResolutionProblem`-Verweise werden über dieselbe Abbildung angepasst.
 
-Das vordefinierte Modell `INTERLIS` wird versionsbezogen vom Compiler bereitgestellt. Eine normale Importquelle namens `INTERLIS` darf dieses nicht still ersetzen. Auflösung von Modellmetadaten und Download von Quelltexten ist Aufgabe08; Typauflösung innerhalb dieser Texte ist Aufgabe dieses Dokuments.
+Das vordefinierte Modell `INTERLIS` wird versionsbezogen vom Compiler bereitgestellt. Eine normale Importquelle namens `INTERLIS` darf dieses nicht still ersetzen. Der Workspace fordert fehlende Modelle über seine Resolver-Schnittstelle an. Der [Repositoryhost](repositories.md) wählt Modellquellen aus und beschafft ihre Quelltexte. Der Compiler bindet Namen und Typen innerhalb der gelieferten Quellen.
 
 Qualifizierte Funktions- und ALL-OF-Domänenreferenzen behalten sämtliche
 Namenssegmente und den gewählten Namensraum. Ein falscher Präfix darf nicht
@@ -103,7 +103,7 @@ Die SDK muss ohne Kenntnis interner Implementierungen instanziierbar sein:
 
 Die Fabrik führt keine Repositorysuche, Pluginentdeckung oder Netzoperation aus. Builtins, Phasen und Sprachprofile werden intern explizit registriert. Ein allgemeines DI-Framework oder `ServiceLoader` ist dafür nicht erforderlich. Der erzeugte Engine-Einstieg ist reentrant: Jeder Aufruf besitzt eigene veränderliche Laufdaten. Ein über `CompilerServices` gemeinsam verwendeter Observer, eine gemeinsam verwendete Uhr und eine gemeinsam verwendete RunContextFactory müssen ihrerseits threadsicher sein oder durch den Host vor den betreffenden gleichzeitigen Aufrufen serialisiert werden. Das rechtfertigt keinen globalen Compiler-Lock.
 
-Fehler der optionalen Beobachtungssenke werden durch den `SafeRunObserver`-Vertrag aus09 isoliert. Die Factory veröffentlicht keine API, mit der ein Consumer fachliche Pflichtprüfungen ausschalten oder ein `CompiledSchema` direkt erzeugen kann.
+Fehler der optionalen Beobachtungssenke werden durch den [Beobachtungsvertrag](diagnostics.md) von `SafeRunObserver` isoliert. Die Factory veröffentlicht keine API, mit der ein Consumer fachliche Pflichtprüfungen ausschalten oder ein `CompiledSchema` direkt erzeugen kann.
 
 <a id="kernmethoden"></a>
 ### Kernmethoden
@@ -121,7 +121,7 @@ Die Engine benötigt pro Lauf einen neuen `CompilationRun`. Sie besitzt keine ve
 <a id="compilationoutcome"></a>
 ### `CompilationOutcome`
 
-`Succeeded.schema.snapshotId()` und `Succeeded.analysis.snapshotId()` stimmen überein. Ein vorhandener Analysestand in `Cancelled` ist eine konsistent gefrorene Teilsicht mit unvollständiger Coverage, niemals ein Erfolg. `Failed` enthält eine sichere benutzbare interne Fehlerdiagnose; Stacktrace und technische Ursachen gehen zusätzlich an den RunObserver aus09, nicht ungefiltert in Browsernachrichten.
+`Succeeded.schema.snapshotId()` und `Succeeded.analysis.snapshotId()` stimmen überein. Ein vorhandener Analysestand in `Cancelled` ist eine konsistent gefrorene Teilsicht mit unvollständiger Coverage, niemals ein Erfolg. `Failed` enthält eine sichere benutzbare interne Fehlerdiagnose; Stacktrace und technische Ursachen gehen zusätzlich an den `RunObserver`, nicht ungefiltert in Browsernachrichten.
 
 Die Ablehnungszusammenfassung wird vom Gate erzeugt und beschreibt ausschliesslich die angeforderte Rootclosure:
 
@@ -312,7 +312,7 @@ Die Methoden und Ergebnistypen dieses Abschnitts beschreiben die fachlichen Prü
 | `TranslationChecker.compareElements(original,translated)` | Korrespondenz von Typ, Reihenfolge, Kardinalität, Rolle, Constraint und weiterem Elementinhalt über den normativen Vergleich prüfen. |
 | `GraphicChecker.checkParameterAssignment(assignment)` | Signaturparameter, Ausdruckstyp beziehungsweise Metaobjekt und bedingte Enumzuordnung binden und prüfen. |
 
-Die Versionstabelle aus04 hinterlegt für jeden versionsabhängigen Einzelvertrag den Referenzhandbuchabschnitt und die konkreten Parameter/zulässigen Kombinationen. Der Coding-Agent muss diese Tabelle vor Freigabe des betreffenden Features mit den Originalregeln befüllen. Unbekannte Parameter sind kein frei wählbarer Default. Das ist insbesondere für numerische Genauigkeit, Koordinatendimensionen, Vererbungsrestriktionen, Assoziationsbedingungen und Übersetzungsgleichheit vorgeschrieben. Eine „bislang keine Fehler gefunden“-Methode ohne solche Daten und Negativfixtures ist nicht implementiert.
+Die [Normauslegung](norm-decisions.md) hinterlegt für jeden versionsabhängigen Einzelvertrag den Referenzhandbuchabschnitt und die konkreten Parameter/zulässigen Kombinationen. Der Coding-Agent muss diese Tabelle vor Freigabe des betreffenden Features mit den Originalregeln befüllen. Unbekannte Parameter sind kein frei wählbarer Default. Das ist insbesondere für numerische Genauigkeit, Koordinatendimensionen, Vererbungsrestriktionen, Assoziationsbedingungen und Übersetzungsgleichheit vorgeschrieben. Eine „bislang keine Fehler gefunden“-Methode ohne solche Daten und Negativfixtures ist nicht implementiert.
 
 Die Fachregeln dürfen ein gemeinsames Resultatformat verwenden, aber kein frei konfigurierbares Plugin-/Regel-Framework ist erforderlich. Normative Compilerregeln werden als normaler, testbarer Java-Code aufgerufen. Eine durch spätere Consumer gewünschte Sonderregel darf die Sprachgültigkeit nicht unbemerkt ändern.
 
@@ -347,13 +347,13 @@ Ein Workspace darf den so erzeugten Snapshot wegen einer inzwischen neueren Revi
 
 `CancellationToken` ist der gemeinsame Foundationvertrag `isCancellationRequested()` und `throwIfCancellationRequested()`. Jeder Phaseneinstieg und jede längere Schleife besitzt Prüfpunkte. Tokenisierung, Knotenerzeugung, Indexieren und Graphdurchläufe zählen Arbeitseinheiten. Überprüfungen in inneren Schleifen werden ausreichend regelmässig gesetzt, ohne eine harte nicht gemessene Millisekundengarantie zu behaupten.
 
-Die gemeinsamen Ausführungstypen liegen in `guru.interlis.execution` innerhalb von `interlis-model`: `CancellationToken`, `CancellationReason`, `OperationCancelledException`, `FailureId`, `RunContext`, `RunContextFactory` und die Beobachtungsverträge aus09. Es entsteht dafür kein zusätzliches Modul und keine Rückabhängigkeit auf den Compiler. Contexts werden pro Aufruf explizit übergeben; kein ThreadLocal stellt vermeintlich den richtigen Lauf bereit.
+Die gemeinsamen Ausführungstypen liegen in `guru.interlis.execution` innerhalb von `interlis-model`: `CancellationToken`, `CancellationReason`, `OperationCancelledException`, `FailureId`, `RunContext`, `RunContextFactory` und die Beobachtungsverträge. Es entsteht dafür kein zusätzliches Modul und keine Rückabhängigkeit auf den Compiler. Contexts werden pro Aufruf explizit übergeben; kein ThreadLocal stellt vermeintlich den richtigen Lauf bereit.
 
 Bei Diagnosebudgetüberschreitung werden Ausgabe und Coverage getrennt behandelt. Das letzte sichtbare Ereignis erklärt das Limit; weitere tatsächliche Fehler können als Zähler-/Blockerzustand erfasst werden. Das Gate sieht weiterhin, dass kein vollständiger Erfolg bewiesen ist. Für tiefe Verschachtelung wird der Schutz vor Stackoverflow früh an Lexer-/Parser-/Buildergrenzen eingeplant; ein Schutz erst nach dem rekursiven Durchlauf ist wirkungslos.
 
 Wenn das Analyse-/Diagnosebudget die vollständige Prüfung verhindert, beendet der Orchestrator den Lauf mit `Cancelled(RESOURCE_LIMIT)` beziehungsweise der oben beschriebenen Analyseausnahme. Ein lediglich UI-seitiges Limit der dargestellten Diagnosen ist davon verschieden: Es verändert weder den kanonischen Snapshot noch den Abschlussstatus. Die Tests müssen diese zwei Grenzen auseinanderhalten.
 
-Observerereignisse verwenden die Phasen aus09: `SOURCE_RESOLUTION`, `LEXING`, `PARSING`, `DECLARATION_INDEXING`, `BINDING`, `TYPE_CHECKING`, `SEMANTIC_CHECKING` und gegebenenfalls `PROJECTION`. Compilerphasen erfinden keine abweichenden Enumbezeichnungen. Fachliche Diagnosen bleiben Daten; Laufzeiten, Cachetreffer und Abbruchgründe werden als Betriebsereignisse gemeldet.
+Observerereignisse verwenden die zentralen Ausführungsphasen `SOURCE_RESOLUTION`, `LEXING`, `PARSING`, `DECLARATION_INDEXING`, `BINDING`, `TYPE_CHECKING`, `SEMANTIC_CHECKING` und gegebenenfalls `PROJECTION`. Compilerphasen erfinden keine abweichenden Enumbezeichnungen. Fachliche Diagnosen bleiben Daten; Laufzeiten, Cachetreffer und Abbruchgründe werden als Betriebsereignisse gemeldet.
 
 <a id="identitäten-referenzen-und-abfragen"></a>
 ## Identitäten, Referenzen und Abfragen
@@ -1025,7 +1025,7 @@ Der Compiler prüft Operatorzulässigkeit, Operandentypen und Funktionssignature
 <a id="vollständiger-fachlicher-featurekatalog"></a>
 ### Vollständiger fachlicher Featurekatalog
 
-Jede Zeile erhält in der Implementierung mindestens einen positiven, einen relevanten negativen und einen Metamodell-/Querytest. Die Zulässigkeit wird je Sprachversion mit der normativen Versionstabelle aus04 verbunden. Eine aus der Ausgangsgrammatik erkennbare Form ist noch kein Nachweis, dass sie in beiden Versionen zulässig ist.
+Jede Zeile erhält in der Implementierung mindestens einen positiven, einen relevanten negativen und einen Metamodell-/Querytest. Die Zulässigkeit wird je Sprachversion mit der normativen [Normauslegung](norm-decisions.md) verbunden. Eine aus der Ausgangsgrammatik erkennbare Form ist noch kein Nachweis, dass sie in beiden Versionen zulässig ist.
 
 | Featuregruppe | Verbindlicher fachlicher Umfang |
 |---|---|
@@ -1060,7 +1060,7 @@ Jede Zeile erhält in der Implementierung mindestens einen positiven, einen rele
 | Dokumentation/Metadaten | Quellkommentare, Metaattribute, Erläuterungen und nachvollziehbare Herkunft. |
 | Vordefiniertes Modell | Normativ zugehörige Builtins je Sprachprofil; keine zufällige Abhängigkeit vom zuletzt verwendeten Modell. |
 
-`ConstraintDefinition` verwendet hierfür konkrete Records `MandatoryConstraint`, `PlausibilityConstraint`, `ExistenceConstraint`, `UniquenessConstraint`, `SetConstraint` und `DomainConstraint`. Gemeinsame Merkmale dürfen in Hilfstypen liegen. Die spätere Validierungsreichweite wird ausdrücklich gespeichert, beispielsweise objektlokal, Basket oder Transfer; die endgültige Ausführungsplanung legt [Verbraucherentwurf](../design/transfer-validation-database.md) fest.
+`ConstraintDefinition` verwendet hierfür konkrete Records `MandatoryConstraint`, `PlausibilityConstraint`, `ExistenceConstraint`, `UniquenessConstraint`, `SetConstraint` und `DomainConstraint`. Gemeinsame Merkmale dürfen in Hilfstypen liegen. Die spätere Validierungsreichweite wird ausdrücklich gespeichert, beispielsweise objektlokal, Basket oder Transfer; der [Validator](transfer-and-validation.md#datensatzvalidierung) bindet daraus die ausführbaren Regeln.
 
 <a id="effektive-mitglieder-und-übersetzungen"></a>
 ## Effektive Mitglieder und Übersetzungen
@@ -1112,7 +1112,7 @@ doppelten Queryvorkommen.
 <a id="compiledschema-als-geprüfte-sicht"></a>
 ## `CompiledSchema` als geprüfte Sicht
 
-Die Produktionsimplementierung ist `guru.interlis.compiler.internal.DefaultCompiledSchema`, final und unveränderlich. Sie wird ausschliesslich durch `CompilationGate` aus06 erzeugt. Das Interface im Modellmodul vermeidet eine Abhängigkeit von `interlis-model` zurück zum Compiler. Ein Architekturtest verbietet weitere Produktionsimplementierungen innerhalb dieses Repositories.
+Die Produktionsimplementierung ist `guru.interlis.compiler.internal.DefaultCompiledSchema`, final und unveränderlich. Sie wird ausschliesslich durch `CompilationGate` erzeugt. Das Interface im Modellmodul vermeidet eine Abhängigkeit von `interlis-model` zurück zum Compiler. Ein Architekturtest verbietet weitere Produktionsimplementierungen innerhalb dieses Repositories.
 
 Dies ist ein API-Vertrag, keine Java-Sicherheitsgrenze gegen Drittcode: Ein externer Aufrufer kann technisch ein Interface selbst implementieren. Die Gültigkeitsgarantie gilt für von `CompilerEngine` ausgegebene Instanzen. Ein Consumer, der fremde Implementierungen akzeptiert, muss seine Eingabegrenze ausdrücklich definieren; er darf deren Herkunft nicht allein aus dem Interfacenamen ableiten.
 

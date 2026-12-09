@@ -24,12 +24,15 @@ bewertet die Kompatibilität anhand der Verträge und ihrer Verbraucher.
 
 Der [Workflow](../../.github/workflows/compiler-platforms.yml) verwendet Java
 25.0.3. Unter Linux führt er `./gradlew check packageTest compilerZipChecksum`
-aus. Danach folgen die swisstopo- und Codeberg-Konformitätssuites.
+aus. Danach folgen die Compiler Test Suite und die Validator Test Suite.
 Windows führt gezielte CLI-, Repository- und Validator-Tests und dieselben
 Paketprüfungen aus. Der macOS-ARM64-Job für Paketprüfungen und
 Plattformartefakte ist vorübergehend pausiert. Die aktiven Plattformjobs
 laden die geprüften Compiler- und Validator-Anwendungen inklusive Laufzeit
 als Workflow-Artefakte hoch.
+
+Der [Hygiene-Workflow](../../.github/workflows/repository-hygiene.yml) prüft
+auch bei reinen Markdown-PRs Pfade und Anker.
 
 Der Portable-Job prüft die erzeugten TeaVM-JS- und WasmGC-Artefakte mit Node
 und Chromium. Dazu gehören Client, Worker, Diagrammprojektion und der
@@ -66,4 +69,3 @@ Maven-Dateirepository.
 
 In der Extension löst `./gradlew stageLsp -PlspRepository=file:///absolute/temp/maven/`
 dieselbe Maven-Koordinate auf. Die normale CI bezieht sie vom Snapshot-Repository.
-Der erste produktive LSP-Snapshot entsteht nach Integration des Producer-PRs.

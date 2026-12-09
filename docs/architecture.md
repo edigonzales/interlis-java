@@ -140,7 +140,5 @@ veröffentlicht.
 
 Laufbeobachtung und Abbruch gelten pro Operation. Ein interner Fehler erzeugt
 einen eigenen Ergebniszustand. Projektoren weisen ihre Fähigkeiten explizit
-aus und melden ununterstützte Elemente, bevor Daten verloren gehen. Reine
-Projektionen und [künftige Verbraucherpläne](design/transfer-validation-database.md)
-verwenden explizite Profile und unveränderliche Overlays. Ein Planfingerprint
-bindet Modellsemantik, Sprachfassung, Profil, Overlay und Planversion.
+aus und melden ununterstützte Elemente, bevor Daten verloren gehen. Die [Transfer- und Validierungspläne](contracts/transfer-and-validation.md)
+gehören zu genau einem geprüften Schema und einem expliziten Profil.
