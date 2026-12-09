@@ -4,7 +4,15 @@
 `TransferPlan`. `interlis-xtf` bietet objektweise Reader und
 Writer für die jeweiligen FULL-Profile. Die Laufzeitclosure eines XML-Adapters
 enthält nur das Modell, den Transferkern und den Adapter sowie JDK-Module.
-Die Java-[SDK-Anleitung](../usage/sdk.md) beschreibt den Einstieg in Compiler und Validator.
+Die [Java-SDK-Anleitung](../usage/sdk.md) beschreibt den Einstieg in Compiler
+und Validator.
+
+`TransferPlanner` liefert einen unveränderlichen Plan für den geprüften
+Snapshot oder `Unsupported` mit Merkmal und Deklarationspfad. Der Plan
+bewahrt die wirksame Attribut- und Rollenreihenfolge mit ihrer Herkunft.
+`ValidationPlanner` bindet den gewählten Prüfumfang an diesen Transferplan.
+Bei `Rejected` enthält das Ergebnis die Planungsprobleme. Im ausführbaren
+Plan bleiben Regeln ausserhalb des gewählten Prüfumfangs sichtbar.
 
 ## XTF 2.4 verwenden
 
@@ -80,9 +88,11 @@ bekannten Feld weiter. Das Objekt bleibt mit seinen Identitäten, Feldern
 und Sammlungspositionen erhalten. Abnehmer prüfen die gelieferte
 Fehlerdarstellung vor einer typabhängigen Verarbeitung. XML-, Struktur-,
 Protokoll-, Limit- und I/O-Fehler folgen weiterhin den Fehlerverträgen des Adapters.
-Die handgeschriebenen
-Beispiele unter `testdata/reference/iox/ili24` enthalten dafür einen bewusst
-ungültigen Transfer. Begründungen und Normquellen für abweichende
+Die [XTF-2.4-Gegenproben](../../testdata/reference/iox/ili24) prüfen
+LIST-Reihenfolge, eingebettete Rollen, Mehrfachgeometrie und die Bindung
+generischer Domains über zwei Baskets. `invalid-data.xtf` bleibt trotz
+fehlendem Pflichtwert, zu langer Liste und Zahl ausserhalb des Modellbereichs
+lesbar. Der Validator meldet diese drei Verletzungen. Begründungen und Normquellen für abweichende
 Geometrieregeln stehen in der [Normauslegung](norm-decisions.md).
 
 ### Identitäten und XTF 2.3

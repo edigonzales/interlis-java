@@ -46,7 +46,6 @@ expliziten Speicher, etwa `InMemoryValidationStorage` oder das optionale
 `MvStoreValidationStorage`. Beispiele und Verhaltensgrenzen stehen im
 [Transfer- und Validierungsvertrag](../contracts/transfer-and-validation.md).
 
-
 ## Getrennte Versionen
 
 | Vertrag | Wert | Bedeutung |

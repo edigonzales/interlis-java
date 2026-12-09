@@ -538,7 +538,7 @@ Der portable Compiler verwendet gepinnte Unicode-17.0.0-Gewichtungsintervalle
 und Hanguls kanonische Zerlegung, ohne Laufzeit-Normalizer und ohne neue
 Abhängigkeit. `UnicodeWeightsTest` prüft die Tabellenwerte und das vollständige
 explizite NFD-Orakel anhand der [gepinnten Unicode-Originale](../../testdata/reference/unicode/17.0.0/README.md).
-Den Test startet `./gradlew :interlis-compiler:test --tests '*UnicodeWeightsTest'`.
+Den Test startet `./gradlew :interlis-model:test --tests '*UnicodeWeightsTest'`.
 Klassen von kombinierenden Zeichen werden nicht aus der
 allgemeinen Zeichenkategorie Mn/Mc abgeleitet. NFKD-Kompatibilitätszerlegungen
 werden nicht angewendet. Die Längenregel gilt in beiden Sprachversionen;

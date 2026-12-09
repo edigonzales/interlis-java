@@ -29,7 +29,7 @@ prüfen tatsächliche Schreibverbote des Betriebssystems.
   prüfen die konkreten Diagnosen und Kontrollen. Die Berichte liegen unter
   `build/conformance/codeberg/`.
 - `./gradlew swisstopoConformance -PswisstopoSuiteDir=../suite-interlis` führt
-  die Validator Test Suite gegen das entpackte Validator-Anwendungs-ZIP aus. Gradle gibt den Commit
+  die Validator Test Suite gegen die modulare Validator-Installation aus. Gradle gibt den Commit
   des Suite-Checkouts aus. Die Ergebnisse liegen unter
   `build/conformance/swisstopo/` und `build/test-results/swisstopoAdapterTest/`.
 - `node tools/verification/repository-hygiene.cjs` prüft lokale Links und Anker.
@@ -97,7 +97,7 @@ Der Compiler akzeptiert diese Modellierung in 2.3 und 2.4 gemäss
 [Entscheidung 09](../contracts/norm-decisions.md#decision-09).
 Gradle kompiliert die unveränderten Originaltests zusammen mit dem
 Validatoradapter. Die Suite prüft INTERLIS 2.3 und XTF 2.3 über den Launcher aus
-dem entpackten Validator-ZIP. Bei `RHE.T05a/b` und `RSU.T17a/d` übergibt
+der mit `installDist` gebauten Installation. Bei `RHE.T05a/b` und `RSU.T17a/d` übergibt
 der Adapter die Suite-Modelle explizit, damit der XTF-Reader den abweichenden
 Modellnamen oder die Version im Header diagnostiziert. Für einen Einzelfall
 verwende beispielsweise `-PswisstopoFilter='.*ConstraintTest\.RKo_T09a'`.
