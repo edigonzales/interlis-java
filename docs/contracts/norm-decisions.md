@@ -2,7 +2,7 @@
 
 Die massgeblichen Normausgaben sind [INTERLIS 2.3, 13. April 2006][norm23] und [INTERLIS 2.4, eCH-0031 V2.1.0, 24. April 2024][norm24]. Die Seiten verweisen direkt auf die jeweiligen Stellen. Beobachtetes Verhalten von ili2c 5.6.9 dient dem gezielten Vergleich. Der aktuelle Vertrag gilt nach Massgabe der ausdrücklich genannten Kompatibilitätsprofile.
 
-Die [Codeberg-Baseline](../../testdata/conformance/baseline.json) begründet die
+Die [Baseline der Compiler Test Suite](../../testdata/conformance/baseline.json) begründet die
 Abweichungen beim Kompilierausgang. Die [JUnit-Tests](../../interlis-compiler-cli/src/test/java/guru/interlis/cli/LanguageDecisionTest.java)
 prüfen die zugehörigen Diagnosen und Modellvarianten.
 
@@ -76,7 +76,7 @@ Der Validator meldet fehlenden Auswertungskontext, wenn diese nicht vorliegt.
 
 Das Referenzhandbuch definiert einfache Linienzüge über die Injektivität
 ihrer Abbildung. Für `WITHOUT OVERLAPS` folgt der Validator in INTERLIS 2.3
-und 2.4 der Kompatibilitätsregel der swisstopo-Suite und von ilivalidator
+und 2.4 der Kompatibilitätsregel der Validator Test Suite und von ilivalidator
 1.15.1. Beide akzeptieren `RPO.T02c`, dessen Kreuzungspunkt in beiden
 Durchgängen als Segmentendpunkt vorliegt.
 [INTERLIS 2.3, § 2.8.12](https://www.interlis.ch/download/interlis2/ili2-refman_2006-04-13_d.pdf#page=48) ·

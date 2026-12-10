@@ -1,17 +1,31 @@
-# Produktdokumentation
+# Dokumentation
 
-- [Compiler-Anleitung](usage/compiler.md) und [CLI-Referenz](usage/cli.md).
-- [Validator-Kommando](usage/validator.md).
-- Bedienung und Einbettung über [SDK](usage/sdk.md), [Transfer](usage/transfer.md),
-  [LSP](usage/lsp.md), [Desktop](usage/desktop.md) und [Browser](usage/browser.md).
-- [Architektur](architecture.md) und [Anforderungsregister](contracts/requirements.md).
-- Fachverträge für [Quellen und Syntax](contracts/sources-and-syntax.md),
-  [Compiler und Modell](contracts/compiler-and-model.md),
-  [Sprachsemantik](contracts/language-semantics.md) und [Normauslegung](contracts/norm-decisions.md),
-  [Workspace und LSP](contracts/workspace-and-lsp.md),
-  [Repositories](contracts/repositories.md), [Diagnostik](contracts/diagnostics.md),
-  [Bridge](contracts/bridge-protocol.md), [Projektion](contracts/projection.md)
-  und [Formatierung](contracts/formatting.md).
-- Entwicklung mit [Build](development/build.md), [Tests](development/testing.md)
-  und [Freigabe](development/release.md).
-- [Entwurf für Transfer, Validierung und Datenbanken](design/transfer-validation-database.md).
+## Compiler
+
+- [Modelle prüfen, auflösen und formatieren](usage/compiler.md)
+- [CLI-Referenz](usage/cli.md) und [Java SDK](usage/sdk.md)
+- Anbindungen für [Sprachserver](usage/lsp.md), [Desktop](usage/desktop.md)
+  und [Browser](usage/browser.md)
+
+## Validator
+
+- [XTF-Lieferungen mit der CLI prüfen](usage/validator.md)
+- [Validator im Java SDK einbetten](usage/sdk.md#validator)
+
+## Fachliche Verträge
+
+- [Quellen und Syntax](contracts/sources-and-syntax.md), [Compiler und Modell](contracts/compiler-and-model.md),
+  [Sprachsemantik](contracts/language-semantics.md) und [Normauslegung](contracts/norm-decisions.md)
+- [Transferdaten und Validierung](contracts/transfer-and-validation.md)
+- [Workspace und LSP](contracts/workspace-and-lsp.md), [Repositories](contracts/repositories.md)
+  und [Diagnostik](contracts/diagnostics.md)
+- [Projektion](contracts/projection.md), [Formatierung](contracts/formatting.md)
+  und [Bridge-Protokoll](contracts/bridge-protocol.md)
+- [Anforderungsregister](contracts/requirements.md)
+
+## Entwicklung
+
+- [Architektur](architecture.md), [Build](development/build.md)
+  und [Packaging](../packaging/README.md)
+- [Tests](development/testing.md) und [Messwerkzeuge](development/benchmarks.md)
+- [Freigabe](development/release.md)

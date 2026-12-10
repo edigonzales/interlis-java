@@ -1,5 +1,6 @@
 INTERLIS Validator
-The application ZIP includes its own Java 25 runtime.
+The application ZIP includes its own Java 25 runtime in runtime/.
+The Gradle installDist installation uses Java 25 from JAVA_HOME or PATH.
 
 macOS/Linux: ./bin/interlis-validator --help
 Windows:     bin\interlis-validator.bat --help

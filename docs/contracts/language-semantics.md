@@ -538,7 +538,7 @@ Der portable Compiler verwendet gepinnte Unicode-17.0.0-Gewichtungsintervalle
 und Hanguls kanonische Zerlegung, ohne Laufzeit-Normalizer und ohne neue
 Abhängigkeit. `UnicodeWeightsTest` prüft die Tabellenwerte und das vollständige
 explizite NFD-Orakel anhand der [gepinnten Unicode-Originale](../../testdata/reference/unicode/17.0.0/README.md).
-Den Test startet `./gradlew :interlis-compiler:test --tests '*UnicodeWeightsTest'`.
+Den Test startet `./gradlew :interlis-model:test --tests '*UnicodeWeightsTest'`.
 Klassen von kombinierenden Zeichen werden nicht aus der
 allgemeinen Zeichenkategorie Mn/Mc abgeleitet. NFKD-Kompatibilitätszerlegungen
 werden nicht angewendet. Die Längenregel gilt in beiden Sprachversionen;
@@ -548,7 +548,7 @@ Unicode-Repertoire und Modell-CHARSET sind davon getrennte Verträge.
 ## Gebundene Strukturwerte und Restriktionen
 
 `StructureValueType(id, origin, Optional<SymbolId> target, List<SymbolId> restrictions)`
-ersetzt den einzelnen obligatorischen Zielwert in API 0.2. Leeres target bedeutet
+enthält das optionale Grundziel und die Restriktionen. Leeres target bedeutet
 ANYSTRUCTURE; ungelöste Namen erzeugen ErrorType. Restriktionen sind unveränderlich,
 nullfrei und in Quellreihenfolge gebunden. targetRoots() liefert die eingeschränkten
 Ziele beziehungsweise das Primärziel. StructureValueTypeSyntax erhält die Original-
@@ -581,10 +581,9 @@ die Topic-/Modellgrenzen. Unbeschränktes ANYCLASS bleibt offen.
 Grundlage: 2.3 §2.6.3 und 2.4 §3.6.3.
 
 Inspektionen, Kontextualisierung, Übersetzungen, generische Verwendungen, Diagramm-
-labels und öffentliche Queries erhalten Grundziel und Restriktionen. Vorhandene
-Konstruktorverbraucher und Tests werden direkt angepasst. Relevante Vererbungs-
-und Aliasketten verwenden besuchte IDs statt stiller Abschneidung bei 16/32/64;
-Abbruch und Arbeitsbudget bleiben aktiv. Keine neue Pass-/Plugin-Infrastruktur.
+labels und öffentliche Queries erhalten Grundziel und Restriktionen. Vererbungs-
+und Aliasketten erkennen Zyklen über besuchte IDs. Abbruch und Arbeitsbudget
+bleiben aktiv.
 
 <a id="gemeinsame-erweiterung-effektiver-typen"></a>
 ## Gemeinsame Erweiterung effektiver Typen
@@ -636,6 +635,13 @@ von Koordinaten bleibt davon getrennt und verlangt dieselbe Dimensionenzahl.
 Nur eigene Inline-Typen werden vervollständigt; gemeinsam referenzierte Aliasse
 werden nicht mutiert. Grundlage: 2.3 §2.8.1/2.8.5/2.8.8; 2.4 §3.8.1/3.8.5/3.8.8.
 
+Die Erweiterungsprüfung für Domänen, Attributüberschreibungen und öffentliche
+Queries verwendet denselben Typvergleich. Collections prüfen Elemente rekursiv
+als Erweiterung, nicht als Wertzuweisung. Eigene numerische und Koordinaten-
+Inline-Typen erhalten vererbte Einheiten/Referenzen/Richtungen/Rotation vor
+der Ausdrucksbindung. Aliasziele bleiben unverändert. TEXT-Längen verwenden
+dieselbe NFD-Regel in 2.3 und 2.4 ([Modellvertrag](compiler-and-model.md)). SEM-005/010/014, TEST-011/012.
+
 <a id="enumwerte-operatoren-und-standardsignaturen"></a>
 ## Enumwerte, Operatoren und Standardsignaturen
 
@@ -670,6 +676,15 @@ Formatvergleiche verlangen gebundene verwandte Komponenten oder eine
 Formatbasisbeziehung; gleicher TypeKind genügt nicht (z.B. XMLDate/XMLTime).
 Die [FORMAT-Zuweisungs- und Erweiterungsprüfung](#gemeinsame-format-relationen) folgt den gemeinsamen Typrelationen. Der Dateiendevertrag wird ausschliesslich
 im Syntaxdienst geprüft, mit ILI-SYN-0004 für Folgetokens.
+
+SEM-005/010/014/017 und TEST-011/012. Vergleichsoperatoren werden nach
+Operandfamilie gemeinsam mit den öffentlichen Queries geprüft. Enum-/FORMAT-
+Konstanten werden bei konkretem Typkontext gebunden; Enumreferenzen erhalten
+die tatsächlichen Ziele und Originalbereiche. Auch Inline-Enums veröffentlichen
+ihre Elementidentitäten. Geerbte Grafikwerte werden geprüft, ohne gemeinsam
+verwendete Ursprungsausdrücke umzuschreiben. Enumfunktionen prüfen gleiche
+Enumidentitäten und zulässige Knoten. Geometriefunktionen prüfen das Profil und
+die tatsächliche Familie. Offene kontextabhängige Builtins behalten ihr Gate.
 
 <a id="gebundene-funktionsargumentpfade-und-zahlenkonstanten"></a>
 Enumwerte behalten ihre Originalschreibweise und werden an den konkreten
@@ -1103,115 +1118,6 @@ angehören. Bei Kollisionen zwischen Rollen und Attributen bleiben die
 geerbten Mitglieder im zurückgewiesenen Analysegraphen an ihrer Position
 erhalten.
 
-<a id="compiler-einheitenrelationen-und-domäneneinschränkungen"></a>
-## Einheitenrelationen und Domäneneinschränkungen
-
-META-003/006/009/011/014/016, SEM-005/010/014, TEST-011/012.
-`TypeRelations.compareUnits` liefert den vorgesehenen `QueryResult<UnitRelation>`:
-beide Snapshotreferenzen werden geprüft, unbekannte IDs und fremde Symbolarten
-bleiben Unresolved (`NOT_A_UNIT` bei falscher Art). Gebundene Ableitungen und
-zusammengesetzte Produkte/Quotienten werden auf gemeinsame konkrete Ziele
-bezogen. Eine abstrakte gemeinsame EXTENDS-Basis bedeutet keine numerische
-Umrechnung. Zyklen, fehlende Komponenten und ungültige Faktoren liefern keine
-scheinbar bekannte Verträglichkeit. Externe Umrechnungsfunktionen werden nur
-strukturell berücksichtigt, weder ausgeführt noch numerisch approximiert.
-Compiler und Query verwenden dieselbe reine Relation, auch für numerische
-Referenzsysteme. Umrechenbarkeit erlaubt keinen Einheitenwechsel bei Erweiterung.
-
-Numerische Erweiterungen von Domänen und Attributen schränken Grenzen ein und
-bewahren in 2.4 die Nachkommastellen. Öffentliche canExtend-Queries verwenden diese
-Regel ebenfalls. Zuweisung bleibt davon getrennt. Syntax erhält auch verkehrte
-Grenzen unverändert; NUMERIC_BOUNDS/NUMERIC_PRECISION erzeugen reguläre Quellfehler
-mit ErrorType statt Exceptions oder Ersatzbereichen. Die strengere Modell-
-NumericRange-Invariante bleibt erhalten. Weitere Skalierungs-/Abstraktions- und
-Referenzsystemregeln bleiben gesondert zu prüfen.
-
-MANDATORY wird im Domain-Syntaxmodifier und im effektiven DomainSymbol erhalten;
-`DomainSymbol.mandatory()` liest den effektiven Flag. MANDATORY allein übernimmt
-bei einer Erweiterung den gebundenen Basistyp; ohne Basis ist es ein Quellfehler.
-Attribute und Parameter übernehmen den Pflichtflag verwendeter Domänen.
-Aliastypen werden nicht mutiert. CLASS-Domänen behalten ihre gebundenen
-Restriktionen und ihre typisierten CONSTRAINTS. resolveAliases/canAssign/
-canExtend/areComparable bewahren Invalid und Pending-Ursachen; Aliaszyklen
-werden über besuchte IDs begrenzt, nicht über eine willkürliche Länge von 64.
-
-Numerische Präzision ist versionsabhängig: 2.3 §2.8.5 S.42 erlaubt Verfeinerung,
-sofern gerundete Grenzen im Basisbereich bleiben (7.9949 ja, 7.9999 nein bei
-Basismaximum 7.99). 2.4 §3.8.5 S.53 verlangt unveränderte Präzision.
-`TypeRelations.canExtend(derived, base, context, language)` erhält daher einen
-expliziten nullfreien LanguageVersion-Parameter; weder Quellnamen noch ein
-zufällig gefundenes Modell bestimmen das Profil.
-Die 2.3-Rundung verwendet exakte Dezimalwerte und HALF_UP; Tie-Details bleiben
-in der Normprüfung separat sichtbar. Allgemeine Zuweisung ist unverändert.
-
-<a id="compiler-normative-text-länge"></a>
-## Normative TEXT-Länge
-
-Textliteraltypen in 2.4 verwenden §3.8.1: Anzahl Zeichen mit kanonischer
-Kombinationsklasse 0 nach kanonischer Zerlegung (NFD). Dies ist weder UTF-16-
-Länge noch die Anzahl Unicode-Codepoints im ursprünglichen Text. Es wird nur
-die Länge bestimmt; LiteralExpression.textValue(), Lexem und SourceRange bleiben
-unverändert. Deklarierte maximale Länge muss positiv sein; Länge null eines
-Literals bleibt möglich. CR/LF/TAB erfordern MTEXT, auch bei Unicode-Escapes.
-
-Der portable Compiler verwendet gepinnte Unicode-17.0.0-Gewichtungsintervalle
-und Hanguls kanonische Zerlegung, ohne Laufzeit-Normalizer und ohne neue
-Abhängigkeit. `UnicodeWeightsTest` prüft die Tabellenwerte und das vollständige
-explizite NFD-Orakel anhand der [gepinnten Unicode-Originale](../../testdata/reference/unicode/17.0.0/README.md).
-Den Test startet `./gradlew :interlis-compiler:test --tests '*UnicodeWeightsTest'`.
-Klassen von kombinierenden Zeichen werden nicht aus der
-allgemeinen Zeichenkategorie Mn/Mc abgeleitet. NFKD-Kompatibilitätszerlegungen
-werden nicht angewendet. Bisheriges Codepoint-Längenverhalten in 2.3 bleibt
-unverändert; dies erklärt keine vollständige 2.3-Unicode-Abnahme.
-
-<a id="compiler-gebundene-strukturwerte-und-restriktionen"></a>
-## Gebundene Strukturwerte und Restriktionen
-
-`StructureValueType(id, origin, Optional<SymbolId> target, List<SymbolId> restrictions)`
-ersetzt den einzelnen obligatorischen Zielwert in API 0.2. Leeres target bedeutet
-ANYSTRUCTURE; ungelöste Namen erzeugen ErrorType. Restriktionen sind unveränderlich,
-nullfrei und in Quellreihenfolge gebunden. targetRoots() liefert die eingeschränkten
-Ziele beziehungsweise das Primärziel. StructureValueTypeSyntax erhält die Original-
-Namen und UTF-16-Bereiche; es gibt keine künstliche universelle Strukturdeklaration.
-
-Ein konkreter lauflokaler StructureBindings-Helfer verwendet den Aufbauzustand des
-GraphBuilder. Compiler und TypeRelations.canAssign verwenden dieselbe Relation:
-Strukturelemente passen zu ihren erlaubten Wurzeln; im FUNCTION_ARGUMENT-Kontext
-passen auch Objekte, deren Klasse die geforderte Struktur erweitert. ANYSTRUCTURE
-akzeptiert dort Strukturelemente und Einzelobjekte, keine Objektmengen oder Zahlen.
-Normale eingebettete Wertzuweisung behält ihre eigene Objekt-/Strukturgrenze.
-BAG kann bei Einschränkung zu LIST werden; die umgekehrte Richtung ist unzulässig.
-Kardinalität und Elementrestriktionen werden gemeinsam geprüft.
-
-Pflichtige beliebige Strukturen beziehungsweise Typen ohne verfügbare konkrete
-Struktur verlangen ein abstraktes Attribut. Konkrete Unterstrukturen anderer Themen
-werden nur über explizite passende Wurzeln berücksichtigt. Konkrete Klassen und
-Strukturen dürfen keine effektiven abstrakten Attribute behalten. Normbezug:
-2.3 §2.5.3/2.6.4/2.14; 2.4 §3.5.3/3.6.4/3.14. Nicht gemeinsame Mitglieder von
-Alternativen sind über einen gemeinsamen Pfad nicht statisch ansprechbar.
-
-Inspektionen, Kontextualisierung, Übersetzungen, generische Verwendungen, Diagramm-
-labels und öffentliche Queries erhalten Grundziel und Restriktionen. Vorhandene
-Konstruktorverbraucher und Tests werden direkt angepasst. Relevante Vererbungs-
-und Aliasketten verwenden besuchte IDs statt stiller Abschneidung bei 16/32/64;
-Abbruch und Arbeitsbudget bleiben aktiv. Keine neue Pass-/Plugin-Infrastruktur.
-
-Die Erweiterungsprüfung für Domänen, Attributüberschreibungen und öffentliche
-Queries verwendet denselben Typvergleich. Collections prüfen Elemente rekursiv
-als Erweiterung, nicht als Wertzuweisung. Eigene numerische und Koordinaten-
-Inline-Typen erhalten vererbte Einheiten/Referenzen/Richtungen/Rotation vor
-der Ausdrucksbindung. Aliasziele bleiben unverändert. TEXT-Längen verwenden
-dieselbe NFD-Regel in 2.3 und 2.4 ([Modellvertrag](compiler-and-model.md)). SEM-005/010/014, TEST-011/012.
-
-SEM-005/010/014/017 und TEST-011/012. Vergleichsoperatoren werden nach
-Operandfamilie gemeinsam mit den öffentlichen Queries geprüft. Enum-/FORMAT-
-Konstanten werden bei konkretem Typkontext gebunden; Enumreferenzen erhalten
-die tatsächlichen Ziele und Originalbereiche. Auch Inline-Enums veröffentlichen
-ihre Elementidentitäten. Geerbte Grafikwerte werden geprüft, ohne gemeinsam
-verwendete Ursprungsausdrücke umzuschreiben. Enumfunktionen prüfen gleiche
-Enumidentitäten und zulässige Knoten. Geometriefunktionen prüfen das Profil und
-die tatsächliche Familie. Offene kontextabhängige Builtins behalten ihr Gate.
-
 <a id="funktionskontext-und-konstanteneinheiten"></a>
 ## Funktionskontext und Konstanteneinheiten
 
@@ -1550,7 +1456,7 @@ Längen, Listenanzahlen und Optionalmarkern serialisiert. Record-/Listen-
 dürfen keine Feldgrenzen verschieben. Die Identität bleibt unabhängig von Reuse
 und Parsemodus; Schema-/Snapshotrollen bleiben getrennt.
 
-## Numerik für die Datenauswertung (P4.6)
+## Numerik für die Datenauswertung
 
 Die Compilerbindung bleibt die Quelle für Typ, Einheit, Ursprungslexem und
 deklarierte Präzision. Der folgende Auswertungsvertrag gilt für gebundene

@@ -14,24 +14,24 @@ import java.util.Map;
 import java.util.Optional;
 
 /** Minimal public-SDK example; compiled and run against the delivered jars. */
-public final class SdkExample {
-    private SdkExample() {
+public final class CompileModel {
+    private CompileModel() {
     }
 
     public static void main(String[] args) {
-        SourceText source = new SourceText(new SourceId("memory:/sdk-example.ili"),
+        SourceText source = new SourceText(new SourceId("memory:/CompileModel.ili"),
                 new SourceRevision(1), """
                 INTERLIS 2.4;
-                MODEL SdkExample AT "https://example.interlis.ch" VERSION "1.0" =
+                MODEL CompileModel AT "https://example.interlis.ch" VERSION "1.0" =
                   TOPIC Data =
                     CLASS Item =
                       label : TEXT*40;
                     END Item;
                   END Data;
-                END SdkExample.
+                END CompileModel.
                 """);
         CompilationRequest request = new CompilationRequest(
-                List.of(new ModelSelector.ByName("SdkExample", Optional.empty(),
+                List.of(new ModelSelector.ByName("CompileModel", Optional.empty(),
                         Optional.empty())),
                 SourceSet.of(Map.of(source.id(), source)), CompilerOptions.defaults());
         CompilationOutcome outcome = CompilerEngines.create()

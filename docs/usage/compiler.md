@@ -258,3 +258,7 @@ Der Aufruf endet mit Exitcode `0`. stdout und stderr bleiben leer.
 Weitere Einstellungen für [Diagnosen](cli.md#diagnosen-und-farbe),
 [Repositories und Locks](cli.md#repositories-und-locks) und das
 [Netzwerk](cli.md#netzwerkeinstellungen) stehen in der [CLI-Referenz](cli.md).
+
+Für eingebettete Anwendungen steht das [Java SDK](sdk.md#compiler) zur
+Verfügung. Der [Sprachserver](lsp.md), die [Modellprüfung am Desktop](desktop.md)
+und der [Browserclient](browser.md) verwenden denselben Compiler.

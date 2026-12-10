@@ -2,7 +2,7 @@
 
 Der JVM-Validator prüft XTF 2.3 und 2.4 mit der bestehenden Datensatz- und
 JTS-Geometrieprüfung. Er erkennt das Format am XML-Header. Die Dateiendung ist
-frei. Die [Transferverträge](transfer.md) beschreiben die unterstützten Daten.
+frei. Die [Transferverträge](../contracts/transfer-and-validation.md) beschreiben die unterstützten Daten.
 
 ## Installation
 
@@ -23,6 +23,10 @@ sich auf das aktuelle Arbeitsverzeichnis.
 /path/to/interlis-validator/bin/interlis-validator \
   --offline daten-a.xtf daten-b.xtf --refdata katalog.xtf --json
 ```
+
+Für eine lokale Prüfung aus dem Repository verwende den
+[Schnellstart](../../README.md#eine-xtf-lieferung-prüfen).
+Der dort verwendete Launcher aus `installDist` benötigt Java 25 auf dem Host.
 
 ## Eingaben und Modellauflösung
 
@@ -54,6 +58,11 @@ der gewählten Topics wird abgelehnt. `--` beendet die Optionserkennung.
 
 ## Prüfumfang und Speicher
 
+Die CLI verwendet eine JTS-Geometrieengine. Sie prüft unter anderem
+Einzelgeometrien, AREA-Partitionen und gebundene Flächenfunktionen.
+[Prüfprofile und Grenzen](../contracts/transfer-and-validation.md#datensatzvalidierung)
+beschreiben lokale und datensatzweite Regeln.
+
 Der Standardumfang ist `supplied-dataset`. `--partial` prüft einen partiellen
 Bestand. Beispielsweise kann ein fehlendes externes Referenzziel darin
 offenbleiben. Nachweisbare Verletzungen werden in beiden Modi gemeldet.
@@ -72,7 +81,6 @@ Wurzelverzeichnis. Standardmässig dient `java.io.tmpdir` als Wurzel.
 Das Laufverzeichnis wird beim Schliessen des Speichers entfernt. Speicher- und
 Ressourcenfehler führen zu Exitcode 3.
 
-Ältere Aufrufe mit `--budget` erhalten einen Optionsfehler.
 Die Reader prüfen weiterhin XML-Tiefe, einzelne Werte und Parserfortschritt.
 Die Validierung meldet noch bestehende Grenzen der Zahlen- und
 Ausdrucksverarbeitung als technische Fehler.

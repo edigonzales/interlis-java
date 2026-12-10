@@ -24,17 +24,16 @@ die Buildausgaben.
 | `:interlis-compiler-cli:installDist` | `interlis-compiler-cli/build/install/interlis-compiler/` |
 | `compilerZip compilerZipChecksum` | Compiler-ZIP und Prüfsumme unter `build/distributions/compiler/` |
 | `compilerAppZip validatorAppZip` | Anwendungen mit Java-Laufzeit unter `build/distributions/apps/` |
-| `sdkZip` | `build/distributions/sdk/sdk.zip` mit CLI und SDK-Beispielen |
+| `sdkZip` | `build/distributions/sdk/sdk.zip` als Compiler-SDK mit CLI und Compilerbeispielen |
 | `:interlis-lsp:installDist` | Modularer Launcher unter `interlis-lsp/build/install/interlis-lsp/` |
 | `:interlis-lsp:distZip` | Plattformunabhängiges LSP-ZIP mit Modulpfad, Wire-Dateien und Lizenzen |
 | `packageTest` | Prozessprüfungen für Compiler, SDK, Validator und LSP. Benötigt Node für LSP. |
-| `:interlis-explorer-gui:run` | Modularer Start des Object Explorers |
 | `:interlis-compiler-gui:run` | Modularer Desktop-Start |
 | `:interlis-compiler-gui:guiRuntime` | Verlinkte Laufzeit unter `interlis-compiler-gui/build/gui/runtime/` |
 | `:interlis-compiler-gui:guiApp` | macOS-ARM64-App unter `interlis-compiler-gui/build/gui/macos-arm64/` |
 
 Die [Testanleitung](testing.md) beschreibt die separaten Konformitäts- und
-Desktopprüfungen.
+Desktopprüfungen. [Packaging](../../packaging/README.md) ordnet die Paketquellen ihren Distributionszielen zu.
 
 ## Portable Backends
 
@@ -66,4 +65,4 @@ Der Browserharness übernimmt die Versionsangaben der modularen Compiler-CLI.
 
 Installiere für Browserproben den entsprechenden gepinnten Playwright-Browser,
 beispielsweise mit `npm exec -- playwright install chromium` in
-`interlis-wasm-teavm`. Native APE und der CosmoGVM-Uhrpfad sind zurückgestellt.
+`interlis-wasm-teavm`.
