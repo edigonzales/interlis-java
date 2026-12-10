@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** K2 / C1: runtime parameter identities and class-valued functions, including consumers. */
+/** runtime parameter identities and class-valued functions, including consumers. */
 class ParameterClassFunctionContractTest {
     private static final CancellationToken TOKEN = CancellationToken.none();
     private static String model(String version, String body) {

@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** K3: identity-bound contexts and legal per-topic deferred coordinate choices. */
+/** identity-bound contexts and legal per-topic deferred coordinate choices. */
 class GenericContextContractTest {
     private static final CancellationToken TOKEN = CancellationToken.none();
     private static final String DOMAINS = "DOMAIN G (GENERIC) = COORD NUMERIC, NUMERIC; A = COORD 0..100,0..100; B = COORD 200..300,200..300; ";

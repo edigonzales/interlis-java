@@ -5,7 +5,7 @@ set -eu
 root=${1:?Provide the directory for the benchmark inputs}
 
 reference_inventory_transfer() {
-    awk -v sector="$1" -v first_basket="$2" -v damaged="$3" '
+    awk -v sector="$1" -v first_basket="$2" '
         function field(name, value) {
             return "<" name ">" value "</" name ">"
         }
@@ -34,13 +34,12 @@ reference_inventory_transfer() {
                 print "<Data i:bid=\"sector-" sector "-" (b - first_basket + 1) "\">"
                 for (i = 0; i < 1800; i++) {
                     point = 200 * b + (i * 73 + b * 19) % 200
-                    target = damaged == "yes" && b == 0 && i == 0 ? "target-not-delivered" : "survey-point-" point
+                    target = "survey-point-" point
                     printf "<HeaderItem i:tid=\"observation-%d\"><pointer><Pointer><target i:ref=\"%s\"/></Pointer></pointer></HeaderItem>\n", 1800 * b + i, target
                 }
                 for (i = 0; i < 200; i++) {
                     point = 200 * b + i
-                    expected = damaged == "yes" && point == 0 ? "unreadable" : (damaged == "yes" && point == 1 ? 1199 : point)
-                    printf "<ValueItem i:tid=\"verification-%d\">%s<pointer><Pointer><target i:ref=\"survey-point-%d\"/></Pointer></pointer></ValueItem>\n", point, field("expected", expected), point
+                    printf "<ValueItem i:tid=\"verification-%d\">%s<pointer><Pointer><target i:ref=\"survey-point-%d\"/></Pointer></pointer></ValueItem>\n", point, field("expected", point), point
                 }
                 for (i = 0; i < 200; i++) {
                     point = 200 * b + i
@@ -67,7 +66,7 @@ reference_inventory_transfer() {
 }
 
 reference_inventory() {
-    directory="$root/p2-reference-24"
+    directory="$root/reference-integrity-2.4"
     mkdir -p "$directory/models"
     cat > "$directory/models/ReferenceInventory24.ili" <<'MODEL'
 INTERLIS 2.4;
@@ -110,9 +109,8 @@ MODEL ReferenceInventory24 (en) AT "https://example.org/validator-benchmark" VER
   END Data;
 END ReferenceInventory24.
 MODEL
-    reference_inventory_transfer east 0 no > "$directory/sector-east.xtf"
-    reference_inventory_transfer west 3 no > "$directory/sector-west.xtf"
-    reference_inventory_transfer east 0 yes > "$directory/sector-east-damaged.xtf"
+    reference_inventory_transfer east 0 > "$directory/sector-east.xtf"
+    reference_inventory_transfer west 3 > "$directory/sector-west.xtf"
 }
 
 scalar() {
@@ -148,72 +146,38 @@ MODEL
 END $model.
 MODEL
     } > "$directory/models/$model.ili"
-    variants=data
-    if [ "$model" = Perf23Unique4 ]; then variants="data few-errors frequent-errors"; fi
-    for variant in $variants; do
-        awk -v model="$model" -v count="$count" -v baskets="$baskets" -v variant="$variant" -v extended="$extended" '
-            BEGIN {
-                # Match the four-rule 2026-11-27 audit input at the original object count.
-                printf "<?xml version=\"1.0\" encoding=\"UTF-8\"?><TRANSFER xmlns=\"http://www.interlis.ch/INTERLIS2.3\">"
-                printf "<HEADERSECTION VERSION=\"2.3\" SENDER=\"performance-probe\"><MODELS>"
-                printf "<MODEL NAME=\"%s\" VERSION=\"1\" URI=\"https://example.org/perf\"/>", model
-                printf "</MODELS></HEADERSECTION><DATASECTION>"
-                basket = model ".Data"
-                item = basket ".Item"
-                perBasket = count / baskets
-                for (b = 0; b < baskets; b++) {
-                    bid = baskets == 1 ? "basket" : "basket-" b
-                    print "<" basket " BID=\"" bid "\">"
-                    for (n = b * perBasket; n < (b + 1) * perBasket; n++) {
-                        number = n
-                        active = "true"
-                        other = n
-                        if (variant == "few-errors" && n == 8) {
-                            number = "invalid"
-                            active = "invalid"
-                        }
-                        if (variant == "few-errors" && n == 9) number = 7
-                        if (variant == "frequent-errors") {
-                            number = n % 10 == 0 ? "invalid" : n % 1000
-                            other = int(n / 10)
-                        }
-                        printf "<%s TID=\"o%d\"><code>code-%d</code><number>%s</number>", item, n, n, number
-                        printf "<amount>%d.25</amount><active>%s</active><label>ordinary label</label><other>%d</other>", n, active, other
-                        if (extended == "yes") {
-                            printf "<station>Station %d</station><distance>%d.75</distance>", count - 1 - n, n * 13 % count
-                            printf "<catalogue>%d</catalogue><sample>Survey sample %d</sample>", n * 7 % count, n
-                        }
-                        printf "</%s>\n", item
+    awk -v model="$model" -v count="$count" -v baskets="$baskets" -v extended="$extended" '
+        BEGIN {
+            # Match the four-rule 2026-11-27 audit input at the original object count.
+            printf "<?xml version=\"1.0\" encoding=\"UTF-8\"?><TRANSFER xmlns=\"http://www.interlis.ch/INTERLIS2.3\">"
+            printf "<HEADERSECTION VERSION=\"2.3\" SENDER=\"performance-probe\"><MODELS>"
+            printf "<MODEL NAME=\"%s\" VERSION=\"1\" URI=\"https://example.org/perf\"/>", model
+            printf "</MODELS></HEADERSECTION><DATASECTION>"
+            basket = model ".Data"
+            item = basket ".Item"
+            perBasket = count / baskets
+            for (b = 0; b < baskets; b++) {
+                bid = baskets == 1 ? "basket" : "basket-" b
+                print "<" basket " BID=\"" bid "\">"
+                for (n = b * perBasket; n < (b + 1) * perBasket; n++) {
+                    printf "<%s TID=\"o%d\"><code>code-%d</code><number>%d</number>", item, n, n, n
+                    printf "<amount>%d.25</amount><active>true</active><label>ordinary label</label><other>%d</other>", n, n
+                    if (extended == "yes") {
+                        printf "<station>Station %d</station><distance>%d.75</distance>", count - 1 - n, n * 13 % count
+                        printf "<catalogue>%d</catalogue><sample>Survey sample %d</sample>", n * 7 % count, n
                     }
-                    printf "</%s>", basket
-                    if (baskets > 1) print ""
+                    printf "</%s>\n", item
                 }
-                printf "</DATASECTION></TRANSFER>"
+                printf "</%s>", basket
+                if (baskets > 1) print ""
             }
-        ' > "$directory/$variant.xtf"
-    done
+            printf "</DATASECTION></TRANSFER>"
+        }
+    ' > "$directory/data.xtf"
 }
 
-case ${2:-} in
-    p2-reference) reference_inventory; exit ;;
-    p2-extra)
-        scalar unique-work-4-10000-many-baskets WorkUnique4 10000 100 yes code number amount other
-        mkdir -p "$root/scalar-24"
-        awk '
-            /^<Item i:tid="item-/ && ++items % 2 == 0 {
-                if (!sub(/<sample>[0-9]+[.]00<\/sample>/, "<sample>abc</sample>")) exit 1
-                replaced++
-            }
-            { print }
-            END { if (items != 60000 || replaced != 30000) exit 1 }
-        ' "${3:?Provide the frozen valid scalar XTF 2.4}" > "$root/scalar-24/frequent.xtf"
-        exit ;;
-    '') ;;
-    *) printf 'Unknown benchmark dataset %s\n' "$2" >&2; exit 2 ;;
-esac
-
-xtf24() {
-    awk -v model="$1" -v variant="$2" '
+composite_unique_transfer() {
+    awk -v model=CompositeUnique24 '
         function field(name, value) {
             return "<" name ">" value "</" name ">"
         }
@@ -227,35 +191,22 @@ xtf24() {
             print "<i:transfer xmlns:i=\"http://www.interlis.ch/xtf/2.4/INTERLIS\" xmlns=\"http://www.interlis.ch/xtf/2.4/" model "\">"
             print "<i:headersection><i:models><i:model>" model "</i:model></i:models><i:sender>benchmark</i:sender></i:headersection>"
             print "<i:datasection>"
-            if (model == "CompositeUnique24") {
-                split("road woodland grassland water", kinds)
-                for (basket = 0; basket < 4; basket++) {
-                    print "<Data i:bid=\"area-" basket "\">"
-                    for (i = 0; i < 10000; i++) {
-                        n = basket * 10000 + i
-                        keys = field("region", "District " int(n / 100)) field("number", i % 100)
-                        keys = keys field("kind", kinds[n % 4 + 1]) field("serial", int(n / 8)) field("active", n % 8 < 4 ? "true" : "false")
-                        keys = keys field("sector", int(i / 100)) field("ticket", "Ticket " (99 - i % 100))
-                        description = "Survey entry " n " for the annual inventory. Access via the existing path on the east side of the site."
-                        remarks = "The previous description was reviewed with the field team. The next inspection will check the boundary markers."
-                        details = detail("Field inspection", "The northern marker remains visible from the public footpath.", (n % 40 - 20) ".25")
-                        details = details detail("Archive review", "Original survey notes retained in the regional record.", (n % 80 - 40) ".75")
-                        printf "<Item i:tid=\"entry-%d\">%s%s%s%s</Item>\n", n, keys, field("description", description), field("remarks", remarks), details
-                        if (i % 4 == 3) {
-                            printf "<Note i:tid=\"note-%d\">%s</Note>\n", n, field("description", "Follow-up scheduled for " kinds[int(i / 4) % 4 + 1] " site " n)
-                        }
+            split("road woodland grassland water", kinds)
+            for (basket = 0; basket < 4; basket++) {
+                print "<Data i:bid=\"area-" basket "\">"
+                for (i = 0; i < 10000; i++) {
+                    n = basket * 10000 + i
+                    keys = field("region", "District " int(n / 100)) field("number", i % 100)
+                    keys = keys field("kind", kinds[n % 4 + 1]) field("serial", int(n / 8)) field("active", n % 8 < 4 ? "true" : "false")
+                    keys = keys field("sector", int(i / 100)) field("ticket", "Ticket " (99 - i % 100))
+                    description = "Survey entry " n " for the annual inventory. Access via the existing path on the east side of the site."
+                    remarks = "The previous description was reviewed with the field team. The next inspection will check the boundary markers."
+                    details = detail("Field inspection", "The northern marker remains visible from the public footpath.", (n % 40 - 20) ".25")
+                    details = details detail("Archive review", "Original survey notes retained in the regional record.", (n % 80 - 40) ".75")
+                    printf "<Item i:tid=\"entry-%d\">%s%s%s%s</Item>\n", n, keys, field("description", description), field("remarks", remarks), details
+                    if (i % 4 == 3) {
+                        printf "<Note i:tid=\"note-%d\">%s</Note>\n", n, field("description", "Follow-up scheduled for " kinds[int(i / 4) % 4 + 1] " site " n)
                     }
-                    print "</Data>"
-                }
-            } else {
-                print "<Data i:bid=\"late-targets\">"
-                for (n = 0; n < 1000; n++) {
-                    target = variant == "duplicate" && n == 2 ? 1 : n
-                    link = "<target i:ref=\"target-" target "\"/>"
-                    printf "<Item i:tid=\"entry-%d\">%s%s</Item>\n", n, field("label", "Survey entry " n), field("pointer", field("Pointer", link))
-                }
-                for (n = 0; n < 1000; n++) {
-                    printf "<Target i:tid=\"target-%d\">%s</Target>\n", n, field("serial", "Record number " n)
                 }
                 print "</Data>"
             }
@@ -309,29 +260,6 @@ MODEL CompositeUnique24 (en) AT "https://example.org/validator-benchmark" VERSIO
   END Data;
 END CompositeUnique24.
 MODEL
-xtf24 CompositeUnique24 data > "$directory/data.xtf"
+composite_unique_transfer > "$directory/data.xtf"
 
-directory="$root/unique-reference-24"
-mkdir -p "$directory/models"
-cat > "$directory/models/ReferenceUnique24.ili" <<'MODEL'
-INTERLIS 2.4;
-MODEL ReferenceUnique24 (en) AT "https://example.org/validator-benchmark" VERSION "1" =
-  TOPIC Data =
-    CLASS Target =
-      serial : MANDATORY TEXT*40;
-    END Target;
-    STRUCTURE Pointer =
-      target : MANDATORY REFERENCE TO Target;
-    END Pointer;
-    CLASS Item =
-      label : MANDATORY TEXT*40;
-      pointer : MANDATORY Pointer;
-      UNIQUE label;
-      UNIQUE pointer->target->serial;
-    END Item;
-  END Data;
-END ReferenceUnique24.
-MODEL
-for variant in data duplicate; do
-    xtf24 ReferenceUnique24 "$variant" > "$directory/$variant.xtf"
-done
+reference_inventory

@@ -2,7 +2,7 @@
 
 Die massgeblichen Normausgaben sind [INTERLIS 2.3, 13. April 2006][norm23] und [INTERLIS 2.4, eCH-0031 V2.1.0, 24. April 2024][norm24]. Die Seiten verweisen direkt auf die jeweiligen Stellen. Beobachtetes Verhalten von ili2c 5.6.9 dient dem gezielten Vergleich. Der aktuelle Vertrag gilt nach Massgabe der ausdrücklich genannten Kompatibilitätsprofile.
 
-Die [Baseline der Compiler Test Suite](../../testdata/conformance/baseline.json) begründet die
+Die [Baseline der Compiler Test Suite](../../testdata/conformance/compiler-test-suite-baseline.json) begründet die
 Abweichungen beim Kompilierausgang. Die [JUnit-Tests](../../interlis-compiler-cli/src/test/java/guru/interlis/cli/LanguageDecisionTest.java)
 prüfen die zugehörigen Diagnosen und Modellvarianten.
 

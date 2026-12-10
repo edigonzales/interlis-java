@@ -14,7 +14,7 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** K6: exact conversion operands and bound units in scalar numeric extensions. */
+/** exact conversion operands and bound units in scalar numeric extensions. */
 class NumericUnitConversionContractTest {
     private static final CancellationToken TOKEN = CancellationToken.none();
     private static final List<String> VERSIONS = List.of("2.3", "2.4");

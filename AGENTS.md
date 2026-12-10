@@ -56,7 +56,7 @@ liegen bei der Extension.
   Java-25-Einstieg.
 - Ein frischer Checkout baut ohne lokale Projektartefakte. Verwende native
   Gradle-Aufgaben, Testselektion, Änderungserkennung und Caches. Der reguläre
-  JVM-Check braucht weder externe Konformitätssuites noch Browser oder Desktop.
+  JVM-Check läuft ohne externe Test Suites, Browser oder Desktop.
 - Zusätzliche Buildlogik braucht einen nachgewiesenen Produktbedarf.
   Entferne ersetzte Aufrufer und Mechanismen. Buildausgaben liegen unter `build/`.
 

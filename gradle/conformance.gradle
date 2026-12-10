@@ -2,11 +2,11 @@ def java25 = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.
 
 def cli = project(':interlis-compiler-cli')
 def compiler = cli.tasks.named('installDist', Sync)
-def pinFile = file('testdata/conformance/suite.properties')
+def pinFile = file('testdata/conformance/compiler-test-suite.properties')
 def pin = new Properties()
 pinFile.withReader('UTF-8') { pin.load(it) }
 def archive = layout.buildDirectory.file("conformance/upstream/suite-${pin.commit}.tar.gz")
-def download = tasks.register('downloadCodebergSuite') {
+def download = tasks.register('downloadCompilerTestSuite') {
     inputs.file pinFile
     outputs.file archive
     doLast {
@@ -20,26 +20,26 @@ def download = tasks.register('downloadCodebergSuite') {
                 java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes))
         if (actual != pin.sha256) {
             file.delete()
-            throw new GradleException('Codeberg suite archive failed SHA-256 verification')
+            throw new GradleException('Compiler Test Suite archive failed SHA-256 verification')
         }
     }
 }
 
-def suite = tasks.register('unpackCodebergSuite', Sync) {
+def suite = tasks.register('unpackCompilerTestSuite', Sync) {
     from(download.map { tarTree(it.outputs.files.singleFile) })
     into layout.buildDirectory.dir('conformance/upstream/source')
     eachFile { relativePath = new RelativePath(relativePath.file, relativePath.segments.drop(1) as String[]) }
     includeEmptyDirs = false
 }
 
-def codebergFilter = providers.gradleProperty('codebergFilter').orElse('^(ili23|ili24)\\.')
-def codebergOutput = layout.buildDirectory.dir('conformance/codeberg')
-tasks.register('codebergConformance') {
+def compilerTestSuiteFilter = providers.gradleProperty('compilerTestSuiteFilter').orElse('^(ili23|ili24)\\.')
+def compilerTestSuiteOutput = layout.buildDirectory.dir('conformance/compiler-test-suite')
+tasks.register('compilerTestSuite') {
     group = 'verification'
     dependsOn suite, compiler
     timeout = java.time.Duration.ofMinutes(35)
     doLast {
-        def output = codebergOutput.get().asFile
+        def output = compilerTestSuiteOutput.get().asFile
         delete output
         output.mkdirs()
         def upstream = suite.get().destinationDir
@@ -48,11 +48,11 @@ tasks.register('codebergConformance') {
         config.text = groovy.json.JsonOutput.toJson([
             suite: new File(upstream, 'suite/test-cases.json').path, outputDirectory: output.path,
             cacheDirectory: layout.buildDirectory.dir('conformance/upstream/fixtures').get().asFile.path,
-            timeoutSeconds: 60, parallelism: 4, xpassPolicy: 'fail', filter: codebergFilter.get(),
+            timeoutSeconds: 60, parallelism: 4, xpassPolicy: 'fail', filter: compilerTestSuiteFilter.get(),
             compilers: [[id: 'interlis-java', source: launcher.path, command: ['{compiler}', 'check', '--json', '--no-cache', '{files}'],
                          acceptedExitCodes: [0], rejectedExitCodes: [1],
                          internalErrorPatterns: ['internal failure:', 'Exception in thread'],
-                         baseline: file('testdata/conformance/baseline.json').path]]
+                         baseline: file('testdata/conformance/compiler-test-suite-baseline.json').path]]
         ])
         def runner = new File(upstream, 'InterlisConformance.java')
         def invocation = providers.exec {
@@ -64,13 +64,13 @@ tasks.register('codebergConformance') {
         int status = invocation.result.get().exitValue
         new File(output, 'runner.stdout').setText(invocation.standardOutput.asText.get(), 'UTF-8')
         new File(output, 'runner.stderr').setText(invocation.standardError.asText.get(), 'UTF-8')
-        if (status != 0) throw new GradleException("Codeberg runner exit ${status}; see ${output}")
+        if (status != 0) throw new GradleException("Compiler Test Suite runner exit ${status}; see ${output}")
 
         // The CLI uses exit 1 for source rejection as well as operational problems.
         def report = new groovy.json.JsonSlurper().parse(new File(output, 'report.json'), 'UTF-8')
         def tests = report.compilers[0].tests
         if (tests.any { !(it.languageVersion in ['2.3', '2.4']) })
-            throw new GradleException('Codeberg selection must use INTERLIS 2.3 and 2.4 test cases')
+            throw new GradleException('Compiler Test Suite selection must use INTERLIS 2.3 and 2.4 test cases')
         tests.findAll { it.actualOutcome == 'rejected' || it.classification == 'XFAIL' }.each { result ->
             try {
                 def payload = new groovy.json.JsonSlurper().parseText(result.stdout)
@@ -107,79 +107,79 @@ tasks.register('codebergConformance') {
                 if (!expected || result.timedOut || !result.stderr.empty)
                     throw new GradleException('unexpected compiler result')
             } catch (RuntimeException failure) {
-                throw new GradleException("Invalid Codeberg result ${result.testId}; see ${output}", failure)
+                throw new GradleException("Invalid Compiler Test Suite result ${result.testId}; see ${output}", failure)
             }
         }
     }
 }
 
-def suitePath = providers.gradleProperty('swisstopoSuiteDir').map { file(it) }
+def suitePath = providers.gradleProperty('validatorTestSuiteDir').map { file(it) }
 sourceSets {
-    swisstopoSuite {
+    validatorTestSuite {
         if (suitePath.isPresent()) java.srcDir(suitePath.map { new File(it, 'routine/src/test/java') })
     }
-    swisstopoTest {
-        compileClasspath += sourceSets.swisstopoSuite.output
-        runtimeClasspath += sourceSets.swisstopoSuite.output
+    validatorTestSuiteAdapter {
+        compileClasspath += sourceSets.validatorTestSuite.output
+        runtimeClasspath += sourceSets.validatorTestSuite.output
     }
 }
 configurations {
-    swisstopoTestImplementation.extendsFrom(swisstopoSuiteImplementation)
-    swisstopoTestRuntimeOnly.extendsFrom(swisstopoSuiteRuntimeOnly)
+    validatorTestSuiteAdapterImplementation.extendsFrom(validatorTestSuiteImplementation)
+    validatorTestSuiteAdapterRuntimeOnly.extendsFrom(validatorTestSuiteRuntimeOnly)
 }
 dependencies {
-    swisstopoSuiteImplementation platform(libs.junit.bom)
-    swisstopoSuiteImplementation libs.junit.platform.launcher
-    swisstopoSuiteImplementation 'org.junit.platform:junit-platform-reporting'
-    swisstopoSuiteImplementation 'junit:junit:4.13.2'
-    swisstopoSuiteImplementation 'org.slf4j:slf4j-api:2.0.18'
-    swisstopoSuiteImplementation 'com.google.code.gson:gson:2.14.0'
-    swisstopoSuiteRuntimeOnly 'org.junit.vintage:junit-vintage-engine'
-    swisstopoSuiteRuntimeOnly 'org.slf4j:slf4j-simple:2.0.18'
-    swisstopoTestImplementation libs.junit.jupiter
+    validatorTestSuiteImplementation platform(libs.junit.bom)
+    validatorTestSuiteImplementation libs.junit.platform.launcher
+    validatorTestSuiteImplementation 'org.junit.platform:junit-platform-reporting'
+    validatorTestSuiteImplementation 'junit:junit:4.13.2'
+    validatorTestSuiteImplementation 'org.slf4j:slf4j-api:2.0.18'
+    validatorTestSuiteImplementation 'com.google.code.gson:gson:2.14.0'
+    validatorTestSuiteRuntimeOnly 'org.junit.vintage:junit-vintage-engine'
+    validatorTestSuiteRuntimeOnly 'org.slf4j:slf4j-simple:2.0.18'
+    validatorTestSuiteAdapterImplementation libs.junit.jupiter
 }
-def checkSuite = tasks.register('checkSwisstopoSource') {
+def checkSuite = tasks.register('checkValidatorTestSuiteSource') {
     doLast {
         if (!suitePath.isPresent() || !new File(suitePath.get(), 'data/models').isDirectory() ||
                 fileTree(new File(suitePath.get(), 'routine/src/test/java')).matching { include '**/*.java' }.isEmpty()) {
-            throw new GradleException('Set -PswisstopoSuiteDir to a suite-interlis checkout with original tests and models')
+            throw new GradleException('Set -PvalidatorTestSuiteDir to a suite-interlis checkout with original tests and models')
         }
         def sha = providers.exec {
             workingDir suitePath.get()
             commandLine 'git', 'rev-parse', 'HEAD'
         }.standardOutput.asText.get().trim()
-        logger.lifecycle("swisstopo suite commit: ${sha}")
+        logger.lifecycle("Validator Test Suite commit: ${sha}")
     }
 }
-tasks.named('compileSwisstopoSuiteJava') { dependsOn checkSuite }
+tasks.named('compileValidatorTestSuiteJava') { dependsOn checkSuite }
 def validator = project(':interlis-validator-cli').tasks.named('installDist', Sync)
-def output = layout.buildDirectory.dir('conformance/swisstopo')
-def deviations = file('testdata/conformance/swisstopo-deviations.tsv')
+def output = layout.buildDirectory.dir('conformance/validator-test-suite')
+def deviations = file('testdata/conformance/validator-test-suite-deviations.tsv')
 def validatorLauncher = validator.map {
     new File(it.destinationDir, 'bin/interlis-validator' +
             (System.getProperty('os.name').startsWith('Windows') ? '.bat' : ''))
 }
-['swisstopoAdapterTest', 'swisstopoConformance'].each { taskName ->
+['validatorTestSuiteAdapterTest', 'validatorTestSuite'].each { taskName ->
     tasks.register(taskName, Test) {
         group = 'verification'
-        def originals = taskName == 'swisstopoConformance'
-        if (originals) dependsOn 'swisstopoAdapterTest'
+        def originals = taskName == 'validatorTestSuite'
+        if (originals) dependsOn 'validatorTestSuiteAdapterTest'
         dependsOn validator, checkSuite
         useJUnitPlatform {
             includeEngines 'junit-jupiter'
-            if (originals) includeTags 'swisstopo-originals'
-            else excludeTags 'swisstopo-originals'
+            if (originals) includeTags 'validator-test-suite-originals'
+            else excludeTags 'validator-test-suite-originals'
         }
         javaLauncher = java25
-        testClassesDirs = sourceSets.swisstopoTest.output.classesDirs
-        classpath = sourceSets.swisstopoTest.runtimeClasspath
+        testClassesDirs = sourceSets.validatorTestSuiteAdapter.output.classesDirs
+        classpath = sourceSets.validatorTestSuiteAdapter.runtimeClasspath
         inputs.files validator, deviations
         inputs.files suitePath.map { new File(it, 'data') }
         systemProperty 'repo.root', projectDir.absolutePath
         if (originals) {
             timeout = java.time.Duration.ofMinutes(20)
             systemProperty 'vendor', 'interlis-java'
-            systemProperty 'suite.filter', providers.gradleProperty('swisstopoFilter').getOrElse('.*')
+            systemProperty 'suite.filter', providers.gradleProperty('validatorTestSuiteFilter').getOrElse('.*')
             systemProperty 'suite.deviations', deviations.absolutePath
             systemProperty 'suite.output', output.get().asFile.absolutePath
             outputs.dir output
@@ -187,13 +187,13 @@ def validatorLauncher = validator.map {
         doFirst {
             systemProperty 'suite.validator', validatorLauncher.get().absolutePath
             systemProperty 'suite.directory', suitePath.get().absolutePath
-            systemProperty 'suite.classes', sourceSets.swisstopoSuite.output.classesDirs.singleFile.absolutePath
+            systemProperty 'suite.classes', sourceSets.validatorTestSuite.output.classesDirs.singleFile.absolutePath
             if (originals) {
                 delete output
                 output.get().asFile.mkdirs()
                 workingDir new File(suitePath.get(), 'routine')
             } else {
-                systemProperty 'suite.classpath', sourceSets.swisstopoSuite.runtimeClasspath.asPath
+                systemProperty 'suite.classpath', sourceSets.validatorTestSuite.runtimeClasspath.asPath
             }
         }
     }

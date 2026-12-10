@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** K4 line declarations: identities, public geometric data, translations and closure/reuse. */
+/** Line declarations: identities, public geometric data, translations and closure/reuse. */
 class LineFormBindingContractTest {
     private static final CancellationToken TOKEN = CancellationToken.none();
     private static final String SEGMENTS = "STRUCTURE S EXTENDS INTERLIS.LineSegment = a: TEXT*10; END S; LINE FORM Curve: S;";

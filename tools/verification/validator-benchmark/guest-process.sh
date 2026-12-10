@@ -24,18 +24,18 @@ cgroup_snapshot() {
     printf 'store=%s\n' "$store"
     printf 'store_fstype=%s\n' "$(stat -f -c %T "$store")"
     printf 'working_directory=%s\n' "$PWD"
-    printf 'store_observation=%s\n' "$P6_OBSERVE_STORE"
+    printf 'store_observation=%s\n' "$VALIDATOR_BENCHMARK_OBSERVE_STORE"
     printf '%q\n' "${command[@]}"
 } > "$sample/guest-command.txt"
 cgroup_snapshot > "$sample/cgroup-before.txt"
-if [[ $P6_OBSERVE_STORE == 1 ]]; then
+if [[ $VALIDATOR_BENCHMARK_OBSERVE_STORE == 1 ]]; then
     python3 "$(dirname "$0")/sample-store.py" "$store" > /tmp/store-observations.tsv &
     observer=$!
 fi
 exit_code=0
 /usr/bin/time --quiet -f 'real %e\nrss_kib %M' -o "$sample/time.txt" \
     perl -e 'alarm shift; exec @ARGV or die $!' "$seconds" "${command[@]}" || exit_code=$?
-if [[ $P6_OBSERVE_STORE == 1 ]]; then
+if [[ $VALIDATOR_BENCHMARK_OBSERVE_STORE == 1 ]]; then
     kill "$observer" 2>/dev/null || :
     wait "$observer" || :
     mv /tmp/store-observations.tsv "$sample/store-observations.tsv"

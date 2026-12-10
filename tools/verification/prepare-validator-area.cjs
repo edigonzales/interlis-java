@@ -4,8 +4,14 @@ const assert = require('node:assert/strict');
 const {mkdirSync, writeFileSync} = require('node:fs');
 const {join} = require('node:path');
 
+const usage = 'Usage: node tools/verification/prepare-validator-area.cjs OUTPUT\n' +
+  'Generate synthetic INTERLIS models and XTF files in a new directory and print fixture counts. No downloads.';
 const output = process.argv[2];
-assert(output && process.argv.length === 3, 'Usage: node prepare-validator-area.cjs OUTPUT');
+if (process.argv.length === 3 && ['--help', '-h'].includes(output)) {
+  console.log(usage);
+  process.exit(0);
+}
+assert(output && !output.startsWith('-') && process.argv.length === 3, usage);
 mkdirSync(output);
 
 const issuer = 'https://example.org/validator-benchmark';

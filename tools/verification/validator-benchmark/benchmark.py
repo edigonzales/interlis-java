@@ -3,7 +3,6 @@
 import csv
 import hashlib
 import math
-import os
 import re
 from pathlib import Path
 import statistics
@@ -11,15 +10,6 @@ import statistics
 TOOLS = Path(__file__).resolve().parent
 INSTALL = Path("interlis-validator-cli/build/install/interlis-validator")
 VM = ("-Xms256m", "-Xmx2g", "-XX:+UseG1GC")
-
-
-def root():
-    return Path(os.environ["VALIDATOR_BENCHMARK_ROOT"]).resolve()
-
-
-def original_root(directory):
-    marker = directory / "source-root.txt"
-    return Path(marker.read_text().strip()) if marker.is_file() else directory
 
 
 def relocate(text, source, target):
@@ -33,6 +23,10 @@ def sha256(path):
         for block in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def manifest(directory, files):
+    return "".join(f"{sha256(path)}  {path.relative_to(directory)}\n" for path in files)
 
 
 def rows(path):
@@ -50,20 +44,3 @@ def interval(pairs):
     critical = {4: 3.182446305284263, 8: 2.3646242515927844, 20: 2.093024054408263}[len(logs)]
     margin = critical * statistics.stdev(logs) / math.sqrt(len(logs))
     return math.exp(center), math.exp(center - margin), math.exp(center + margin)
-
-
-def cgroup_sections(path):
-    sections = {}
-    for line in Path(path).read_text().splitlines():
-        if line.startswith("["):
-            section = sections.setdefault(line[1:-1], [])
-        else:
-            section.append(line)
-    return sections
-
-
-def cgroup_resources(path):
-    sections = cgroup_sections(path)
-    events = dict(item.split() for item in sections["memory.events"])
-    cpu = dict(item.split() for item in sections["cpu.stat"])
-    return int(sections["memory.peak"][0]), int(events["oom"]), int(events["oom_kill"]), int(cpu["nr_throttled"])

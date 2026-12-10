@@ -2,8 +2,12 @@ package guru.interlis.compiler;
 
 import guru.interlis.execution.CancellationToken;
 import guru.interlis.model.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.*;
 import static guru.interlis.compiler.CompilerTestSupport.*;
 
@@ -27,6 +31,43 @@ class AreaFunctionContractTest {
     }
     private static String direct(String function,String args) {return "TOPIC T=CLASS C=surface:"+SURFACE+";SET CONSTRAINT INTERLIS."+function+"("+args+");END C;END T;";}
     private static FunctionCallExpression call(SemanticGraph g,String name) {return g.expressions().stream().filter(FunctionCallExpression.class::isInstance).map(FunctionCallExpression.class::cast).filter(x->x.functionName().endsWith("."+name)).findFirst().orElseThrow();}
+
+    @ParameterizedTest
+    @CsvSource({"2.3,2,all", "2.3,2,this", "2.3,3,all", "2.3,3,this",
+            "2.4,2,all", "2.4,2,this", "2.4,3,all", "2.4,3,this"})
+    void textAreaFunctionsRequire24AndASetPopulation(String edition, int variant, String context)
+            throws Exception {
+        var fixture = "are-areas" + variant + "-with-" + context + "-" + edition + ".ili";
+        var path = Path.of("../testdata/conformance/area-functions", fixture);
+        var source = source("memory:/" + fixture, Files.readString(path));
+        var input = request(List.of("F"), Map.of(source.id(), source), List.of(), CompilerOptions.defaults());
+        var result = CompilerEngines.create().compile(input, CancellationToken.none());
+        boolean unavailable = edition.equals("2.3");
+        boolean needsPopulation = context.equals("this");
+        if (unavailable || needsPopulation) {
+            var rejected = assertInstanceOf(CompilationOutcome.Rejected.class, result);
+            assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), rejected.rejection().reasons());
+            var diagnostics = rejected.analysis().requestDiagnostics();
+            assertEquals(unavailable, diagnostics.stream()
+                    .anyMatch(diagnostic -> diagnostic.arguments().toString().contains("BUILTIN_NAME")));
+            assertEquals(needsPopulation, diagnostics.stream()
+                    .anyMatch(diagnostic -> diagnostic.code().value().equals("ILI-SEM-0008")
+                            && diagnostic.primaryRange().map(source::slice).orElse("").equals("THIS")));
+            return;
+        }
+
+        var graph = assertInstanceOf(CompilationOutcome.Succeeded.class, result, result::toString)
+                .schema().semanticGraph();
+        var function = call(graph, "areAreas" + variant);
+        assertEquals("INTERLIS.areAreas" + variant, function.functionName());
+        var objects = graph.expression(function.children().getFirst()).orElseThrow();
+        assertEquals("ALL", source.slice(objects.range()));
+        var pathArgument = function.argumentPaths().get(2);
+        assertEquals(0, pathArgument.rootArgument());
+        assertEquals(List.of("surface"), pathArgument.steps().stream()
+                .map(FunctionCallExpression.ArgumentPathStep::name).toList());
+        assertInstanceOf(PathExpression.class, graph.expression(pathArgument.binding().orElseThrow()).orElseThrow());
+    }
 
     @Test void attributeFunctionsBindDirectAndNestedSurfaceOwnersAndPublicSignatures() {
         for(String v:List.of("2.3","2.4"))for(String name:v.equals("2.3")?List.of("areAreas"):List.of("areAreas","areAreasWithoutGaps")) {

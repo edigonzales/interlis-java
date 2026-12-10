@@ -86,12 +86,12 @@ class GraphicResponsibilityContractTest {
     }
 
     @Test void signatureModelsRetainDeclaredSignatureAndBoundObjectAndParameters() throws Exception {
-        var pins=Map.of("2.3-S.ili","16d08a96323f91f27b7ed551f578bb3513ae4bfad27b5a4dfafc493ae6b73cbe",
-                "2.3-Derived.ili","35a82b534d04edb6f479b38252315b577f70fea583b737ca4c37a6b531312bf1",
-                "2.3-Other.ili","a961c22e4ed546b088d18417de2fb8b4c1e83b4d5501bb7e64b60fee6c5888a1",
-                "2.4-S.ili","bc5e7e3f1d1f9962a6d3a4b0b78363d3ef31f54ec559441225f073212eacff52",
-                "2.4-Derived.ili","6b258a1474625b82f64b0470331235daeb080d997a6352a80987561d8ace2db9",
-                "2.4-Other.ili","77a421d920fd6ff7e62efa45755fab69ea18fb5002bb6ac848f9eae4c42de6c4");
+        var pins=Map.of("base-signature-object-2.3.ili","16d08a96323f91f27b7ed551f578bb3513ae4bfad27b5a4dfafc493ae6b73cbe",
+                "derived-signature-object-2.3.ili","35a82b534d04edb6f479b38252315b577f70fea583b737ca4c37a6b531312bf1",
+                "unrelated-signature-object-2.3.ili","a961c22e4ed546b088d18417de2fb8b4c1e83b4d5501bb7e64b60fee6c5888a1",
+                "base-signature-object-2.4.ili","bc5e7e3f1d1f9962a6d3a4b0b78363d3ef31f54ec559441225f073212eacff52",
+                "derived-signature-object-2.4.ili","6b258a1474625b82f64b0470331235daeb080d997a6352a80987561d8ace2db9",
+                "unrelated-signature-object-2.4.ili","77a421d920fd6ff7e62efa45755fab69ea18fb5002bb6ac848f9eae4c42de6c4");
         for(var entry:pins.entrySet()) {
             var bytes=Files.readAllBytes(Path.of("../testdata/conformance/signatures",entry.getKey()));
             assertEquals(entry.getValue(),HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
@@ -100,7 +100,7 @@ class GraphicResponsibilityContractTest {
             assertEquals(Set.of(RejectionReason.SOURCE_ERRORS), wrongModel.rejection().reasons());
             assertTrue(wrongModel.analysis().diagnostics().toString().contains("METAOBJECT_CLASS_KIND"));
             text = text.replace("CONTRACTED MODEL M", "CONTRACTED SYMBOLOGY MODEL M");
-            if(entry.getKey().contains("Other")) {
+            if(entry.getKey().startsWith("unrelated-")) {
                 var rejected=assertInstanceOf(CompilationOutcome.Rejected.class,compile(text));
                 assertEquals(Set.of(RejectionReason.SOURCE_ERRORS),rejected.rejection().reasons());
                 assertTrue(rejected.analysis().diagnostics().toString().contains("GRAPHIC_METAOBJECT_TYPE"));continue;
@@ -109,7 +109,7 @@ class GraphicResponsibilityContractTest {
             assertEquals(named(g,"Derived").id(),draw.signatureClass().orElseThrow());
             var assignments=draw.clauses().getFirst().assignments();assertEquals(3,assignments.size());
             var object=(MetaObjectSymbol)g.symbol(((DrawingRuleSymbol.MetaObjectValue)assignments.getFirst().value()).object().orElseThrow()).orElseThrow();
-            assertEquals(named(g,entry.getKey().contains("-S.")?"S":"Derived").id(),object.objectClass().orElseThrow());
+            assertEquals(named(g,entry.getKey().startsWith("base-")?"S":"Derived").id(),object.objectClass().orElseThrow());
             assertEquals(named(g,"S").id(),g.symbol(assignments.get(1).parameter().orElseThrow()).orElseThrow().owner().orElseThrow());
             assertEquals(named(g,"Derived").id(),g.symbol(assignments.get(2).parameter().orElseThrow()).orElseThrow().owner().orElseThrow());
             for(var a:assignments) assertEquals(g.symbol(a.parameter().orElseThrow()).orElseThrow(),result.analysis().queries().symbol(new SymbolRef(g.snapshotId(),a.parameter().orElseThrow())).known().orElseThrow());
