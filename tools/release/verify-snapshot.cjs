@@ -5,14 +5,13 @@ const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const snapshots = 'https://jars.interlis.guru/snapshots/';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 
-const [artifactId, bundle] = process.argv.slice(2);
+const [repository, artifactId, bundle] = process.argv.slice(2);
 const compiler = artifactId === 'interlis-compiler-bindist';
-assert((compiler || artifactId === 'interlis-lsp-distribution') && bundle && process.argv.length === 4,
-    'Supply the artifact ID and verified snapshot ZIP directory');
+assert(repository && (compiler || artifactId === 'interlis-lsp-distribution') && bundle && process.argv.length === 5,
+    'Supply the Maven repository URL, artifact ID, and verified snapshot ZIP directory');
 const files = fs.readdirSync(bundle);
 const zip = files.find(name => new RegExp('^' + artifactId + '-\\d+\\.\\d+\\.\\d+-SNAPSHOT\\.zip$').test(name));
 assert(zip && files.length === (compiler ? 2 : 1), 'Expected only the verified snapshot files');
@@ -23,7 +22,7 @@ if (compiler) {
         'Compiler ZIP checksum mismatch');
 }
 
-const base = new URL('guru/interlis/' + artifactId + '/' + version + '/', snapshots);
+const base = new URL('guru/interlis/' + artifactId + '/' + version + '/', repository);
 function read(name) {
     const url = new URL(name, base);
     return execFileSync('curl', ['--fail', '--silent', '--show-error', '--location', '--max-time', '60', url.href],
