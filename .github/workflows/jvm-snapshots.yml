@@ -1,4 +1,4 @@
-name: Compiler platform contracts
+name: JVM snapshots
 on:
   push:
     branches: [main]
