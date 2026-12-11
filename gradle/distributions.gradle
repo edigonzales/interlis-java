@@ -1,3 +1,36 @@
+def snapshotRepositoryUrl = providers.gradleProperty('snapshotRepositoryUrl')
+def configureSnapshotRepository = { MavenArtifactRepository repository ->
+    repository.name = 'jvmSnapshots'
+    repository.url = uri(snapshotRepositoryUrl.get())
+    repository.authentication { basic(org.gradle.authentication.http.BasicAuthentication) }
+    repository.credentials {
+        username = providers.environmentVariable('MAVEN_USERNAME').orNull
+        password = providers.environmentVariable('MAVEN_PASSWORD').orNull
+    }
+}
+def requireMainSnapshot = { String snapshotVersion ->
+    if (providers.environmentVariable('GITHUB_EVENT_NAME').orNull != 'push' ||
+            providers.environmentVariable('GITHUB_REF').orNull != 'refs/heads/main' ||
+            !snapshotVersion.endsWith('-SNAPSHOT')) {
+        throw new GradleException('Snapshot publication requires the main push workflow')
+    }
+}
+
+configure([project(':interlis-model'), project(':interlis-compiler')]) { library ->
+    library.apply plugin: 'maven-publish'
+    library.publishing {
+        publications {
+            mavenJava(MavenPublication) { from library.components.java }
+        }
+        repositories {
+            maven(configureSnapshotRepository)
+        }
+    }
+    library.tasks.named('publishMavenJavaPublicationToJvmSnapshotsRepository') {
+        doFirst { requireMainSnapshot(library.version.toString()) }
+    }
+}
+
 evaluationDependsOn(':interlis-compiler-cli')
 evaluationDependsOn(':interlis-lsp')
 
@@ -177,27 +210,16 @@ publishing {
                 url = file(lspTestRepository.get()).toURI()
             }
         } else {
-            maven {
-                name = 'compilerSnapshots'
-                url = uri('https://jars.interlis.guru/snapshots/')
-                credentials {
-                    username = providers.environmentVariable('MAVEN_USERNAME').orNull
-                    password = providers.environmentVariable('MAVEN_PASSWORD').orNull
-                }
-            }
+            maven(configureSnapshotRepository)
         }
     }
 }
 
 if (!lspTestRepository.isPresent()) {
     ['CompilerSnapshot', 'LspSnapshot'].each { snapshot ->
-        tasks.named("publish${snapshot}PublicationToCompilerSnapshotsRepository") {
+        tasks.named("publish${snapshot}PublicationToJvmSnapshotsRepository") {
             doFirst {
-                if (providers.environmentVariable('GITHUB_EVENT_NAME').orNull != 'push' ||
-                        providers.environmentVariable('GITHUB_REF').orNull != 'refs/heads/main' ||
-                        !project.version.endsWith('-SNAPSHOT')) {
-                    throw new GradleException('Snapshot publication requires the main push workflow')
-                }
+                requireMainSnapshot(project.version.toString())
                 if (snapshot == 'CompilerSnapshot') {
                     def zip = checkedZip.asFile
                     def sums = new File(zip.parentFile, 'SHA256SUMS')

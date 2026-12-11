@@ -38,24 +38,33 @@ zugesagten Browser mit den tatsächlichen Browserartefakten geprüft.
 
 ## Veröffentlichung
 
-Compiler-Artefakte werden ausschliesslich als Snapshots über die CI auf
-`main` veröffentlicht. Dafür werden keine GitHub-Releases oder Versionstags
-erstellt.
+Compiler- und LSP-Artefakte werden ausschliesslich als Maven-Snapshots über die
+CI auf `main` veröffentlicht. Dafür werden keine GitHub-Releases oder
+Versionstags erstellt.
 
 Nach einem Push auf `main` und erfolgreichen Pflichtjobs veröffentlicht der
 Workflow das geprüfte Compiler-ZIP unter
 `guru.interlis:interlis-compiler-bindist` im
-[Snapshot-Repository](https://jars.interlis.guru/snapshots). Das Paket enthält
+[SOGEO-Snapshot-Repository](https://jars.sogeo.services/snapshots/). Das Paket enthält
 POSIX- und Windows-Launcher und setzt Java 25 voraus. Gradle Maven Publish übernimmt
 das ZIP und seine Prüfsumme aus demselben Workflow und prüft nach dem Upload
-die heruntergeladenen Bytes. Die Publikationsrechte gehören zum Environment
-`compiler-snapshots`.
+die heruntergeladenen Bytes. Im GitHub-Actions-Environment
+`jvm-snapshots` liegen `SOGEO_MAVEN_USERNAME` und
+`SOGEO_MAVEN_PASSWORD` für das SOGEO-Konto mit Schreibrechten im
+Snapshot-Repository.
 
 Das plattformunabhängige LSP-ZIP wird aus demselben Workflow unter
 `guru.interlis:interlis-lsp-distribution:0.2.0-SNAPSHOT@zip` veröffentlicht.
 Der Workflow vergleicht auch dieses heruntergeladene ZIP mit dem geprüften Input.
-Die unveränderten Editor-Protokoll- und Diagrammversionen stehen im Wire-Inhalt.
-Für einen lokalen Producer-/Consumer-Test verwende ein leeres temporäres
+Die Editor-Protokoll- und Diagrammversionen stehen im Wire-Inhalt.
+
+Der Publish-Job veröffentlicht ausserdem die Java-25-JARs
+`guru.interlis:interlis-model:0.2.0-SNAPSHOT` und
+`guru.interlis:interlis-compiler:0.2.0-SNAPSHOT` in dieser Reihenfolge mit
+ihren Maven-Abhängigkeitsmetadaten. Die [SDK-Anleitung](../usage/sdk.md#compiler)
+zeigt die Compiler-Abhängigkeit für Verbraucher.
+
+Für einen lokalen LSP-Producer-/Consumer-Test verwende ein leeres temporäres
 Maven-Dateirepository.
 
 ```sh

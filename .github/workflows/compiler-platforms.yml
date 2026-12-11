@@ -165,7 +165,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: compiler-snapshots
+    environment: jvm-snapshots
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -182,18 +182,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '25.0.3'
-      - name: Publish the tested compiler and LSP snapshots
+      - name: Publish JVM snapshots
         shell: bash
         env:
-          MAVEN_USERNAME: ${{ secrets.INTERLIS_MAVEN_USERNAME }}
-          MAVEN_PASSWORD: ${{ secrets.INTERLIS_MAVEN_TOKEN }}
+          MAVEN_USERNAME: ${{ secrets.SOGEO_MAVEN_USERNAME }}
+          MAVEN_PASSWORD: ${{ secrets.SOGEO_MAVEN_PASSWORD }}
         run: |
           set -euo pipefail
           if [[ -z "$MAVEN_USERNAME" || -z "$MAVEN_PASSWORD" ]]; then
-            echo "::error::Configure INTERLIS_MAVEN_USERNAME and INTERLIS_MAVEN_TOKEN as GitHub Actions secrets"
+            echo "::error::Configure SOGEO_MAVEN_USERNAME and SOGEO_MAVEN_PASSWORD in jvm-snapshots"
             exit 1
           fi
-          ./gradlew publishCompilerSnapshotPublicationToCompilerSnapshotsRepository
-          node tools/release/verify-snapshot.cjs interlis-compiler-bindist publication/compiler
-          ./gradlew publishLspSnapshotPublicationToCompilerSnapshotsRepository
-          node tools/release/verify-snapshot.cjs interlis-lsp-distribution publication/lsp
+          snapshot_repository_url=$(sed -n 's/^snapshotRepositoryUrl=//p' gradle.properties)
+          ./gradlew publishCompilerSnapshotPublicationToJvmSnapshotsRepository
+          node tools/release/verify-snapshot.cjs "$snapshot_repository_url" interlis-compiler-bindist publication/compiler
+          ./gradlew publishLspSnapshotPublicationToJvmSnapshotsRepository
+          node tools/release/verify-snapshot.cjs "$snapshot_repository_url" interlis-lsp-distribution publication/lsp
+          ./gradlew :interlis-model:publishMavenJavaPublicationToJvmSnapshotsRepository
+          ./gradlew :interlis-compiler:publishMavenJavaPublicationToJvmSnapshotsRepository

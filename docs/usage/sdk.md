@@ -1,11 +1,31 @@
 # Java SDK
 
-Verwende für eingebettete JVM-Anwendungen ein Java-25-JDK und die gebauten
-Bibliotheken auf dem Modulpfad. Der Build veröffentlicht Compiler und LSP
-als Distributions-ZIPs. Das Compiler-SDK und die Bibliotheken für die
-Validator-Einbettung werden lokal mit Gradle gebaut.
+Verwende für eingebettete JVM-Anwendungen ein Java-25-JDK. Die CI veröffentlicht
+die Compiler-Bibliothek sowie die Compiler- und LSP-Distributions-ZIPs.
+Das SDK-ZIP und die Bibliotheken für die Validator-Einbettung kannst du lokal
+mit Gradle bauen.
 
 ## Compiler
+
+Für eine Gradle-Anwendung füge die Compiler-Abhängigkeit und das Snapshot-Repository
+hinzu. Das Modellmodul wird transitiv aufgelöst. Die ANTLR-Laufzeit kommt von
+Maven Central.
+
+```groovy
+repositories {
+    maven {
+        url = uri('https://jars.sogeo.services/snapshots/')
+        content { includeGroup('guru.interlis') }
+    }
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'guru.interlis:interlis-compiler:0.2.0-SNAPSHOT'
+}
+```
+
+Auf dem Modulpfad deklariert ein Java-Modul `requires guru.interlis.compiler;`.
 
 `./gradlew sdkZip` erzeugt `build/distributions/sdk/sdk.zip` mit CLI,
 Compilerbibliotheken, Versionsmanifest und zwei [ausführbaren Beispielen](../../examples/sdk/README.md).
