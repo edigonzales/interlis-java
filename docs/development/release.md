@@ -31,9 +31,6 @@ Plattformartefakte ist vorübergehend pausiert. Die aktiven Plattformjobs
 laden die geprüften Compiler- und Validator-Anwendungen inklusive Laufzeit
 als Workflow-Artefakte hoch.
 
-Der [Hygiene-Workflow](../../.github/workflows/repository-hygiene.yml) prüft
-auch bei reinen Markdown-PRs Pfade und Anker.
-
 Der Portable-Job prüft die erzeugten TeaVM-JS- und WasmGC-Artefakte mit Node
 und Chromium. Dazu gehören Client, Worker, Diagrammprojektion und der
 Validator-WasmGC-Probe. Für eine Browserveröffentlichung werden die

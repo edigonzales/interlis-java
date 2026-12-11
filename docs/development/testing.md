@@ -32,8 +32,6 @@ prüfen tatsächliche Schreibverbote des Betriebssystems.
   die Validator Test Suite gegen die modulare Validator-Installation aus. Gradle gibt den Commit
   des Suite-Checkouts aus. Die Ergebnisse liegen unter
   `build/conformance/validator-test-suite/` und `build/test-results/validatorTestSuiteAdapterTest/`.
-- `node tools/verification/repository-hygiene.cjs` prüft lokale Links und Anker.
-  Die CI verwendet dafür den Node-Pin aus `gradle.properties`.
 - `./gradlew guiImageTest` prüft das GUI-Laufzeitimage. `guiShellTest` und
   `:interlis-compiler-gui:guiProbe -PguiProbe=compile` benötigen einen Desktop.
   Weitere Profile sind `diagnostics`, `dependencies`, `repositories` und
