@@ -26,12 +26,12 @@ jobs:
           java-version: '25.0.3'
       - name: Build and check JVM modules and installed packages
         run: ./gradlew check packageTest compilerZipChecksum
+      - name: Run compiler test suite
+        run: ./gradlew compilerTestSuite
       - name: Run validator test suite
         run: |
           git clone --depth 1 --branch master https://github.com/geostandards-ch/suite-interlis.git "$RUNNER_TEMP/suite-interlis"
           ./gradlew validatorTestSuite "-PvalidatorTestSuiteDir=$RUNNER_TEMP/suite-interlis"
-      - name: Run compiler test suite
-        run: ./gradlew compilerTestSuite
       - name: Retain native JVM and conformance reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
