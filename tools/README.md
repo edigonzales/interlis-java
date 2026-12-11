@@ -11,8 +11,7 @@ interne Helfer des Snapshot-Workflows und Browserbuilds.
 
 Die [direkten Prozessaufrufe](verification/README.md) prüfen installierte
 Launcher, Repositorycache, HTTP und LSP. Lokal liefern sie Prozesslogs unter
-`build/verification`. `node tools/verification/repository-hygiene.cjs`
-prüft lokale Markdown-Links und Anker mit der Node-Version aus `gradle.properties`.
+`build/verification`.
 
 ## Compiler-Messungen
 
